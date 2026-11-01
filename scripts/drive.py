@@ -144,6 +144,57 @@ class Person:
             self.proc.kill()
 
 
+def desktop_call(sam, root):
+    """The phone and the Linux window on one call, each sending its own tone
+    through its own Opus: Android's on the phone, libopus on the desktop."""
+    gtk = HERE.parent / "client-gtk/target/debug/cardinal-gtk"
+    display = ":94"
+    report = Path(root) / "desktop.json"
+    xvfb = subprocess.Popen(["Xvfb", display, "-screen", "0", "1120x720x24", "-nolisten", "tcp"],
+                            stderr=subprocess.DEVNULL)
+    time.sleep(0.6)
+    env = {**os.environ, "DISPLAY": display, "GDK_BACKEND": "x11", "GSK_RENDERER": "cairo",
+           "CARDINAL_SOCKET": str(sam.sock), "NO_AT_BRIDGE": "1", "GTK_THEME": "Yaru",
+           "CARDINAL_UI_AUDIO": f"tone:660:{report}"}
+    env.pop("WAYLAND_DISPLAY", None)
+    client = subprocess.Popen([str(gtk)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        time.sleep(1.8)
+        tap("Call Sam")
+        until(lambda: sam.ask({"cmd": "call"})["call"], "the desktop rings", 15)
+        time.sleep(0.8)
+        tools = HERE.parent / ".tools/root"
+        subprocess.run([str(tools / "usr/bin/xdotool"), "mousemove", "644", "489", "click", "1"],
+                       env={**env, "LD_LIBRARY_PATH": str(tools / "usr/lib/x86_64-linux-gnu")},
+                       capture_output=True, timeout=10)
+        until(lambda: (sam.ask({"cmd": "call"})["call"] or {}).get("state") == "live",
+              "the desktop answers", 10)
+        check("the desktop answers a call from the phone", True)
+        time.sleep(6)
+        sam.ask({"cmd": "call-end"})
+        until(lambda: says("Message Sam"), "the call ends on the phone", 15)
+        until(report.exists, "the desktop's report", 10)
+        desk = json.loads(report.read_text())
+        tones = {int(t["hz"]): t["strength"] for t in desk["tones"]}
+        print("desktop heard", desk["frames"], "frames, lost", desk["lost"], tones, flush=True)
+        check("the desktop hears the phone's tone, and not its own", tones[440] > 10 * tones[660])
+        phone = until(lambda: adb("exec-out", "run-as", PACKAGE, "cat", "files/heard.json").strip(),
+                      "the phone's report", 10)
+        heard = json.loads(phone)
+        print("phone heard", heard, flush=True)
+        check("the phone hears the desktop's tone, and not its own",
+              heard["hz660"] > 10 * heard["hz440"])
+        check("sound crossed both ways with little loss",
+              desk["frames"] > 200 and heard["frames"] > 200 and desk["lost"] + heard["lost"] < 12)
+    finally:
+        client.terminate()
+        try:
+            client.wait(5)
+        except subprocess.TimeoutExpired:
+            client.kill()
+        xvfb.terminate()
+
+
 def main():
     root = tempfile.mkdtemp(prefix="ca", dir="/tmp")
     emu, sam = None, None
@@ -162,7 +213,7 @@ def main():
         adb("shell", "settings", "put", "global", "transition_animation_scale", "0")
         adb("shell", "settings", "put", "global", "animator_duration_scale", "0")
         adb("uninstall", PACKAGE, timeout=30)
-        adb("install", "-r", APK, timeout=120)
+        adb("install", "-g", "-r", APK, timeout=120)
         adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
         until(lambda: says("Welcome to Cardinal"), "the welcome page", 40)
         check("the service starts inside the app, and asks for setup", True)
@@ -230,6 +281,37 @@ def main():
         until(lambda: says("Sent"), "the phone says sent", 10)
         check("the phone says it was sent", True)
         shot("android-8-sent")
+
+        # A call, with a tone each way and no sound hardware. Sam has no window
+        # here: this script speaks for Sam, in the way a client does.
+        adb("exec-out", "run-as", PACKAGE, "touch", "files/tone")
+        tap("Call Sam")
+        until(lambda: sam.ask({"cmd": "call"})["call"], "the phone rings Sam", 15)
+        check("the phone can ring someone", True)
+        shot("android-call-calling")
+        sam.ask({"cmd": "call-answer"})
+        until(lambda: says("End call"), "the call goes live", 15)
+        time.sleep(1)
+        check("an answered call goes live on the phone", True)
+        media = socket.socket(socket.AF_UNIX)
+        media.connect(str(sam.sock))
+        media.sendall(b'{"cmd":"call-media"}\n')
+        media.settimeout(8)
+        lines = media.makefile()
+        got = 0
+        end = time.time() + 5
+        while time.time() < end:
+            if json.loads(lines.readline()).get("audio"):
+                got += 1
+        media.close()
+        print("frames from the phone:", got, flush=True)
+        check("sound from the phone reaches the laptop", got > 150)
+        shot("android-call-live")
+        sam.ask({"cmd": "call-end"})
+        until(lambda: says("Message Sam"), "the call ends on the phone", 15)
+        check("hanging up on one side ends it on the other", True)
+
+        desktop_call(sam, root)
 
         tap("About Sam")
         until(lambda: says("How your devices reach them"), "about", 10)

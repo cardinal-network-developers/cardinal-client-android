@@ -115,6 +115,15 @@ fun sizeWord(bytes: Long): String {
     return String.format(Locale.US, "%.1f %s", v, units[unit])
 }
 
+fun callLine(state: String, seconds: Long): String = when (state) {
+    "calling" -> "Ringing"
+    "ringing" -> "Is calling you"
+    else -> String.format(Locale.US, "%d:%02d", seconds / 60, seconds % 60)
+}
+
+fun callsOff(name: String): String =
+    "You reach $name through always-on devices only, so calls are off. You can change that in About $name."
+
 fun syncLine(status: JSONObject): String {
     val files = status.optJSONObject("progress")?.optInt("files_pending") ?: 0
     return when {

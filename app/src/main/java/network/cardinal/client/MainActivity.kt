@@ -1,7 +1,9 @@
 package network.cardinal.client
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Folder
@@ -92,6 +95,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+        }
         setContent {
             Theme {
                 Surface(Modifier.fillMaxSize()) {
@@ -133,7 +139,54 @@ fun Root(app: AppModel) {
     when {
         away != null -> Centered(away)
         app.needsSetup -> Setup(app)
+        app.callName != null -> CallPage(app)
         else -> Pages(app)
+    }
+}
+
+@Composable
+fun CallPage(app: AppModel) {
+    val name = app.callName ?: return
+    val ringing = app.callState == "ringing"
+    val live = app.callState == "live"
+    Scaffold { inner ->
+        Column(
+            Modifier.fillMaxSize().padding(inner).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.weight(1f))
+            Avatar(name.take(1).uppercase(), 128)
+            Spacer(Modifier.height(22.dp))
+            Text(name, style = MaterialTheme.typography.headlineMedium)
+            Text(
+                callLine(app.callState, app.callSeconds),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.weight(1f))
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (ringing) {
+                    Button(onClick = { app.answer() }, modifier = Modifier.weight(1f).height(56.dp)) {
+                        Text("Answer")
+                    }
+                }
+                if (live) {
+                    OutlinedButton(onClick = { app.toggleMute() }, modifier = Modifier.weight(1f).height(56.dp)) {
+                        Text(if (app.muted) "Unmute" else "Mute")
+                    }
+                }
+                Button(
+                    onClick = { app.endCall() },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    modifier = Modifier.weight(1f).height(56.dp),
+                ) {
+                    Text(if (ringing) "Decline" else "End call")
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
     }
 }
 
@@ -285,6 +338,9 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
     Scaffold(
         topBar = {
             BackBar(app, person.name, person.standing) {
+                IconButton(onClick = { app.call(person) }) {
+                    Icon(Icons.Filled.Call, "Call ${person.name}")
+                }
                 IconButton(onClick = { app.show(Screen.About(id)) }) {
                     Icon(Icons.Filled.Info, "About ${person.name}")
                 }
@@ -331,7 +387,7 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
                 top = inner.calculateTopPadding() + 12.dp,
                 bottom = inner.calculateBottomPadding() + 12.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom),
         ) {
             items(app.messages, key = { it.id }) { Bubble(it, person.name) }
         }

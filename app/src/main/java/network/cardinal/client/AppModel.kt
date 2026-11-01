@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -62,6 +64,16 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var invitation by mutableStateOf<String?>(null)
         private set
     var looking = false
+    var callName by mutableStateOf<String?>(null)
+        private set
+    var callState by mutableStateOf("")
+        private set
+    var callSeconds by mutableStateOf(0L)
+        private set
+    var muted by mutableStateOf(false)
+        private set
+    private var sound: CallSound? = null
+    private var clock: Job? = null
 
     init {
         val app = getApplication<Application>()
@@ -118,6 +130,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             needsSetup = false
             away = null
             sync = syncLine(status)
+            loadCall()
             people = list(service.ask(request("conversations")), "conversations", ::personFrom)
             when (val s = screen) {
                 is Screen.Chat -> loadChat(s.id)
@@ -135,6 +148,55 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         } catch (e: ServiceError) {
             note = e.message
         }
+    }
+
+    private suspend fun loadCall() {
+        val call = service.ask(request("call")).optJSONObject("call")
+        if (call == null) {
+            callName = null
+            callState = ""
+            muted = false
+            sound?.stop()
+            sound = null
+            clock?.cancel()
+            clock = null
+            return
+        }
+        callName = call.getString("name")
+        callState = call.getString("state")
+        callSeconds = call.optLong("seconds")
+        if (callState == "live") {
+            if (sound == null) {
+                val app = getApplication<Application>()
+                val path = CardinalService.socketPath(app)
+                sound = CallSound(path, app.filesDir).also { it.start() }
+            }
+            if (clock == null) {
+                clock = viewModelScope.launch {
+                    while (true) {
+                        delay(1000)
+                        load()
+                    }
+                }
+            }
+        }
+    }
+
+    fun call(person: Person) {
+        if (!person.trusted) {
+            note = callsOff(person.name)
+            return
+        }
+        act { service.ask(request("call-start", "who" to person.id)) }
+    }
+
+    fun answer() = act { service.ask(request("call-answer")) }
+
+    fun endCall() = act { service.ask(request("call-end")) }
+
+    fun toggleMute() {
+        muted = !muted
+        sound?.muted = muted
     }
 
     private suspend fun loadChat(id: String) {

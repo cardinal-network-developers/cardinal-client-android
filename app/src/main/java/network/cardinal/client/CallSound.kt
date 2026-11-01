@@ -1,0 +1,275 @@
+package network.cardinal.client
+
+import android.annotation.SuppressLint
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
+import android.media.MediaRecorder
+import android.net.LocalSocket
+import android.net.LocalSocketAddress
+import java.io.BufferedReader
+import java.io.File
+import java.io.InputStreamReader
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.TreeMap
+import kotlin.concurrent.thread
+import kotlin.math.PI
+import kotlin.math.sin
+import org.json.JSONObject
+
+private const val RATE = 48000
+private const val FRAME = 960
+private const val WAIT_FOR_LOST = 3
+
+/** Puts frames back in order, and says which are lost. */
+class Jitter {
+    private var next: Long? = null
+    private val held = TreeMap<Long, ByteArray>()
+
+    /** Takes a frame, and gives what can now be played: null for a lost one. */
+    fun push(seq: Long, frame: ByteArray): List<ByteArray?> {
+        var at = next ?: seq
+        if (seq < at) return emptyList()
+        held[seq] = frame
+        val play = ArrayList<ByteArray?>()
+        while (true) {
+            val found = held.remove(at)
+            if (found != null) {
+                play.add(found)
+                at += 1
+            } else if (held.size > WAIT_FOR_LOST) {
+                play.add(null)
+                at += 1
+            } else {
+                break
+            }
+        }
+        next = at
+        return play
+    }
+}
+
+private fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
+
+private fun unhex(text: String): ByteArray =
+    ByteArray(text.length / 2) { text.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+
+/**
+ * A call's sound, the same on the wire as every client: a four-byte sequence
+ * number and an Opus packet of 20 ms at 48 kHz, mono.
+ *
+ * With a file `tone` beside the service's, it sends a tone in place of the
+ * microphone and writes what it heard to `heard.json`, so tests touch no sound
+ * hardware.
+ */
+class CallSound(private val socketPath: String, private val files: File) {
+    @Volatile private var stopping = false
+    @Volatile var muted = false
+    private val socket = LocalSocket()
+    private val testing = File(files, "tone").exists()
+
+    fun start() {
+        socket.connect(LocalSocketAddress(socketPath, LocalSocketAddress.Namespace.FILESYSTEM))
+        socket.outputStream.write("{\"cmd\":\"call-media\"}\n".toByteArray())
+        socket.outputStream.flush()
+        thread(name = "call-send") { send() }
+        thread(name = "call-listen") { listen() }
+    }
+
+    fun stop() {
+        stopping = true
+        runCatching { socket.close() }
+    }
+
+    private fun opusFormat(): MediaFormat {
+        return MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_OPUS, RATE, 1).apply {
+            setInteger(MediaFormat.KEY_BIT_RATE, 32000)
+            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, FRAME * 2)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun send() {
+        val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_OPUS)
+        encoder.configure(opusFormat(), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        encoder.start()
+        val record = if (testing) {
+            null
+        } else {
+            AudioRecord(
+                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                FRAME * 8,
+            ).also { it.startRecording() }
+        }
+        val pcm = ShortArray(FRAME)
+        var seq = 0L
+        var phase = 0.0
+        val info = MediaCodec.BufferInfo()
+        var ticks = 0L
+        val began = System.nanoTime()
+        try {
+            while (!stopping) {
+                if (record != null) {
+                    var got = 0
+                    while (got < FRAME && !stopping) {
+                        val n = record.read(pcm, got, FRAME - got)
+                        if (n <= 0) break
+                        got += n
+                    }
+                } else {
+                    for (i in pcm.indices) {
+                        pcm[i] = (9000 * sin(phase)).toInt().toShort()
+                        phase = (phase + 2 * PI * 440 / RATE) % (2 * PI)
+                    }
+                    ticks += 1
+                    val wait = began / 1_000_000 + ticks * 20 - System.nanoTime() / 1_000_000
+                    if (wait > 0) Thread.sleep(wait)
+                }
+                if (muted) pcm.fill(0)
+                val input = encoder.dequeueInputBuffer(20_000)
+                if (input >= 0) {
+                    val buffer = encoder.getInputBuffer(input)!!
+                    buffer.clear()
+                    buffer.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(pcm)
+                    encoder.queueInputBuffer(input, 0, FRAME * 2, System.nanoTime() / 1000, 0)
+                }
+                while (true) {
+                    val output = encoder.dequeueOutputBuffer(info, 0)
+                    if (output < 0) break
+                    val config = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
+                    if (!config && info.size > 0) {
+                        val packet = ByteArray(info.size)
+                        encoder.getOutputBuffer(output)!!.get(packet)
+                        val frame = ByteBuffer.allocate(4 + packet.size)
+                            .putInt(seq.toInt()).put(packet).array()
+                        seq += 1
+                        val line = JSONObject().put("audio", hex(frame)).toString() + "\n"
+                        socket.outputStream.write(line.toByteArray())
+                    }
+                    encoder.releaseOutputBuffer(output, false)
+                }
+            }
+        } catch (_: java.io.IOException) {
+        } finally {
+            record?.stop()
+            record?.release()
+            encoder.stop()
+            encoder.release()
+        }
+    }
+
+    private fun decoderFormat(): MediaFormat {
+        val head = ByteBuffer.allocate(19).order(ByteOrder.LITTLE_ENDIAN)
+        head.put("OpusHead".toByteArray()).put(1).put(1).putShort(0).putInt(RATE).putShort(0).put(0)
+        val nanos = { n: Long -> ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(0, n) }
+        return MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_OPUS, RATE, 1).apply {
+            setByteBuffer("csd-0", ByteBuffer.wrap(head.array()))
+            setByteBuffer("csd-1", nanos(0))
+            setByteBuffer("csd-2", nanos(0))
+        }
+    }
+
+    private fun listen() {
+        val decoder = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_OPUS)
+        decoder.configure(decoderFormat(), null, null, 0)
+        decoder.start()
+        val track = if (testing) {
+            null
+        } else {
+            AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(RATE)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build(),
+                )
+                .setBufferSizeInBytes(FRAME * 8)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build().also { it.play() }
+        }
+        var frames = 0
+        var lost = 0
+        val kept = ArrayList<Short>()
+        val jitter = Jitter()
+        val info = MediaCodec.BufferInfo()
+        var clock = 0L
+        val play = { packet: ByteArray ->
+            val input = decoder.dequeueInputBuffer(20_000)
+            if (input >= 0) {
+                decoder.getInputBuffer(input)!!.apply {
+                    clear()
+                    put(packet)
+                }
+                decoder.queueInputBuffer(input, 0, packet.size, clock, 0)
+                clock += 20_000
+            }
+            while (true) {
+                val output = decoder.dequeueOutputBuffer(info, 5_000)
+                if (output < 0) break
+                val samples = ShortArray(info.size / 2)
+                decoder.getOutputBuffer(output)!!.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(samples)
+                decoder.releaseOutputBuffer(output, false)
+                frames += 1
+                if (track != null) {
+                    track.write(samples, 0, samples.size)
+                } else if (kept.size < RATE * 30) {
+                    samples.forEach(kept::add)
+                }
+            }
+        }
+        try {
+            val lines = BufferedReader(InputStreamReader(socket.inputStream))
+            while (!stopping) {
+                val line = lines.readLine() ?: break
+                val audio = JSONObject(line).optString("audio")
+                if (audio.isEmpty()) continue
+                val frame = unhex(audio)
+                if (frame.size < 4) continue
+                val seq = ByteBuffer.wrap(frame).int.toLong() and 0xffffffffL
+                for (packet in jitter.push(seq, frame.copyOfRange(4, frame.size))) {
+                    if (packet != null) play(packet) else lost += 1
+                }
+            }
+        } catch (_: java.io.IOException) {
+        } finally {
+            track?.stop()
+            track?.release()
+            decoder.stop()
+            decoder.release()
+            if (testing) {
+                val report = JSONObject()
+                    .put("frames", frames)
+                    .put("lost", lost)
+                    .put("hz660", strength(kept, 660.0))
+                    .put("hz440", strength(kept, 440.0))
+                File(files, "heard.json").writeText(report.toString())
+            }
+        }
+    }
+
+    private fun strength(pcm: List<Short>, hz: Double): Double {
+        val w = 2 * PI * hz / RATE
+        var re = 0.0
+        var im = 0.0
+        pcm.forEachIndexed { n, s ->
+            re += s * kotlin.math.cos(w * n)
+            im += s * sin(w * n)
+        }
+        return kotlin.math.sqrt(re * re + im * im) / maxOf(1, pcm.size)
+    }
+}
