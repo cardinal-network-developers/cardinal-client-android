@@ -1,0 +1,134 @@
+package network.cardinal.client
+
+import java.text.DateFormat
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import org.json.JSONObject
+
+/** One person this person talks to. */
+data class Person(
+    val name: String,
+    val id: String,
+    val trusted: Boolean,
+    val introductions: Boolean,
+    val unread: Int,
+    val preview: String,
+) {
+    val initial: String get() = name.firstOrNull()?.uppercase() ?: "?"
+    val standing: String
+        get() = if (trusted) "Trusted" else "Through always-on devices only"
+}
+
+data class Message(
+    val id: String,
+    val mine: Boolean,
+    val text: String,
+    val time: Long?,
+    val state: String?,
+)
+
+data class FileEntry(val name: String, val folder: Boolean, val size: Long?, val time: Long?)
+
+data class Device(val name: String, val note: String, val online: Boolean)
+
+fun personFrom(c: JSONObject): Person {
+    val last = c.optJSONObject("last")
+    val preview = when {
+        last == null -> "No messages yet"
+        last.optBoolean("mine") -> "You: " + last.optString("text")
+        else -> last.optString("text")
+    }
+    return Person(
+        name = c.getString("name"),
+        id = c.getString("id"),
+        trusted = c.optBoolean("trusted"),
+        introductions = c.optBoolean("introductions"),
+        unread = c.optInt("unread"),
+        preview = preview,
+    )
+}
+
+fun messageFrom(m: JSONObject) = Message(
+    id = m.getString("id"),
+    mine = m.optBoolean("mine"),
+    text = m.optString("text"),
+    time = if (m.isNull("time")) null else m.getLong("time"),
+    state = if (m.isNull("state")) null else m.getString("state"),
+)
+
+fun fileFrom(f: JSONObject) = FileEntry(
+    name = f.getString("name"),
+    folder = f.optBoolean("folder"),
+    size = if (f.isNull("size")) null else f.getLong("size"),
+    time = if (f.isNull("time")) null else f.getLong("time"),
+)
+
+fun deviceFrom(d: JSONObject): Device {
+    val note = when {
+        d.optBoolean("this") -> "This device"
+        d.optString("power") == "admin" || d.optString("power") == "root" -> "Manages your other devices"
+        else -> "One of your devices"
+    }
+    return Device(d.optString("name", "?"), note, d.optBoolean("this") || d.optBoolean("online"))
+}
+
+/** What a message's state is called. The same words on every client. */
+fun stateWord(state: String, name: String): String = when (state) {
+    "waiting" -> "Waiting for $name"
+    "read" -> "Read"
+    else -> "Sent"
+}
+
+fun messageLine(m: Message, name: String, now: Date = Date()): String {
+    val time = m.time?.let { whenSaid(it, now) }
+    val state = m.state?.let { stateWord(it, name) }
+    return listOfNotNull(time, state).joinToString(" · ")
+}
+
+/** When something happened, as a person says it. */
+fun whenSaid(ms: Long, now: Date = Date()): String {
+    val then = Calendar.getInstance().apply { timeInMillis = ms }
+    val today = Calendar.getInstance().apply { time = now }
+    val clock = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(ms))
+    val sameYear = then.get(Calendar.YEAR) == today.get(Calendar.YEAR)
+    val days = today.get(Calendar.DAY_OF_YEAR) - then.get(Calendar.DAY_OF_YEAR)
+    return when {
+        sameYear && days == 0 -> clock
+        sameYear && days == 1 -> "Yesterday $clock"
+        sameYear && days in 2..6 ->
+            SimpleDateFormat("EEEE", Locale.getDefault()).format(Date(ms)) + " " + clock
+        else -> SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(ms)) + " " + clock
+    }
+}
+
+fun sizeWord(bytes: Long): String {
+    if (bytes < 1000) return "$bytes bytes"
+    var v = bytes / 1000.0
+    val units = listOf("kB", "MB", "GB", "TB")
+    var unit = 0
+    while (v >= 1000 && unit < units.size - 1) {
+        v /= 1000
+        unit += 1
+    }
+    return String.format(Locale.US, "%.1f %s", v, units[unit])
+}
+
+fun syncLine(status: JSONObject): String {
+    val files = status.optJSONObject("progress")?.optInt("files_pending") ?: 0
+    return when {
+        files == 1 -> "Fetching 1 file"
+        files > 1 -> "Fetching $files files"
+        status.optBoolean("pending_changes") -> "Saving your changes"
+        else -> "Up to date"
+    }
+}
+
+fun copiesLine(status: JSONObject): String {
+    return when (val n = status.optJSONObject("copies")?.optInt("count") ?: 0) {
+        0 -> "No copies of your files have been checked yet"
+        1 -> "Your files older than an hour are on one device"
+        else -> "Your files older than an hour are on $n devices"
+    }
+}

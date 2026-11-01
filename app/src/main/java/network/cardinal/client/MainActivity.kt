@@ -1,0 +1,692 @@
+package network.cardinal.client
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+
+class MainActivity : ComponentActivity() {
+    private var model: AppModel? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            val app: AppModel = viewModel()
+            model = app
+            Theme {
+                Surface(Modifier.fillMaxSize()) {
+                    Root(app)
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        model?.let {
+            it.looking = true
+            it.refresh()
+        }
+    }
+
+    override fun onPause() {
+        model?.looking = false
+        super.onPause()
+    }
+}
+
+/** The phone's own colors where it has them, so this looks at home. */
+@Composable
+fun Theme(content: @Composable () -> Unit) {
+    val dark = isSystemInDarkTheme()
+    val context = LocalContext.current
+    val colors = when {
+        Build.VERSION.SDK_INT >= 31 && dark -> dynamicDarkColorScheme(context)
+        Build.VERSION.SDK_INT >= 31 -> dynamicLightColorScheme(context)
+        dark -> darkColorScheme()
+        else -> lightColorScheme()
+    }
+    MaterialTheme(colorScheme = colors, content = content)
+}
+
+@Composable
+fun Root(app: AppModel) {
+    val away = app.away
+    when {
+        away != null -> Centered(away)
+        app.needsSetup -> Setup(app)
+        else -> Pages(app)
+    }
+}
+
+@Composable
+fun Centered(text: String) {
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+fun Pages(app: AppModel) {
+    BackHandler(enabled = app.screen !is Screen.People) { app.back() }
+    val notes = remember { SnackbarHostState() }
+    LaunchedEffect(app.note) {
+        app.note?.let {
+            notes.showSnackbar(it)
+            app.clearNote()
+        }
+    }
+    when (val s = app.screen) {
+        Screen.People -> PeoplePage(app, notes)
+        is Screen.Chat -> ChatPage(app, s.id, notes)
+        is Screen.About -> AboutPage(app, s.id)
+        Screen.Files -> FilesPage(app)
+        Screen.Devices -> DevicesPage(app, notes)
+        Screen.Add -> AddPage(app, notes)
+    }
+}
+
+@Composable
+fun MainBar(app: AppModel) {
+    NavigationBar {
+        NavigationBarItem(
+            selected = app.screen is Screen.People,
+            onClick = { app.show(Screen.People) },
+            icon = { Icon(Icons.Filled.Person, null) },
+            label = { Text("People") },
+        )
+        NavigationBarItem(
+            selected = app.screen is Screen.Files,
+            onClick = { app.show(Screen.Files) },
+            icon = { Icon(Icons.Filled.Folder, null) },
+            label = { Text("Files") },
+        )
+        NavigationBarItem(
+            selected = app.screen is Screen.Devices,
+            onClick = { app.show(Screen.Devices) },
+            icon = { Icon(Icons.Filled.Computer, null) },
+            label = { Text("Devices") },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PeoplePage(app: AppModel, notes: SnackbarHostState) {
+    Scaffold(
+        topBar = { TopAppBar(title = { Text("People") }) },
+        bottomBar = { MainBar(app) },
+        snackbarHost = { SnackbarHost(notes) },
+        floatingActionButton = {
+            FloatingActionButton(onClick = { app.show(Screen.Add) }) {
+                Icon(Icons.Filled.Add, "Add someone")
+            }
+        },
+    ) { inner ->
+        if (app.people.isEmpty()) {
+            Box(Modifier.padding(inner)) { Centered("Add someone to start talking.") }
+        }
+        LazyColumn(contentPadding = inner) {
+            items(app.people, key = { it.id }) { person ->
+                ListItem(
+                    modifier = Modifier.clickable { app.show(Screen.Chat(person.id)) },
+                    leadingContent = { Avatar(person.initial) },
+                    headlineContent = {
+                        Text(person.name, fontWeight = FontWeight.Bold, maxLines = 1)
+                    },
+                    supportingContent = {
+                        Text(person.preview, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    },
+                    trailingContent = {
+                        if (person.unread > 0) Badge(person.unread)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun Avatar(initial: String, size: Int = 48) {
+    Box(
+        Modifier.size(size.dp).clip(CircleShape)
+            .background(MaterialTheme.colorScheme.secondaryContainer),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(initial, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+fun Badge(count: Int) {
+    Box(
+        Modifier.size(24.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            count.toString(),
+            color = MaterialTheme.colorScheme.onPrimary,
+            style = MaterialTheme.typography.labelSmall,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BackBar(app: AppModel, title: String, subtitle: String? = null, actions: @Composable () -> Unit = {}) {
+    TopAppBar(
+        title = {
+            Column {
+                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (subtitle != null) {
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        navigationIcon = {
+            IconButton(onClick = { app.back() }) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+            }
+        },
+        actions = { actions() },
+    )
+}
+
+@Composable
+fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
+    val person = app.people.firstOrNull { it.id == id } ?: return
+    var draft by remember(id) { mutableStateOf("") }
+    val list = rememberLazyListState()
+    LaunchedEffect(app.messages.size) {
+        if (app.messages.isNotEmpty()) list.animateScrollToItem(app.messages.size - 1)
+    }
+    Scaffold(
+        topBar = {
+            BackBar(app, person.name, person.standing) {
+                IconButton(onClick = { app.show(Screen.About(id)) }) {
+                    Icon(Icons.Filled.Info, "About ${person.name}")
+                }
+            }
+        },
+        snackbarHost = { SnackbarHost(notes) },
+        bottomBar = {
+            Row(
+                Modifier.fillMaxWidth().navigationBarsPadding().imePadding()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("Message ${person.name}") },
+                    shape = RoundedCornerShape(24.dp),
+                )
+                FilledIconButton(
+                    onClick = {
+                        if (draft.isNotBlank()) {
+                            app.send(id, draft.trim())
+                            draft = ""
+                        }
+                    },
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Send, "Send")
+                }
+            }
+        },
+    ) { inner ->
+        if (app.messages.isEmpty()) {
+            Box(Modifier.padding(inner)) { Centered("No messages yet") }
+        }
+        LazyColumn(
+            state = list,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 14.dp,
+                end = 14.dp,
+                top = inner.calculateTopPadding() + 12.dp,
+                bottom = inner.calculateBottomPadding() + 12.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(app.messages, key = { it.id }) { Bubble(it, person.name) }
+        }
+    }
+}
+
+@Composable
+fun Bubble(m: Message, name: String) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Text(
+            m.text,
+            color = if (m.mine) colors.onPrimary else colors.onSurfaceVariant,
+            modifier = Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(14.dp))
+                .background(if (m.mine) colors.primary else colors.surfaceVariant)
+                .padding(horizontal = 13.dp, vertical = 9.dp),
+        )
+        Text(
+            messageLine(m, name),
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Spacer(Modifier.size(12.dp))
+        Text(label)
+    }
+}
+
+@Composable
+fun Check(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .toggleable(checked, role = Role.Checkbox, onValueChange = onChange)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null)
+        Spacer(Modifier.size(12.dp))
+        Text(label)
+    }
+}
+
+@Composable
+fun AboutPage(app: AppModel, id: String) {
+    val person = app.people.firstOrNull { it.id == id } ?: return
+    var asking by remember { mutableStateOf(false) }
+    Scaffold(topBar = { BackBar(app, "About ${person.name}") }) { inner ->
+        Column(
+            Modifier.padding(inner).padding(18.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("How your devices reach them", fontWeight = FontWeight.Bold)
+            Choice("Directly, if they trust you too", person.trusted) {
+                if (!person.trusted) app.regard(id, "trust")
+            }
+            Choice(
+                "Through always-on devices only. They do not learn where your devices are.",
+                !person.trusted,
+            ) {
+                if (person.trusted) app.regard(id, "hosts-only")
+            }
+            Check("Let nothing reach you through them. You still see what they write.", !person.introductions) {
+                app.regard(id, if (it) "no-introductions" else "introductions")
+            }
+            Text(
+                "These choices stay on your own devices. ${person.name} is told nothing.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            if (asking) {
+                Text(
+                    "This ends everything with ${person.name} and hides them. They are not " +
+                        "told. What you already shared stays shared.",
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { app.refuse(id, person.name) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Refuse") }
+                    OutlinedButton(onClick = { asking = false }, modifier = Modifier.weight(1f)) {
+                        Text("Cancel")
+                    }
+                }
+            } else {
+                OutlinedButton(onClick = { asking = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Refuse ${person.name}")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FilesPage(app: AppModel) {
+    Scaffold(
+        topBar = {
+            if (app.path.isEmpty()) {
+                TitleBar("Files")
+            } else {
+                BackBar(app, app.path.substringAfterLast('/'), app.path)
+            }
+        },
+        bottomBar = { MainBar(app) },
+    ) { inner ->
+        LazyColumn(contentPadding = inner) {
+            if (app.files.isEmpty()) {
+                item { Text("Nothing here yet", Modifier.padding(18.dp)) }
+            }
+            items(app.files, key = { it.name }) { f ->
+                ListItem(
+                    modifier = if (f.folder) Modifier.clickable { app.open(f) } else Modifier,
+                    leadingContent = {
+                        Icon(if (f.folder) Icons.Filled.Folder else Icons.Filled.Description, null)
+                    },
+                    headlineContent = { Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    supportingContent = {
+                        val facts = listOfNotNull(
+                            f.size?.takeIf { !f.folder }?.let(::sizeWord),
+                            f.time?.takeIf { !f.folder }?.let { whenSaid(it) },
+                        )
+                        if (facts.isNotEmpty()) Text(facts.joinToString(" · "))
+                    },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TitleBar(title: String) {
+    TopAppBar(title = { Text(title) })
+}
+
+@Composable
+fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
+    var code by remember { mutableStateOf("") }
+    Scaffold(
+        topBar = { TitleBar("Your devices") },
+        bottomBar = { MainBar(app) },
+        snackbarHost = { SnackbarHost(notes) },
+    ) { inner ->
+        LazyColumn(contentPadding = inner) {
+            item {
+                Text(
+                    app.copies,
+                    Modifier.padding(horizontal = 18.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            items(app.devices, key = { it.name }) { d ->
+                ListItem(
+                    leadingContent = { Icon(Icons.Filled.Computer, null) },
+                    headlineContent = { Text(d.name) },
+                    supportingContent = { Text(d.note) },
+                    trailingContent = { Text(if (d.online) "Online" else "Offline") },
+                )
+            }
+            item {
+                Column(
+                    Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("Add a device", fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = code,
+                        onValueChange = { code = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Code shown on the new device") },
+                    )
+                    Button(
+                        onClick = {
+                            if (code.isNotBlank()) {
+                                app.addDevice(code)
+                                code = ""
+                            }
+                        },
+                    ) { Text("Add") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AddPage(app: AppModel, notes: SnackbarHostState) {
+    var hostsOnly by remember { mutableStateOf(false) }
+    var address by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    Scaffold(
+        topBar = { BackBar(app, "Add someone") },
+        snackbarHost = { SnackbarHost(notes) },
+    ) { inner ->
+        Column(
+            Modifier.padding(inner).padding(18.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                "There are no usernames here. You meet by passing an invitation.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text("Use an invitation", fontWeight = FontWeight.Bold)
+            OutlinedTextField(
+                value = code,
+                onValueChange = { code = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Paste what they sent you") },
+            )
+            Button(
+                onClick = {
+                    if (code.isNotBlank()) {
+                        app.useInvitation(code)
+                        code = ""
+                    }
+                },
+            ) { Text("Connect") }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Text("Invite someone", fontWeight = FontWeight.Bold)
+            Check("Reach them through always-on devices only", hostsOnly) { hostsOnly = it }
+            OutlinedTextField(
+                value = address,
+                onValueChange = { address = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Where they can reach this device") },
+                placeholder = { Text("203.0.113.9:7171") },
+            )
+            Button(onClick = { app.makeInvitation(hostsOnly, address) }) { Text("Make an invitation") }
+            app.invitation?.let { made ->
+                Text(made, fontFamily = FontFamily.Monospace)
+                Text("Send it the way you would send a house key: whoever uses it becomes your contact.")
+                Text(
+                    "It stops working if this device restarts.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedButton(
+                    onClick = {
+                        val clip = context.getSystemService(ClipboardManager::class.java)
+                        clip.setPrimaryClip(ClipData.newPlainText("Invitation", made))
+                    },
+                ) { Text("Copy") }
+            }
+        }
+    }
+}
+
+@Composable
+fun Setup(app: AppModel) {
+    val notes = remember { SnackbarHostState() }
+    LaunchedEffect(app.note) {
+        app.note?.let {
+            notes.showSnackbar(it)
+            app.clearNote()
+        }
+    }
+    var name by remember { mutableStateOf("") }
+    var first by remember { mutableStateOf("") }
+    var second by remember { mutableStateOf("") }
+    Scaffold(snackbarHost = { SnackbarHost(notes) }) { inner ->
+        Column(
+            Modifier.padding(inner).padding(24.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Spacer(Modifier.height(32.dp))
+            when (val step = app.setup) {
+                SetupStep.Start -> {
+                    Text("Welcome to Cardinal", style = MaterialTheme.typography.headlineMedium)
+                    Text("There is no account. Your name and your files stay on your own devices.")
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("What should your devices call you?") },
+                    )
+                    Button(onClick = { app.beginSetup() }, modifier = Modifier.fillMaxWidth()) {
+                        Text("This is my first device")
+                    }
+                    OutlinedButton(onClick = { app.joinDevices() }, modifier = Modifier.fillMaxWidth()) {
+                        Text("I already use Cardinal on another device")
+                    }
+                }
+                is SetupStep.Words -> {
+                    Text("Write these 24 words down", style = MaterialTheme.typography.headlineMedium)
+                    Text(
+                        "They are the only way back in if you lose all your devices, and anyone " +
+                            "who has them can become you. They will not be shown again.",
+                    )
+                    step.words.chunked(2).forEachIndexed { row, pair ->
+                        Row {
+                            pair.forEachIndexed { col, word ->
+                                Text(
+                                    "${row * 2 + col + 1}. $word",
+                                    Modifier.weight(1f),
+                                    fontFamily = FontFamily.Monospace,
+                                )
+                            }
+                        }
+                    }
+                    Button(onClick = { app.wordsWritten(step.ask) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("I have written them down")
+                    }
+                }
+                is SetupStep.Check -> {
+                    Text("Check your words", style = MaterialTheme.typography.headlineMedium)
+                    OutlinedTextField(
+                        value = first,
+                        onValueChange = { first = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Word number ${step.ask[0] + 1}") },
+                    )
+                    OutlinedTextField(
+                        value = second,
+                        onValueChange = { second = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Word number ${step.ask[1] + 1}") },
+                    )
+                    Button(
+                        onClick = { app.finishSetup(name, first, second) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Finish") }
+                }
+                is SetupStep.Pairing -> {
+                    Text("Add this device", style = MaterialTheme.typography.headlineMedium)
+                    Text("On a device you already use, go to Your devices and type this code.")
+                    Text(
+                        step.code,
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                }
+            }
+        }
+    }
+}

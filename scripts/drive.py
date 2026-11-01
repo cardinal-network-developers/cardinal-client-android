@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""The app on an emulator, tapped through as a person would, against a real
+daemon on this machine. Elements are found by what they say, through the same
+tree a screen reader uses, and results are judged by the daemon's state.
+
+Touches nothing of a person's own: the emulator runs read-only, and the daemon
+has its own home under a temporary directory.
+"""
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent.parent
+SDK = Path(os.environ.get("ANDROID_SDK_ROOT", Path.home() / "Android/Sdk"))
+BIN = os.environ.get("CARDINAL_BIN", str(HERE.parent / "node/target/debug/cardinal"))
+APK = HERE / "app/build/outputs/apk/debug/app-debug.apk"
+AVD = os.environ.get("AVD", "Medium_Phone_API_36")
+PACKAGE = "network.cardinal.client"
+OUT = Path(os.environ.get("DRIVE_SHOTS", HERE / "shots"))
+results = []
+
+
+def check(what, ok):
+    results.append((what, bool(ok)))
+    print(("PASS  " if ok else "FAIL  ") + what, flush=True)
+
+
+def until(f, what, secs=30):
+    end = time.time() + secs
+    while time.time() < end:
+        v = f()
+        if v:
+            return v
+        time.sleep(0.25)
+    raise TimeoutError(what)
+
+
+def adb(*args, timeout=30, check_rc=False):
+    r = subprocess.run(["adb", "-s", "emulator-5554", *map(str, args)], capture_output=True,
+                       text=True, timeout=timeout)
+    return r.stdout
+
+
+def screen():
+    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", timeout=20)
+    xml = adb("shell", "cat", "/sdcard/ui.xml", timeout=20)
+    i = xml.find("<?xml")
+    if i < 0:
+        return []
+    try:
+        root = ET.fromstring(xml[i:])
+    except ET.ParseError:
+        return []
+    nodes = []
+    for n in root.iter("node"):
+        m = re.findall(r"\d+", n.get("bounds", ""))
+        if len(m) == 4:
+            a, b, c, d = map(int, m)
+            nodes.append({"text": n.get("text", ""), "desc": n.get("content-desc", ""),
+                          "at": ((a + c) // 2, (b + d) // 2)})
+    return nodes
+
+
+def says(words):
+    return [n for n in screen() if words in n["text"] or words in n["desc"]]
+
+
+def tap(words, secs=20):
+    n = until(lambda: says(words), f"to see {words!r}", secs)[0]
+    adb("shell", "input", "tap", *n["at"])
+    time.sleep(0.5)
+
+
+def type_in(words, text):
+    tap(words)
+    adb("shell", "input", "text", "'" + text.replace(" ", "%s") + "'")
+    time.sleep(0.4)
+    adb("shell", "input", "keyevent", "111")  # escape: closes the keyboard
+    time.sleep(0.4)
+
+
+def shot(name):
+    OUT.mkdir(parents=True, exist_ok=True)
+    with open(OUT / f"{name}.png", "wb") as f:
+        subprocess.run(["adb", "-s", "emulator-5554", "exec-out", "screencap", "-p"], stdout=f, timeout=20)
+
+
+class Person:
+    def __init__(self, root, name):
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        self.port = s.getsockname()[1]
+        s.close()
+        self.name = name
+        self.home = Path(root) / name
+        (self.home / "files").mkdir(parents=True)
+        self.sock = self.home / "s"
+        self.env = {**os.environ, "CARDINAL_HOME": str(self.home), "CARDINAL_SOCKET": str(self.sock),
+                    "HOME": str(self.home)}
+        self.proc = subprocess.Popen(
+            [BIN, "daemon", "--no-discovery", "--listen", f"127.0.0.1:{self.port}",
+             "--mount", str(self.home / "files")],
+            env=self.env, stdout=open(self.home / "log", "wb"), stderr=subprocess.STDOUT)
+        until(self.sock.exists, f"{name} starts")
+
+    def cli(self, *args):
+        r = subprocess.run([BIN, *args], env=self.env, capture_output=True, text=True, timeout=30)
+        if r.returncode:
+            raise SystemExit(f"{self.name} {args}: {r.stdout}{r.stderr}")
+        return r.stdout
+
+    def ask(self, req):
+        with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(30)
+            s.connect(str(self.sock))
+            s.sendall((json.dumps(req) + "\n").encode())
+            return json.loads(s.makefile().readline())
+
+    def stop(self):
+        self.proc.terminate()
+        try:
+            self.proc.wait(10)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+
+
+def main():
+    root = tempfile.mkdtemp(prefix="ca", dir="/tmp")
+    emu, sam = None, None
+    try:
+        emu = subprocess.Popen(
+            [str(SDK / "emulator/emulator"), "-avd", AVD, "-no-window", "-no-audio", "-no-boot-anim",
+             "-gpu", "swiftshader_indirect", "-read-only", "-no-snapshot", "-no-metrics"],
+            stdout=open(Path(root) / "emu.log", "wb"), stderr=subprocess.STDOUT,
+            env={**os.environ, "ANDROID_SDK_ROOT": str(SDK), "ANDROID_HOME": str(SDK)})
+        t0 = time.time()
+        until(lambda: adb("shell", "getprop", "sys.boot_completed").strip() == "1", "the phone boots", 240)
+        print(f"booted in {time.time() - t0:.0f} s", flush=True)
+        adb("shell", "settings", "put", "global", "window_animation_scale", "0")
+        adb("shell", "settings", "put", "global", "transition_animation_scale", "0")
+        adb("shell", "settings", "put", "global", "animator_duration_scale", "0")
+        adb("install", "-r", APK, timeout=120)
+        adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+        until(lambda: says("Welcome to Cardinal"), "the welcome page", 40)
+        check("the service starts inside the app, and asks for setup", True)
+        shot("android-1-welcome")
+
+        type_in("What should your devices call you?", "Maria")
+        tap("This is my first device")
+        until(lambda: says("Write these 24 words down"), "the words", 15)
+        nodes = screen()
+        words = {}
+        for n in nodes:
+            m = re.match(r"(\d+)\. (\w+)$", n["text"])
+            if m:
+                words[int(m[1])] = m[2]
+        check("the 24 words are shown", len(words) == 24)
+        shot("android-2-words")
+        tap("I have written them down")
+        until(lambda: says("Check your words"), "the check", 10)
+        asks = [int(m) for n in screen() for m in re.findall(r"Word number (\d+)", n["text"])]
+        type_in(f"Word number {asks[0]}", words[asks[0]])
+        type_in(f"Word number {asks[1]}", words[asks[1]])
+        shot("android-3-check")
+        tap("Finish")
+        until(lambda: says("People"), "the people page", 20)
+        check("setup finishes, with no command line", True)
+        shot("android-4-people")
+
+        sam = Person(root, "Sam")
+        sam.cli("init", "--yes", "--name", "Sam")
+        code = sam.ask({"cmd": "invite", "address": f"10.0.2.2:{sam.port}", "name": "Sam"})["code"]
+        tap("Add someone")
+        type_in("Paste what they sent you", code)
+        shot("android-5-accept")
+        tap("Connect")
+        until(lambda: sam.ask({"cmd": "conversations"})["conversations"], "the phone connects", 40)
+        check("the phone connects to a daemon by invitation", True)
+        until(lambda: says("Sam"), "Sam on the list", 15)
+        shot("android-6-listed")
+
+        them = sam.ask({"cmd": "conversations"})["conversations"][0]["name"]
+        sam.cli("say", them, "Hello from the laptop")
+        until(lambda: says("Hello from the laptop"), "the message on the phone", 30)
+        check("a message arrives on the phone with nobody asking", True)
+        tap("Sam")
+        until(lambda: says("Message Sam"), "the conversation", 10)
+        until(lambda: sam.ask({"cmd": "messages", "who": them})["messages"][0]["state"] == "read",
+              "read travels back", 20)
+        check("opening it tells the other side it was read", True)
+        shot("android-7-chat")
+
+        type_in("Message Sam", "Hello from the phone")
+        tap("Send")
+        until(lambda: any(m["text"] == "Hello from the phone"
+                          for m in sam.ask({"cmd": "messages", "who": them})["messages"]),
+              "the reply reaches the laptop", 20)
+        check("a message typed on the phone reaches the laptop", True)
+        until(lambda: says("Sent"), "the phone says sent", 10)
+        check("the phone says it was sent", True)
+        shot("android-8-sent")
+
+        tap("About Sam")
+        until(lambda: says("How your devices reach them"), "about", 10)
+        shot("android-9-about")
+        adb("shell", "input", "keyevent", "4")
+        adb("shell", "input", "keyevent", "4")
+        time.sleep(0.5)
+        tap("Devices")
+        until(lambda: says("Your devices"), "devices", 10)
+        shot("android-10-devices")
+        tap("Files")
+        time.sleep(0.8)
+        shot("android-11-files")
+    except TimeoutError as e:
+        check(f"timed out: {e}", False)
+        shot("android-timed-out")
+        if adb("shell", "ls", f"/data/data/{PACKAGE}") or True:
+            print(adb("exec-out", "run-as", PACKAGE, "tail", "-20", "files/service.log", timeout=10))
+    finally:
+        if sam:
+            sam.stop()
+        if emu:
+            adb("emu", "kill", timeout=15)
+            try:
+                emu.wait(20)
+            except subprocess.TimeoutExpired:
+                emu.kill()
+        shutil.rmtree(root, ignore_errors=True)
+    failed = [w for w, ok in results if not ok]
+    print(f"{len(results) - len(failed)} passed, {len(failed)} failed")
+    return 1 if failed or not results else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
