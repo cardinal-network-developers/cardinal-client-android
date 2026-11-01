@@ -46,6 +46,7 @@ class CardinalService : Service() {
         builder.environment()["CARDINAL_HOME"] = home.path
         builder.environment()["CARDINAL_SOCKET"] = socketPath(this)
         builder.environment()["HOME"] = filesDir.path
+        builder.environment()["CARDINAL_LOG"] = "info,cardinald=debug"
         builder.redirectErrorStream(true)
         builder.redirectOutput(ProcessBuilder.Redirect.appendTo(File(filesDir, "service.log")))
         return builder.start()

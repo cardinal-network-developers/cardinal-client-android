@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -84,20 +85,17 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
 
 class MainActivity : ComponentActivity() {
-    private var model: AppModel? = null
+    private val model: AppModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val app: AppModel = viewModel()
-            model = app
             Theme {
                 Surface(Modifier.fillMaxSize()) {
-                    Root(app)
+                    Root(model)
                 }
             }
         }
@@ -105,14 +103,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        model?.let {
-            it.looking = true
-            it.refresh()
-        }
+        model.looking = true
+        model.refresh()
     }
 
     override fun onPause() {
-        model?.looking = false
+        model.looking = false
         super.onPause()
     }
 }

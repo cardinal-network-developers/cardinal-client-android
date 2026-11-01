@@ -66,11 +66,21 @@ def screen():
             a, b, c, d = map(int, m)
             nodes.append({"text": n.get("text", ""), "desc": n.get("content-desc", ""),
                           "at": ((a + c) // 2, (b + d) // 2)})
+    # An emulator without a graphics card is slow to start its own screens,
+    # and says so over everything else. That is not what is being tested.
+    if any("isn't responding" in n["text"] for n in nodes):
+        for n in nodes:
+            if n["text"] == "Wait":
+                adb("shell", "input", "tap", *n["at"])
+                time.sleep(1)
+        return []
     return nodes
 
 
 def says(words):
-    return [n for n in screen() if words in n["text"] or words in n["desc"]]
+    """What on screen says this, the closest match first."""
+    found = [n for n in screen() if words in n["text"] or words in n["desc"]]
+    return sorted(found, key=lambda n: words not in (n["text"], n["desc"]))
 
 
 def tap(words, secs=20):
@@ -81,9 +91,11 @@ def tap(words, secs=20):
 
 def type_in(words, text):
     tap(words)
-    adb("shell", "input", "text", "'" + text.replace(" ", "%s") + "'")
-    time.sleep(0.4)
-    adb("shell", "input", "keyevent", "111")  # escape: closes the keyboard
+    # `input text` loses the end of a long string, so feed it a little at a time.
+    for at in range(0, len(text), 24):
+        piece = text[at:at + 24].replace(" ", "%s")
+        adb("shell", "input", "text", "'" + piece + "'")
+        time.sleep(0.25)
     time.sleep(0.4)
 
 
@@ -104,7 +116,7 @@ class Person:
         (self.home / "files").mkdir(parents=True)
         self.sock = self.home / "s"
         self.env = {**os.environ, "CARDINAL_HOME": str(self.home), "CARDINAL_SOCKET": str(self.sock),
-                    "HOME": str(self.home)}
+                    "HOME": str(self.home), "CARDINAL_LOG": "info,cardinald=debug"}
         self.proc = subprocess.Popen(
             [BIN, "daemon", "--no-discovery", "--listen", f"127.0.0.1:{self.port}",
              "--mount", str(self.home / "files")],
@@ -136,9 +148,11 @@ def main():
     root = tempfile.mkdtemp(prefix="ca", dir="/tmp")
     emu, sam = None, None
     try:
-        emu = subprocess.Popen(
+        running = "emulator-5554" in subprocess.run(["adb", "devices"], capture_output=True, text=True).stdout
+        emu = None if running else subprocess.Popen(
             [str(SDK / "emulator/emulator"), "-avd", AVD, "-no-window", "-no-audio", "-no-boot-anim",
-             "-gpu", "swiftshader_indirect", "-read-only", "-no-snapshot", "-no-metrics"],
+             "-gpu", "swiftshader_indirect", "-read-only", "-no-snapshot", "-no-metrics",
+             "-memory", "4096", "-cores", "4"],
             stdout=open(Path(root) / "emu.log", "wb"), stderr=subprocess.STDOUT,
             env={**os.environ, "ANDROID_SDK_ROOT": str(SDK), "ANDROID_HOME": str(SDK)})
         t0 = time.time()
@@ -147,6 +161,7 @@ def main():
         adb("shell", "settings", "put", "global", "window_animation_scale", "0")
         adb("shell", "settings", "put", "global", "transition_animation_scale", "0")
         adb("shell", "settings", "put", "global", "animator_duration_scale", "0")
+        adb("uninstall", PACKAGE, timeout=30)
         adb("install", "-r", APK, timeout=120)
         adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
         until(lambda: says("Welcome to Cardinal"), "the welcome page", 40)
@@ -180,8 +195,15 @@ def main():
         code = sam.ask({"cmd": "invite", "address": f"10.0.2.2:{sam.port}", "name": "Sam"})["code"]
         tap("Add someone")
         type_in("Paste what they sent you", code)
+        shown = [n["text"] for n in screen() if n["text"].startswith("cardinal:")]
+        check("the invitation reached the field intact", shown == [code])
+        adb("shell", "input", "keyevent", "4")  # away with the keyboard
+        time.sleep(0.5)
         shot("android-5-accept")
         tap("Connect")
+        time.sleep(1.5)
+        shot("android-5b-connecting")
+        print("on screen:", [n["text"] for n in screen() if n["text"]][:12], flush=True)
         until(lambda: sam.ask({"cmd": "conversations"})["conversations"], "the phone connects", 40)
         check("the phone connects to a daemon by invitation", True)
         until(lambda: says("Sam"), "Sam on the list", 15)
@@ -200,6 +222,7 @@ def main():
 
         type_in("Message Sam", "Hello from the phone")
         tap("Send")
+        adb("shell", "input", "keyevent", "4")
         until(lambda: any(m["text"] == "Hello from the phone"
                           for m in sam.ask({"cmd": "messages", "who": them})["messages"]),
               "the reply reaches the laptop", 20)
@@ -223,8 +246,9 @@ def main():
     except TimeoutError as e:
         check(f"timed out: {e}", False)
         shot("android-timed-out")
-        if adb("shell", "ls", f"/data/data/{PACKAGE}") or True:
-            print(adb("exec-out", "run-as", PACKAGE, "tail", "-20", "files/service.log", timeout=10))
+        print(adb("exec-out", "run-as", PACKAGE, "tail", "-20", "files/service.log", timeout=10))
+        if sam:
+            print("--- sam\n" + (sam.home / "log").read_text(errors="replace")[-1500:])
     finally:
         if sam:
             sam.stop()
