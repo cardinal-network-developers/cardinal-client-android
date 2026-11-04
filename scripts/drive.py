@@ -296,6 +296,45 @@ def main():
         check("the phone says it was sent", True)
         shot("android-8-sent")
 
+        # What can be done with a message, by long presses on the phone.
+        theirs_now = lambda: sam.ask({"cmd": "messages", "who": them})["messages"]
+        by_id = lambda i: next((m for m in theirs_now() if m["id"] == i), None)
+        sam.cli("say", them, "lunch?")
+        until(lambda: says("lunch?"), "lunch on the phone", 20)
+        lunch = theirs_now()[-1]["id"]
+
+        def hold(words):
+            n = until(lambda: says(words), f"to see {words!r}", 10)[0]
+            adb("shell", "input", "swipe", *n["at"], *n["at"], "900")
+            time.sleep(0.8)
+
+        hold("lunch?")
+        shot("android-8b-menu")
+        tap("👍")
+        until(lambda: any(r["text"] == "👍" for r in by_id(lunch)["reactions"]), "the reaction", 15)
+        check("a reaction from the phone reaches the laptop", True)
+        hold("lunch?")
+        tap("Reply")
+        adb("shell", "input", "text", "yes")
+        tap("Send")
+        until(lambda: theirs_now()[-1]["text"] == "yes", "the reply", 15)
+        check("a reply from the phone names what it answers", theirs_now()[-1]["reply_to"] == lunch)
+        yes = theirs_now()[-1]["id"]
+        hold("yes")
+        tap("Edit")
+        adb("shell", "input", "keyevent", "123")
+        adb("shell", "input", "text", "',%sat%snoon'")
+        tap("Send")
+        until(lambda: (by_id(yes) or {}).get("text") == "yes, at noon", "the edit", 15)
+        check("an edit from the phone reaches the laptop", by_id(yes)["edited"] is True)
+        shot("android-8c-edited")
+        hold("yes, at noon")
+        tap("Delete for both of you")
+        until(lambda: by_id(yes) is None, "the delete", 15)
+        check("taking a message back on the phone takes it from the laptop", True)
+        if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
+            adb("shell", "input", "keyevent", "4")
+
         # A call, with a tone each way and no sound hardware. Sam has no window
         # here: this script speaks for Sam, in the way a client does.
         adb("exec-out", "run-as", PACKAGE, "touch", "files/tone")

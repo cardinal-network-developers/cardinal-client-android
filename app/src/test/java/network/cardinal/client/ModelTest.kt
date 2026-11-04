@@ -15,6 +15,22 @@ class ModelTest {
     }
 
     @Test
+    fun aChangedMessageAndAReplySayWhatTheyAre() {
+        val m = Message("1", true, "lunch?", null, "read", edited = true)
+        assertEquals("Edited · Read", messageLine(m, "Ben"))
+        assertEquals("Replying to you: lunch?", replyingTo(m, "Ben"))
+        val long = Message("2", false, "x".repeat(70), null, null)
+        assertEquals("Replying to Ben: " + "x".repeat(60) + "…", replyingTo(long, "Ben"))
+        assertEquals("Replying to a message that was deleted", replyingTo(null, "Ben"))
+        val r = messageFrom(
+            JSONObject().put("id", "3").put("text", "hi").put("reply_to", "1").put("edited", true)
+                .put("reactions", org.json.JSONArray().put(JSONObject().put("text", "👍").put("count", 2).put("mine", true))),
+        )
+        assertEquals("1", r.replyTo)
+        assertEquals(listOf(Reactions("👍", 2, true)), r.reactions)
+    }
+
+    @Test
     fun nobodyIsToldATechnicalWord() {
         val hostsOnly = Person("Ben", "1", false, true, 0, "")
         for (word in listOf("host", "key", "session", "token", "identity")) {

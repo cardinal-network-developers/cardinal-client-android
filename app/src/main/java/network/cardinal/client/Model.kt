@@ -27,7 +27,24 @@ data class Message(
     val text: String,
     val time: Long?,
     val state: String?,
+    val replyTo: String? = null,
+    val edited: Boolean = false,
+    val reactions: List<Reactions> = emptyList(),
 )
+
+/** One reaction to a message, with how many gave it. */
+data class Reactions(val text: String, val count: Int, val mine: Boolean)
+
+/** The reactions a window offers. */
+val REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
+
+/** What a reply says of the message it answers. */
+fun replyingTo(original: Message?, name: String): String {
+    if (original == null) return "Replying to a message that was deleted"
+    val who = if (original.mine) "you" else name
+    val text = if (original.text.length > 60) original.text.take(60) + "…" else original.text
+    return "Replying to $who: $text"
+}
 
 data class FileEntry(val name: String, val folder: Boolean, val size: Long?, val time: Long?)
 
@@ -56,6 +73,14 @@ fun messageFrom(m: JSONObject) = Message(
     text = m.optString("text"),
     time = if (m.isNull("time")) null else m.getLong("time"),
     state = if (m.isNull("state")) null else m.getString("state"),
+    replyTo = if (m.isNull("reply_to")) null else m.getString("reply_to"),
+    edited = m.optBoolean("edited"),
+    reactions = m.optJSONArray("reactions")?.let { list ->
+        (0 until list.length()).map { i ->
+            val r = list.getJSONObject(i)
+            Reactions(r.getString("text"), r.optInt("count", 1), r.optBoolean("mine"))
+        }
+    } ?: emptyList(),
 )
 
 fun fileFrom(f: JSONObject) = FileEntry(
@@ -83,8 +108,9 @@ fun stateWord(state: String, name: String): String = when (state) {
 
 fun messageLine(m: Message, name: String, now: Date = Date()): String {
     val time = m.time?.let { whenSaid(it, now) }
+    val edited = if (m.edited) "Edited" else null
     val state = m.state?.let { stateWord(it, name) }
-    return listOfNotNull(time, state).joinToString(" · ")
+    return listOfNotNull(time, edited, state).joinToString(" · ")
 }
 
 /** When something happened, as a person says it. */

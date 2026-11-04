@@ -11,8 +11,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,6 +46,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Folder
@@ -52,8 +55,11 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -70,6 +76,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -84,8 +91,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -334,6 +345,9 @@ fun BackBar(app: AppModel, title: String, subtitle: String? = null, actions: @Co
 fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
     val person = app.people.firstOrNull { it.id == id } ?: return
     var draft by remember(id) { mutableStateOf("") }
+    var replying by remember(id) { mutableStateOf<Message?>(null) }
+    var editing by remember(id) { mutableStateOf<Message?>(null) }
+    val field = remember { FocusRequester() }
     val list = rememberLazyListState()
     LaunchedEffect(app.messages.size) {
         if (app.messages.isNotEmpty()) list.animateScrollToItem(app.messages.size - 1)
@@ -351,29 +365,56 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
         },
         snackbarHost = { SnackbarHost(notes) },
         bottomBar = {
-            Row(
-                Modifier.fillMaxWidth().navigationBarsPadding().imePadding()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    modifier = Modifier.weight(1f),
-                    placeholder = { Text("Message ${person.name}") },
-                    shape = RoundedCornerShape(24.dp),
-                )
-                FilledIconButton(
-                    onClick = {
-                        if (draft.isNotBlank()) {
-                            app.send(id, draft.trim())
-                            draft = ""
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
+                val doing = editing?.let { "Editing your message" }
+                    ?: replying?.let { "Replying to: " + it.text.take(60) }
+                if (doing != null) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            doing,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(onClick = {
+                            if (editing != null) draft = ""
+                            replying = null
+                            editing = null
+                        }) {
+                            Icon(Icons.Filled.Close, "Stop")
                         }
-                    },
-                    modifier = Modifier.size(48.dp),
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, "Send")
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        modifier = Modifier.weight(1f).focusRequester(field),
+                        placeholder = { Text("Message ${person.name}") },
+                        shape = RoundedCornerShape(24.dp),
+                    )
+                    FilledIconButton(
+                        onClick = {
+                            if (draft.isNotBlank()) {
+                                app.send(id, draft.trim(), replying?.id, editing?.id)
+                                draft = ""
+                                replying = null
+                                editing = null
+                            }
+                        },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Send, "Send")
+                    }
                 }
             }
         },
@@ -392,26 +433,112 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom),
         ) {
-            items(app.messages, key = { it.id }) { Bubble(it, person.name) }
+            items(app.messages, key = { it.id }) { m ->
+                Bubble(
+                    m,
+                    person.name,
+                    app.messages,
+                    onReact = { text -> app.react(id, m.id, text) },
+                    onReply = {
+                        editing = null
+                        replying = m
+                        field.requestFocus()
+                    },
+                    onEdit = {
+                        replying = null
+                        editing = m
+                        draft = m.text
+                        field.requestFocus()
+                    },
+                    onTakeBack = { app.takeBack(id, m.id) },
+                )
+            }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun Bubble(m: Message, name: String) {
+fun Bubble(
+    m: Message,
+    name: String,
+    all: List<Message>,
+    onReact: (String) -> Unit,
+    onReply: () -> Unit,
+    onEdit: () -> Unit,
+    onTakeBack: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
+    var acting by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
     Column(
         Modifier.fillMaxWidth(),
         horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        Text(
-            m.text,
-            color = if (m.mine) colors.onPrimary else colors.onSurfaceVariant,
-            modifier = Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(14.dp))
-                .background(if (m.mine) colors.primary else colors.surfaceVariant)
-                .padding(horizontal = 13.dp, vertical = 9.dp),
-        )
+        m.replyTo?.let { to ->
+            Text(
+                replyingTo(all.firstOrNull { it.id == to }, name),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box {
+            Text(
+                m.text,
+                color = if (m.mine) colors.onPrimary else colors.onSurfaceVariant,
+                modifier = Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(14.dp))
+                    .background(if (m.mine) colors.primary else colors.surfaceVariant)
+                    .combinedClickable(onClick = {}, onLongClick = { acting = true })
+                    .padding(horizontal = 13.dp, vertical = 9.dp),
+            )
+            DropdownMenu(expanded = acting, onDismissRequest = { acting = false }) {
+                Row {
+                    for (e in REACTIONS) {
+                        TextButton(onClick = {
+                            acting = false
+                            onReact(e)
+                        }) { Text(e) }
+                    }
+                }
+                DropdownMenuItem(text = { Text("Reply") }, onClick = {
+                    acting = false
+                    onReply()
+                })
+                DropdownMenuItem(text = { Text("Copy") }, onClick = {
+                    acting = false
+                    clipboard.setText(AnnotatedString(m.text))
+                })
+                if (m.mine) {
+                    DropdownMenuItem(text = { Text("Edit") }, onClick = {
+                        acting = false
+                        onEdit()
+                    })
+                    DropdownMenuItem(
+                        text = { Text("Delete for both of you", color = colors.error) },
+                        onClick = {
+                            acting = false
+                            onTakeBack()
+                        },
+                    )
+                }
+            }
+        }
+        if (m.reactions.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (r in m.reactions) {
+                    val words = if (r.count > 1) "${r.text} ${r.count}" else r.text
+                    // Taking one's own back, or giving the same.
+                    FilterChip(
+                        selected = r.mine,
+                        onClick = { onReact(if (r.mine) "" else r.text) },
+                        label = { Text(words) },
+                    )
+                }
+            }
+        }
         Text(
             messageLine(m, name),
             style = MaterialTheme.typography.labelSmall,

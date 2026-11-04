@@ -225,8 +225,22 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun send(id: String, text: String) = act {
-        service.ask(request("say", "who" to id, "text" to text))
+    /** Says something, in reply to a message if given, or changes one of this person's. */
+    fun send(id: String, text: String, replyTo: String? = null, editing: String? = null) = act {
+        if (editing != null) {
+            service.ask(request("edit-message", "who" to id, "id" to editing, "text" to text))
+        } else {
+            service.ask(request("say", "who" to id, "text" to text, "reply_to" to replyTo))
+        }
+    }
+
+    /** Sets this person's reaction to a message, or takes it away with nothing. */
+    fun react(id: String, message: String, text: String) = act {
+        service.ask(request("react", "who" to id, "id" to message, "text" to text))
+    }
+
+    fun takeBack(id: String, message: String) = act {
+        service.ask(request("delete-message", "who" to id, "id" to message))
     }
 
     fun regard(id: String, setting: String) = act {
