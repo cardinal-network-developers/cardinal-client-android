@@ -15,10 +15,20 @@ data class Person(
     val introductions: Boolean,
     val unread: Int,
     val preview: String,
+    val connected: Boolean = false,
+    val relayed: Boolean = false,
 ) {
     val initial: String get() = name.firstOrNull()?.uppercase() ?: "?"
     val standing: String
         get() = if (trusted) "Trusted" else "Through always-on devices only"
+
+    /** How this device is in touch with them right now. */
+    val connection: String
+        get() = when {
+            !connected -> "Not connected right now"
+            relayed -> "Connected through an always-on device"
+            else -> "Connected directly"
+        }
 }
 
 data class Message(
@@ -63,6 +73,8 @@ fun personFrom(c: JSONObject): Person {
         trusted = c.optBoolean("trusted"),
         introductions = c.optBoolean("introductions"),
         unread = c.optInt("unread"),
+        connected = c.optBoolean("connected"),
+        relayed = c.optBoolean("relayed"),
         preview = preview,
     )
 }

@@ -354,7 +354,7 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
     }
     Scaffold(
         topBar = {
-            BackBar(app, person.name, person.standing) {
+            BackBar(app, person.name, "${person.standing} · ${person.connection}") {
                 IconButton(onClick = { app.call(person) }) {
                     Icon(Icons.Filled.Call, "Call ${person.name}")
                 }

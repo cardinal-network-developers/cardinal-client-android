@@ -31,6 +31,14 @@ class ModelTest {
     }
 
     @Test
+    fun aPersonSaysHowTheyAreReached() {
+        val off = Person("Ben", "1", true, true, 0, "")
+        assertEquals("Not connected right now", off.connection)
+        assertEquals("Connected directly", off.copy(connected = true).connection)
+        assertEquals("Connected through an always-on device", off.copy(connected = true, relayed = true).connection)
+    }
+
+    @Test
     fun nobodyIsToldATechnicalWord() {
         val hostsOnly = Person("Ben", "1", false, true, 0, "")
         for (word in listOf("host", "key", "session", "token", "identity")) {
