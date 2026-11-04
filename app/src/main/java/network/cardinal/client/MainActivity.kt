@@ -3,6 +3,7 @@ package network.cardinal.client
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -14,6 +15,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -32,6 +34,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -94,18 +98,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import java.io.File
+import kotlin.math.floor
 
 class MainActivity : ComponentActivity() {
     private val model: AppModel by viewModels()
@@ -123,6 +135,18 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        if (savedInstanceState == null) opened(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        opened(intent)
+    }
+
+    /** A `cardinal:` link fills in the invitation; connecting is still the person's to do. */
+    private fun opened(intent: Intent?) {
+        val link = intent?.data ?: return
+        if (intent.action == Intent.ACTION_VIEW && link.scheme == "cardinal") model.arrive(link.toString())
     }
 
     override fun onResume() {
@@ -800,12 +824,27 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AddPage(app: AppModel, notes: SnackbarHostState) {
     var hostsOnly by remember { mutableStateOf(false) }
     var address by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
+    var showingQr by remember { mutableStateOf(false) }
+    val qrPlace = remember { BringIntoViewRequester() }
     val context = LocalContext.current
+    LaunchedEffect(app.arrived) {
+        app.arrived?.let {
+            code = it
+            app.tookArrived()
+        }
+    }
+    LaunchedEffect(showingQr) {
+        if (showingQr) qrPlace.bringIntoView()
+    }
+    val scan = rememberLauncherForActivityResult(ScanContract()) { read ->
+        read.contents?.let { app.useInvitation(it) }
+    }
     Scaffold(
         topBar = { BackBar(app, "Add someone") },
         snackbarHost = { SnackbarHost(notes) },
@@ -825,14 +864,27 @@ fun AddPage(app: AppModel, notes: SnackbarHostState) {
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Paste what they sent you") },
             )
-            Button(
-                onClick = {
-                    if (code.isNotBlank()) {
-                        app.useInvitation(code)
-                        code = ""
-                    }
-                },
-            ) { Text("Connect") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        if (code.isNotBlank()) {
+                            app.useInvitation(code)
+                            code = ""
+                        }
+                    },
+                ) { Text("Connect") }
+                OutlinedButton(
+                    onClick = {
+                        scan.launch(
+                            ScanOptions()
+                                .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                                .setPrompt("Point the camera at the QR code they are showing you")
+                                .setBeepEnabled(false)
+                                .setOrientationLocked(false),
+                        )
+                    },
+                ) { Text("Scan a QR code") }
+            }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Text("Invite someone", fontWeight = FontWeight.Bold)
             Check("Reach them through always-on devices only", hostsOnly) { hostsOnly = it }
@@ -849,16 +901,38 @@ fun AddPage(app: AppModel, notes: SnackbarHostState) {
                 Text(made, fontFamily = FontFamily.Monospace)
                 Text("Send it the way you would send a house key: whoever uses it becomes your contact.")
                 Text(
-                    "It stops working if this device restarts.",
+                    INVITATION_LASTS,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                OutlinedButton(
-                    onClick = {
-                        val clip = context.getSystemService(ClipboardManager::class.java)
-                        clip.setPrimaryClip(ClipData.newPlainText("Invitation", made))
-                    },
-                ) { Text("Copy") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            val clip = context.getSystemService(ClipboardManager::class.java)
+                            clip.setPrimaryClip(ClipData.newPlainText("Invitation", made))
+                        },
+                    ) { Text("Copy") }
+                    OutlinedButton(onClick = { showingQr = !showingQr }) { Text(qrButton(showingQr)) }
+                }
+                if (showingQr) QrCode(remember(made) { Qr.of(made) }, Modifier.bringIntoViewRequester(qrPlace))
+            }
+        }
+    }
+}
+
+/** A QR code, dark on light whatever the theme, with the border scanners need. */
+@Composable
+fun QrCode(qr: Qr, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(260.dp).semantics { contentDescription = "The invitation as a QR code" }) {
+        // Whole pixels a square, so that no edge blurs.
+        val square = floor(size.minDimension / qr.side)
+        drawRect(Color.White, size = Size(square * qr.side, square * qr.side))
+        for (y in 0 until qr.width) {
+            for (x in 0 until qr.width) {
+                if (qr.isDark(x, y)) {
+                    val at = Offset((x + Qr.QUIET) * square, (y + Qr.QUIET) * square)
+                    drawRect(Color.Black, topLeft = at, size = Size(square, square))
+                }
             }
         }
     }

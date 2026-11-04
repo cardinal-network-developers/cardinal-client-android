@@ -23,6 +23,8 @@ HERE = Path(__file__).resolve().parent.parent
 SDK = Path(os.environ.get("ANDROID_SDK_ROOT", Path.home() / "Android/Sdk"))
 BIN = os.environ.get("CARDINAL_BIN", str(HERE.parent / "node/target/debug/cardinal"))
 APK = HERE / "app/build/outputs/apk/debug/app-debug.apk"
+# Reads QR codes off a screenshot as a camera would: `cargo build --example read_qr` there.
+READ_QR = HERE.parent / "client-gtk/target/debug/examples/read_qr"
 AVD = os.environ.get("AVD", "Medium_Phone_API_36")
 PACKAGE = "network.cardinal.client"
 OUT = Path(os.environ.get("DRIVE_SHOTS", HERE / "shots"))
@@ -111,6 +113,14 @@ def phone_ask(req):
             pass
     print("the phone's service said:", out[:300], flush=True)
     return {}
+
+
+def read_qr(picture):
+    """What the QR codes in a screenshot hold."""
+    grey = subprocess.run(["convert", str(picture), "-colorspace", "gray", "pgm:-"],
+                          capture_output=True, timeout=30, check=True).stdout
+    r = subprocess.run([str(READ_QR)], input=grey, capture_output=True, timeout=30, check=True)
+    return r.stdout.decode().split()
 
 
 def shot(name):
@@ -211,7 +221,7 @@ def desktop_call(sam, root):
 
 def main():
     root = tempfile.mkdtemp(prefix="ca", dir="/tmp")
-    emu, sam = None, None
+    emu, sam, lea = None, None, None
     try:
         running = "emulator-5554" in subprocess.run(["adb", "devices"], capture_output=True, text=True).stdout
         emu = None if running else subprocess.Popen(
@@ -416,6 +426,34 @@ def main():
         adb("shell", "input", "keyevent", "4")
         adb("shell", "input", "keyevent", "4")
         time.sleep(0.5)
+
+        # A `cardinal:` link from anywhere fills in the field, and no more.
+        lea = Person(root, "Lea")
+        lea.cli("init", "--yes", "--name", "Lea")
+        code = lea.ask({"cmd": "invite", "address": f"10.0.2.2:{lea.port}", "name": "Lea"})["code"]
+        adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", code)
+        until(lambda: [n for n in screen() if n["text"] == code], "the link in the field", 20)
+        check("a link fills in the invitation", True)
+        check("a link connects nobody by itself", not lea.ask({"cmd": "conversations"})["conversations"])
+        shot("android-12-link")
+        tap("Connect")
+        until(lambda: lea.ask({"cmd": "conversations"})["conversations"], "the link's invitation used", 40)
+        check("an invitation opened as a link connects two people", True)
+
+        tap("Add someone")
+        tap("Scan a QR code")
+        until(lambda: says("Point the camera at the QR code they are showing you"), "the scanner", 30)
+        # No screenshot here: the camera's scene is drawn in software, too slowly for one.
+        check("the scanner opens, with the camera", True)
+        adb("shell", "input", "keyevent", "4")
+        tap("Make an invitation")
+        made = until(lambda: [n["text"] for n in screen() if n["text"].startswith("cardinal:")], "an invitation", 15)
+        tap("Show QR code")
+        until(lambda: says("Hide QR code"), "the QR code", 10)
+        shot("android-13-qr")
+        check("the QR code on the phone holds the invitation shown", read_qr(OUT / "android-13-qr.png") == made)
+        adb("shell", "input", "keyevent", "4")
+        time.sleep(0.5)
         tap("Devices")
         until(lambda: says("Your devices"), "devices", 10)
         shot("android-10-devices")
@@ -429,8 +467,9 @@ def main():
         if sam:
             print("--- sam\n" + (sam.home / "log").read_text(errors="replace")[-1500:])
     finally:
-        if sam:
-            sam.stop()
+        for p in (sam, lea):
+            if p:
+                p.stop()
         if emu:
             adb("emu", "kill", timeout=15)
             try:

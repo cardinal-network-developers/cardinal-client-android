@@ -8,6 +8,24 @@ import org.junit.Test
 /** The same words as every other client. */
 class ModelTest {
     @Test
+    fun anInvitationReadsBackWholeFromItsQrCode() {
+        val code = "cardinal:" + "abcdefghijklmnopqrstuvwxyz234567".repeat(7)
+        val qr = Qr.of(code)
+        val scale = 3
+        val side = qr.side * scale
+        val pixels = IntArray(side * side) { i ->
+            val x = i % side / scale - Qr.QUIET
+            val y = i / side / scale - Qr.QUIET
+            if (x in 0 until qr.width && y in 0 until qr.width && qr.isDark(x, y)) 0xff000000.toInt() else -1
+        }
+        val source = com.google.zxing.RGBLuminanceSource(side, side, pixels)
+        val bitmap = com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(source))
+        assertEquals(code, com.google.zxing.qrcode.QRCodeReader().decode(bitmap).text)
+        assertEquals("Show QR code", qrButton(false))
+        assertEquals("Hide QR code", qrButton(true))
+    }
+
+    @Test
     fun aMessageSaysWhatIsKnownOfIt() {
         assertEquals("Waiting for Ben", stateWord("waiting", "Ben"))
         assertEquals("Sent", stateWord("sent", "Ben"))

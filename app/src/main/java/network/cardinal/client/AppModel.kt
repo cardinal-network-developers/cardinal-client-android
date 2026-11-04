@@ -66,6 +66,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         private set
     var invitation by mutableStateOf<String?>(null)
         private set
+
+    /** An invitation another app handed over as a `cardinal:` link, for the field. */
+    var arrived by mutableStateOf<String?>(null)
+        private set
     var looking = false
     var callName by mutableStateOf<String?>(null)
         private set
@@ -334,6 +338,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val req = request("invite", "hosts_only" to hostsOnly)
         if (address.isNotBlank()) req.put("address", address.trim())
         invitation = service.ask(req).optString("code")
+    }
+
+    fun arrive(link: String) {
+        arrived = link
+        show(Screen.Add)
+    }
+
+    fun tookArrived() {
+        arrived = null
     }
 
     fun useInvitation(code: String) = act {

@@ -10,4 +10,7 @@ one place Android lets an app run a program from.
     ./gradlew assembleDebug
     scripts/drive.py            # the app in an emulator, against a real daemon here
 
-`drive.py` starts the emulator read-only, so it changes no saved phone.
+`drive.py` starts the emulator read-only, so it changes no saved phone. It reads the
+phone's QR code off a screenshot with `read_qr` from `../client-gtk`
+(`cargo build --example read_qr` there). The emulator's camera shows a scene
+of its own, so the scanner is opened but never reads a code there.

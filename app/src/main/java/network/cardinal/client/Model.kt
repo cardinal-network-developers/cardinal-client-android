@@ -5,6 +5,10 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import org.json.JSONObject
 
 /** One person this person talks to. */
@@ -124,6 +128,30 @@ fun deviceFrom(d: JSONObject): Device {
 }
 
 /** What a message's state is called. The same words on every client. */
+/** The squares of a QR code, row by row, without the border scanners need around it. */
+class Qr(val width: Int, private val dark: BooleanArray) {
+    fun isDark(x: Int, y: Int) = dark[y * width + x]
+
+    /** The squares across the whole picture, border included. */
+    val side: Int get() = width + 2 * QUIET
+
+    companion object {
+        /** The light border around the code, in squares. */
+        const val QUIET = 4
+
+        /** An invitation as a QR code. It holds the text exactly (contact.md#invitations). */
+        fun of(text: String): Qr {
+            val hints = mapOf(EncodeHintType.MARGIN to 0, EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M)
+            val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, hints)
+            return Qr(m.width, BooleanArray(m.width * m.height) { m.get(it % m.width, it / m.width) })
+        }
+    }
+}
+
+fun qrButton(showing: Boolean) = if (showing) "Hide QR code" else "Show QR code"
+
+const val INVITATION_LASTS = "It works once, and stops working after 30 days."
+
 fun stateWord(state: String, name: String): String = when (state) {
     "waiting" -> "Waiting for $name"
     "read" -> "Read"
