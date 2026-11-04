@@ -7,10 +7,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -225,12 +228,70 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Files that go with the next message, as paths the service can read. */
+    var attaching by mutableStateOf(listOf<String>())
+        private set
+
+    fun addFile(path: String) {
+        attaching = attaching + path
+    }
+
+    fun sendNoFiles() {
+        attaching = emptyList()
+    }
+
+    /** Copies a file the person picked to where the service can read it. */
+    fun attachFrom(uri: android.net.Uri) = act {
+        val app = getApplication<Application>()
+        val name = app.contentResolver.query(uri, null, null, null, null)?.use { c ->
+            val at = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+            if (at >= 0 && c.moveToFirst()) c.getString(at) else null
+        } ?: "file"
+        val dir = File(app.cacheDir, "outgoing").apply { mkdirs() }
+        val copy = File(dir, File(name).name)
+        withContext(Dispatchers.IO) {
+            app.contentResolver.openInputStream(uri)?.use { input ->
+                copy.outputStream().use { input.copyTo(it) }
+            }
+        }
+        addFile(copy.path)
+    }
+
+    /**
+     * Saves a file that came with a message: the service writes it here, and
+     * it goes on to where the person chose. A `save-here` file in the app's
+     * folder keeps it in `saved/`, for tests that cannot work a picker.
+     */
+    fun saveFile(id: String, file: Attached, to: android.net.Uri?) = act {
+        val app = getApplication<Application>()
+        val keep = File(app.filesDir, "save-here").exists()
+        val dir = File(if (keep) app.filesDir else app.cacheDir, if (keep) "saved" else "incoming")
+        dir.mkdirs()
+        val here = File(dir, if (keep) File(file.name).name else java.util.UUID.randomUUID().toString())
+        service.ask(
+            request(
+                "save-attachment", "who" to id, "id" to file.messageId, "index" to file.index, "to" to here.path,
+            ),
+        )
+        if (!keep && to != null) {
+            withContext(Dispatchers.IO) {
+                app.contentResolver.openOutputStream(to)?.use { out -> here.inputStream().use { it.copyTo(out) } }
+                here.delete()
+            }
+        }
+        note = "Saved ${file.name}"
+    }
+
     /** Says something, in reply to a message if given, or changes one of this person's. */
     fun send(id: String, text: String, replyTo: String? = null, editing: String? = null) = act {
+        val files = attaching
+        attaching = emptyList()
         if (editing != null) {
             service.ask(request("edit-message", "who" to id, "id" to editing, "text" to text))
         } else {
-            service.ask(request("say", "who" to id, "text" to text, "reply_to" to replyTo))
+            val attach = JSONArray(files)
+            service.ask(request("say", "who" to id, "text" to text, "reply_to" to replyTo, "attach" to attach))
+            files.filter { it.contains("/outgoing/") }.forEach { File(it).delete() }
         }
     }
 

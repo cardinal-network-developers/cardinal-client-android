@@ -40,7 +40,13 @@ data class Message(
     val replyTo: String? = null,
     val edited: Boolean = false,
     val reactions: List<Reactions> = emptyList(),
+    val files: List<Attached> = emptyList(),
 )
+
+/** A file that came with a message. */
+data class Attached(val name: String, val size: Long?, val index: Int, val messageId: String) {
+    val line: String get() = if (size != null) "$name · ${sizeWord(size)}" else name
+}
 
 /** One reaction to a message, with how many gave it. */
 data class Reactions(val text: String, val count: Int, val mine: Boolean)
@@ -91,6 +97,12 @@ fun messageFrom(m: JSONObject) = Message(
         (0 until list.length()).map { i ->
             val r = list.getJSONObject(i)
             Reactions(r.getString("text"), r.optInt("count", 1), r.optBoolean("mine"))
+        }
+    } ?: emptyList(),
+    files = m.optJSONArray("attachments")?.let { list ->
+        (0 until list.length()).map { i ->
+            val a = list.getJSONObject(i)
+            Attached(a.getString("name"), if (a.isNull("size")) null else a.getLong("size"), i, m.getString("id"))
         }
     } ?: emptyList(),
 )

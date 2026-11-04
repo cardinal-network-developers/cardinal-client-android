@@ -8,8 +8,10 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -45,6 +47,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Computer
@@ -102,6 +105,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     private val model: AppModel by viewModels()
@@ -348,6 +352,17 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
     var replying by remember(id) { mutableStateOf<Message?>(null) }
     var editing by remember(id) { mutableStateOf<Message?>(null) }
     val field = remember { FocusRequester() }
+    val context = LocalContext.current
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) app.attachFrom(uri)
+    }
+    var saving by remember { mutableStateOf<Attached?>(null) }
+    val saveTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        val file = saving
+        if (uri != null && file != null) app.saveFile(id, file, uri)
+        saving = null
+    }
+    LaunchedEffect(id) { app.sendNoFiles() }
     val list = rememberLazyListState()
     LaunchedEffect(app.messages.size) {
         if (app.messages.isNotEmpty()) list.animateScrollToItem(app.messages.size - 1)
@@ -390,11 +405,36 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
                         }
                     }
                 }
+                if (app.attaching.isNotEmpty()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Sending with your message: " + app.attaching.joinToString(", ") { File(it).name },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(onClick = { app.sendNoFiles() }) {
+                            Icon(Icons.Filled.Close, "Send no files")
+                        }
+                    }
+                }
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    IconButton(onClick = {
+                        // A test names the file here, since it cannot work the picker.
+                        val named = File(context.filesDir, "pick")
+                        if (named.exists()) app.addFile(named.readText().trim()) else pick.launch("*/*")
+                    }) {
+                        Icon(Icons.Filled.AttachFile, "Attach a file")
+                    }
                     OutlinedTextField(
                         value = draft,
                         onValueChange = { draft = it },
@@ -404,7 +444,7 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
                     )
                     FilledIconButton(
                         onClick = {
-                            if (draft.isNotBlank()) {
+                            if (draft.isNotBlank() || app.attaching.isNotEmpty()) {
                                 app.send(id, draft.trim(), replying?.id, editing?.id)
                                 draft = ""
                                 replying = null
@@ -451,6 +491,14 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
                         field.requestFocus()
                     },
                     onTakeBack = { app.takeBack(id, m.id) },
+                    onSave = { file ->
+                        if (File(context.filesDir, "save-here").exists()) {
+                            app.saveFile(id, file, null)
+                        } else {
+                            saving = file
+                            saveTo.launch(file.name)
+                        }
+                    },
                 )
             }
         }
@@ -467,6 +515,7 @@ fun Bubble(
     onReply: () -> Unit,
     onEdit: () -> Unit,
     onTakeBack: () -> Unit,
+    onSave: (Attached) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     var acting by remember { mutableStateOf(false) }
@@ -486,7 +535,7 @@ fun Bubble(
             )
         }
         Box {
-            Text(
+            if (m.text.isNotEmpty() || m.files.isEmpty()) Text(
                 m.text,
                 color = if (m.mine) colors.onPrimary else colors.onSurfaceVariant,
                 modifier = Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(14.dp))
@@ -524,6 +573,13 @@ fun Bubble(
                         },
                     )
                 }
+            }
+        }
+        for (file in m.files) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.Filled.AttachFile, null, Modifier.size(18.dp))
+                Text(file.line, style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = { onSave(file) }) { Text("Save") }
             }
         }
         if (m.reactions.isNotEmpty()) {

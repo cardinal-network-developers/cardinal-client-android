@@ -335,6 +335,35 @@ def main():
         if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
             adb("shell", "input", "keyevent", "4")
 
+        # Files, each way. The phone's pickers are the system's, so flag files
+        # in the app's folder stand in for them.
+        notes = Path(root) / "notes.txt"
+        notes.write_bytes(b"what we said\n" * 5000)
+        sam.ask({"cmd": "say", "who": them, "text": "the notes", "attach": [str(notes)]})
+        until(lambda: says("notes.txt"), "the file on the phone", 20)
+        adb("exec-out", "run-as", PACKAGE, "touch", "files/save-here")
+        tap("Save")
+        saved = lambda: adb("exec-out", "run-as", PACKAGE, "cat", "files/saved/notes.txt", timeout=20)
+        until(lambda: len(saved()) == len(notes.read_bytes()), "the file saved on the phone", 20)
+        check("a file sent to the phone is saved whole", saved().encode() == notes.read_bytes())
+        home = f"/data/user/0/{PACKAGE}/files"
+        made = f"head -c 200000 /dev/urandom > files/plans.bin; echo {home}/plans.bin > files/pick"
+        adb("shell", f"run-as {PACKAGE} sh -c '{made}'")
+        tap("Attach a file")
+        until(lambda: says("Sending with your message"), "the file to send", 10)
+        type_in("Message Sam", "the plans")
+        tap("Send")
+        if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
+            adb("shell", "input", "keyevent", "4")
+        sent = lambda: [m for m in theirs_now() if m["text"] == "the plans" and m["attachments"]]
+        until(sent, "the plans on the laptop", 20)
+        got = Path(root) / "got.bin"
+        sam.ask({"cmd": "save-attachment", "who": them, "id": sent()[0]["id"], "index": 0, "to": str(got)})
+        phone_copy = subprocess.run(["adb", "-s", "emulator-5554", "exec-out", "run-as", PACKAGE, "cat", "files/plans.bin"],
+                                    capture_output=True, timeout=20).stdout
+        check("a file attached on the phone reaches the laptop whole", got.read_bytes() == phone_copy)
+        shot("android-8d-files")
+
         # A call, with a tone each way and no sound hardware. Sam has no window
         # here: this script speaks for Sam, in the way a client does.
         adb("exec-out", "run-as", PACKAGE, "touch", "files/tone")
