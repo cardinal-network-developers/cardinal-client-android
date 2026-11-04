@@ -659,6 +659,7 @@ fun AddPage(app: AppModel, notes: SnackbarHostState) {
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Where they can reach this device") },
                 placeholder = { Text("203.0.113.9:7171") },
+                supportingText = { Text("Left empty, your always-on device answers, or this one on this network if you have none.") },
             )
             Button(onClick = { app.makeInvitation(hostsOnly, address) }) { Text("Make an invitation") }
             app.invitation?.let { made ->
