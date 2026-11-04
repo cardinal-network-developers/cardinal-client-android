@@ -36,6 +36,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -86,6 +88,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -448,11 +451,34 @@ fun Check(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
 fun AboutPage(app: AppModel, id: String) {
     val person = app.people.firstOrNull { it.id == id } ?: return
     var asking by remember { mutableStateOf(false) }
+    var typed by remember(id) { mutableStateOf(person.name) }
+    var was by remember(id) { mutableStateOf(person.name) }
+    LaunchedEffect(person.name) {
+        // A new name fills the field, unless the person is changing it.
+        if (typed == was) typed = person.name
+        was = person.name
+    }
     Scaffold(topBar = { BackBar(app, "About ${person.name}") }) { inner ->
         Column(
             Modifier.padding(inner).padding(18.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = typed,
+                    onValueChange = { typed = it },
+                    modifier = Modifier.weight(1f),
+                    label = { Text("What you call them") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { app.rename(id, typed) }),
+                )
+                Button(onClick = { app.rename(id, typed) }) { Text("Rename") }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Text("How your devices reach them", fontWeight = FontWeight.Bold)
             Choice("Directly, if they trust you too", person.trusted) {
                 if (!person.trusted) app.regard(id, "trust")

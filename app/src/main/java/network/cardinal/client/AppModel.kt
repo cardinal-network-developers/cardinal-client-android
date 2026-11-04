@@ -233,6 +233,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         service.ask(request("contact", "who" to id, "setting" to setting))
     }
 
+    fun rename(id: String, name: String) = act {
+        service.ask(request("contact", "who" to id, "name" to name))
+    }
+
     fun refuse(id: String, name: String) = act {
         service.ask(request("contact", "who" to id, "setting" to "refuse"))
         show(Screen.People)

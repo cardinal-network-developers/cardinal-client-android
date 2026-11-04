@@ -6,6 +6,7 @@ tree a screen reader uses, and results are judged by the daemon's state.
 Touches nothing of a person's own: the emulator runs read-only, and the daemon
 has its own home under a temporary directory.
 """
+import base64
 import json
 import os
 import re
@@ -97,6 +98,19 @@ def type_in(words, text):
         adb("shell", "input", "text", "'" + piece + "'")
         time.sleep(0.25)
     time.sleep(0.4)
+
+
+def phone_ask(req):
+    """Asks the phone's own service, as its window does."""
+    line = base64.b64encode((json.dumps(req) + "\n").encode()).decode()
+    out = adb("exec-out", f"run-as {PACKAGE} sh -c 'echo {line} | base64 -d | nc -U -q 2 files/s'")
+    for reply in out.splitlines():
+        try:
+            return json.loads(reply)
+        except ValueError:
+            pass
+    print("the phone's service said:", out[:300], flush=True)
+    return {}
 
 
 def shot(name):
@@ -316,6 +330,21 @@ def main():
         tap("About Sam")
         until(lambda: says("How your devices reach them"), "about", 10)
         shot("android-9-about")
+        before = sam.ask({"cmd": "conversations"})["conversations"][0]["name"]
+        tap("What you call them")
+        adb("shell", "input", "keyevent", "123")  # to the end
+        for _ in range(6):
+            adb("shell", "input", "keyevent", "67")
+        adb("shell", "input", "text", "Samuel")
+        tap("Rename")
+        named = lambda: [c["name"] for c in phone_ask({"cmd": "contacts"}).get("contacts", [])]
+        until(lambda: named() == ["Samuel"], "the rename", 15)
+        check("renaming someone is kept by the service", True)
+        told = sam.ask({"cmd": "conversations"})["conversations"][0]["name"]
+        check("the one renamed is told nothing", told == before)
+        shot("android-9b-renamed")
+        if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
+            adb("shell", "input", "keyevent", "4")
         adb("shell", "input", "keyevent", "4")
         adb("shell", "input", "keyevent", "4")
         time.sleep(0.5)
