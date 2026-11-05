@@ -17,6 +17,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -141,6 +149,12 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(model.callName, model.away) {
                 if (model.callName != null) overLock(true) else if (model.away == null) overLock(false)
             }
+            LaunchedEffect(model.toOpen) {
+                model.toOpen?.let {
+                    show(it)
+                    model.opened()
+                }
+            }
         }
         if (savedInstanceState == null) opened(intent)
     }
@@ -148,6 +162,19 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         if (model.callName == null) overLock(false)
         super.onStop()
+    }
+
+    /** Opens a file in the app this phone opens such files with. */
+    private fun show(file: File) {
+        val uri = androidx.core.content.FileProvider.getUriForFile(this, "network.cardinal.client.files", file)
+        val type = android.webkit.MimeTypeMap.getSingleton()
+            .getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"
+        val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try {
+            startActivity(view)
+        } catch (_: android.content.ActivityNotFoundException) {
+            model.say("No app on this phone opens ${file.name}")
+        }
     }
 
     private fun overLock(shown: Boolean) {
@@ -304,7 +331,7 @@ fun Pages(app: AppModel) {
         Screen.People -> PeoplePage(app, notes)
         is Screen.Chat -> ChatPage(app, s.id, notes)
         is Screen.About -> AboutPage(app, s.id)
-        Screen.Files -> FilesPage(app)
+        Screen.Files -> FilesPage(app, notes)
         Screen.Devices -> DevicesPage(app, notes)
         Screen.Add -> AddPage(app, notes)
     }
@@ -442,6 +469,14 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
     LaunchedEffect(app.messages.size) {
         if (app.messages.isNotEmpty()) list.animateScrollToItem(app.messages.size - 1)
     }
+    // A picture that arrives makes its message taller; at the end of the
+    // conversation, the end stays in view.
+    LaunchedEffect(app.picturesHere) {
+        val last = list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+        if (app.messages.isNotEmpty() && last >= app.messages.size - 2) {
+            list.animateScrollToItem(app.messages.size - 1)
+        }
+    }
     Scaffold(
         topBar = {
             BackBar(app, person.name, "${person.standing} · ${person.connection}") {
@@ -566,6 +601,9 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
                         field.requestFocus()
                     },
                     onTakeBack = { app.takeBack(id, m.id) },
+                    // Read to redraw when a picture arrives.
+                    picture = { a -> app.picturesHere.let { app.picture(id, a) } },
+                    onOpen = { app.openLocal(it) },
                     onSave = { file ->
                         if (File(context.filesDir, "save-here").exists()) {
                             app.saveFile(id, file, null)
@@ -591,6 +629,8 @@ fun Bubble(
     onEdit: () -> Unit,
     onTakeBack: () -> Unit,
     onSave: (Attached) -> Unit,
+    picture: (Attached) -> File? = { null },
+    onOpen: (File) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     var acting by remember { mutableStateOf(false) }
@@ -651,6 +691,19 @@ fun Bubble(
             }
         }
         for (file in m.files) {
+            if (file.picture) {
+                picture(file)?.let { kept ->
+                    val shown = remember(kept.path) { shrunk(kept)?.asImageBitmap() }
+                    shown?.let {
+                        Image(
+                            it,
+                            file.name,
+                            Modifier.widthIn(max = 260.dp).heightIn(max = 220.dp)
+                                .clip(RoundedCornerShape(12.dp)).clickable { onOpen(kept) },
+                        )
+                    }
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(Icons.Filled.AttachFile, null, Modifier.size(18.dp))
                 Text(file.line, style = MaterialTheme.typography.bodyMedium)
@@ -784,26 +837,67 @@ fun AboutPage(app: AppModel, id: String) {
 }
 
 @Composable
-fun FilesPage(app: AppModel) {
+fun FilesPage(app: AppModel, notes: SnackbarHostState) {
+    val (title, line) = app.place.heading(app.path)
+    var acting by remember { mutableStateOf<String?>(null) }
+    var renaming by remember { mutableStateOf<FileEntry?>(null) }
+    var deleting by remember { mutableStateOf<FileEntry?>(null) }
+    var sharing by remember { mutableStateOf<FileEntry?>(null) }
+    var naming by remember { mutableStateOf(false) }
+    var savingAs by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val adding = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        if (uris.isNotEmpty()) app.addFrom(uris)
+    }
+    val saveTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        savingAs?.let { at -> if (uri != null) app.saveAs(at, at.substringAfterLast('/'), uri) }
+        savingAs = null
+    }
+    val actions: @Composable () -> Unit = {
+        // A folder of people holds nothing else.
+        if (!app.place.category) {
+            IconButton(onClick = {
+                // A test names a file here, since it cannot work the picker.
+                val named = File(context.filesDir, "pick")
+                if (named.exists()) app.addPath(named.readText().trim()) else adding.launch("*/*")
+            }) { Icon(Icons.Filled.UploadFile, "Add files") }
+            IconButton(onClick = { naming = true }) { Icon(Icons.Filled.CreateNewFolder, "New folder") }
+        }
+    }
     Scaffold(
         topBar = {
-            if (app.path.isEmpty()) {
-                TitleBar("Files")
-            } else {
-                BackBar(app, app.path.substringAfterLast('/'), app.path)
-            }
+            if (app.path.isEmpty()) TitleBar("Files", actions) else BackBar(app, title, line, actions)
         },
         bottomBar = { MainBar(app) },
+        snackbarHost = { SnackbarHost(notes) },
     ) { inner ->
         LazyColumn(contentPadding = inner) {
+            if (app.path.isEmpty()) {
+                item {
+                    Text(
+                        line,
+                        Modifier.padding(horizontal = 18.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             if (app.files.isEmpty()) {
                 item { Text("Nothing here yet", Modifier.padding(18.dp)) }
             }
             items(app.files, key = { it.name }) { f ->
+                val at = joined(app.path, f.name)
                 ListItem(
-                    modifier = if (f.folder) Modifier.clickable { app.open(f) } else Modifier,
+                    modifier = Modifier.clickable { app.open(f) },
                     leadingContent = {
-                        Icon(if (f.folder) Icons.Filled.Folder else Icons.Filled.Description, null)
+                        Icon(
+                            when {
+                                f.category -> Icons.Filled.Groups
+                                f.who != null -> Icons.Filled.Person
+                                f.folder -> Icons.Filled.Folder
+                                else -> Icons.Filled.Description
+                            },
+                            null,
+                        )
                     },
                     headlineContent = { Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     supportingContent = {
@@ -813,16 +907,176 @@ fun FilesPage(app: AppModel) {
                         )
                         if (facts.isNotEmpty()) Text(facts.joinToString(" · "))
                     },
+                    trailingContent = if (f.category || f.who != null) null else {
+                        {
+                            Box {
+                                IconButton(onClick = { acting = f.name }) {
+                                    Icon(Icons.Filled.MoreVert, "What to do with ${f.name}")
+                                }
+                                DropdownMenu(expanded = acting == f.name, onDismissRequest = { acting = null }) {
+                                    val item: @Composable (String, () -> Unit) -> Unit = { words, then ->
+                                        DropdownMenuItem(text = { Text(words) }, onClick = {
+                                            acting = null
+                                            then()
+                                        })
+                                    }
+                                    if (!f.folder) {
+                                        item("Open") { app.open(f) }
+                                        item("Save as…") {
+                                            if (File(context.filesDir, "save-here").exists()) {
+                                                app.saveAs(at, f.name, null)
+                                            } else {
+                                                savingAs = at
+                                                saveTo.launch(f.name)
+                                            }
+                                        }
+                                    }
+                                    if (app.place.shared) item("Save to my files") { app.saveToMine(at) }
+                                    item("Share with…") { sharing = f }
+                                    item("Rename") { renaming = f }
+                                    item("Delete") { deleting = f }
+                                }
+                            }
+                        }
+                    },
                 )
             }
         }
     }
+    if (naming) {
+        NameDialog("New folder", "", "Make", { naming = false }) {
+            naming = false
+            app.newFolder(it)
+        }
+    }
+    renaming?.let { f ->
+        NameDialog("Rename", f.name, "Rename", { renaming = null }) {
+            renaming = null
+            app.renameFile(f.name, it)
+        }
+    }
+    deleting?.let { f ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete ${f.name}?") },
+            text = {
+                Text(
+                    if (app.place.shared) "It goes for ${app.place.name} too." else "It goes from all your devices.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleting = null
+                    app.delete(f.name)
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+        )
+    }
+    sharing?.let { f ->
+        ShareDialog(app, f.name, { sharing = null }) { who, name, text ->
+            sharing = null
+            app.share(joined(app.path, f.name), who, name, text)
+        }
+    }
+}
+
+/** Asks for a name. */
+@Composable
+fun NameDialog(title: String, initial: String, button: String, dismiss: () -> Unit, done: (String) -> Unit) {
+    var name by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                singleLine = true,
+                label = { Text(title) },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (name.isNotBlank()) done(name) }),
+            )
+        },
+        confirmButton = { TextButton(onClick = { if (name.isNotBlank()) done(name) }) { Text(button) } },
+        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
+    )
+}
+
+/**
+ * Picks someone to share a file with, and a message if one is wanted: a
+ * file shared without one is in the folder shared with them, and not in the
+ * conversation.
+ */
+@Composable
+fun ShareDialog(app: AppModel, name: String, dismiss: () -> Unit, done: (String, String, String) -> Unit) {
+    var people by remember { mutableStateOf(emptyList<Triple<String, String, String>>()) }
+    var search by remember { mutableStateOf("") }
+    var chosen by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+    var text by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        people = try {
+            app.sharable()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+    val several = people.map { it.third }.distinct().size > 1
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text("Share $name") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    singleLine = true,
+                    label = { Text("Search people") },
+                )
+                LazyColumn(Modifier.heightIn(max = 240.dp)) {
+                    val shown = people.filter { search.isBlank() || it.first.contains(search.trim(), ignoreCase = true) }
+                    items(shown, key = { it.second }) { p ->
+                        ListItem(
+                            modifier = Modifier.selectable(selected = chosen == p, onClick = { chosen = p }),
+                            leadingContent = { RadioButton(selected = chosen == p, onClick = null) },
+                            headlineContent = { Text(p.first) },
+                            // With more than one category, each person says where they are.
+                            supportingContent = if (several) ({ Text(p.third) }) else null,
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = { Text("A message, if you like") },
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { chosen?.let { done(it.second, it.first, text) } }, enabled = chosen != null) {
+                Text("Share")
+            }
+        },
+        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
+    )
+}
+
+/** A picture kept on the phone, small enough to show. */
+fun shrunk(file: File, most: Int = 1024): android.graphics.Bitmap? {
+    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    android.graphics.BitmapFactory.decodeFile(file.path, bounds)
+    var scale = 1
+    while (bounds.outWidth / scale > most || bounds.outHeight / scale > most) scale *= 2
+    return android.graphics.BitmapFactory.decodeFile(
+        file.path,
+        android.graphics.BitmapFactory.Options().apply { inSampleSize = scale },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TitleBar(title: String) {
-    TopAppBar(title = { Text(title) })
+fun TitleBar(title: String, actions: @Composable () -> Unit = {}) {
+    TopAppBar(title = { Text(title) }, actions = { actions() })
 }
 
 @Composable

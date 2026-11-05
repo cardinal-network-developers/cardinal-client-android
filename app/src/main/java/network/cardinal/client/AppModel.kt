@@ -53,6 +53,19 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         private set
     var path by mutableStateOf("")
         private set
+
+    /** What the folder shown is, as the service says. */
+    var place by mutableStateOf(Place())
+        private set
+
+    /** A file to open in another app, once it is here. */
+    var toOpen by mutableStateOf<File?>(null)
+        private set
+
+    /** Pictures fetched to show in a conversation, counted so they redraw. */
+    var picturesHere by mutableStateOf(0)
+        private set
+    private val fetching = mutableSetOf<String>()
     var devices by mutableStateOf(emptyList<Device>())
         private set
     var copies by mutableStateOf("")
@@ -144,6 +157,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             }
             needsSetup = false
             away = null
+            phoneKeeps(status)
             sync = syncLine(status)
             loadCall()
             people = list(service.ask(request("conversations")), "conversations", ::personFrom)
@@ -151,7 +165,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 is Screen.Chat -> loadChat(s.id)
                 is Screen.About, Screen.People, Screen.Add -> {}
                 Screen.Files -> {
-                    files = list(service.ask(request("files", "path" to path)), "files", ::fileFrom)
+                    val reply = service.ask(request("files", "path" to path))
+                    files = list(reply, "files", ::fileFrom)
+                    place = placeFrom(reply.optJSONObject("place"))
                 }
                 Screen.Devices -> {
                     devices = list(status, "devices", ::deviceFrom)
@@ -359,11 +375,154 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         note = "$name refused. They are not told."
     }
 
-    fun open(entry: FileEntry) {
-        if (entry.folder) {
-            path = if (path.isEmpty()) entry.name else "$path/${entry.name}"
-            refresh()
+    /**
+     * A phone fetches files when they are opened, and keeps pictures as they
+     * come (`profiles.md#shared-folder`). Said once, so a person who chooses
+     * otherwise is not overruled.
+     */
+    private suspend fun phoneKeeps(status: JSONObject) {
+        val prefs = getApplication<Application>().getSharedPreferences("cardinal", 0)
+        if (prefs.getBoolean("retention-chosen", false)) return
+        if (status.optString("retention") != "on-demand") {
+            service.ask(request("retention", "mode" to "on-demand"))
         }
+        prefs.edit().putBoolean("retention-chosen", true).apply()
+    }
+
+    fun open(entry: FileEntry) {
+        val at = joined(path, entry.name)
+        if (entry.folder) {
+            path = at
+            refresh()
+        } else {
+            openFile(at, entry.name)
+        }
+    }
+
+    /** A folder of this app's cache. */
+    private fun cache(what: String) = File(getApplication<Application>().cacheDir, what).apply { mkdirs() }
+
+    /**
+     * Fetches a file into the cache and asks for it to be opened. A file
+     * `opened` beside the service's gets its path instead, for tests.
+     */
+    fun openFile(at: String, name: String) = act {
+        val dir = File(cache("open"), System.currentTimeMillis().toString()).apply { mkdirs() }
+        val here = File(dir, File(name).name)
+        service.ask(request("save", "path" to at, "to" to here.path))
+        val app = getApplication<Application>()
+        val noted = File(app.filesDir, "opened")
+        if (noted.exists()) noted.writeText(here.path) else toOpen = here
+    }
+
+    fun opened() {
+        toOpen = null
+    }
+
+    /** Opens a file already on the phone, such as a picture in a conversation. */
+    fun openLocal(file: File) {
+        val noted = File(getApplication<Application>().filesDir, "opened")
+        if (noted.exists()) noted.writeText(file.path) else toOpen = file
+    }
+
+    fun say(text: String) {
+        note = text
+    }
+
+    /** Saves a copy where the person chose, on the phone. */
+    fun saveAs(at: String, name: String, to: android.net.Uri?) = act {
+        val app = getApplication<Application>()
+        val keep = File(app.filesDir, "save-here").exists()
+        val dir = if (keep) File(app.filesDir, "saved").apply { mkdirs() } else cache("saving")
+        val here = File(dir, if (keep) File(name).name else java.util.UUID.randomUUID().toString())
+        service.ask(request("save", "path" to at, "to" to here.path))
+        if (!keep && to != null) {
+            withContext(Dispatchers.IO) {
+                app.contentResolver.openOutputStream(to)?.use { out -> here.inputStream().use { it.copyTo(out) } }
+                here.delete()
+            }
+        }
+        note = "Saved $name"
+    }
+
+    fun saveToMine(at: String) = act {
+        service.ask(request("copy", "from" to at, "to" to ""))
+        note = "Saved to your files"
+    }
+
+    /** The people a file can be shared with: name, id and category. */
+    suspend fun sharable(): List<Triple<String, String, String>> {
+        val all = service.ask(request("contacts")).optJSONArray("contacts") ?: return emptyList()
+        return (0 until all.length()).map { all.getJSONObject(it) }
+            .filter { !it.optBoolean("refused") }
+            .map { Triple(it.getString("name"), it.getString("identity"), it.optString("category", "People")) }
+            .sortedWith(compareBy({ it.third }, { it.first.lowercase() }))
+    }
+
+    fun share(at: String, who: String, name: String, text: String) = act {
+        service.ask(request("share", "who" to who, "paths" to JSONArray().put(at), "text" to text))
+        note = "Shared with $name"
+    }
+
+    fun renameFile(name: String, to: String) = act {
+        if (to.isNotBlank() && to != name) {
+            service.ask(request("move", "from" to joined(path, name), "to" to joined(path, to.trim())))
+        }
+    }
+
+    fun delete(name: String) = act {
+        service.ask(request("remove", "path" to joined(path, name)))
+    }
+
+    fun newFolder(name: String) = act {
+        if (name.isNotBlank()) service.ask(request("mkdir", "path" to joined(path, name.trim())))
+    }
+
+    /** Copies files the person picked into the folder shown. */
+    fun addFrom(uris: List<android.net.Uri>) = act {
+        val app = getApplication<Application>()
+        var added = 0
+        for (uri in uris) {
+            val name = app.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                val at = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (at >= 0 && c.moveToFirst()) c.getString(at) else null
+            } ?: "file"
+            val dir = File(cache("adding"), System.currentTimeMillis().toString()).apply { mkdirs() }
+            val copy = File(dir, File(name).name)
+            withContext(Dispatchers.IO) {
+                app.contentResolver.openInputStream(uri)?.use { input -> copy.outputStream().use { input.copyTo(it) } }
+            }
+            service.ask(request("put", "from" to copy.path, "to" to path))
+            dir.deleteRecursively()
+            added += 1
+        }
+        note = if (added == 1) "Added 1 file" else "Added $added files"
+    }
+
+    /** Puts a file of the phone's own in the folder shown, by its path. */
+    fun addPath(from: String) = act {
+        service.ask(request("put", "from" to from, "to" to path))
+        note = "Added ${File(from).name}"
+    }
+
+    /** A picture that came with a message, kept in the cache once fetched. */
+    fun picture(who: String, a: Attached): File? {
+        val kept = File(cache("pictures"), "$who-${a.messageId}-${a.index}-${File(a.name).name}")
+        if (kept.exists()) return kept
+        if (fetching.add(kept.path)) {
+            viewModelScope.launch {
+                try {
+                    service.ask(
+                        request("save-attachment", "who" to who, "id" to a.messageId, "index" to a.index, "to" to kept.path),
+                    )
+                    picturesHere += 1
+                } catch (_: Exception) {
+                } finally {
+                    fetching.remove(kept.path)
+                }
+            }
+        }
+        return null
     }
 
     fun up() {

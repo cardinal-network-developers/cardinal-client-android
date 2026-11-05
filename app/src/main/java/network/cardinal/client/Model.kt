@@ -48,8 +48,16 @@ data class Message(
 )
 
 /** A file that came with a message. */
-data class Attached(val name: String, val size: Long?, val index: Int, val messageId: String) {
+data class Attached(
+    val name: String,
+    val size: Long?,
+    val index: Int,
+    val messageId: String,
+    /** Its media type, such as `image/jpeg`. */
+    val kind: String = "",
+) {
     val line: String get() = if (size != null) "$name · ${sizeWord(size)}" else name
+    val picture: Boolean get() = kind.startsWith("image/")
 }
 
 /** One reaction to a message, with how many gave it. */
@@ -66,7 +74,42 @@ fun replyingTo(original: Message?, name: String): String {
     return "Replying to $who: $text"
 }
 
-data class FileEntry(val name: String, val folder: Boolean, val size: Long?, val time: Long?)
+data class FileEntry(
+    val name: String,
+    val folder: Boolean,
+    val size: Long?,
+    val time: Long?,
+    /** A folder of people, such as People. */
+    val category: Boolean = false,
+    /** Whose folder this is, for one shared with someone. */
+    val who: String? = null,
+)
+
+/** What a folder of the Cardinal folder is, as the service says. */
+data class Place(val kind: String = "", val who: String? = null, val name: String? = null) {
+    val shared: Boolean get() = kind == "shared"
+    val category: Boolean get() = kind == "category"
+
+    /** The page's title, and the line under it. */
+    fun heading(path: String): Pair<String, String> {
+        val last = path.substringAfterLast('/').takeIf { it.isNotEmpty() }
+        return when {
+            last == null -> "Files" to "Your Cardinal folder, the same on every device you own"
+            category -> last to "A folder for each person you know, shared with them"
+            shared -> last to "Shared with ${name ?: last}: you both see what is here"
+            else -> last to path
+        }
+    }
+}
+
+fun placeFrom(p: JSONObject?) = Place(
+    kind = p?.optString("kind").orEmpty(),
+    who = p?.takeIf { !it.isNull("who") }?.optString("who"),
+    name = p?.takeIf { !it.isNull("name") }?.optString("name"),
+)
+
+/** A path in a folder. */
+fun joined(folder: String, name: String) = if (folder.isEmpty()) name else "$folder/$name"
 
 data class Device(val name: String, val note: String, val online: Boolean)
 
@@ -106,7 +149,13 @@ fun messageFrom(m: JSONObject) = Message(
     files = m.optJSONArray("attachments")?.let { list ->
         (0 until list.length()).map { i ->
             val a = list.getJSONObject(i)
-            Attached(a.getString("name"), if (a.isNull("size")) null else a.getLong("size"), i, m.getString("id"))
+            Attached(
+                a.getString("name"),
+                if (a.isNull("size")) null else a.getLong("size"),
+                i,
+                m.getString("id"),
+                a.optString("type"),
+            )
         }
     } ?: emptyList(),
 )
@@ -116,6 +165,8 @@ fun fileFrom(f: JSONObject) = FileEntry(
     folder = f.optBoolean("folder"),
     size = if (f.isNull("size")) null else f.getLong("size"),
     time = if (f.isNull("time")) null else f.getLong("time"),
+    category = f.optBoolean("category"),
+    who = if (f.has("who") && !f.isNull("who")) f.getString("who") else null,
 )
 
 fun deviceFrom(d: JSONObject): Device {

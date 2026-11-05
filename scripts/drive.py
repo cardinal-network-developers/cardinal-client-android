@@ -332,6 +332,141 @@ def ring_asleep(sam, them):
     until(lambda: says("Message Sam"), "back in the conversation", 15)
 
 
+def phone_files(sam, them, root):
+    """The folder shared with Sam on the phone: opening, keeping, adding,
+    sharing with a message, deleting, and a picture in the conversation."""
+    home = f"/data/user/0/{PACKAGE}/files"
+    names = lambda req: [f["name"] for f in req["files"]]
+    status = phone_ask({"cmd": "status"})
+    check("a phone fetches files when they are opened", status.get("retention") == "on-demand")
+    plan = Path(root) / "plan.txt"
+    plan.write_text("the plan\n")
+    sam.ask({"cmd": "put", "from": str(plan), "to": f"People/{them}"})
+    adb("exec-out", "run-as", PACKAGE, "touch", "files/opened")
+
+    def tap_top(words):
+        """The highest of what says this exactly: a row, not the tab below."""
+        found = until(lambda: sorted((n for n in screen() if n["text"] == words), key=lambda n: n["at"][1]),
+                      f"to see {words!r}", 20)
+        adb("shell", "input", "tap", *found[0]["at"])
+        time.sleep(0.5)
+
+    tap_top("People")
+    tap_top("Samuel")
+    until(lambda: says("plan.txt"), "the shared file on the phone", 20)
+    check("the folder shared with Sam is under People", says("Shared with Samuel"))
+    shot("android-14-shared")
+    tap("plan.txt")
+    opened = lambda: adb("exec-out", "run-as", PACKAGE, "cat", "files/opened").strip()
+    until(lambda: opened().endswith("plan.txt"), "the file opened", 20)
+    seen = adb("exec-out", "run-as", PACKAGE, "cat", opened())
+    check("a file opens, fetched from Sam", seen == "the plan\n")
+
+    tap("What to do with plan.txt")
+    tap("Save to my files")
+    until(lambda: "plan.txt" in names(phone_ask({"cmd": "files"})), "kept on the phone", 15)
+    check("Save to my files keeps a copy", True)
+
+    made = f"echo hello > files/note.txt; echo {home}/note.txt > files/pick"
+    adb("shell", f"run-as {PACKAGE} sh -c '{made}'")
+    tap("Add files")
+    until(lambda: "note.txt" in names(sam.ask({"cmd": "files", "path": f"People/{them}"})),
+          "added for Sam", 20)
+    check("Add files puts a file where Sam sees it", True)
+
+    adb("shell", "input", "keyevent", "4")
+    adb("shell", "input", "keyevent", "4")
+    until(lambda: says("plan.txt"), "back at the top", 10)
+    tap("What to do with plan.txt")
+    tap("Share with…")
+    type_in("Search people", "Sam")
+    tap("Samuel")
+    type_in("A message, if you like", "here it is")
+    if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
+        adb("shell", "input", "keyevent", "4")
+    shot("android-15-share")
+    tap("Share")
+    said = lambda: sam.ask({"cmd": "messages", "who": them})["messages"]
+    until(lambda: any(m["text"] == "here it is" for m in said()), "the message at Sam's", 20)
+    m = next(m for m in said() if m["text"] == "here it is")
+    check("Share with sends it with a message", [a["name"] for a in m["attachments"]] == ["plan.txt"])
+
+    tap("What to do with plan.txt")
+    tap("Delete")
+    until(lambda: says("Delete plan.txt?"), "asked first", 10)
+    check("Delete asks first", "plan.txt" in names(phone_ask({"cmd": "files"})))
+    tap("Delete")
+    until(lambda: "plan.txt" not in names(phone_ask({"cmd": "files"})), "deleted", 15)
+    check("and then deletes", True)
+
+    picture = Path(root) / "photo.jpg"
+    subprocess.run(["convert", "-size", "320x200", "gradient:#2a6fdb-#f2a541", str(picture)],
+                   check=True, timeout=20)
+    sam.ask({"cmd": "say", "who": them, "text": "a picture", "attach": [str(picture)]})
+    adb("shell", "input", "keyevent", "4")  # from the files to the people
+    tap_top("Samuel")
+    until(lambda: [n for n in screen() if n["desc"] == "photo.jpg"], "the picture shown", 30)
+    shot("android-16-picture")
+    check("a picture in a conversation is shown", True)
+
+
+def tap_exact(words, hold=False, secs=20):
+    """Taps, or presses and holds, what says exactly this."""
+    found = until(lambda: [n for n in screen() if words in (n["text"], n["desc"])], f"to see {words!r}", secs)
+    x, y = found[0]["at"]
+    if hold:
+        adb("shell", "input", "swipe", x, y, x, y, 900)
+    else:
+        adb("shell", "input", "tap", x, y)
+    time.sleep(1.5)
+
+
+def system_files(sam, them):
+    """The Cardinal folder in the phone's own Files app: copied out of, copied
+    into, and renamed in, as any app would use it."""
+    files_app = "com.google.android.documentsui/com.android.documentsui.LauncherActivity"
+    to_sams = lambda: (tap_exact("Show roots"), tap_exact("Cardinal"), tap_exact("People"), tap_exact("Samuel"))
+    names = lambda: [f["name"] for f in sam.ask({"cmd": "files", "path": f"People/{them}"})["files"]]
+
+    adb("shell", "am", "start", "-n", files_app)
+    to_sams()
+    tap_exact("note.txt", hold=True)
+    tap_exact("More options")
+    tap_exact("Copy to…")
+    tap_exact("COPY")
+    until(lambda: adb("shell", "cat", "/sdcard/Download/note.txt").strip() == "hello", "copied out", 20)
+    check("the Files app reads a file out of Cardinal", True)
+
+    adb("shell", "echo 'from the phone' > /sdcard/Download/phone-note.txt")
+    adb("shell", "am", "start", "-n", files_app)
+    tap_exact("Show roots")
+    tap_exact("Downloads")
+    tap_exact("phone-note.txt", hold=True)
+    tap_exact("More options")
+    tap_exact("Copy to…")
+    to_sams()
+    tap_exact("COPY")
+    until(lambda: "phone-note.txt" in names(), "copied in", 20)
+    got = sam.ask({"cmd": "files", "path": f"People/{them}"})["files"]
+    check("the Files app writes a file into Cardinal", any(f["name"] == "phone-note.txt" and f["size"] == 15 for f in got))
+
+    adb("shell", "am", "start", "-n", files_app)
+    to_sams()
+    tap_exact("phone-note.txt", hold=True)
+    tap_exact("More options")
+    tap_exact("Rename")
+    adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
+    for _ in range(len("phone-note.txt")):
+        adb("shell", "input", "keyevent", "KEYCODE_DEL")
+    adb("shell", "input", "text", "phone-notes.txt")
+    tap_exact("OK")
+    # The keyboard may make a capital of the first letter typed.
+    until(lambda: "phone-notes.txt" in [n.lower() for n in names()], "renamed", 20)
+    check("the Files app renames a file in Cardinal", "phone-note.txt" not in names())
+    shot("android-17-files-app")
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+
+
 def main():
     root = tempfile.mkdtemp(prefix="ca", dir="/tmp")
     emu, sam, lea = None, None, None
@@ -574,6 +709,8 @@ def main():
         tap("Files")
         time.sleep(0.8)
         shot("android-11-files")
+        phone_files(sam, them, root)
+        system_files(sam, them)
     except TimeoutError as e:
         check(f"timed out: {e}", False)
         shot("android-timed-out")
