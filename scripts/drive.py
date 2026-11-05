@@ -284,9 +284,13 @@ def ring_asleep(sam, them):
         until(lambda: (sam.ask({"cmd": "call"})["call"] or {}).get("state") == "live",
               "answered over the lock screen", 15)
         check("it is answered over the lock screen", True)
-        services = adb("shell", "dumpsys", "activity", "services", f"{PACKAGE}/.CardinalService")
-        types = re.findall(r"types=0x([0-9a-f]+)", services)
-        check("the service may hear during the call", bool(types) and int(types[-1], 16) & 0x80)
+        def hears():
+            services = adb("shell", "dumpsys", "activity", "services", f"{PACKAGE}/.CardinalService")
+            types = re.findall(r"types=0x([0-9a-f]+)", services)
+            return bool(types) and int(types[-1], 16) & 0x80
+        # The phone's service hears of the call a moment after the laptop.
+        until(hears, "the service may hear", 10)
+        check("the service may hear during the call", True)
         held = lambda: "cardinal:near" in wake_locks()
         until(held, "the face sensor", 10)
         adb("emu", "sensor", "set", "proximity", "0")
@@ -465,6 +469,37 @@ def system_files(sam, them):
     check("the Files app renames a file in Cardinal", "phone-note.txt" not in names())
     shot("android-17-files-app")
     adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+
+
+def moves_asleep(sam):
+    """The phone leaves its Wi-Fi with the screen off and Android idle: it
+    notices, stays awake long enough to look again, and is still in touch.
+    (Here both networks reach the laptop, so no session really dies.)"""
+    log = lambda: adb("exec-out", "run-as", PACKAGE, "cat", "files/service.log")
+    seen = log().count("checking")
+    adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
+    until(lambda: not awake(), "the screen goes off", 10)
+    adb("shell", "dumpsys", "battery", "unplug")
+    adb("shell", "dumpsys", "deviceidle", "force-idle")
+    try:
+        adb("shell", "svc", "wifi", "disable")
+        until(lambda: log().count("checking") > seen, "the phone notices", 20)
+        check("a phone asleep notices it left its Wi-Fi", "a network went" in log())
+        check("and stays awake to look again", "cardinal:looking" in wake_locks())
+        time.sleep(15)
+        connected = sam.ask({"cmd": "conversations"})["conversations"][0]["connected"]
+        check("and is in touch again", connected)
+        alarms = adb("shell", "dumpsys", "alarm")
+        check("and looks now and then anyway", "network.cardinal.client.LOOK" in alarms)
+    finally:
+        adb("shell", "svc", "wifi", "enable")
+        adb("shell", "dumpsys", "deviceidle", "unforce")
+        adb("shell", "dumpsys", "battery", "reset")
+        adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+        adb("shell", "wm", "dismiss-keyguard")
+        until(lambda: "connected to" in adb("shell", "cmd", "wifi", "status"), "back on Wi-Fi", 60)
+        adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+        until(lambda: says("Message Sam"), "back in the conversation", 20)
 
 
 def main():
@@ -653,6 +688,7 @@ def main():
 
         desktop_call(sam, root)
         ring_asleep(sam, them)
+        moves_asleep(sam)
 
         tap("About Sam")
         until(lambda: says("How your devices reach them"), "about", 10)

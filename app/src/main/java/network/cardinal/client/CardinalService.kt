@@ -1,5 +1,6 @@
 package network.cardinal.client
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,8 +11,13 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.RingtoneManager
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
+import android.os.SystemClock
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,12 +39,22 @@ class CardinalService : Service() {
     private var watching = false
     private var ringing: String? = null
     private var onCall = false
+    private var networks: ConnectivityManager.NetworkCallback? = null
+    private val awake by lazy {
+        getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "cardinal:looking")
+            .apply { setReferenceCounted(false) }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == DECLINE) {
             scope.launch { runCatching { ServiceLink(socketPath(this@CardinalService)).ask(request("call-end")) } }
+            return START_STICKY
+        }
+        if (intent?.action == LOOK) {
+            lookAgain("now and then")
             return START_STICKY
         }
         foreground(onCall)
@@ -48,8 +64,53 @@ class CardinalService : Service() {
         if (!watching) {
             watching = true
             scope.launch { watchCalls() }
+            watchNetwork()
+            nowAndThen()
         }
         return START_STICKY
+    }
+
+    /**
+     * A phone asleep runs no timers, so when it moves between networks, off
+     * the home Wi-Fi say, nothing in the service notices that the people it
+     * was in touch with are now out of reach. Android tells the app instead;
+     * the phone is then kept awake long enough to find them again, through
+     * their always-on devices where it must.
+     */
+    private fun watchNetwork() {
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = lookAgain("a network came")
+            override fun onLost(network: Network) = lookAgain("a network went")
+            override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) =
+                lookAgain("the network changed")
+        }
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(callback)
+        networks = callback
+    }
+
+    /**
+     * And now and then anyway, which Android allows even in its deepest
+     * sleep: a connection can die with no change to see, as when a carrier
+     * forgets the phone's address.
+     */
+    private fun nowAndThen() {
+        val look = PendingIntent.getService(
+            this, 4, Intent(this, CardinalService::class.java).setAction(LOOK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(
+            AlarmManager.ELAPSED_REALTIME_WAKEUP,
+            SystemClock.elapsedRealtime() + LOOK_EVERY,
+            look,
+        )
+    }
+
+    private fun lookAgain(why: String) {
+        awake.acquire(LOOKING_FOR)
+        scope.launch {
+            runCatching { ServiceLink(socketPath(this@CardinalService)).ask(request("network-changed", "why" to why)) }
+        }
+        if (why == "now and then") nowAndThen()
     }
 
     /**
@@ -168,6 +229,8 @@ class CardinalService : Service() {
     }
 
     override fun onDestroy() {
+        networks?.let { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) }
+        if (awake.isHeld) awake.release()
         scope.cancel()
         stopRinging()
         process?.destroy()
@@ -185,6 +248,13 @@ class CardinalService : Service() {
         /** Opens the window and answers. */
         const val ANSWER = "network.cardinal.client.ANSWER"
         private const val DECLINE = "network.cardinal.client.DECLINE"
+        private const val LOOK = "network.cardinal.client.LOOK"
+
+        /** How long the phone stays awake to find people again: checks take 11 s. */
+        private const val LOOKING_FOR = 45_000L
+
+        /** How often the phone looks anyway. */
+        private const val LOOK_EVERY = 15 * 60_000L
 
         fun socketPath(context: Context): String = File(context.filesDir, "s").path
     }
