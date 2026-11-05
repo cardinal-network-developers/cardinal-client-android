@@ -6,14 +6,18 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
+import android.net.NetworkCapabilities
+import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -40,6 +44,10 @@ class CardinalService : Service() {
     private var ringing: String? = null
     private var onCall = false
     private var networks: ConnectivityManager.NetworkCallback? = null
+    private var power: BroadcastReceiver? = null
+    @Volatile private var plugged = false
+    @Volatile private var metered = true
+    @Volatile private var told = false
     private val awake by lazy {
         getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "cardinal:looking")
@@ -65,6 +73,7 @@ class CardinalService : Service() {
             watching = true
             scope.launch { watchCalls() }
             watchNetwork()
+            watchPower()
             nowAndThen()
         }
         return START_STICKY
@@ -83,9 +92,55 @@ class CardinalService : Service() {
             override fun onLost(network: Network) = lookAgain("a network went")
             override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) =
                 lookAgain("the network changed")
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                val now = !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                if (now != metered) {
+                    metered = now
+                    tellConditions()
+                }
+            }
         }
-        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(callback)
+        val connectivity = getSystemService(ConnectivityManager::class.java)
+        metered = connectivity.isActiveNetworkMetered
+        connectivity.registerDefaultNetworkCallback(callback)
         networks = callback
+    }
+
+    /**
+     * Whether the phone is on its charger. Plugged in and on a network that
+     * is not metered, it helps others: it carries its groups' calls and
+     * relays for this person's devices, which costs it battery and data
+     * otherwise.
+     */
+    private fun watchPower() {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                plugged = intent.action == Intent.ACTION_POWER_CONNECTED
+                tellConditions()
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(receiver, filter)
+        }
+        power = receiver
+        val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        plugged = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+    }
+
+    /** Tells the service, which cannot see the phone's power or network itself. */
+    private fun tellConditions() {
+        scope.launch {
+            told = runCatching {
+                ServiceLink(socketPath(this@CardinalService))
+                    .ask(request("conditions", "plugged_in" to plugged, "metered" to metered))
+            }.isSuccess
+        }
     }
 
     /**
@@ -144,6 +199,9 @@ class CardinalService : Service() {
     private suspend fun watchCalls() {
         val link = ServiceLink(socketPath(this))
         link.news().collect { alive ->
+            // A service just started knows nothing of power or network yet.
+            if (!alive) told = false
+            if (alive && !told) tellConditions()
             val call = if (alive) {
                 runCatching { link.ask(request("call")).optJSONObject("call") }.getOrNull()
             } else {
@@ -230,6 +288,7 @@ class CardinalService : Service() {
 
     override fun onDestroy() {
         networks?.let { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) }
+        power?.let { unregisterReceiver(it) }
         if (awake.isHeld) awake.release()
         scope.cancel()
         stopRinging()

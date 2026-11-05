@@ -502,6 +502,21 @@ def moves_asleep(sam):
         until(lambda: says("Message Sam"), "back in the conversation", 20)
 
 
+def phone_helps():
+    """The phone tells its service whether it is on its charger, and whether
+    its network is metered: plugged in on Wi-Fi it helps others, carrying
+    calls and relaying; on battery it does not."""
+    told = lambda: phone_ask({"cmd": "conditions"})
+    adb("shell", "dumpsys", "battery", "unplug")
+    until(lambda: told().get("plugged_in") is False, "the phone says it is on battery", 20)
+    check("on battery the phone does not help others", told().get("helps") is False)
+    adb("shell", "dumpsys", "battery", "set", "ac", "1")
+    until(lambda: told().get("plugged_in") is True, "the phone says it is plugged in", 20)
+    now = told()
+    check("plugged in on Wi-Fi, the phone helps others", now.get("helps") is True and now.get("metered") is False)
+    adb("shell", "dumpsys", "battery", "reset")
+
+
 def phone_groups(sam, lea, root):
     """A group made on the phone, offered to two people who join, its
     messages saying who wrote them, and an introduction waiting above the list
@@ -809,6 +824,7 @@ def main():
         phone_files(sam, them, root)
         system_files(sam, them)
         phone_groups(sam, lea, root)
+        phone_helps()
     except TimeoutError as e:
         check(f"timed out: {e}", False)
         shot("android-timed-out")
