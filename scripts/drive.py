@@ -502,6 +502,67 @@ def moves_asleep(sam):
         until(lambda: says("Message Sam"), "back in the conversation", 20)
 
 
+def phone_groups(sam, lea, root):
+    """A group made on the phone, offered to two people who join, its
+    messages saying who wrote them, and an introduction waiting above the list
+    that the phone says yes to."""
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+    for _ in range(4):
+        if says("New group"):
+            break
+        adb("shell", "input", "keyevent", "4")
+        time.sleep(0.8)
+    # What the phone calls them by now: a step before renames Sam.
+    called = {c["identity"]: c["name"] for c in phone_ask({"cmd": "contacts"})["contacts"]}
+    names = sorted(called.values())
+    tap("New group")
+    until(lambda: says("Who is in it"), "the new group dialog", 10)
+    type_in("Name", "Family")
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(0.4)
+    for n in names:
+        tap_exact(n)
+    shot("android-20-new-group")
+    tap("Make group")
+    offered = lambda p: p.ask({"cmd": "groups"})["offers"]
+    until(lambda: offered(sam) and offered(lea), "both are offered it", 30)
+    o = offered(sam)[0]
+    check("New group on the phone offers it to each person", o["name"] == "Family")
+    for p in (sam, lea):
+        p.ask({"cmd": "group-join", "group": o["group"]})
+    g = o["group"]
+    sam.ask({"cmd": "say", "group": g, "text": "hi from sam"})
+    until(lambda: says("hi from sam"), "sam's message on the phone", 30)
+    check("a group's message shows on the phone", True)
+    check("and says who wrote it", any(n["text"] in names and n["text"] != "Lea" for n in screen()))
+    shot("android-21-group")
+    type_in("Message Family", "hello from the phone")
+    tap("Send")
+    adb("shell", "input", "keyevent", "4")
+    said = lambda: [m["text"] for m in lea.ask({"cmd": "messages", "group": g}).get("messages", [])]
+    until(lambda: "hello from the phone" in said(), "the phone's message reaches lea", 30)
+    check("a message typed in a group on the phone reaches everyone", True)
+
+    kim = Person(root, "Kim")
+    try:
+        kim.cli("init", "--yes", "--name", "Kim")
+        code = lea.ask({"cmd": "invite", "address": f"127.0.0.1:{lea.port}", "name": "Lea"})["code"]
+        kim.cli("accept", code, "--name", "Lea")
+        until(lambda: any(c["name"] == "Kim" for c in lea.ask({"cmd": "contacts"})["contacts"]), "lea knows kim", 30)
+        phone = next(c["name"] for c in lea.ask({"cmd": "contacts"})["contacts"] if c["name"] != "Kim")
+        lea.ask({"cmd": "introduce", "who": "Kim", "to": phone})
+        adb("shell", "input", "keyevent", "4")
+        until(lambda: says("Lea would like you to meet Kim."), "the introduction on the phone", 30)
+        check("an introduction waits above the list", True)
+        shot("android-22-introduction")
+        tap_exact("Meet")
+        told = lambda: kim.ask({"cmd": "introductions"})["introductions"]
+        until(lambda: any(i["kind"] == "introduced" for i in told()), "kim hears the phone said yes", 30)
+        check("Meet on the phone says yes to an introduction", True)
+    finally:
+        kim.stop()
+
+
 def main():
     root = tempfile.mkdtemp(prefix="ca", dir="/tmp")
     emu, sam, lea = None, None, None
@@ -747,6 +808,7 @@ def main():
         shot("android-11-files")
         phone_files(sam, them, root)
         system_files(sam, them)
+        phone_groups(sam, lea, root)
     except TimeoutError as e:
         check(f"timed out: {e}", False)
         shot("android-timed-out")

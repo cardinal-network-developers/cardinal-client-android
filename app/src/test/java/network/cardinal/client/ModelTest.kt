@@ -93,4 +93,56 @@ class ModelTest {
         assertEquals("You: hello", p.preview)
         assertEquals(2, p.unread)
     }
+
+    @Test
+    fun aGroupFromTheService() {
+        val g = groupFrom(
+            JSONObject().put("group", "ab12").put("name", "Family").put("members", 3).put("admin", true)
+                .put("unread", 1)
+                .put("last", JSONObject().put("mine", false).put("from", "Bo").put("text", "hi").put("time", 5)),
+        )
+        assertEquals("g:ab12", g.id)
+        assertEquals("3 people", g.standing)
+        assertEquals("Bo: hi", g.preview)
+        assertEquals("group" to "ab12", target(g.id))
+        assertEquals("who" to "1234", target("1234"))
+    }
+
+    @Test
+    fun whatWaitsSaysWhatItIs() {
+        val offer = offerFrom(JSONObject().put("group", "ab").put("name", "Family").put("from", "Ana"))
+        assertEquals("Ana added you to Family.", offer.line)
+        assertEquals("Join", offer.yes)
+        val meet = introductionFrom(
+            JSONObject().put("id", "1").put("from", "Carol").put("name", "Ben").put("kind", "meet").put("note", JSONObject.NULL),
+        )
+        assertEquals("Carol would like you to meet Ben.", meet.line)
+        assertEquals("Meet", meet.yes)
+        val done = introductionFrom(
+            JSONObject().put("id", "1").put("from", "Carol").put("name", "Ben").put("kind", "introduced"),
+        )
+        assertEquals("Carol introduced you to Ben, who said yes.", done.line)
+        assertEquals("Connect", done.yes)
+        val met = JSONObject().put("how", "introduced").put("by", "Carol").put("group", "Garden")
+        assertEquals("Carol introduced you in Garden", metLine(met))
+        assertEquals("You used their invitation", metLine(JSONObject().put("how", "their invitation")))
+        for (word in listOf("host", "key", "session", "token", "identity")) {
+            for (s in listOf(offer.line, meet.line, done.line, metLine(met))) {
+                assertFalse(s.lowercase().contains(word))
+            }
+        }
+    }
+
+    @Test
+    fun voicesAreSummedAndHeldApart() {
+        val m = Mixer()
+        assertEquals(null, m.take(4))
+        m.add("ana", shortArrayOf(100, 100, 100, 100))
+        m.add("bo", shortArrayOf(50, 50))
+        val mixed = m.take(4)!!
+        assertEquals(listOf<Short>(150, 150, 100, 100), mixed.toList())
+        m.add("ana", shortArrayOf(32000))
+        m.add("bo", shortArrayOf(32000))
+        assertEquals(32767.toShort(), m.take(1)!![0])
+    }
 }

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -274,7 +275,8 @@ fun CallPage(app: AppModel) {
             Spacer(Modifier.height(22.dp))
             Text(name, style = MaterialTheme.typography.headlineMedium)
             Text(
-                callLine(app.callState, app.callSeconds),
+                callLine(app.callState, app.callSeconds) +
+                    (app.callPeople?.takeIf { app.callState == "live" }?.let { " · $it on the call" } ?: ""),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.weight(1f))
@@ -302,7 +304,13 @@ fun CallPage(app: AppModel) {
                     ),
                     modifier = Modifier.weight(1f).height(56.dp),
                 ) {
-                    Text(if (ringing) "Decline" else "End call")
+                    Text(
+                        when {
+                            ringing -> "Decline"
+                            app.callInGroup -> "Leave call"
+                            else -> "End call"
+                        },
+                    )
                 }
             }
             Spacer(Modifier.height(24.dp))
@@ -364,8 +372,22 @@ fun MainBar(app: AppModel) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PeoplePage(app: AppModel, notes: SnackbarHostState) {
+    var making by remember { mutableStateOf(false) }
+    if (making) {
+        PickPeople(app, "New group", "Make group", named = true, one = false, app.trusted(),
+            onDone = { name, who -> app.newGroup(name, who) }, onCancel = { making = false })
+    }
     Scaffold(
-        topBar = { TopAppBar(title = { Text("People") }) },
+        topBar = {
+            TopAppBar(
+                title = { Text("People") },
+                actions = {
+                    IconButton(onClick = { making = true }) {
+                        Icon(Icons.Filled.Groups, "New group")
+                    }
+                },
+            )
+        },
         bottomBar = { MainBar(app) },
         snackbarHost = { SnackbarHost(notes) },
         floatingActionButton = {
@@ -374,10 +396,21 @@ fun PeoplePage(app: AppModel, notes: SnackbarHostState) {
             }
         },
     ) { inner ->
-        if (app.people.isEmpty()) {
+        if (app.people.isEmpty() && app.waiting.isEmpty()) {
             Box(Modifier.padding(inner)) { Centered("Add someone to start talking.") }
         }
         LazyColumn(contentPadding = inner) {
+            items(app.waiting, key = { it.line }) { w ->
+                Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(w.line)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { app.answer(w, true) }) { Text(w.yes) }
+                            OutlinedButton(onClick = { app.answer(w, false) }) { Text("No thanks") }
+                        }
+                    }
+                }
+            }
             items(app.people, key = { it.id }) { person ->
                 ListItem(
                     modifier = Modifier.clickable { app.show(Screen.Chat(person.id)) },
@@ -479,9 +512,10 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
     }
     Scaffold(
         topBar = {
-            BackBar(app, person.name, "${person.standing} · ${person.connection}") {
+            val line = if (person.isGroup) person.standing else "${person.standing} · ${person.connection}"
+            BackBar(app, person.name, line) {
                 IconButton(onClick = { app.call(person) }) {
-                    Icon(Icons.Filled.Call, "Call ${person.name}")
+                    Icon(Icons.Filled.Call, if (person.isGroup) "Call everyone" else "Call ${person.name}")
                 }
                 IconButton(onClick = { app.show(Screen.About(id)) }) {
                     Icon(Icons.Filled.Info, "About ${person.name}")
@@ -640,9 +674,19 @@ fun Bubble(
         horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        m.replyTo?.let { to ->
+        val before = all.getOrNull(all.indexOfFirst { it.id == m.id } - 1)
+        if (m.from != null && (before == null || before.mine || before.from != m.from)) {
             Text(
-                replyingTo(all.firstOrNull { it.id == to }, name),
+                m.from,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = colors.onSurfaceVariant,
+            )
+        }
+        m.replyTo?.let { to ->
+            val original = all.firstOrNull { it.id == to }
+            Text(
+                replyingTo(original, original?.from ?: name),
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.onSurfaceVariant,
                 maxLines = 1,
@@ -761,6 +805,7 @@ fun Check(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
 @Composable
 fun AboutPage(app: AppModel, id: String) {
     val person = app.people.firstOrNull { it.id == id } ?: return
+    if (person.isGroup) return GroupPage(app, person)
     var asking by remember { mutableStateOf(false) }
     var typed by remember(id) { mutableStateOf(person.name) }
     var was by remember(id) { mutableStateOf(person.name) }
@@ -809,6 +854,20 @@ fun AboutPage(app: AppModel, id: String) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            if (app.met.isNotEmpty()) {
+                Text(app.met, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            var introducing by remember { mutableStateOf(false) }
+            OutlinedButton(onClick = { introducing = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("Introduce to…")
+            }
+            if (introducing) {
+                PickPeople(app, "Introduce ${person.name} to…", "Introduce", named = false, one = true,
+                    app.trusted(setOf(person.name)),
+                    onDone = { _, to -> to.firstOrNull()?.let { app.introduce(person.name, it) } },
+                    onCancel = { introducing = false })
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
             if (asking) {
                 Text(
                     "This ends everything with ${person.name} and hides them. They are not " +
@@ -834,6 +893,97 @@ fun AboutPage(app: AppModel, id: String) {
             }
         }
     }
+}
+
+/** Who is in a group, and what this person may do about it. */
+@Composable
+fun GroupPage(app: AppModel, group: Person) {
+    var adding by remember { mutableStateOf(false) }
+    if (adding) {
+        val inside = app.members.map { it.name }.toSet()
+        PickPeople(app, "Add people to ${group.name}", "Add people", named = false, one = false,
+            app.trusted(inside), onDone = { _, who -> app.addPeople(group.id, who) }, onCancel = { adding = false })
+    }
+    Scaffold(topBar = { BackBar(app, "About ${group.name}") }) { inner ->
+        Column(
+            Modifier.padding(inner).padding(18.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Members", fontWeight = FontWeight.Bold)
+            for (m in app.members) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (m.admin) "${m.name} · Admin" else m.name, Modifier.weight(1f))
+                    if (!m.you && !m.contact) {
+                        TextButton(onClick = { app.askToMeet(group.id, m.shown ?: m.name) }) { Text("Ask to meet") }
+                    }
+                    if (group.admin && !m.you) {
+                        TextButton(onClick = { app.removeMember(group.id, m.name) }) { Text("Remove from group") }
+                    }
+                }
+            }
+            if (group.admin) {
+                OutlinedButton(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) { Text("Add people") }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Button(
+                onClick = { app.leaveGroup(group.id) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Leave group") }
+        }
+    }
+}
+
+/**
+ * Picks people: with a name above them for a new group, or just one person.
+ * `onDone` has the name and the people chosen, by what this person calls them.
+ */
+@Composable
+fun PickPeople(
+    app: AppModel,
+    title: String,
+    action: String,
+    named: Boolean,
+    one: Boolean,
+    people: List<Person>,
+    onDone: (String, List<String>) -> Unit,
+    onCancel: () -> Unit,
+) {
+    var name by remember { mutableStateOf("") }
+    var chosen by remember { mutableStateOf(setOf<String>()) }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (named) {
+                    OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
+                    Spacer(Modifier.size(8.dp))
+                    Text("Who is in it", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                for (p in people) {
+                    if (one) {
+                        Choice(p.name, p.name in chosen) { chosen = setOf(p.name) }
+                    } else {
+                        Check(p.name, p.name in chosen) { chosen = if (it) chosen + p.name else chosen - p.name }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = chosen.isNotEmpty() && (!named || name.isNotBlank()),
+                onClick = {
+                    onCancel()
+                    onDone(name, chosen.toList())
+                },
+            ) { Text(action) }
+        },
+        dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
+    )
 }
 
 @Composable

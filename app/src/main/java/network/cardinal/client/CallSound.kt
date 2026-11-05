@@ -26,6 +26,46 @@ private const val RATE = 48000
 private const val FRAME = 960
 private const val WAIT_FOR_LOST = 3
 
+/** In a group call, a frame quieter than this is silence, and is not sent once
+ * speech has been gone for `HANGOVER` frames (`clients.md`). */
+private const val VOICE = 100.0
+private const val HANGOVER = 20
+
+/** How much of one voice is held at most, so a late one does not build a delay. */
+private const val MOST_HELD = RATE / 3
+
+/**
+ * The voices of a group call, each kept apart until played, then summed.
+ */
+class Mixer {
+    private val voices = HashMap<String, ArrayDeque<Short>>()
+
+    @Synchronized
+    fun add(voice: String, samples: ShortArray) {
+        val q = voices.getOrPut(voice) { ArrayDeque() }
+        samples.forEach { q.addLast(it) }
+        while (q.size > MOST_HELD) q.removeFirst()
+    }
+
+    /** The next `n` samples of all voices summed, or null when none has any. */
+    @Synchronized
+    fun take(n: Int): ShortArray? {
+        if (voices.values.all { it.isEmpty() }) return null
+        val sum = IntArray(n)
+        for (q in voices.values) {
+            for (i in 0 until n) sum[i] += (q.removeFirstOrNull() ?: 0).toInt()
+        }
+        return ShortArray(n) { sum[it].coerceIn(-32768, 32767).toShort() }
+    }
+}
+
+/** Whether a frame is speech, for a group call's silence. */
+fun loudness(pcm: ShortArray): Double {
+    var sum = 0.0
+    for (s in pcm) sum += s.toDouble() * s
+    return kotlin.math.sqrt(sum / maxOf(1, pcm.size))
+}
+
 /** Puts frames back in order, and says which are lost. */
 class Jitter {
     private var next: Long? = null
@@ -67,7 +107,7 @@ private fun unhex(text: String): ByteArray =
  * microphone and writes what it heard to `heard.json`, so tests touch no sound
  * hardware.
  */
-class CallSound(private val socketPath: String, private val files: File) {
+class CallSound(private val socketPath: String, private val files: File, private val group: Boolean = false) {
     @Volatile private var stopping = false
     @Volatile var muted = false
     private val socket = LocalSocket()
@@ -115,6 +155,8 @@ class CallSound(private val socketPath: String, private val files: File) {
         val info = MediaCodec.BufferInfo()
         var ticks = 0L
         val began = System.nanoTime()
+        // In a group call: frames of speech left to send after it stops.
+        var speaking = 0
         try {
             while (!stopping) {
                 if (record != null) {
@@ -134,6 +176,9 @@ class CallSound(private val socketPath: String, private val files: File) {
                     if (wait > 0) Thread.sleep(wait)
                 }
                 if (muted) pcm.fill(0)
+                if (group) {
+                    speaking = if (loudness(pcm) >= VOICE) HANGOVER else maxOf(0, speaking - 1)
+                }
                 val input = encoder.dequeueInputBuffer(20_000)
                 if (input >= 0) {
                     val buffer = encoder.getInputBuffer(input)!!
@@ -145,7 +190,7 @@ class CallSound(private val socketPath: String, private val files: File) {
                     val output = encoder.dequeueOutputBuffer(info, 0)
                     if (output < 0) break
                     val config = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
-                    if (!config && info.size > 0) {
+                    if (!config && info.size > 0 && (!group || speaking > 0)) {
                         val packet = ByteArray(info.size)
                         encoder.getOutputBuffer(output)!!.get(packet)
                         val frame = ByteBuffer.allocate(4 + packet.size)
@@ -177,10 +222,19 @@ class CallSound(private val socketPath: String, private val files: File) {
         }
     }
 
+    /** One voice's decoder, the order of its frames, and its clock. */
+    private inner class Voice {
+        val decoder: MediaCodec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_OPUS).also {
+            it.configure(decoderFormat(), null, null, 0)
+            it.start()
+        }
+        val jitter = Jitter()
+        var clock = 0L
+    }
+
     private fun listen() {
-        val decoder = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_OPUS)
-        decoder.configure(decoderFormat(), null, null, 0)
-        decoder.start()
+        val voices = HashMap<String, Voice>()
+        val mixer = Mixer()
         val track = if (testing) {
             null
         } else {
@@ -205,30 +259,38 @@ class CallSound(private val socketPath: String, private val files: File) {
         var frames = 0
         var lost = 0
         val kept = ArrayList<Short>()
-        val jitter = Jitter()
         val info = MediaCodec.BufferInfo()
-        var clock = 0L
-        val play = { packet: ByteArray ->
-            val input = decoder.dequeueInputBuffer(20_000)
+        // A group call's voices are summed and played as the track takes them.
+        if (group && track != null) {
+            thread(name = "call-mix") {
+                while (!stopping) {
+                    val mixed = mixer.take(FRAME)
+                    // The track may be stopping as this writes.
+                    if (mixed == null) Thread.sleep(5) else runCatching { track.write(mixed, 0, mixed.size) }
+                }
+            }
+        }
+        val play = { v: Voice, name: String, packet: ByteArray ->
+            val input = v.decoder.dequeueInputBuffer(20_000)
             if (input >= 0) {
-                decoder.getInputBuffer(input)!!.apply {
+                v.decoder.getInputBuffer(input)!!.apply {
                     clear()
                     put(packet)
                 }
-                decoder.queueInputBuffer(input, 0, packet.size, clock, 0)
-                clock += 20_000
+                v.decoder.queueInputBuffer(input, 0, packet.size, v.clock, 0)
+                v.clock += 20_000
             }
             while (true) {
-                val output = decoder.dequeueOutputBuffer(info, 5_000)
+                val output = v.decoder.dequeueOutputBuffer(info, 5_000)
                 if (output < 0) break
                 val samples = ShortArray(info.size / 2)
-                decoder.getOutputBuffer(output)!!.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(samples)
-                decoder.releaseOutputBuffer(output, false)
+                v.decoder.getOutputBuffer(output)!!.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(samples)
+                v.decoder.releaseOutputBuffer(output, false)
                 frames += 1
-                if (track != null) {
-                    track.write(samples, 0, samples.size)
-                } else if (kept.size < RATE * 30) {
-                    samples.forEach(kept::add)
+                when {
+                    track == null -> if (kept.size < RATE * 30) samples.forEach(kept::add)
+                    group -> mixer.add(name, samples)
+                    else -> track.write(samples, 0, samples.size)
                 }
             }
         }
@@ -236,21 +298,26 @@ class CallSound(private val socketPath: String, private val files: File) {
             val lines = BufferedReader(InputStreamReader(socket.inputStream))
             while (!stopping) {
                 val line = lines.readLine() ?: break
-                val audio = JSONObject(line).optString("audio")
+                val said = JSONObject(line)
+                val audio = said.optString("audio")
                 if (audio.isEmpty()) continue
                 val frame = unhex(audio)
                 if (frame.size < 4) continue
+                val name = said.optString("from")
+                val v = voices.getOrPut(name) { Voice() }
                 val seq = ByteBuffer.wrap(frame).int.toLong() and 0xffffffffL
-                for (packet in jitter.push(seq, frame.copyOfRange(4, frame.size))) {
-                    if (packet != null) play(packet) else lost += 1
+                for (packet in v.jitter.push(seq, frame.copyOfRange(4, frame.size))) {
+                    if (packet != null) play(v, name, packet) else lost += 1
                 }
             }
         } catch (_: java.io.IOException) {
         } finally {
             track?.stop()
             track?.release()
-            decoder.stop()
-            decoder.release()
+            for (v in voices.values) {
+                v.decoder.stop()
+                v.decoder.release()
+            }
             if (testing) {
                 val report = JSONObject()
                     .put("frames", frames)

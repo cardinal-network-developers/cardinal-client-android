@@ -11,7 +11,10 @@ import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import org.json.JSONObject
 
-/** One person this person talks to. */
+/** What the id of a group's conversation starts with, to tell it from a person's. */
+const val GROUP_ID = "g:"
+
+/** One person this person talks to, or a group. */
 data class Person(
     val name: String,
     val id: String,
@@ -21,10 +24,22 @@ data class Person(
     val preview: String,
     val connected: Boolean = false,
     val relayed: Boolean = false,
+    /** A group's id, for a group. */
+    val group: String? = null,
+    val members: Int = 0,
+    /** This person may change who is in it. */
+    val admin: Boolean = false,
+    /** When the last message was written, to put the most recent first. */
+    val lastTime: Long? = null,
 ) {
+    val isGroup: Boolean get() = group != null
     val initial: String get() = name.firstOrNull()?.uppercase() ?: "?"
     val standing: String
-        get() = if (trusted) "Trusted" else "Through always-on devices only"
+        get() = when {
+            isGroup -> peopleWord(members)
+            trusted -> "Trusted"
+            else -> "Through always-on devices only"
+        }
 
     /** How this device is in touch with them right now. */
     val connection: String
@@ -45,7 +60,91 @@ data class Message(
     val edited: Boolean = false,
     val reactions: List<Reactions> = emptyList(),
     val files: List<Attached> = emptyList(),
+    /** Who wrote it, in a group. */
+    val from: String? = null,
 )
+
+/** How many are in a group, as a person says it. */
+fun peopleWord(n: Int) = if (n == 1) "1 person" else "$n people"
+
+/** A request's field for a conversation: `who` for a person, `group` for a group. */
+fun target(id: String): Pair<String, Any?> =
+    if (id.startsWith(GROUP_ID)) "group" to id.removePrefix(GROUP_ID) else "who" to id
+
+/** A group someone added this person to, or an introduction: one line, two answers. */
+data class Waiting(
+    val line: String,
+    val yes: String,
+    val yesCmd: Pair<String, List<Pair<String, Any?>>>,
+    val noCmd: Pair<String, List<Pair<String, Any?>>>,
+)
+
+fun offerFrom(o: JSONObject) = Waiting(
+    "${o.getString("from")} added you to ${o.getString("name")}.",
+    "Join",
+    "group-join" to listOf("group" to o.getString("group")),
+    "group-decline" to listOf("group" to o.getString("group")),
+)
+
+fun introductionFrom(i: JSONObject): Waiting {
+    val meet = i.optString("kind") == "meet"
+    val from = i.getString("from")
+    val name = i.getString("name")
+    var line = if (meet) "$from would like you to meet $name." else "$from introduced you to $name, who said yes."
+    val note = if (i.isNull("note")) "" else i.optString("note")
+    if (note.isNotBlank()) line += " “$note”"
+    return Waiting(
+        line,
+        if (meet) "Meet" else "Connect",
+        "introduction-accept" to listOf("id" to i.getString("id")),
+        "introduction-decline" to listOf("id" to i.getString("id")),
+    )
+}
+
+/** One member of a group, as this person sees them. */
+data class Member(val name: String, val shown: String?, val you: Boolean, val contact: Boolean, val admin: Boolean)
+
+fun memberFrom(m: JSONObject) = Member(
+    name = m.getString("name"),
+    shown = if (m.isNull("shown")) null else m.optString("shown"),
+    you = m.optBoolean("you"),
+    contact = m.optBoolean("contact"),
+    admin = m.optString("role") in setOf("owner", "admin"),
+)
+
+/** How two people met, in the words `clients.md` gives. */
+fun metLine(met: JSONObject?): String {
+    if (met == null) return ""
+    val by = if (met.isNull("by")) null else met.optString("by")
+    val group = if (met.isNull("group")) null else met.optString("group")
+    return when (met.optString("how")) {
+        "their invitation" -> "You used their invitation"
+        "your invitation" -> "They used your invitation"
+        "introduced" -> if (group != null) "$by introduced you in $group" else "$by introduced you"
+        else -> "They came to your front door"
+    }
+}
+
+fun groupFrom(g: JSONObject): Person {
+    val last = g.optJSONObject("last")
+    val preview = when {
+        last == null -> "No messages yet"
+        last.optBoolean("mine") -> "You: " + last.optString("text")
+        else -> last.optString("from") + ": " + last.optString("text")
+    }
+    return Person(
+        name = g.getString("name"),
+        id = GROUP_ID + g.getString("group"),
+        trusted = true,
+        introductions = g.optBoolean("introductions", true),
+        unread = g.optInt("unread"),
+        preview = preview,
+        group = g.getString("group"),
+        members = g.optInt("members"),
+        admin = g.optBoolean("admin"),
+        lastTime = last?.let { if (it.isNull("time")) null else it.getLong("time") },
+    )
+}
 
 /** A file that came with a message. */
 data class Attached(
@@ -129,6 +228,7 @@ fun personFrom(c: JSONObject): Person {
         connected = c.optBoolean("connected"),
         relayed = c.optBoolean("relayed"),
         preview = preview,
+        lastTime = last?.let { if (it.isNull("time")) null else it.getLong("time") },
     )
 }
 
@@ -140,6 +240,7 @@ fun messageFrom(m: JSONObject) = Message(
     state = if (m.isNull("state")) null else m.getString("state"),
     replyTo = if (m.isNull("reply_to")) null else m.getString("reply_to"),
     edited = m.optBoolean("edited"),
+    from = if (m.isNull("from") || m.optBoolean("mine")) null else m.optString("from"),
     reactions = m.optJSONArray("reactions")?.let { list ->
         (0 until list.length()).map { i ->
             val r = list.getJSONObject(i)

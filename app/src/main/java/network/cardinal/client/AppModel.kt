@@ -47,6 +47,18 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         private set
     var people by mutableStateOf(emptyList<Person>())
         private set
+
+    /** Groups someone added this person to, and introductions, until answered. */
+    var waiting by mutableStateOf(emptyList<Waiting>())
+        private set
+
+    /** The members of the group on show. */
+    var members by mutableStateOf(emptyList<Member>())
+        private set
+
+    /** How this person met the person on show. */
+    var met by mutableStateOf("")
+        private set
     var messages by mutableStateOf(emptyList<Message>())
         private set
     var files by mutableStateOf(emptyList<FileEntry>())
@@ -92,6 +104,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var callState by mutableStateOf("")
         private set
     var callSeconds by mutableStateOf(0L)
+        private set
+
+    /** In a group call, how many are on it. */
+    var callPeople by mutableStateOf<Int?>(null)
+        private set
+    var callInGroup by mutableStateOf(false)
         private set
     var muted by mutableStateOf(false)
         private set
@@ -160,7 +178,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             phoneKeeps(status)
             sync = syncLine(status)
             loadCall()
-            people = list(service.ask(request("conversations")), "conversations", ::personFrom)
+            val them = list(service.ask(request("conversations")), "conversations", ::personFrom)
+            val groups = service.ask(request("groups"))
+            // Groups and people together, the most recent first.
+            people = (them + list(groups, "groups", ::groupFrom)).sortedByDescending { it.lastTime ?: 0L }
+            waiting = list(groups, "offers", ::offerFrom) +
+                list(service.ask(request("introductions")), "introductions", ::introductionFrom)
             when (val s = screen) {
                 is Screen.Chat -> loadChat(s.id)
                 is Screen.About, Screen.People, Screen.Add -> {}
@@ -201,11 +224,13 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         callName = call.getString("name")
         callState = call.getString("state")
         callSeconds = call.optLong("seconds")
+        callInGroup = !call.isNull("group")
+        callPeople = if (call.isNull("people")) null else call.optInt("people")
         if (callState == "live") {
             if (sound == null) {
                 val app = getApplication<Application>()
                 val path = CardinalService.socketPath(app)
-                sound = CallSound(path, app.filesDir).also { it.start() }
+                sound = CallSound(path, app.filesDir, callInGroup).also { it.start() }
             }
             if (clock == null) {
                 clock = viewModelScope.launch {
@@ -223,7 +248,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             note = callsOff(person.name)
             return
         }
-        act { service.ask(request("call-start", "who" to person.id)) }
+        act { service.ask(request("call-start", target(person.id))) }
     }
 
     fun answer() = act { service.ask(request("call-answer")) }
@@ -260,11 +285,58 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun loadChat(id: String) {
-        messages = list(service.ask(request("messages", "who" to id)), "messages", ::messageFrom)
+        messages = list(service.ask(request("messages", target(id))), "messages", ::messageFrom)
+        if (id.startsWith(GROUP_ID)) {
+            members = list(service.ask(request("group-members", target(id))), "members", ::memberFrom)
+        } else {
+            val all = service.ask(request("contacts")).optJSONArray("contacts")
+            val theirs = all?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+                ?.firstOrNull { it.optString("identity") == id }
+            met = metLine(theirs?.optJSONObject("met"))
+        }
         val unread = people.firstOrNull { it.id == id }?.unread ?: 0
         if (unread > 0 && looking) {
-            service.ask(request("mark-read", "who" to id))
+            service.ask(request("mark-read", target(id)))
         }
+    }
+
+    /** Says yes or no to a group someone added this person to, or an introduction. */
+    fun answer(w: Waiting, yes: Boolean) = act {
+        val (cmd, fields) = if (yes) w.yesCmd else w.noCmd
+        service.ask(request(cmd, *fields.toTypedArray()))
+    }
+
+    /** The people this person may put in a group or introduce: those they trust. */
+    fun trusted(but: Set<String> = emptySet()): List<Person> =
+        people.filter { !it.isGroup && it.trusted && it.name !in but }
+
+    fun newGroup(name: String, who: List<String>) = act {
+        val made = service.ask(request("group-create", "name" to name.trim(), "people" to JSONArray(who)))
+        refresh()
+        show(Screen.Chat(GROUP_ID + made.getString("group")))
+    }
+
+    fun addPeople(id: String, who: List<String>) = act {
+        service.ask(request("group-add", target(id), "people" to JSONArray(who)))
+    }
+
+    fun removeMember(id: String, name: String) = act {
+        service.ask(request("group-remove", target(id), "who" to name))
+    }
+
+    fun leaveGroup(id: String) = act {
+        service.ask(request("group-leave", target(id)))
+        show(Screen.People)
+    }
+
+    fun askToMeet(id: String, shown: String) = act {
+        service.ask(request("group-connect", target(id), "who" to shown))
+        note = "Asked"
+    }
+
+    fun introduce(who: String, to: String) = act {
+        service.ask(request("introduce", "who" to who, "to" to to))
+        note = "Asked $to whether to meet $who"
     }
 
     private fun <T> list(reply: JSONObject, key: String, make: (JSONObject) -> T): List<T> {
@@ -327,7 +399,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val here = File(dir, if (keep) File(file.name).name else java.util.UUID.randomUUID().toString())
         service.ask(
             request(
-                "save-attachment", "who" to id, "id" to file.messageId, "index" to file.index, "to" to here.path,
+                "save-attachment", target(id), "id" to file.messageId, "index" to file.index, "to" to here.path,
             ),
         )
         if (!keep && to != null) {
@@ -344,21 +416,21 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val files = attaching
         attaching = emptyList()
         if (editing != null) {
-            service.ask(request("edit-message", "who" to id, "id" to editing, "text" to text))
+            service.ask(request("edit-message", target(id), "id" to editing, "text" to text))
         } else {
             val attach = JSONArray(files)
-            service.ask(request("say", "who" to id, "text" to text, "reply_to" to replyTo, "attach" to attach))
+            service.ask(request("say", target(id), "text" to text, "reply_to" to replyTo, "attach" to attach))
             files.filter { it.contains("/outgoing/") }.forEach { File(it).delete() }
         }
     }
 
     /** Sets this person's reaction to a message, or takes it away with nothing. */
     fun react(id: String, message: String, text: String) = act {
-        service.ask(request("react", "who" to id, "id" to message, "text" to text))
+        service.ask(request("react", target(id), "id" to message, "text" to text))
     }
 
     fun takeBack(id: String, message: String) = act {
-        service.ask(request("delete-message", "who" to id, "id" to message))
+        service.ask(request("delete-message", target(id), "id" to message))
     }
 
     fun regard(id: String, setting: String) = act {
@@ -507,13 +579,13 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** A picture that came with a message, kept in the cache once fetched. */
     fun picture(who: String, a: Attached): File? {
-        val kept = File(cache("pictures"), "$who-${a.messageId}-${a.index}-${File(a.name).name}")
+        val kept = File(cache("pictures"), "${who.replace(':', '-')}-${a.messageId}-${a.index}-${File(a.name).name}")
         if (kept.exists()) return kept
         if (fetching.add(kept.path)) {
             viewModelScope.launch {
                 try {
                     service.ask(
-                        request("save-attachment", "who" to who, "id" to a.messageId, "index" to a.index, "to" to kept.path),
+                        request("save-attachment", target(who), "id" to a.messageId, "index" to a.index, "to" to kept.path),
                     )
                     picturesHere += 1
                 } catch (_: Exception) {
