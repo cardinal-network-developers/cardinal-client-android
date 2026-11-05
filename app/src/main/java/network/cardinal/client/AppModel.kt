@@ -2,6 +2,9 @@ package network.cardinal.client
 
 import android.app.Application
 import android.content.Intent
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -79,6 +82,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         private set
     var muted by mutableStateOf(false)
         private set
+
+    /** The call's sound comes from the loudspeaker, not the earpiece. */
+    var speaker by mutableStateOf(false)
+        private set
+    private var inCall = false
     private var sound: CallSound? = null
     private var clock: Job? = null
 
@@ -159,6 +167,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun loadCall() {
         val call = service.ask(request("call")).optJSONObject("call")
+        val talk = call?.optString("state") in setOf("live", "calling")
+        if (talk != inCall) {
+            inCall = talk
+            talking(talk)
+        }
         if (call == null) {
             callName = null
             callState = ""
@@ -200,6 +213,30 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun answer() = act { service.ask(request("call-answer")) }
 
     fun endCall() = act { service.ask(request("call-end")) }
+
+    fun toggleSpeaker() {
+        speaker = !speaker
+        route()
+    }
+
+    /** The phone's sound set for a call, or back as it was. */
+    private fun talking(on: Boolean) {
+        val audio = getApplication<Application>().getSystemService(AudioManager::class.java)
+        audio.mode = if (on) AudioManager.MODE_IN_COMMUNICATION else AudioManager.MODE_NORMAL
+        if (!on) speaker = false
+        route()
+    }
+
+    private fun route() {
+        val audio = getApplication<Application>().getSystemService(AudioManager::class.java)
+        if (Build.VERSION.SDK_INT >= 31) {
+            val loud = audio.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+            if (speaker && loud != null) audio.setCommunicationDevice(loud) else audio.clearCommunicationDevice()
+        } else {
+            @Suppress("DEPRECATION")
+            audio.isSpeakerphoneOn = speaker
+        }
+    }
 
     fun toggleMute() {
         muted = !muted

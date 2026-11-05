@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -90,6 +91,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -125,17 +127,32 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
-        }
+        val asks = mutableListOf(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= 33) asks += Manifest.permission.POST_NOTIFICATIONS
+        val missing = asks.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 1)
         setContent {
             Theme {
                 Surface(Modifier.fillMaxSize()) {
                     Root(model)
                 }
             }
+            // A call shows over the lock screen, and nothing else does.
+            LaunchedEffect(model.callName, model.away) {
+                if (model.callName != null) overLock(true) else if (model.away == null) overLock(false)
+            }
         }
         if (savedInstanceState == null) opened(intent)
+    }
+
+    override fun onStop() {
+        if (model.callName == null) overLock(false)
+        super.onStop()
+    }
+
+    private fun overLock(shown: Boolean) {
+        setShowWhenLocked(shown)
+        setTurnScreenOn(shown)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -143,10 +160,22 @@ class MainActivity : ComponentActivity() {
         opened(intent)
     }
 
-    /** A `cardinal:` link fills in the invitation; connecting is still the person's to do. */
+    /**
+     * A ring shows the call, Answer on it answers, and a `cardinal:` link
+     * fills in the invitation, leaving connecting to the person.
+     */
     private fun opened(intent: Intent?) {
-        val link = intent?.data ?: return
-        if (intent.action == Intent.ACTION_VIEW && link.scheme == "cardinal") model.arrive(link.toString())
+        when (intent?.action) {
+            CardinalService.RING -> overLock(true)
+            CardinalService.ANSWER -> {
+                overLock(true)
+                model.answer()
+            }
+            Intent.ACTION_VIEW -> {
+                val link = intent.data ?: return
+                if (link.scheme == "cardinal") model.arrive(link.toString())
+            }
+        }
     }
 
     override fun onResume() {
@@ -191,6 +220,23 @@ fun CallPage(app: AppModel) {
     val name = app.callName ?: return
     val ringing = app.callState == "ringing"
     val live = app.callState == "live"
+    // Held to the ear, the screen goes dark, so that a cheek presses nothing.
+    val context = LocalContext.current
+    val near = remember {
+        val power = context.getSystemService(PowerManager::class.java)
+        if (power.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
+            power.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "cardinal:near")
+        } else {
+            null
+        }
+    }
+    val atEar = !ringing && !app.speaker
+    DisposableEffect(near, atEar) {
+        if (atEar) near?.acquire()
+        onDispose {
+            if (near?.isHeld == true) near.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY)
+        }
+    }
     Scaffold { inner ->
         Column(
             Modifier.fillMaxSize().padding(inner).padding(24.dp),
@@ -214,6 +260,11 @@ fun CallPage(app: AppModel) {
                 if (live) {
                     OutlinedButton(onClick = { app.toggleMute() }, modifier = Modifier.weight(1f).height(56.dp)) {
                         Text(if (app.muted) "Unmute" else "Mute")
+                    }
+                }
+                if (!ringing) {
+                    OutlinedButton(onClick = { app.toggleSpeaker() }, modifier = Modifier.weight(1f).height(56.dp)) {
+                        Text(if (app.speaker) "Speaker off" else "Speaker")
                     }
                 }
                 Button(

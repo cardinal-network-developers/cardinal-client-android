@@ -3,40 +3,155 @@ package network.cardinal.client
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import android.os.Build
 import android.os.IBinder
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * Keeps the Cardinal service running. It is the same program every platform
  * runs, unpacked by Android as a library because that is the one place an app
  * may run a program from.
+ *
+ * It also rings: a call can come while no window is open or the screen is off,
+ * so this, and not the window, watches for one.
  */
 class CardinalService : Service() {
     private var process: Process? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var watching = false
+    private var ringing: String? = null
+    private var onCall = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        foreground()
+        if (intent?.action == DECLINE) {
+            scope.launch { runCatching { ServiceLink(socketPath(this@CardinalService)).ask(request("call-end")) } }
+            return START_STICKY
+        }
+        foreground(onCall)
         if (process?.isAlive != true) {
             process = launch()
+        }
+        if (!watching) {
+            watching = true
+            scope.launch { watchCalls() }
         }
         return START_STICKY
     }
 
-    private fun foreground() {
+    /**
+     * Running, and while on a call, using the microphone: Android lets a
+     * service hear only when it has said so.
+     */
+    private fun foreground(calling: Boolean) {
         val channel = NotificationChannel(CHANNEL, "Cardinal", NotificationManager.IMPORTANCE_MIN)
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         val note = Notification.Builder(this, CHANNEL)
             .setContentTitle("Cardinal is running")
             .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
             .build()
-        startForeground(1, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        // dataSync stops after six hours a day from Android 15.
+        var types = if (Build.VERSION.SDK_INT >= 34) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        } else {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        }
+        if (calling && Build.VERSION.SDK_INT >= 30) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        try {
+            startForeground(1, note, types)
+        } catch (e: RuntimeException) {
+            // Android lets a service start hearing only while the person is
+            // using the app. Without it the call still carries their voice
+            // while the window is open.
+            if (calling) startForeground(1, note, types and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE.inv())
+        }
     }
+
+    private suspend fun watchCalls() {
+        val link = ServiceLink(socketPath(this))
+        link.news().collect { alive ->
+            val call = if (alive) {
+                runCatching { link.ask(request("call")).optJSONObject("call") }.getOrNull()
+            } else {
+                null
+            }
+            val state = call?.optString("state")
+            val who = call?.optString("name")
+            if (state == "ringing" && who != null) ring(who) else stopRinging()
+            val calling = state == "live" || state == "calling"
+            if (calling != onCall) {
+                onCall = calling
+                foreground(calling)
+            }
+        }
+    }
+
+    /** Rings as a phone call does: over the lock screen, turning it on, until answered. */
+    private fun ring(who: String) {
+        if (ringing == who) return
+        ringing = who
+        val notes = getSystemService(NotificationManager::class.java)
+        val tone = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        notes.createNotificationChannel(
+            NotificationChannel(CALLS, "Calls", NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), tone)
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 1000, 1000)
+            },
+        )
+        val open = activity(RING, 1)
+        val answer = activity(ANSWER, 2)
+        val decline = PendingIntent.getService(
+            this, 3, Intent(this, CardinalService::class.java).setAction(DECLINE),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val builder = Notification.Builder(this, CALLS)
+            .setSmallIcon(android.R.drawable.sym_call_incoming)
+            .setContentTitle(who)
+            .setContentText("Is calling you")
+            .setCategory(Notification.CATEGORY_CALL)
+            .setOngoing(true)
+            .setFullScreenIntent(open, true)
+            .setContentIntent(open)
+        if (Build.VERSION.SDK_INT >= 31) {
+            val person = android.app.Person.Builder().setName(who).setImportant(true).build()
+            builder.setStyle(Notification.CallStyle.forIncomingCall(person, decline, answer))
+        } else {
+            builder.addAction(Notification.Action.Builder(null, "Decline", decline).build())
+            builder.addAction(Notification.Action.Builder(null, "Answer", answer).build())
+        }
+        val note = builder.build()
+        note.flags = note.flags or Notification.FLAG_INSISTENT
+        notes.notify(RINGING, note)
+    }
+
+    private fun stopRinging() {
+        if (ringing == null) return
+        ringing = null
+        getSystemService(NotificationManager::class.java).cancel(RINGING)
+    }
+
+    private fun activity(action: String, code: Int): PendingIntent = PendingIntent.getActivity(
+        this, code,
+        Intent(this, MainActivity::class.java).setAction(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
 
     private fun launch(): Process {
         val program = File(applicationInfo.nativeLibraryDir, "libcardinald.so").path
@@ -53,12 +168,23 @@ class CardinalService : Service() {
     }
 
     override fun onDestroy() {
+        scope.cancel()
+        stopRinging()
         process?.destroy()
         super.onDestroy()
     }
 
     companion object {
         private const val CHANNEL = "service"
+        private const val CALLS = "calls"
+        private const val RINGING = 2
+
+        /** Opens the window on a call that is ringing. */
+        const val RING = "network.cardinal.client.RING"
+
+        /** Opens the window and answers. */
+        const val ANSWER = "network.cardinal.client.ANSWER"
+        private const val DECLINE = "network.cardinal.client.DECLINE"
 
         fun socketPath(context: Context): String = File(context.filesDir, "s").path
     }

@@ -186,14 +186,22 @@ def desktop_call(sam, root):
         time.sleep(1.8)
         tap("Call Sam")
         until(lambda: sam.ask({"cmd": "call"})["call"], "the desktop rings", 15)
-        time.sleep(0.8)
         tools = HERE.parent / ".tools/root"
-        subprocess.run([str(tools / "usr/bin/xdotool"), "mousemove", "644", "489", "click", "1"],
-                       env={**env, "LD_LIBRARY_PATH": str(tools / "usr/lib/x86_64-linux-gnu")},
-                       capture_output=True, timeout=10)
-        until(lambda: (sam.ask({"cmd": "call"})["call"] or {}).get("state") == "live",
-              "the desktop answers", 10)
-        check("the desktop answers a call from the phone", True)
+        live = lambda: (sam.ask({"cmd": "call"})["call"] or {}).get("state") == "live"
+        # Beside a busy emulator the window can be slow to draw the call, so
+        # the click is tried again until it lands.
+        for _ in range(4):
+            time.sleep(0.8)
+            subprocess.run([str(tools / "usr/bin/xdotool"), "mousemove", "644", "458", "click", "1"],
+                           env={**env, "LD_LIBRARY_PATH": str(tools / "usr/lib/x86_64-linux-gnu")},
+                           capture_output=True, timeout=10)
+            try:
+                until(live, "the desktop answers", 4)
+                break
+            except TimeoutError:
+                subprocess.run(["import", "-display", display, "-window", "root",
+                                str(OUT / "android-desktop-not-answered.png")], timeout=20)
+        check("the desktop answers a call from the phone", live())
         time.sleep(6)
         sam.ask({"cmd": "call-end"})
         until(lambda: says("Message Sam"), "the call ends on the phone", 15)
@@ -217,6 +225,111 @@ def desktop_call(sam, root):
         except subprocess.TimeoutExpired:
             client.kill()
         xvfb.terminate()
+
+
+def awake():
+    return "mWakefulness=Awake" in adb("shell", "dumpsys", "power")
+
+
+def lock_screen():
+    """Whether the lock screen is up, and whether something shows over it."""
+    out = adb("shell", "dumpsys", "window")
+    return "isKeyguardShowing=true" in out, "mKeyguardOccluded=true" in out
+
+
+def wake_locks():
+    """The wake locks held now, not the log of those held before."""
+    out = adb("shell", "dumpsys", "power")
+    m = re.search(r"Wake Locks: size=\d+\n(.*?)\n\s*\n", out, re.S)
+    return m.group(1) if m else ""
+
+
+def tap_anywhere(words, secs=15):
+    """Taps what says this in any window, a notification's included, which
+    the ordinary dump of the focused window leaves out."""
+    def find():
+        adb("shell", "uiautomator", "dump", "--windows", "/sdcard/ui.xml", timeout=20)
+        xml = adb("shell", "cat", "/sdcard/ui.xml", timeout=20)
+        for node in re.findall(r"<node [^>]*>", xml):
+            if f'content-desc="{words}"' in node or f'text="{words}"' in node:
+                a, b, c, d = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node).groups())
+                return (a + c) // 2, (b + d) // 2
+        return None
+    at = until(find, f"to see {words!r} anywhere", secs)
+    adb("shell", "input", "tap", *at)
+    time.sleep(0.5)
+
+
+def ring_asleep(sam, them):
+    """A call to a locked phone with its screen off and Android idle, then one
+    to a phone busy with another app."""
+    adb("shell", "locksettings", "set-disabled", "false")
+    adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
+    until(lambda: not awake(), "the screen goes off", 10)
+    adb("shell", "dumpsys", "battery", "unplug")
+    print("idle:", adb("shell", "dumpsys", "deviceidle", "force-idle").strip(), flush=True)
+    try:
+        sam.ask({"cmd": "call-start", "who": them})
+        until(lambda: (phone_ask({"cmd": "call"}).get("call") or {}).get("state") == "ringing",
+              "the idle phone hears the ring", 20)
+        check("a call reaches a locked phone that is off and idle", True)
+        until(awake, "the screen comes on", 15)
+        check("the ring turns the screen on", True)
+        until(lambda: lock_screen() == (True, True), "the call over the lock screen", 15)
+        check("the call shows over the lock screen", True)
+        notes = adb("shell", "dumpsys", "notification", "--noredact")
+        check("it rings as a phone call does", "Is calling you" in notes and "category=call" in notes)
+        shot("android-ring-locked")
+        tap("Answer")
+        until(lambda: (sam.ask({"cmd": "call"})["call"] or {}).get("state") == "live",
+              "answered over the lock screen", 15)
+        check("it is answered over the lock screen", True)
+        services = adb("shell", "dumpsys", "activity", "services", f"{PACKAGE}/.CardinalService")
+        types = re.findall(r"types=0x([0-9a-f]+)", services)
+        check("the service may hear during the call", bool(types) and int(types[-1], 16) & 0x80)
+        held = lambda: "cardinal:near" in wake_locks()
+        until(held, "the face sensor", 10)
+        adb("emu", "sensor", "set", "proximity", "0")
+        dark = lambda: "mScreenState=OFF" in adb("shell", "dumpsys", "display")
+        until(dark, "a face near", 10)
+        adb("emu", "sensor", "set", "proximity", "1")
+        until(lambda: not dark(), "the face gone", 10)
+        check("held to the ear, the screen goes dark, and comes back after", True)
+        tap("Speaker")
+        until(lambda: says("Speaker off"), "the speaker", 10)
+        audio = adb("shell", "dumpsys", "audio")
+        routed = [l for l in audio.splitlines() if "Active communication device" in l]
+        print("audio:", [l.strip() for l in routed], flush=True)
+        check("Speaker puts the sound on the loudspeaker", any("type:speaker" in l for l in routed))
+        until(lambda: not held(), "the face sensor let go", 10)
+        check("and the face sensor is let go", True)
+        sam.ask({"cmd": "call-end"})
+        until(lambda: lock_screen() == (True, False), "the app hidden again", 15)
+        check("after the call the app hides behind the lock screen again", True)
+        check("the ringing is gone", "Is calling you" not in adb("shell", "dumpsys", "notification", "--noredact"))
+    finally:
+        adb("emu", "sensor", "set", "proximity", "1")
+        adb("shell", "dumpsys", "deviceidle", "unforce")
+        adb("shell", "dumpsys", "battery", "reset")
+        adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+        adb("shell", "wm", "dismiss-keyguard")
+        adb("shell", "locksettings", "set-disabled", "true")
+        time.sleep(1)
+
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    time.sleep(1)
+    sam.ask({"cmd": "call-start", "who": them})
+    until(lambda: "Is calling you" in adb("shell", "dumpsys", "notification", "--noredact"),
+          "the ring over another app", 15)
+    shot("android-ring-other-app")
+    tap_anywhere("Decline")
+    until(lambda: sam.ask({"cmd": "call"})["call"] is None, "declined from the notification", 15)
+    check("Decline on the notification declines", True)
+    until(lambda: "Is calling you" not in adb("shell", "dumpsys", "notification", "--noredact"),
+          "the ringing stops", 10)
+    check("and stops the ringing", True)
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+    until(lambda: says("Message Sam"), "back in the conversation", 15)
 
 
 def main():
@@ -404,6 +517,7 @@ def main():
         check("hanging up on one side ends it on the other", True)
 
         desktop_call(sam, root)
+        ring_asleep(sam, them)
 
         tap("About Sam")
         until(lambda: says("How your devices reach them"), "about", 10)
