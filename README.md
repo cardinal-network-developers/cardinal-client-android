@@ -13,8 +13,9 @@ one place Android lets an app run a program from.
 A phone has no `cardinal` command. Where the service will not start, the
 window asks its program what data it would start on (`libcardinald.so
 --store`), and where another version wrote it says so in words and changes
-nothing. Start again on this device says what will be removed, asks first, and
-clears it (`--clear`).
+nothing. Of an earlier version's data, Start again on this device says what
+will be removed, asks first, and clears it (`--clear`); of a later version's,
+or one it cannot tell, it offers nothing to clear.
 
 `drive.py` starts the emulator read-only, so it changes no saved phone. It reads the
 phone's QR code off a screenshot with `read_qr` from `../client-gtk`

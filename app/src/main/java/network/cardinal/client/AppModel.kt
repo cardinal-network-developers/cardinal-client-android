@@ -56,6 +56,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var members by mutableStateOf(emptyList<Member>())
         private set
 
+    /** Who has left the group on show, said beneath its members, or nothing. */
+    var leftTheGroup by mutableStateOf<String?>(null)
+        private set
+
     /** How this person met the person on show. */
     var met by mutableStateOf("")
         private set
@@ -177,7 +181,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * starts the service on nothing: it opens on setup.
      */
     fun startAgain() {
-        if (refused == null) return
+        // Only data an earlier version wrote is ever cleared from here.
+        if (refused?.earlier != true) return
         viewModelScope.launch {
             val app = getApplication<Application>()
             val why = withContext(Dispatchers.IO) { CardinalService.clear(app) }
@@ -251,9 +256,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 list(service.ask(request("introductions")), "introductions", ::introductionFrom)
             when (val s = screen) {
                 is Screen.Chat -> loadChat(s.id)
-                is Screen.About -> if (s.id.startsWith(GROUP_ID)) {
-                    members = membersShown(list(service.ask(request("group-members", target(s.id))), "members", ::memberFrom))
-                }
+                is Screen.About -> if (s.id.startsWith(GROUP_ID)) loadMembers(s.id)
                 Screen.People, Screen.Add -> {}
                 Screen.Files -> {
                     val reply = service.ask(request("files", "path" to path))
@@ -355,7 +358,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private suspend fun loadChat(id: String) {
         messages = list(service.ask(request("messages", target(id))), "messages", ::messageFrom)
         if (id.startsWith(GROUP_ID)) {
-            members = membersShown(list(service.ask(request("group-members", target(id))), "members", ::memberFrom))
+            loadMembers(id)
         } else {
             val all = service.ask(request("contacts")).optJSONArray("contacts")
             val theirs = all?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
@@ -366,6 +369,17 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         if (unread > 0 && looking) {
             service.ask(request("mark-read", target(id)))
         }
+    }
+
+    /**
+     * Who is in a group. The service goes on listing someone who has left,
+     * and says so of them: they are not among its members, and are named
+     * beneath them.
+     */
+    private suspend fun loadMembers(id: String) {
+        val all = list(service.ask(request("group-members", target(id))), "members", ::memberFrom)
+        members = membersShown(all)
+        leftTheGroup = leftLine(all)
     }
 
     /** Gives one of its answers to something that waits above the list. */

@@ -92,7 +92,13 @@ data class Reach(
     val what: List<String> = emptyList(),
     /** People who can see it now, of whom this person has not been told. */
     val added: List<String> = emptyList(),
-)
+) {
+    /**
+     * Whether there is an always-on device to share with the group, and so
+     * a choice to offer in About it.
+     */
+    val canShare: Boolean get() = what.isNotEmpty()
+}
 
 fun reachFrom(r: JSONObject?): Reach {
     if (r == null) return Reach()
@@ -112,10 +118,16 @@ fun notConnected(who: List<String>, what: List<String>) =
 const val JOIN_SHARING = "Join and share it"
 const val JOIN_NOT_SHARING = "Join without sharing it"
 
-/** What a person is told of someone new in a group who can see the address. */
-fun joinedLine(names: List<String>, group: String) =
-    "${names.joinToString(", ")} joined $group. You have not connected with them, and they can see " +
-        "your always-on device's address."
+/**
+ * What a person is told of someone in a group who can see the address, and
+ * about whom they have not been asked.
+ */
+fun isInLine(name: String, group: String) =
+    "$name is in $group, and you are not connected with them. They can see your always-on device's address."
+
+/** What is said beneath a group's members of those who have left it, or nothing if nobody has. */
+fun leftLine(all: List<Member>): String? =
+    all.filter { it.left }.takeIf { it.isNotEmpty() }?.let { left -> "Left the group: " + left.joinToString(", ") { it.name } }
 
 const val KEEP_SHARING = "Keep sharing it"
 const val STOP_SHARING = "Stop sharing it"
@@ -160,12 +172,16 @@ fun offerFrom(o: JSONObject): Waiting {
     )
 }
 
-/** Someone new in a group who can see the address, of whom the person is to be told. */
+/**
+ * Those in a group who can see the address and about whom the person has not
+ * been asked: someone added since, or someone there whom they have refused.
+ * Each is said, and one answer covers them.
+ */
 fun addedFrom(g: Person): Waiting? {
     if (g.group == null || g.reach.added.isEmpty()) return null
     val group = "group" to g.group
     return Waiting(
-        listOf(joinedLine(g.reach.added, g.name)),
+        g.reach.added.map { isInLine(it, g.name) },
         listOf(
             Answer(KEEP_SHARING, "group-reach", listOf(group, "share" to true)),
             Answer(STOP_SHARING, "group-reach", listOf(group, "share" to false)),
@@ -188,6 +204,13 @@ data class Store(
 ) {
     /** Another version wrote it, and this one will not start on it. */
     val refused: Boolean get() = kind == "other"
+
+    /**
+     * An earlier version wrote it: the one case where starting again is
+     * offered. A later version's is used by updating, and what cannot be
+     * told is left alone.
+     */
+    val earlier: Boolean get() = refused && writtenBy == "earlier"
 }
 
 fun storeFrom(s: JSONObject): Store {
@@ -203,21 +226,33 @@ fun storeFrom(s: JSONObject): Store {
     )
 }
 
-/** What is said of data another version of Cardinal wrote. */
+/** What is said of data an earlier version of Cardinal wrote. */
 const val OLD_DATA = "Cardinal's data on this device was written by an earlier version, and this version " +
     "cannot read it. Nothing was changed. Keep using the earlier version, or copy out the files you want " +
     "with it and then start again here."
+
+/** And of data a later version wrote. */
+const val LATER_DATA = "Cardinal's data on this device was written by a later version, and this version " +
+    "cannot read it. Nothing was changed. Update Cardinal on this device to use it."
+
+/** And where it cannot be told which. */
+const val OTHER_DATA = "Cardinal's data on this device was written by another version, and this version " +
+    "cannot read it. Nothing was changed."
 
 const val START_AGAIN = "Start again on this device"
 const val START_AGAIN_ASKS = "Start again on this device?"
 const val START_AGAIN_YES = "Start again"
 
 /**
- * What is said of data this version will not start on: the words every
- * window uses for an earlier version's, and for any other, for which there
- * are none, the service's own.
+ * What is said of data this version will not start on, by which version
+ * wrote it. The service's own sentence is never shown: it names commands a
+ * phone does not have.
  */
-fun refusedWords(store: Store) = if (store.writtenBy == "earlier") OLD_DATA else store.refusal
+fun refusedWords(store: Store) = when (store.writtenBy) {
+    "earlier" -> OLD_DATA
+    "later" -> LATER_DATA
+    else -> OTHER_DATA
+}
 
 /**
  * What starting again removes, said before it is done, from what the
@@ -230,7 +265,9 @@ fun startAgainRemoves(store: Store): String {
         "the people you know and your conversations".takeIf { store.spaces > 0 },
         "the files Cardinal keeps here (${sizeWord(store.bytes)})".takeIf { store.bytes > 0 },
     )
-    val what = if (gone.isEmpty()) "" else ": " + gone.joinToString(", ")
+    // The last of several is joined with "and".
+    val listed = gone.mapIndexed { i, part -> if (gone.size > 1 && i == gone.lastIndex) "and $part" else part }
+    val what = if (gone.isEmpty()) "" else ": " + listed.joinToString(", ")
     val says = "This removes Cardinal's data from this device$what. It cannot be undone."
     return when (store.local) {
         0L -> says

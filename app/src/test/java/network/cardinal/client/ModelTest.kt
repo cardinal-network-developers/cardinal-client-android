@@ -112,6 +112,8 @@ class ModelTest {
             memberFrom(JSONObject().put("name", "You").put("you", true).put("role", "owner")),
         )
         assertEquals(listOf("You"), membersShown(members).map { it.name })
+        assertEquals("Left the group: Bo", leftLine(members))
+        assertEquals(null, leftLine(membersShown(members)))
     }
 
     @Test
@@ -186,9 +188,18 @@ class ModelTest {
         assertEquals(true, choir.public)
         val told = addedFrom(choir)!!
         assertEquals(
-            "Cy joined Choir. You have not connected with them, and they can see your always-on device's address.",
-            told.line,
+            listOf("Cy is in Choir, and you are not connected with them. They can see your always-on device's address."),
+            told.lines,
         )
+        // Each one is said, and one answer covers them.
+        val two = addedFrom(choir.copy(reach = choir.reach.copy(added = listOf("Cy", "Dee"))))!!
+        assertEquals(2, two.lines.size)
+        assertEquals(true, two.lines[1].startsWith("Dee is in Choir, and you are not connected with them."))
+        assertEquals(2, two.answers.size)
+        // The choice in About the group is there only with an always-on device to share.
+        assertEquals(true, choir.reach.canShare)
+        assertFalse(choir.reach.copy(what = emptyList()).canShare)
+        assertFalse(Reach().canShare)
         assertEquals(listOf("Keep sharing it", "Stop sharing it"), told.answers.map { it.words })
         assertEquals(listOf("group" to "cd34", "share" to true), told.answers[0].fields)
         assertEquals(listOf("group" to "cd34", "share" to false), told.answers[1].fields)
@@ -199,7 +210,7 @@ class ModelTest {
         assertEquals(null, addedFrom(Person("Ben", "1", true, true, 0, "")))
 
         val said = asks.lines + told.lines + asks.answers.map { it.words } + told.answers.map { it.words } +
-            listOf(SHARE_HERE, OLD_DATA, START_AGAIN, START_AGAIN_ASKS, START_AGAIN_YES) +
+            listOf(SHARE_HERE, OLD_DATA, LATER_DATA, OTHER_DATA, START_AGAIN, START_AGAIN_ASKS, START_AGAIN_YES) +
             startAgainRemoves(Store("other", "earlier", "", true, 3, 2_400_000, 2))
         for (word in listOf("host", "key", "session", "token", "identity", "space", "object")) {
             for (s in said) assertFalse(s, s.lowercase().contains(word))
@@ -226,10 +237,17 @@ class ModelTest {
         )
         assertEquals("Start again on this device", START_AGAIN)
         assertEquals("Start again on this device?", START_AGAIN_ASKS)
+        assertEquals(true, earlier.earlier)
         assertEquals(
             "This removes Cardinal's data from this device: who you are on it, the people you know and your " +
-                "conversations, the files Cardinal keeps here (2.4 MB). It cannot be undone.",
+                "conversations, and the files Cardinal keeps here (2.4 MB). It cannot be undone.",
             startAgainRemoves(earlier),
+        )
+        // What is not there is not said.
+        assertEquals(
+            "This removes Cardinal's data from this device: who you are on it, and the people you know and " +
+                "your conversations. It cannot be undone.",
+            startAgainRemoves(earlier.copy(bytes = 0)),
         )
         assertEquals(true, startAgainRemoves(earlier.copy(local = 2)).endsWith(" 2 files kept only on this device stay."))
         assertEquals(true, startAgainRemoves(earlier.copy(local = 1)).endsWith(" 1 file kept only on this device stays."))
@@ -237,9 +255,22 @@ class ModelTest {
             "This removes Cardinal's data from this device. It cannot be undone.",
             startAgainRemoves(Store("other", "earlier")),
         )
-        // There are no words here for a later version's data: the service's own are shown.
+        // A later version's data, and data it cannot tell the version of, have their own
+        // words, and starting again is not offered. The service's sentence is never shown.
         val later = earlier.copy(writtenBy = "later", refusal = "The Cardinal data in /x was written by a later version.")
-        assertEquals(later.refusal, refusedWords(later))
+        assertEquals(
+            "Cardinal's data on this device was written by a later version, and this version cannot read it. " +
+                "Nothing was changed. Update Cardinal on this device to use it.",
+            refusedWords(later),
+        )
+        assertEquals(
+            "Cardinal's data on this device was written by another version, and this version cannot read it. " +
+                "Nothing was changed.",
+            refusedWords(later.copy(writtenBy = "another")),
+        )
+        assertFalse(later.earlier)
+        assertFalse(later.copy(writtenBy = "another").earlier)
+        assertFalse(Store("current", "earlier").earlier)
         assertFalse(storeFrom(JSONObject().put("store", "current")).refused)
         assertFalse(storeFrom(JSONObject().put("store", "empty").put("holds", JSONObject())).refused)
     }

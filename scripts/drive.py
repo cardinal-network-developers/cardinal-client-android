@@ -37,6 +37,8 @@ QUICK = os.environ.get("DRIVE_QUICK")
 OLD_DATA = ("Cardinal's data on this device was written by an earlier version, and this version "
             "cannot read it. Nothing was changed. Keep using the earlier version, or copy out the "
             "files you want with it and then start again here.")
+LATER_DATA = ("Cardinal's data on this device was written by a later version, and this version "
+              "cannot read it. Nothing was changed. Update Cardinal on this device to use it.")
 results = []
 
 
@@ -598,14 +600,15 @@ def to_people():
         time.sleep(0.8)
 
 
-def phone_reach(sam, them, root, family):
+def phone_reach(sam, them, root, family, lea):
     """What a group is told of the phone's always-on device. Sam adds the
     phone to groups with Noa, whom its person has not connected with: the
     phone asks before the group is shown the device's address, and joins with
     either answer. Ola and Pia are added later: the phone tells of each, and
     sharing is kept for one and stopped for the other. The same choice is
-    made later in About the group. And taking someone out of a group, which
-    the service cannot do yet, says so in the service's words."""
+    made later in About the group. Taking someone out of a group, which the
+    service cannot do yet, says so in the service's words. And someone who
+    leaves a group is named beneath its members, and no longer counted."""
     people = []
     try:
         for name in ("Noa", "Ola", "Pia"):
@@ -661,8 +664,8 @@ def phone_reach(sam, them, root, family):
         for who, keep in (("Ola", True), ("Pia", False)):
             sam.ask({"cmd": "group-add", "group": choir, "people": [who]})
             until(lambda: told("Choir")["reach"]["added"] == [who], f"the phone is to tell of {who}", 40)
-            until(lambda: says(f"{who} joined Choir."), f"{who} on the phone", 30)
-            says_so = (f"{who} joined Choir. You have not connected with them, and they can see your "
+            until(lambda: says(f"{who} is in Choir"), f"{who} on the phone", 30)
+            says_so = (f"{who} is in Choir, and you are not connected with them. They can see your "
                        "always-on device's address.")
             check(f"the phone tells of {who} in the words every window uses", says_so in [n["text"] for n in screen()])
             shot(f"android-25-told-of-{who.lower()}")
@@ -699,6 +702,15 @@ def phone_reach(sam, them, root, family):
             shot("android-27-remove")
             members = phone_ask({"cmd": "group-members", "group": family})["members"]
             check("and nobody is taken out", len(members) == 3 and not any(m.get("left") for m in members))
+            # Lea leaves it. The service goes on listing her, as having left.
+            lea.ask({"cmd": "group-leave", "group": family})
+            until(lambda: says("Left the group: Lea"), "who left, beneath the members", 40)
+            check("someone who left a group is named beneath its members", True)
+            shot("android-28-left")
+            in_it = next(g for g in phone_ask({"cmd": "groups"})["groups"] if g["group"] == family)
+            members = phone_ask({"cmd": "group-members", "group": family})["members"]
+            check("and is no longer counted in it",
+                  in_it["members"] == 2 and [m["name"] for m in members if m.get("left")] == ["Lea"])
         to_people()
     finally:
         for p in people:
@@ -707,17 +719,32 @@ def phone_reach(sam, them, root, family):
 
 def phone_refused():
     """Data another version of Cardinal wrote. The service will not start on
-    it, the phone says why in words, and nothing is changed. Start again says
-    what will be removed and asks first; on the person's word it is removed,
-    and the phone opens on setup."""
+    it, the phone says why in words, and nothing is changed. Of a later
+    version's it offers no way to start again. Of an earlier version's,
+    Start again says what will be removed and asks first; on the person's
+    word it is removed, and the phone opens on setup."""
     data = "files/cardinal"
+    everything = lambda: adb(
+        "shell", f"run-as {PACKAGE} sh -c 'cd {data} && find . -type f | sort | xargs stat -c \"%n %s %Y\"'",
+        timeout=60)
+    adb("shell", "am", "force-stop", PACKAGE)
+    time.sleep(1.5)
+    # What a version yet to come would leave: a format this one does not know.
+    adb("shell", f"run-as {PACKAGE} sh -c 'echo 7 > {data}/format'")
+    later = everything()
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+    until(lambda: says("Cardinal's data on this device was written by a later version"), "the later refusal", 60)
+    on_screen = [n["text"] for n in screen()]
+    check("of a later version's data the phone says so in the words every window uses", LATER_DATA in on_screen)
+    check("and offers no way to start again", not says("Start again"))
+    shot("android-29-refused-later")
+    time.sleep(3)
+    check("and nothing was changed", everything() == later and phone_ask({"cmd": "status"}) == {})
+
     adb("shell", "am", "force-stop", PACKAGE)
     time.sleep(1.5)
     # What an earlier version left: everything, and no word of its format.
     adb("shell", f"run-as {PACKAGE} rm {data}/format")
-    everything = lambda: adb(
-        "shell", f"run-as {PACKAGE} sh -c 'cd {data} && find . -type f | sort | xargs stat -c \"%n %s %Y\"'",
-        timeout=60)
     before = everything()
     check("the phone holds a person's data, with no word of its format",
           "./identity.log" in before and "./format" not in before)
@@ -733,8 +760,8 @@ def phone_refused():
     until(lambda: says("Start again on this device?"), "asked first", 15)
     said = [n["text"] for n in screen()]
     check("Start again says what will be removed",
-          any(s.startswith("This removes Cardinal's data from this device: who you are on it, "
-                           "the people you know and your conversations") and s.endswith("It cannot be undone.")
+          any(s.startswith("This removes Cardinal's data from this device: who you are on it, ")
+              and "the people you know and your conversations" in s and s.endswith("It cannot be undone.")
               for s in said))
     shot("android-31-start-again")
     check("and asks first: nothing is removed yet", everything() == before)
@@ -841,7 +868,7 @@ def main():
         shot("android-8-sent")
 
         if QUICK:
-            phone_reach(sam, them, root, None)
+            phone_reach(sam, them, root, None, None)
             phone_refused()
             return finish()
 
@@ -1005,7 +1032,7 @@ def main():
         system_files(sam, them)
         family = phone_groups(sam, lea, root)
         phone_helps()
-        phone_reach(sam, them, root, family)
+        phone_reach(sam, them, root, family, lea)
         phone_refused()
     except TimeoutError as e:
         check(f"timed out: {e}", False)

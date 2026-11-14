@@ -342,8 +342,11 @@ fun RefusedPage(app: AppModel, store: Store) {
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 Text(refusedWords(store))
-                OutlinedButton(onClick = { asking = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text(START_AGAIN)
+                // Starting again is offered only of an earlier version's data.
+                if (store.earlier) {
+                    OutlinedButton(onClick = { asking = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(START_AGAIN)
+                    }
                 }
             }
         }
@@ -1001,13 +1004,24 @@ fun GroupPage(app: AppModel, group: Person, notes: SnackbarHostState) {
                     }
                 }
             }
+            // Beneath them, who has left.
+            app.leftTheGroup?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (group.admin) {
                 OutlinedButton(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) { Text("Add people") }
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            // The same choice as when joining, later. The service says what is shared.
-            Check(SHARE_HERE, group.reach.shared) { app.shareHere(group.id, it) }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            // The same choice as when joining, later, shown only where there is an
+            // always-on device to share. The service says what is shared.
+            if (group.reach.canShare) {
+                Check(SHARE_HERE, group.reach.shared) { app.shareHere(group.id, it) }
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            }
             Button(
                 onClick = { app.leaveGroup(group.id) },
                 colors = ButtonDefaults.buttonColors(
