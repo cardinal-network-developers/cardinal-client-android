@@ -28,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 /**
  * Keeps the Cardinal service running. It is the same program every platform
@@ -272,15 +273,12 @@ class CardinalService : Service() {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
+    /**
+     * Starts the service. On data another version wrote it stops at once,
+     * having changed nothing, and the window asks its program why.
+     */
     private fun launch(): Process {
-        val program = File(applicationInfo.nativeLibraryDir, "libcardinald.so").path
-        val home = File(filesDir, "cardinal")
-        home.mkdirs()
-        val builder = ProcessBuilder(program, "--no-discovery")
-        builder.environment()["CARDINAL_HOME"] = home.path
-        builder.environment()["CARDINAL_SOCKET"] = socketPath(this)
-        builder.environment()["HOME"] = filesDir.path
-        builder.environment()["CARDINAL_LOG"] = "info,cardinald=debug"
+        val builder = program(this, "--no-discovery")
         builder.redirectErrorStream(true)
         builder.redirectOutput(ProcessBuilder.Redirect.appendTo(File(filesDir, "service.log")))
         return builder.start()
@@ -316,5 +314,48 @@ class CardinalService : Service() {
         private const val LOOK_EVERY = 15 * 60_000L
 
         fun socketPath(context: Context): String = File(context.filesDir, "s").path
+
+        /** The service's program, with where its data is, and what it is asked. */
+        private fun program(context: Context, vararg asked: String): ProcessBuilder {
+            val program = File(context.applicationInfo.nativeLibraryDir, "libcardinald.so").path
+            val home = File(context.filesDir, "cardinal")
+            home.mkdirs()
+            val builder = ProcessBuilder(program, *asked)
+            builder.environment()["CARDINAL_HOME"] = home.path
+            builder.environment()["CARDINAL_SOCKET"] = socketPath(context)
+            builder.environment()["HOME"] = context.filesDir.path
+            builder.environment()["CARDINAL_LOG"] = "info,cardinald=debug"
+            return builder
+        }
+
+        /**
+         * What the program answers to `--store` or `--clear`: one line of
+         * JSON, and nothing is started. A phone has no `cardinal` command, so
+         * the program itself says what data it would start on, and clears it.
+         * Not to be called on the main thread: it counts what is there.
+         */
+        private fun says(context: Context, option: String): JSONObject? = try {
+            val asked = program(context, option).redirectError(ProcessBuilder.Redirect.to(File("/dev/null"))).start()
+            val said = asked.inputStream.bufferedReader().use { it.readText() }
+            asked.waitFor()
+            JSONObject(said.trim())
+        } catch (_: java.io.IOException) {
+            null
+        } catch (_: org.json.JSONException) {
+            null
+        }
+
+        /** What data the service would start on, or nothing if its program cannot say. */
+        fun store(context: Context): Store? = says(context, "--store")?.let(::storeFrom)
+
+        /**
+         * Removes what the service wrote, so that the phone can be set up
+         * again. Nothing when done, or why it was not, in the program's words.
+         */
+        fun clear(context: Context): String? {
+            val said = says(context, "--clear")
+            return if (said?.optBoolean("ok") == true) null
+            else said?.optString("error")?.takeIf { it.isNotEmpty() } ?: "Cardinal's data could not be removed."
+        }
     }
 }

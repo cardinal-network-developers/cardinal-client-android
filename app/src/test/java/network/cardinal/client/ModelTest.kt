@@ -106,6 +106,12 @@ class ModelTest {
         assertEquals("Bo: hi", g.preview)
         assertEquals("group" to "ab12", target(g.id))
         assertEquals("who" to "1234", target("1234"))
+        // Someone who has left is still listed by the service, and not shown.
+        val members = listOf(
+            memberFrom(JSONObject().put("name", "Bo").put("contact", true).put("role", "member").put("left", true)),
+            memberFrom(JSONObject().put("name", "You").put("you", true).put("role", "owner")),
+        )
+        assertEquals(listOf("You"), membersShown(members).map { it.name })
     }
 
     @Test
@@ -131,6 +137,111 @@ class ModelTest {
                 assertFalse(s.lowercase().contains(word))
             }
         }
+    }
+
+    @Test
+    fun aGroupAsksBeforeItIsShownWhereTheAlwaysOnDeviceIs() {
+        val reach = JSONObject().put("shared", false).put("ask", true)
+            .put("who", org.json.JSONArray().put("Bo").put("Dee"))
+            .put("what", org.json.JSONArray().put("203.0.113.9:7171"))
+            .put("added", org.json.JSONArray())
+        val asks = offerFrom(
+            JSONObject().put("group", "ab12").put("name", "Club").put("from", "Ana").put("public", true)
+                .put("reach", reach),
+        )
+        assertEquals(
+            listOf(
+                "Ana added you to Club.",
+                "Anyone can read what is written in Club, not only the people in it.",
+                "You have not connected with Bo, Dee. If you share your always-on device with this group, " +
+                    "they can see its address, 203.0.113.9:7171.",
+            ),
+            asks.lines,
+        )
+        assertEquals(listOf("Join and share it", "Join without sharing it", "No thanks"), asks.answers.map { it.words })
+        assertEquals(listOf("group-join", "group-join", "group-decline"), asks.answers.map { it.cmd })
+        assertEquals(listOf("group" to "ab12", "reach" to true), asks.answers[0].fields)
+        assertEquals(listOf("group" to "ab12", "reach" to false), asks.answers[1].fields)
+
+        // Where the service does not say to ask, nothing is asked, and joining says nothing of it.
+        val plain = offerFrom(
+            JSONObject().put("group", "ab12").put("name", "Club").put("from", "Ana").put("public", false)
+                .put("reach", JSONObject().put("ask", false).put("who", org.json.JSONArray().put("Bo"))),
+        )
+        assertEquals(listOf("Ana added you to Club."), plain.lines)
+        assertEquals(listOf("Join", "No thanks"), plain.answers.map { it.words })
+        assertEquals(listOf("group" to "ab12"), plain.answers[0].fields)
+        // An older service says nothing of any of it.
+        assertEquals(plain, offerFrom(JSONObject().put("group", "ab12").put("name", "Club").put("from", "Ana")))
+
+        val choir = groupFrom(
+            JSONObject().put("group", "cd34").put("name", "Choir").put("members", 3).put("public", true)
+                .put(
+                    "reach",
+                    JSONObject().put("shared", true).put("what", org.json.JSONArray().put("203.0.113.9:7171"))
+                        .put("added", org.json.JSONArray().put("Cy")),
+                ),
+        )
+        assertEquals(true, choir.reach.shared)
+        assertEquals(true, choir.public)
+        val told = addedFrom(choir)!!
+        assertEquals(
+            "Cy joined Choir. You have not connected with them, and they can see your always-on device's address.",
+            told.line,
+        )
+        assertEquals(listOf("Keep sharing it", "Stop sharing it"), told.answers.map { it.words })
+        assertEquals(listOf("group" to "cd34", "share" to true), told.answers[0].fields)
+        assertEquals(listOf("group" to "cd34", "share" to false), told.answers[1].fields)
+        assertEquals("group-reach", told.answers[1].cmd)
+        assertEquals("Share my always-on device with this group", SHARE_HERE)
+        // Nobody new, nobody to be told of; and a person is no group.
+        assertEquals(null, addedFrom(choir.copy(reach = choir.reach.copy(added = emptyList()))))
+        assertEquals(null, addedFrom(Person("Ben", "1", true, true, 0, "")))
+
+        val said = asks.lines + told.lines + asks.answers.map { it.words } + told.answers.map { it.words } +
+            listOf(SHARE_HERE, OLD_DATA, START_AGAIN, START_AGAIN_ASKS, START_AGAIN_YES) +
+            startAgainRemoves(Store("other", "earlier", "", true, 3, 2_400_000, 2))
+        for (word in listOf("host", "key", "session", "token", "identity", "space", "object")) {
+            for (s in said) assertFalse(s, s.lowercase().contains(word))
+        }
+    }
+
+    @Test
+    fun dataFromAnotherVersionIsRefusedInWords() {
+        val earlier = storeFrom(
+            JSONObject().put("store", "other").put("written_by", "earlier")
+                .put("refusal", "The Cardinal data in /x was written by an earlier version of Cardinal.")
+                .put(
+                    "holds",
+                    JSONObject().put("identity", true).put("spaces", 3).put("objects", 12).put("bytes", 2_400_000)
+                        .put("unsaved", 0).put("unsaved_bytes", 0).put("local", 0).put("local_bytes", 0),
+                ),
+        )
+        assertEquals(true, earlier.refused)
+        assertEquals(
+            "Cardinal's data on this device was written by an earlier version, and this version cannot read it. " +
+                "Nothing was changed. Keep using the earlier version, or copy out the files you want with it and " +
+                "then start again here.",
+            refusedWords(earlier),
+        )
+        assertEquals("Start again on this device", START_AGAIN)
+        assertEquals("Start again on this device?", START_AGAIN_ASKS)
+        assertEquals(
+            "This removes Cardinal's data from this device: who you are on it, the people you know and your " +
+                "conversations, the files Cardinal keeps here (2.4 MB). It cannot be undone.",
+            startAgainRemoves(earlier),
+        )
+        assertEquals(true, startAgainRemoves(earlier.copy(local = 2)).endsWith(" 2 files kept only on this device stay."))
+        assertEquals(true, startAgainRemoves(earlier.copy(local = 1)).endsWith(" 1 file kept only on this device stays."))
+        assertEquals(
+            "This removes Cardinal's data from this device. It cannot be undone.",
+            startAgainRemoves(Store("other", "earlier")),
+        )
+        // There are no words here for a later version's data: the service's own are shown.
+        val later = earlier.copy(writtenBy = "later", refusal = "The Cardinal data in /x was written by a later version.")
+        assertEquals(later.refusal, refusedWords(later))
+        assertFalse(storeFrom(JSONObject().put("store", "current")).refused)
+        assertFalse(storeFrom(JSONObject().put("store", "empty").put("holds", JSONObject())).refused)
     }
 
     @Test

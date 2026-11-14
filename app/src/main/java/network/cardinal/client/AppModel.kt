@@ -86,6 +86,18 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         private set
     var away by mutableStateOf<String?>("Starting Cardinal")
         private set
+
+    /**
+     * Data another version of Cardinal wrote, which the service will not
+     * start on, as its program says: the person is told so in words, and
+     * nothing is changed unless they start again.
+     */
+    var refused by mutableStateOf<Store?>(null)
+        private set
+    private var asking = false
+
+    /** How many times in a row the service was looked for and not found. */
+    private var awayFor = 0
     var needsSetup by mutableStateOf(false)
         private set
     var setup by mutableStateOf<SetupStep>(SetupStep.Start)
@@ -127,12 +139,62 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             service.news().collectLatest { alive ->
                 if (alive) {
+                    awayFor = 0
+                    refused = null
                     load()
                 } else {
-                    away = "Starting Cardinal"
+                    gone()
                 }
             }
         }
+    }
+
+    /**
+     * Nothing answers. The service's program is asked what data it would
+     * start on, since a phone has no `cardinal` command to say why it did
+     * not. It counts what is there to answer, so it is asked only once the
+     * service has not come for a moment, and after that now and then; and
+     * once it has said another version wrote the data, not again until the
+     * person starts again.
+     */
+    private fun gone() {
+        away = "Starting Cardinal"
+        awayFor += 1
+        if (refused != null || asking || awayFor % ASK_WHY_EVERY != 2) return
+        asking = true
+        // On its own, so that the next news of the service being away does
+        // not cut the question short.
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val store = withContext(Dispatchers.IO) { CardinalService.store(app) }
+            asking = false
+            refused = store?.takeIf { it.refused }
+        }
+    }
+
+    /**
+     * Removes Cardinal's data from this phone, on the person's word, and
+     * starts the service on nothing: it opens on setup.
+     */
+    fun startAgain() {
+        if (refused == null) return
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val why = withContext(Dispatchers.IO) { CardinalService.clear(app) }
+            if (why != null) {
+                note = why
+                return@launch
+            }
+            refused = null
+            awayFor = 0
+            setup = SetupStep.Start
+            app.startForegroundService(Intent(app, CardinalService::class.java))
+        }
+    }
+
+    private companion object {
+        /** How often the program is asked again, counted in looks for the service, a second apart. */
+        const val ASK_WHY_EVERY = 15
     }
 
     fun clearNote() {
@@ -181,12 +243,18 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             val them = list(service.ask(request("conversations")), "conversations", ::personFrom)
             val groups = service.ask(request("groups"))
             // Groups and people together, the most recent first.
-            people = (them + list(groups, "groups", ::groupFrom)).sortedByDescending { it.lastTime ?: 0L }
-            waiting = list(groups, "offers", ::offerFrom) +
+            val theirs = list(groups, "groups", ::groupFrom)
+            people = (them + theirs).sortedByDescending { it.lastTime ?: 0L }
+            // What waits above everything: groups offered, then someone new
+            // who can see where the always-on device is, then introductions.
+            waiting = list(groups, "offers", ::offerFrom) + theirs.mapNotNull(::addedFrom) +
                 list(service.ask(request("introductions")), "introductions", ::introductionFrom)
             when (val s = screen) {
                 is Screen.Chat -> loadChat(s.id)
-                is Screen.About, Screen.People, Screen.Add -> {}
+                is Screen.About -> if (s.id.startsWith(GROUP_ID)) {
+                    members = membersShown(list(service.ask(request("group-members", target(s.id))), "members", ::memberFrom))
+                }
+                Screen.People, Screen.Add -> {}
                 Screen.Files -> {
                     val reply = service.ask(request("files", "path" to path))
                     files = list(reply, "files", ::fileFrom)
@@ -287,7 +355,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private suspend fun loadChat(id: String) {
         messages = list(service.ask(request("messages", target(id))), "messages", ::messageFrom)
         if (id.startsWith(GROUP_ID)) {
-            members = list(service.ask(request("group-members", target(id))), "members", ::memberFrom)
+            members = membersShown(list(service.ask(request("group-members", target(id))), "members", ::memberFrom))
         } else {
             val all = service.ask(request("contacts")).optJSONArray("contacts")
             val theirs = all?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
@@ -300,10 +368,17 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Says yes or no to a group someone added this person to, or an introduction. */
-    fun answer(w: Waiting, yes: Boolean) = act {
-        val (cmd, fields) = if (yes) w.yesCmd else w.noCmd
-        service.ask(request(cmd, *fields.toTypedArray()))
+    /** Gives one of its answers to something that waits above the list. */
+    fun answer(answer: Answer) = act {
+        service.ask(request(answer.cmd, *answer.fields.toTypedArray()))
+    }
+
+    /**
+     * Shares where this person's always-on device is with a group, or stops.
+     * The service keeps the answer, and says what is shared.
+     */
+    fun shareHere(id: String, share: Boolean) = act {
+        service.ask(request("group-reach", target(id), "share" to share))
     }
 
     /** The people this person may put in a group or introduce: those they trust. */

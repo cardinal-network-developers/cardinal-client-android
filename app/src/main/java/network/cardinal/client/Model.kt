@@ -31,6 +31,10 @@ data class Person(
     val admin: Boolean = false,
     /** When the last message was written, to put the most recent first. */
     val lastTime: Long? = null,
+    /** Anyone can read a group that is public, not only the people in it. */
+    val public: Boolean = false,
+    /** What a group's people are told of this person's always-on device. */
+    val reach: Reach = Reach(),
 ) {
     val isGroup: Boolean get() = group != null
     val initial: String get() = name.firstOrNull()?.uppercase() ?: "?"
@@ -71,20 +75,169 @@ fun peopleWord(n: Int) = if (n == 1) "1 person" else "$n people"
 fun target(id: String): Pair<String, Any?> =
     if (id.startsWith(GROUP_ID)) "group" to id.removePrefix(GROUP_ID) else "who" to id
 
-/** A group someone added this person to, or an introduction: one line, two answers. */
-data class Waiting(
-    val line: String,
-    val yes: String,
-    val yesCmd: Pair<String, List<Pair<String, Any?>>>,
-    val noCmd: Pair<String, List<Pair<String, Any?>>>,
+/**
+ * What the people in a group are told of where this person's always-on
+ * device is, as the service says it. The service says when to ask, who would
+ * see what, and of whom the person is to be told; the window only asks, and
+ * sends the answer.
+ */
+data class Reach(
+    /** Its address is shared with the group now. */
+    val shared: Boolean = false,
+    /** The person has to be asked before joining. */
+    val ask: Boolean = false,
+    /** The people in the group this person has not connected with. */
+    val who: List<String> = emptyList(),
+    /** The addresses they would see. */
+    val what: List<String> = emptyList(),
+    /** People who can see it now, of whom this person has not been told. */
+    val added: List<String> = emptyList(),
 )
 
-fun offerFrom(o: JSONObject) = Waiting(
-    "${o.getString("from")} added you to ${o.getString("name")}.",
-    "Join",
-    "group-join" to listOf("group" to o.getString("group")),
-    "group-decline" to listOf("group" to o.getString("group")),
-)
+fun reachFrom(r: JSONObject?): Reach {
+    if (r == null) return Reach()
+    fun names(key: String): List<String> =
+        r.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
+    return Reach(r.optBoolean("shared"), r.optBoolean("ask"), names("who"), names("what"), names("added"))
+}
+
+/** What a group that anyone can read says of itself. */
+fun publicLine(group: String) = "Anyone can read what is written in $group, not only the people in it."
+
+/** What a person is asked before joining a group with people in it they have not connected with. */
+fun notConnected(who: List<String>, what: List<String>) =
+    "You have not connected with ${who.joinToString(", ")}. If you share your always-on device with " +
+        "this group, they can see its address, ${what.joinToString(", ")}."
+
+const val JOIN_SHARING = "Join and share it"
+const val JOIN_NOT_SHARING = "Join without sharing it"
+
+/** What a person is told of someone new in a group who can see the address. */
+fun joinedLine(names: List<String>, group: String) =
+    "${names.joinToString(", ")} joined $group. You have not connected with them, and they can see " +
+        "your always-on device's address."
+
+const val KEEP_SHARING = "Keep sharing it"
+const val STOP_SHARING = "Stop sharing it"
+
+/** The same choice later, in About the group. */
+const val SHARE_HERE = "Share my always-on device with this group"
+
+/** One answer to something that waits: its words, and the request that says it to the service. */
+data class Answer(val words: String, val cmd: String, val fields: List<Pair<String, Any?>>)
+
+/**
+ * Something waiting for this person's answer, above everything until they
+ * give it: a group someone added them to, someone new in a group who can see
+ * where their always-on device is, or an introduction. The first answer is
+ * the one suggested.
+ */
+data class Waiting(val lines: List<String>, val answers: List<Answer>) {
+    val line: String get() = lines.first()
+    val yes: String get() = answers.first().words
+}
+
+/**
+ * A group offered. Where the service says the person must be asked first,
+ * joining takes their answer: with it, or without it.
+ */
+fun offerFrom(o: JSONObject): Waiting {
+    val group = "group" to o.getString("group")
+    val name = o.getString("name")
+    val reach = reachFrom(o.optJSONObject("reach"))
+    val lines = mutableListOf("${o.getString("from")} added you to $name.")
+    if (o.optBoolean("public")) lines += publicLine(name)
+    val no = Answer("No thanks", "group-decline", listOf(group))
+    if (!reach.ask) return Waiting(lines, listOf(Answer("Join", "group-join", listOf(group)), no))
+    lines += notConnected(reach.who, reach.what)
+    return Waiting(
+        lines,
+        listOf(
+            Answer(JOIN_SHARING, "group-join", listOf(group, "reach" to true)),
+            Answer(JOIN_NOT_SHARING, "group-join", listOf(group, "reach" to false)),
+            no,
+        ),
+    )
+}
+
+/** Someone new in a group who can see the address, of whom the person is to be told. */
+fun addedFrom(g: Person): Waiting? {
+    if (g.group == null || g.reach.added.isEmpty()) return null
+    val group = "group" to g.group
+    return Waiting(
+        listOf(joinedLine(g.reach.added, g.name)),
+        listOf(
+            Answer(KEEP_SHARING, "group-reach", listOf(group, "share" to true)),
+            Answer(STOP_SHARING, "group-reach", listOf(group, "share" to false)),
+        ),
+    )
+}
+
+/**
+ * What the service's program says of the data it would start on: whether
+ * another version wrote it, and what is there, counted and not read.
+ */
+data class Store(
+    val kind: String,
+    val writtenBy: String = "",
+    val refusal: String = "",
+    val identity: Boolean = false,
+    val spaces: Long = 0,
+    val bytes: Long = 0,
+    val local: Long = 0,
+) {
+    /** Another version wrote it, and this one will not start on it. */
+    val refused: Boolean get() = kind == "other"
+}
+
+fun storeFrom(s: JSONObject): Store {
+    val holds = s.optJSONObject("holds") ?: JSONObject()
+    return Store(
+        kind = s.optString("store"),
+        writtenBy = s.optString("written_by"),
+        refusal = s.optString("refusal"),
+        identity = holds.optBoolean("identity"),
+        spaces = holds.optLong("spaces"),
+        bytes = holds.optLong("bytes") + holds.optLong("unsaved_bytes"),
+        local = holds.optLong("local"),
+    )
+}
+
+/** What is said of data another version of Cardinal wrote. */
+const val OLD_DATA = "Cardinal's data on this device was written by an earlier version, and this version " +
+    "cannot read it. Nothing was changed. Keep using the earlier version, or copy out the files you want " +
+    "with it and then start again here."
+
+const val START_AGAIN = "Start again on this device"
+const val START_AGAIN_ASKS = "Start again on this device?"
+const val START_AGAIN_YES = "Start again"
+
+/**
+ * What is said of data this version will not start on: the words every
+ * window uses for an earlier version's, and for any other, for which there
+ * are none, the service's own.
+ */
+fun refusedWords(store: Store) = if (store.writtenBy == "earlier") OLD_DATA else store.refusal
+
+/**
+ * What starting again removes, said before it is done, from what the
+ * service's program counted there. Files kept on this device only are the
+ * person's own and exist nowhere else, so they stay.
+ */
+fun startAgainRemoves(store: Store): String {
+    val gone = listOfNotNull(
+        "who you are on it".takeIf { store.identity },
+        "the people you know and your conversations".takeIf { store.spaces > 0 },
+        "the files Cardinal keeps here (${sizeWord(store.bytes)})".takeIf { store.bytes > 0 },
+    )
+    val what = if (gone.isEmpty()) "" else ": " + gone.joinToString(", ")
+    val says = "This removes Cardinal's data from this device$what. It cannot be undone."
+    return when (store.local) {
+        0L -> says
+        1L -> "$says 1 file kept only on this device stays."
+        else -> "$says ${store.local} files kept only on this device stay."
+    }
+}
 
 fun introductionFrom(i: JSONObject): Waiting {
     val meet = i.optString("kind") == "meet"
@@ -93,16 +246,26 @@ fun introductionFrom(i: JSONObject): Waiting {
     var line = if (meet) "$from would like you to meet $name." else "$from introduced you to $name, who said yes."
     val note = if (i.isNull("note")) "" else i.optString("note")
     if (note.isNotBlank()) line += " “$note”"
+    val id = "id" to i.getString("id")
     return Waiting(
-        line,
-        if (meet) "Meet" else "Connect",
-        "introduction-accept" to listOf("id" to i.getString("id")),
-        "introduction-decline" to listOf("id" to i.getString("id")),
+        listOf(line),
+        listOf(
+            Answer(if (meet) "Meet" else "Connect", "introduction-accept", listOf(id)),
+            Answer("No thanks", "introduction-decline", listOf(id)),
+        ),
     )
 }
 
 /** One member of a group, as this person sees them. */
-data class Member(val name: String, val shown: String?, val you: Boolean, val contact: Boolean, val admin: Boolean)
+data class Member(
+    val name: String,
+    val shown: String?,
+    val you: Boolean,
+    val contact: Boolean,
+    val admin: Boolean,
+    /** They have left: the service goes on listing them, and says so. */
+    val left: Boolean = false,
+)
 
 fun memberFrom(m: JSONObject) = Member(
     name = m.getString("name"),
@@ -110,7 +273,14 @@ fun memberFrom(m: JSONObject) = Member(
     you = m.optBoolean("you"),
     contact = m.optBoolean("contact"),
     admin = m.optString("role") in setOf("owner", "admin"),
+    left = m.optBoolean("left"),
 )
+
+/**
+ * The members of a group to show. The service goes on listing someone who
+ * has left, and says so of them: they are not in it, so they are not shown.
+ */
+fun membersShown(all: List<Member>) = all.filter { !it.left }
 
 /** How two people met, in the words `clients.md` gives. */
 fun metLine(met: JSONObject?): String {
@@ -143,6 +313,8 @@ fun groupFrom(g: JSONObject): Person {
         members = g.optInt("members"),
         admin = g.optBoolean("admin"),
         lastTime = last?.let { if (it.isNull("time")) null else it.getLong("time") },
+        public = g.optBoolean("public"),
+        reach = reachFrom(g.optJSONObject("reach")),
     )
 }
 

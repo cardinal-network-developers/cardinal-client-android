@@ -235,7 +235,9 @@ fun Theme(content: @Composable () -> Unit) {
 @Composable
 fun Root(app: AppModel) {
     val away = app.away
+    val refused = app.refused
     when {
+        refused != null -> RefusedPage(app, refused)
         away != null -> Centered(away)
         app.needsSetup -> Setup(app)
         app.callName != null -> CallPage(app)
@@ -318,6 +320,50 @@ fun CallPage(app: AppModel) {
     }
 }
 
+/**
+ * Data another version of Cardinal wrote: the service is not started on it
+ * and nothing is changed. The phone starts the service itself, so it offers
+ * to start again, says what that removes, and asks first.
+ */
+@Composable
+fun RefusedPage(app: AppModel, store: Store) {
+    var asking by remember { mutableStateOf(false) }
+    val notes = remember { SnackbarHostState() }
+    LaunchedEffect(app.note) {
+        app.note?.let {
+            notes.showSnackbar(it)
+            app.clearNote()
+        }
+    }
+    Scaffold(snackbarHost = { SnackbarHost(notes) }) { inner ->
+        Box(Modifier.fillMaxSize().padding(inner).padding(24.dp), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                Text(refusedWords(store))
+                OutlinedButton(onClick = { asking = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(START_AGAIN)
+                }
+            }
+        }
+    }
+    if (asking) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text(START_AGAIN_ASKS) },
+            text = { Text(startAgainRemoves(store)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    asking = false
+                    app.startAgain()
+                }) { Text(START_AGAIN_YES, color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
+        )
+    }
+}
+
 @Composable
 fun Centered(text: String) {
     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -338,7 +384,7 @@ fun Pages(app: AppModel) {
     when (val s = app.screen) {
         Screen.People -> PeoplePage(app, notes)
         is Screen.Chat -> ChatPage(app, s.id, notes)
-        is Screen.About -> AboutPage(app, s.id)
+        is Screen.About -> AboutPage(app, s.id, notes)
         Screen.Files -> FilesPage(app, notes)
         Screen.Devices -> DevicesPage(app, notes)
         Screen.Add -> AddPage(app, notes)
@@ -403,10 +449,21 @@ fun PeoplePage(app: AppModel, notes: SnackbarHostState) {
             items(app.waiting, key = { it.line }) { w ->
                 Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(w.line)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { app.answer(w, true) }) { Text(w.yes) }
-                            OutlinedButton(onClick = { app.answer(w, false) }) { Text("No thanks") }
+                        for (line in w.lines) Text(line)
+                        // The first answer is the one suggested. Long ones go one to a line.
+                        val answers: @Composable (Modifier) -> Unit = { each ->
+                            w.answers.forEachIndexed { i, a ->
+                                if (i == 0) {
+                                    Button(onClick = { app.answer(a) }, modifier = each) { Text(a.words) }
+                                } else {
+                                    OutlinedButton(onClick = { app.answer(a) }, modifier = each) { Text(a.words) }
+                                }
+                            }
+                        }
+                        if (w.answers.size > 2) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { answers(Modifier.fillMaxWidth()) }
+                        } else {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { answers(Modifier) }
                         }
                     }
                 }
@@ -513,12 +570,23 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
     Scaffold(
         topBar = {
             val line = if (person.isGroup) person.standing else "${person.standing} · ${person.connection}"
-            BackBar(app, person.name, line) {
-                IconButton(onClick = { app.call(person) }) {
-                    Icon(Icons.Filled.Call, if (person.isGroup) "Call everyone" else "Call ${person.name}")
+            Column {
+                BackBar(app, person.name, line) {
+                    IconButton(onClick = { app.call(person) }) {
+                        Icon(Icons.Filled.Call, if (person.isGroup) "Call everyone" else "Call ${person.name}")
+                    }
+                    IconButton(onClick = { app.show(Screen.About(id)) }) {
+                        Icon(Icons.Filled.Info, "About ${person.name}")
+                    }
                 }
-                IconButton(onClick = { app.show(Screen.About(id)) }) {
-                    Icon(Icons.Filled.Info, "About ${person.name}")
+                // A group anyone can read says so, where it is written in.
+                if (person.public) {
+                    Text(
+                        publicLine(person.name),
+                        Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         },
@@ -803,9 +871,9 @@ fun Check(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
 }
 
 @Composable
-fun AboutPage(app: AppModel, id: String) {
+fun AboutPage(app: AppModel, id: String, notes: SnackbarHostState) {
     val person = app.people.firstOrNull { it.id == id } ?: return
-    if (person.isGroup) return GroupPage(app, person)
+    if (person.isGroup) return GroupPage(app, person, notes)
     var asking by remember { mutableStateOf(false) }
     var typed by remember(id) { mutableStateOf(person.name) }
     var was by remember(id) { mutableStateOf(person.name) }
@@ -814,7 +882,10 @@ fun AboutPage(app: AppModel, id: String) {
         if (typed == was) typed = person.name
         was = person.name
     }
-    Scaffold(topBar = { BackBar(app, "About ${person.name}") }) { inner ->
+    Scaffold(
+        topBar = { BackBar(app, "About ${person.name}") },
+        snackbarHost = { SnackbarHost(notes) },
+    ) { inner ->
         Column(
             Modifier.padding(inner).padding(18.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -895,20 +966,29 @@ fun AboutPage(app: AppModel, id: String) {
     }
 }
 
-/** Who is in a group, and what this person may do about it. */
+/**
+ * Who is in a group, and what this person may do about it. What the service
+ * says of anything done here is shown, as when nobody can be taken out.
+ */
 @Composable
-fun GroupPage(app: AppModel, group: Person) {
+fun GroupPage(app: AppModel, group: Person, notes: SnackbarHostState) {
     var adding by remember { mutableStateOf(false) }
     if (adding) {
         val inside = app.members.map { it.name }.toSet()
         PickPeople(app, "Add people to ${group.name}", "Add people", named = false, one = false,
             app.trusted(inside), onDone = { _, who -> app.addPeople(group.id, who) }, onCancel = { adding = false })
     }
-    Scaffold(topBar = { BackBar(app, "About ${group.name}") }) { inner ->
+    Scaffold(
+        topBar = { BackBar(app, "About ${group.name}") },
+        snackbarHost = { SnackbarHost(notes) },
+    ) { inner ->
         Column(
             Modifier.padding(inner).padding(18.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (group.public) {
+                Text(publicLine(group.name), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Text("Members", fontWeight = FontWeight.Bold)
             for (m in app.members) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -924,6 +1004,9 @@ fun GroupPage(app: AppModel, group: Person) {
             if (group.admin) {
                 OutlinedButton(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) { Text("Add people") }
             }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            // The same choice as when joining, later. The service says what is shared.
+            Check(SHARE_HERE, group.reach.shared) { app.shareHere(group.id, it) }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Button(
                 onClick = { app.leaveGroup(group.id) },

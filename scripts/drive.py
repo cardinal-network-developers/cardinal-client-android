@@ -4,7 +4,11 @@ daemon on this machine. Elements are found by what they say, through the same
 tree a screen reader uses, and results are judged by the daemon's state.
 
 Touches nothing of a person's own: the emulator runs read-only, and the daemon
-has its own home under a temporary directory.
+has its own home under a temporary directory (in CARDINAL_TMP, or /tmp).
+
+DRIVE_QUICK=1 sets the phone up, connects it to one person, and goes straight
+to what a group is told of an always-on device and to data another version
+wrote, leaving out everything between.
 """
 import base64
 import json
@@ -28,6 +32,11 @@ READ_QR = HERE.parent / "client-gtk/target/debug/examples/read_qr"
 AVD = os.environ.get("AVD", "Medium_Phone_API_36")
 PACKAGE = "network.cardinal.client"
 OUT = Path(os.environ.get("DRIVE_SHOTS", HERE / "shots"))
+TMP = os.environ.get("CARDINAL_TMP", "/tmp")
+QUICK = os.environ.get("DRIVE_QUICK")
+OLD_DATA = ("Cardinal's data on this device was written by an earlier version, and this version "
+            "cannot read it. Nothing was changed. Keep using the earlier version, or copy out the "
+            "files you want with it and then start again here.")
 results = []
 
 
@@ -576,17 +585,183 @@ def phone_groups(sam, lea, root):
         check("Meet on the phone says yes to an introduction", True)
     finally:
         kim.stop()
+    return g
+
+
+def to_people():
+    """Back to the list of people, from wherever the phone is."""
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+    for _ in range(5):
+        if says("New group"):
+            return
+        adb("shell", "input", "keyevent", "4")
+        time.sleep(0.8)
+
+
+def phone_reach(sam, them, root, family):
+    """What a group is told of the phone's always-on device. Sam adds the
+    phone to groups with Noa, whom its person has not connected with: the
+    phone asks before the group is shown the device's address, and joins with
+    either answer. Ola and Pia are added later: the phone tells of each, and
+    sharing is kept for one and stopped for the other. The same choice is
+    made later in About the group. And taking someone out of a group, which
+    the service cannot do yet, says so in the service's words."""
+    people = []
+    try:
+        for name in ("Noa", "Ola", "Pia"):
+            p = Person(root, name)
+            people.append(p)
+            p.cli("init", "--yes", "--name", name)
+            code = sam.ask({"cmd": "invite", "address": f"127.0.0.1:{sam.port}", "name": "Sam"})["code"]
+            p.cli("accept", code, "--name", "Sam")
+            until(lambda: any(c["name"] == name for c in sam.ask({"cmd": "contacts"})["contacts"]),
+                  f"sam knows {name}", 30)
+        # No window sets up an always-on device yet: the phone's service is
+        # told as `cardinal host` tells it.
+        at = "10.0.2.15:7171"
+        check("the phone has an always-on device", phone_ask({"cmd": "host", "addresses": [at]}).get("ok"))
+        to_people()
+
+        def told(name):
+            all = phone_ask({"cmd": "groups"})
+            return next((g for g in all.get("groups", []) + all.get("offers", []) if g["name"] == name), None)
+
+        def offered(name):
+            made = sam.ask({"cmd": "group-create", "name": name, "people": [them, "Noa"]})
+            until(lambda: ((told(name) or {}).get("reach") or {}).get("ask"), f"the phone is offered {name}", 40)
+            until(lambda: says("You have not connected with Noa."), "the question on the phone", 30)
+            return made["group"]
+
+        club = offered("Club")
+        r = told("Club")["reach"]
+        check("the service says to ask, of whom, and of what", r["who"] == ["Noa"] and r["what"] == [at])
+        asked = (f"You have not connected with Noa. If you share your always-on device with this group, "
+                 f"they can see its address, {at}.")
+        on_screen = [n["text"] for n in screen()]
+        check("the phone asks in the words every window uses", asked in on_screen)
+        check("and says who added it", f"{told('Club')['from']} added you to Club." in on_screen)
+        shot("android-23-asks")
+        plain = phone_ask({"cmd": "group-join", "group": club})
+        check("without an answer nothing joins",
+              plain.get("ok") is False and not any(g["name"] == "Club" for g in phone_ask({"cmd": "groups"})["groups"]))
+        joined = lambda name: any(g["name"] == name for g in phone_ask({"cmd": "groups"}).get("groups", []))
+        tap("Join without sharing it")
+        until(lambda: joined("Club"), "the phone joins Club", 30)
+        r = told("Club")["reach"]
+        check("Join without sharing it joins, and the group is not shown the address",
+              r["shared"] is False and r["ask"] is False)
+
+        choir = offered("Choir")
+        tap("Join and share it")
+        until(lambda: joined("Choir") and told("Choir")["reach"]["shared"], "the phone joins Choir, sharing", 30)
+        check("Join and share it joins, and the group is shown the address",
+              told("Choir")["reach"]["shared"] is True and told("Club")["reach"]["shared"] is False)
+        shot("android-24-joined")
+
+        for who, keep in (("Ola", True), ("Pia", False)):
+            sam.ask({"cmd": "group-add", "group": choir, "people": [who]})
+            until(lambda: told("Choir")["reach"]["added"] == [who], f"the phone is to tell of {who}", 40)
+            until(lambda: says(f"{who} joined Choir."), f"{who} on the phone", 30)
+            says_so = (f"{who} joined Choir. You have not connected with them, and they can see your "
+                       "always-on device's address.")
+            check(f"the phone tells of {who} in the words every window uses", says_so in [n["text"] for n in screen()])
+            shot(f"android-25-told-of-{who.lower()}")
+            check(f"nothing is answered about {who} for its person", told("Choir")["reach"]["shared"] is True)
+            tap("Keep sharing it" if keep else "Stop sharing it")
+            until(lambda: told("Choir")["reach"]["added"] == [], f"answered about {who}", 30)
+            shared = told("Choir")["reach"]["shared"]
+            if keep:
+                check("Keep sharing it keeps the address shown, and tells no more", shared is True)
+            else:
+                check("Stop sharing it empties what the group is shown", shared is False)
+
+        # The same choice later, in About the group.
+        tap_exact("Choir")
+        tap("About Choir")
+        until(lambda: says("Share my always-on device with this group"), "about the group", 20)
+        shot("android-26-about-group")
+        tap("Share my always-on device with this group")
+        until(lambda: told("Choir")["reach"]["shared"] is True, "shared from About the group", 20)
+        check("About the group shares the always-on device with it", True)
+        tap("Share my always-on device with this group")
+        until(lambda: told("Choir")["reach"]["shared"] is False, "stopped from About the group", 20)
+        check("and stops sharing it", True)
+
+        if family:
+            # The phone made Family, so it may try to take someone out.
+            to_people()
+            tap_exact("Family")
+            tap("About Family")
+            until(lambda: says("Remove from group"), "the members", 20)
+            tap("Remove from group")
+            until(lambda: says("cannot be taken out of Family yet"), "the service's words on the phone", 20)
+            check("Remove from group shows what the service says", True)
+            shot("android-27-remove")
+            members = phone_ask({"cmd": "group-members", "group": family})["members"]
+            check("and nobody is taken out", len(members) == 3 and not any(m.get("left") for m in members))
+        to_people()
+    finally:
+        for p in people:
+            p.stop()
+
+
+def phone_refused():
+    """Data another version of Cardinal wrote. The service will not start on
+    it, the phone says why in words, and nothing is changed. Start again says
+    what will be removed and asks first; on the person's word it is removed,
+    and the phone opens on setup."""
+    data = "files/cardinal"
+    adb("shell", "am", "force-stop", PACKAGE)
+    time.sleep(1.5)
+    # What an earlier version left: everything, and no word of its format.
+    adb("shell", f"run-as {PACKAGE} rm {data}/format")
+    everything = lambda: adb(
+        "shell", f"run-as {PACKAGE} sh -c 'cd {data} && find . -type f | sort | xargs stat -c \"%n %s %Y\"'",
+        timeout=60)
+    before = everything()
+    check("the phone holds a person's data, with no word of its format",
+          "./identity.log" in before and "./format" not in before)
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+    until(lambda: says("Cardinal's data on this device was written by an earlier version"), "the refusal", 60)
+    check("the phone says so in the words every window uses", OLD_DATA in [n["text"] for n in screen()])
+    shot("android-30-refused")
+    time.sleep(4)
+    check("nothing was changed", everything() == before)
+    check("and no service runs on it", phone_ask({"cmd": "status"}) == {})
+
+    tap("Start again on this device")
+    until(lambda: says("Start again on this device?"), "asked first", 15)
+    said = [n["text"] for n in screen()]
+    check("Start again says what will be removed",
+          any(s.startswith("This removes Cardinal's data from this device: who you are on it, "
+                           "the people you know and your conversations") and s.endswith("It cannot be undone.")
+              for s in said))
+    shot("android-31-start-again")
+    check("and asks first: nothing is removed yet", everything() == before)
+    tap_exact("Cancel")
+    time.sleep(1)
+    check("Cancel removes nothing", everything() == before and OLD_DATA in [n["text"] for n in screen()])
+
+    tap("Start again on this device")
+    until(lambda: says("Start again on this device?"), "asked again", 15)
+    tap_exact("Start again")
+    until(lambda: says("Welcome to Cardinal"), "setup, again", 60)
+    check("started again, the phone opens on setup", phone_ask({"cmd": "status"}).get("identity", 0) is None)
+    # The settings stay, as `cardinal clear` leaves them.
+    was = {l for l in before.splitlines() if not l.startswith("./config.toml ")}
+    check("and what was there is gone", not was & set(everything().splitlines()))
+    shot("android-32-started-again")
 
 
 def main():
-    root = tempfile.mkdtemp(prefix="ca", dir="/tmp")
+    root = tempfile.mkdtemp(prefix="ca", dir=TMP)
     emu, sam, lea = None, None, None
     try:
         running = "emulator-5554" in subprocess.run(["adb", "devices"], capture_output=True, text=True).stdout
         emu = None if running else subprocess.Popen(
             [str(SDK / "emulator/emulator"), "-avd", AVD, "-no-window", "-no-audio", "-no-boot-anim",
              "-gpu", "swiftshader_indirect", "-read-only", "-no-snapshot", "-no-metrics",
-             "-memory", "4096", "-cores", "4"],
+             "-memory", os.environ.get("EMULATOR_MEMORY", "4096"), "-cores", "4"],
             stdout=open(Path(root) / "emu.log", "wb"), stderr=subprocess.STDOUT,
             env={**os.environ, "ANDROID_SDK_ROOT": str(SDK), "ANDROID_HOME": str(SDK)})
         t0 = time.time()
@@ -664,6 +839,11 @@ def main():
         until(lambda: says("Sent"), "the phone says sent", 10)
         check("the phone says it was sent", True)
         shot("android-8-sent")
+
+        if QUICK:
+            phone_reach(sam, them, root, None)
+            phone_refused()
+            return finish()
 
         # What can be done with a message, by long presses on the phone.
         theirs_now = lambda: sam.ask({"cmd": "messages", "who": them})["messages"]
@@ -823,8 +1003,10 @@ def main():
         shot("android-11-files")
         phone_files(sam, them, root)
         system_files(sam, them)
-        phone_groups(sam, lea, root)
+        family = phone_groups(sam, lea, root)
         phone_helps()
+        phone_reach(sam, them, root, family)
+        phone_refused()
     except TimeoutError as e:
         check(f"timed out: {e}", False)
         shot("android-timed-out")
@@ -842,6 +1024,10 @@ def main():
             except subprocess.TimeoutExpired:
                 emu.kill()
         shutil.rmtree(root, ignore_errors=True)
+    return finish()
+
+
+def finish():
     failed = [w for w, ok in results if not ok]
     print(f"{len(results) - len(failed)} passed, {len(failed)} failed")
     return 1 if failed or not results else 0
