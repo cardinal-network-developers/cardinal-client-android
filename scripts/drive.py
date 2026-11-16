@@ -190,6 +190,8 @@ def desktop_call(sam, root):
     time.sleep(0.6)
     env = {**os.environ, "DISPLAY": display, "GDK_BACKEND": "x11", "GSK_RENDERER": "cairo",
            "CARDINAL_SOCKET": str(sam.sock), "NO_AT_BRIDGE": "1", "GTK_THEME": "Yaru",
+           # The window keeps its own notes and pictures: not in a person's own.
+           "XDG_DATA_HOME": str(Path(root) / "data"), "XDG_CACHE_HOME": str(Path(root) / "cache"),
            "CARDINAL_UI_AUDIO": f"tone:660:{report}"}
     env.pop("WAYLAND_DISPLAY", None)
     client = subprocess.Popen([str(gtk)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
