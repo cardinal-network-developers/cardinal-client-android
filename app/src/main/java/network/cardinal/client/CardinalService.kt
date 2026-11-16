@@ -345,6 +345,20 @@ class CardinalService : Service() {
             null
         }
 
+        /** The last thing the service's program said before it stopped, or nothing. */
+        fun lastSaid(context: Context): String = try {
+            val log = File(context.filesDir, "service.log")
+            java.io.RandomAccessFile(log, "r").use { f ->
+                val from = maxOf(0L, f.length() - 2048)
+                f.seek(from)
+                val tail = ByteArray((f.length() - from).toInt())
+                f.readFully(tail)
+                String(tail).trim().lines().lastOrNull().orEmpty()
+            }
+        } catch (_: java.io.IOException) {
+            ""
+        }
+
         /** What data the service would start on, or nothing if its program cannot say. */
         fun store(context: Context): Store? = says(context, "--store")?.let(::storeFrom)
 

@@ -91,6 +91,18 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var away by mutableStateOf<String?>("Starting Cardinal")
         private set
 
+    /** Changes in the folder that could not be saved, where there are any. */
+    var notSaved by mutableStateOf<String?>(null)
+        private set
+
+    /** What is asked about someone just refused who still sees the always-on device's address. */
+    private var stillSees by mutableStateOf<Waiting?>(null)
+
+    /** Always-on devices that are new: the person is asked once which groups to share each with. */
+    var newDevices by mutableStateOf(emptyList<AlwaysOn>())
+        private set
+    private var whose = ""
+
     /**
      * Data another version of Cardinal wrote, which the service will not
      * start on, as its program says: the person is told so in words, and
@@ -162,7 +174,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * person starts again.
      */
     private fun gone() {
-        away = "Starting Cardinal"
+        if (away != ALREADY_RUNNING) away = "Starting Cardinal"
         awayFor += 1
         if (refused != null || asking || awayFor % ASK_WHY_EVERY != 2) return
         asking = true
@@ -171,8 +183,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val app = getApplication<Application>()
             val store = withContext(Dispatchers.IO) { CardinalService.store(app) }
+            // Where its program stopped because another holds the data, it
+            // said so last of all.
+            val stopped = withContext(Dispatchers.IO) { CardinalService.lastSaid(app) }
             asking = false
             refused = store?.takeIf { it.refused }
+            if (refused == null && away != null) {
+                away = if (saysAlreadyRunning(stopped)) ALREADY_RUNNING else "Starting Cardinal"
+            }
         }
     }
 
@@ -187,7 +205,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             val app = getApplication<Application>()
             val why = withContext(Dispatchers.IO) { CardinalService.clear(app) }
             if (why != null) {
-                note = why
+                note = if (saysAlreadyRunning(why)) ALREADY_RUNNING else why
                 return@launch
             }
             refused = null
@@ -244,6 +262,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             away = null
             phoneKeeps(status)
             sync = syncLine(status)
+            notSaved = notSavedLine(status)
+            lookForNewDevices(status)
             loadCall()
             val them = list(service.ask(request("conversations")), "conversations", ::personFrom)
             val groups = service.ask(request("groups"))
@@ -252,7 +272,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             people = (them + theirs).sortedByDescending { it.lastTime ?: 0L }
             // What waits above everything: groups offered, then someone new
             // who can see where the always-on device is, then introductions.
-            waiting = list(groups, "offers", ::offerFrom) + theirs.mapNotNull(::addedFrom) +
+            waiting = listOfNotNull(stillSees) + list(groups, "offers", ::offerFrom) +
+                theirs.mapNotNull(::addedFrom) +
                 list(service.ask(request("introductions")), "introductions", ::introductionFrom)
             when (val s = screen) {
                 is Screen.Chat -> loadChat(s.id)
@@ -382,9 +403,60 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         leftTheGroup = leftLine(all)
     }
 
-    /** Gives one of its answers to something that waits above the list. */
-    fun answer(answer: Answer) = act {
-        service.ask(request(answer.cmd, *answer.fields.toTypedArray()))
+    /**
+     * Gives one of its answers to something that waits above the list. An
+     * answer about someone just refused is given once, whatever it is.
+     */
+    fun answer(about: Waiting, answer: Answer) = act {
+        if (about.refusing) stillSees = null
+        for (r in answer.requests) {
+            try {
+                val reply = service.ask(request(r.cmd, *r.fields.toTypedArray()))
+                tellIfWaiting(reply, r.fields.firstOrNull { it.first == "group" }?.second as? String)
+            } catch (e: ServiceError) {
+                note = e.message
+            }
+        }
+    }
+
+    /** Says, where the service answered that a yes waits for the always-on device, that it does. */
+    private fun tellIfWaiting(reply: JSONObject, group: String?) {
+        val name = people.firstOrNull { it.group == group }?.name ?: "this group"
+        waitsFor(reply, name)?.let { note = it }
+    }
+
+    /**
+     * Finds the always-on devices that are new since this window last
+     * looked. The service says nothing of one being new, and shares it with
+     * no group by itself: the window asks once, when it is set up. A window
+     * that has never looked notes what is there and asks about none of it.
+     */
+    private suspend fun lookForNewDevices(status: JSONObject) {
+        whose = "always-on:" + status.optString("identity")
+        val now = alwaysOnFrom(service.ask(request("recovery-sheet")))
+        val prefs = getApplication<Application>().getSharedPreferences("cardinal", 0)
+        val seen = prefs.getStringSet(whose, null)
+        if (seen == null) prefs.edit().putStringSet(whose, now.map { it.key }.toSet()).apply()
+        newDevices = newAlwaysOn(seen, now)
+    }
+
+    /**
+     * The person's answer about an always-on device that was new: it is
+     * shared with the groups they ticked, and is new no longer.
+     */
+    fun shareNewDevice(device: AlwaysOn, groups: List<Person>) = act {
+        val prefs = getApplication<Application>().getSharedPreferences("cardinal", 0)
+        val seen = prefs.getStringSet(whose, emptySet()).orEmpty()
+        prefs.edit().putStringSet(whose, seen + device.key).apply()
+        newDevices = newDevices.filter { it.key != device.key }
+        for (g in groups) {
+            try {
+                val reply = service.ask(request("group-reach", "group" to g.group, "share" to true))
+                waitsFor(reply, g.name)?.let { note = it }
+            } catch (e: ServiceError) {
+                note = e.message
+            }
+        }
     }
 
     /**
@@ -392,7 +464,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * The service keeps the answer, and says what is shared.
      */
     fun shareHere(id: String, share: Boolean) = act {
-        service.ask(request("group-reach", target(id), "share" to share))
+        val reply = service.ask(request("group-reach", target(id), "share" to share))
+        tellIfWaiting(reply, id.removePrefix(GROUP_ID))
     }
 
     /** The people this person may put in a group or introduce: those they trust. */
@@ -531,7 +604,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refuse(id: String, name: String) = act {
-        service.ask(request("contact", "who" to id, "setting" to "refuse"))
+        val reply = service.ask(request("contact", "who" to id, "setting" to "refuse"))
+        // The service names the groups where they still see the always-on
+        // device's address, now and not again.
+        stillSees = stillSeesFrom(name, reply)
         show(Screen.People)
         note = "$name refused. They are not told."
     }

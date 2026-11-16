@@ -629,6 +629,21 @@ def phone_reach(sam, them, root, family, lea):
             all = phone_ask({"cmd": "groups"})
             return next((g for g in all.get("groups", []) + all.get("offers", []) if g["name"] == name), None)
 
+        if family:
+            # The always-on device is new, and the phone is in Family: it is
+            # offered to the group once, not ticked, and shared when ticked.
+            until(lambda: says("with your groups?"), "the new always-on device, asked about", 30)
+            check("a new always-on device is shared with no group by itself",
+                  told("Family")["reach"]["shared"] is False)
+            check("the phone says what sharing it shows",
+                  bool(says("People in a group can see its address.")))
+            shot("android-22b-new-device")
+            tap_exact("Family")
+            tap_exact("Share")
+            until(lambda: told("Family")["reach"]["shared"] is True, "the phone shares it with Family", 30)
+            check("Share shares the new always-on device with the group ticked", True)
+            until(lambda: not says("with your groups?"), "the question gone", 20)
+
         def offered(name):
             made = sam.ask({"cmd": "group-create", "name": name, "people": [them, "Noa"]})
             until(lambda: ((told(name) or {}).get("reach") or {}).get("ask"), f"the phone is offered {name}", 40)
@@ -639,7 +654,7 @@ def phone_reach(sam, them, root, family, lea):
         r = told("Club")["reach"]
         check("the service says to ask, of whom, and of what", r["who"] == ["Noa"] and r["what"] == [at])
         asked = (f"You have not connected with Noa. If you share your always-on device with this group, "
-                 f"they can see its address, {at}.")
+                 f"they and anyone added later can see its address, {at}.")
         on_screen = [n["text"] for n in screen()]
         check("the phone asks in the words every window uses", asked in on_screen)
         check("and says who added it", f"{told('Club')['from']} added you to Club." in on_screen)
@@ -664,8 +679,8 @@ def phone_reach(sam, them, root, family, lea):
         for who, keep in (("Ola", True), ("Pia", False)):
             sam.ask({"cmd": "group-add", "group": choir, "people": [who]})
             until(lambda: told("Choir")["reach"]["added"] == [who], f"the phone is to tell of {who}", 40)
-            until(lambda: says(f"{who} is in Choir"), f"{who} on the phone", 30)
-            says_so = (f"{who} is in Choir, and you are not connected with them. They can see your "
+            until(lambda: says(f"{who} was added to Choir"), f"{who} on the phone", 30)
+            says_so = (f"{who} was added to Choir, and you are not connected with them. They can see your "
                        "always-on device's address.")
             check(f"the phone tells of {who} in the words every window uses", says_so in [n["text"] for n in screen()])
             shot(f"android-25-told-of-{who.lower()}")
@@ -712,6 +727,27 @@ def phone_reach(sam, them, root, family, lea):
             check("and is no longer counted in it",
                   in_it["members"] == 2 and [m["name"] for m in members if m.get("left")] == ["Lea"])
         to_people()
+        # Refusing someone who is in a group that sees the address asks
+        # about that then. Sam is in Choir: it is shared again, he is
+        # refused on the phone, and Stop sharing it there empties it.
+        phone_ask({"cmd": "group-reach", "group": choir, "share": True})
+        until(lambda: told("Choir")["reach"]["shared"] is True, "Choir is shown the address again", 20)
+        tap_exact("Sam")
+        tap("About Sam")
+        tap("Refuse Sam")
+        tap_exact("Refuse")
+        until(lambda: says("can still see your always-on device's address there."), "asked about Sam", 30)
+        on_screen = [n["text"] for n in screen()]
+        asked = [t for t in on_screen if t.startswith("Sam is in ") and
+                 t.endswith(" and can still see your always-on device's address there.")]
+        check("refusing someone says where they still see the always-on device", len(asked) == 1 and "Choir" in asked[0])
+        check("and leaves it shared until the person says", told("Choir")["reach"]["shared"] is True)
+        shot("android-29-refused-still-sees")
+        tap("Stop sharing it there")
+        until(lambda: told("Choir")["reach"]["shared"] is False, "sharing with Choir stopped", 30)
+        check("Stop sharing it there empties what the group is shown", True)
+        until(lambda: not says("can still see your always-on device's address there."), "the question gone", 20)
+        check("and it is not asked again", True)
     finally:
         for p in people:
             p.stop()

@@ -445,10 +445,21 @@ fun PeoplePage(app: AppModel, notes: SnackbarHostState) {
             }
         },
     ) { inner ->
-        if (app.people.isEmpty() && app.waiting.isEmpty()) {
+        if (app.people.isEmpty() && app.waiting.isEmpty() && app.notSaved == null) {
             Box(Modifier.padding(inner)) { Centered("Add someone to start talking.") }
         }
         LazyColumn(contentPadding = inner) {
+            app.notSaved?.let { said ->
+                item(key = "not saved") {
+                    Text(
+                        said,
+                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+            items(app.newDevices, key = { "new " + it.key }) { d -> NewDeviceCard(app, d) }
             items(app.waiting, key = { it.line }) { w ->
                 Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -457,9 +468,9 @@ fun PeoplePage(app: AppModel, notes: SnackbarHostState) {
                         val answers: @Composable (Modifier) -> Unit = { each ->
                             w.answers.forEachIndexed { i, a ->
                                 if (i == 0) {
-                                    Button(onClick = { app.answer(a) }, modifier = each) { Text(a.words) }
+                                    Button(onClick = { app.answer(w, a) }, modifier = each) { Text(a.words) }
                                 } else {
-                                    OutlinedButton(onClick = { app.answer(a) }, modifier = each) { Text(a.words) }
+                                    OutlinedButton(onClick = { app.answer(w, a) }, modifier = each) { Text(a.words) }
                                 }
                             }
                         }
@@ -485,6 +496,39 @@ fun PeoplePage(app: AppModel, notes: SnackbarHostState) {
                         if (person.unread > 0) Badge(person.unread)
                     },
                 )
+            }
+        }
+    }
+}
+
+/**
+ * An always-on device that is new: which of the person's groups to share
+ * it with, each to tick and none ticked, asked once. The service shares it
+ * with no group by itself.
+ */
+@Composable
+fun NewDeviceCard(app: AppModel, device: AlwaysOn) {
+    val groups = app.people.filter { it.isGroup }
+    var ticked by remember(device.key) { mutableStateOf(emptySet<String>()) }
+    // With no group there is nothing to ask.
+    if (groups.isEmpty()) {
+        LaunchedEffect(device.key) { app.shareNewDevice(device, emptyList()) }
+        return
+    }
+    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(newDeviceQuestion(device.name))
+            for (g in groups) {
+                Check(g.name, g.id in ticked) { on -> ticked = if (on) ticked + g.id else ticked - g.id }
+            }
+            Text(
+                NEW_DEVICE_SEEN,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { app.shareNewDevice(device, groups.filter { it.id in ticked }) }) { Text(SHARE) }
+                OutlinedButton(onClick = { app.shareNewDevice(device, emptyList()) }) { Text(NOT_NOW) }
             }
         }
     }
@@ -1018,8 +1062,17 @@ fun GroupPage(app: AppModel, group: Person, notes: SnackbarHostState) {
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             // The same choice as when joining, later, shown only where there is an
             // always-on device to share. The service says what is shared.
-            if (group.reach.canShare) {
-                Check(SHARE_HERE, group.reach.shared) { app.shareHere(group.id, it) }
+            // Shown too where it is shared or waits, so that it can be stopped.
+            if (group.reach.canShare || group.reach.shared || group.reach.waiting) {
+                // A yes that waits is still the person's yes.
+                Check(SHARE_HERE, group.reach.shared || group.reach.waiting) { app.shareHere(group.id, it) }
+                if (group.reach.waiting) {
+                    Text(
+                        waitingLine(group.name),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
             }
             Button(

@@ -15,7 +15,15 @@ window asks its program what data it would start on (`libcardinald.so
 --store`), and where another version wrote it says so in words and changes
 nothing. Of an earlier version's data, Start again on this device says what
 will be removed, asks first, and clears it (`--clear`); of a later version's,
-or one it cannot tell, it offers nothing to clear.
+or one it cannot tell, or data whose marker cannot be read at all, it offers
+nothing to clear. Where the program stopped because a service already holds
+its data, the last line of its log says so, and the window says Cardinal is
+already running.
+
+The service says nothing when an always-on device is new, and shares it with
+no group by itself. So the window notes the always-on devices it has seen, in
+its preferences, and asks once about one that is new which groups to share it
+with. Opened for the first time, it notes what is there and asks about none.
 
 `drive.py` starts the emulator read-only, so it changes no saved phone. It reads the
 phone's QR code off a screenshot with `read_qr` from `../client-gtk`

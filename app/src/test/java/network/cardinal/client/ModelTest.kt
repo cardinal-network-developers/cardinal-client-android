@@ -156,7 +156,7 @@ class ModelTest {
                 "Ana added you to Club.",
                 "Anyone can read what is written in Club, not only the people in it.",
                 "You have not connected with Bo, Dee. If you share your always-on device with this group, " +
-                    "they can see its address, 203.0.113.9:7171.",
+                    "they and anyone added later can see its address, 203.0.113.9:7171.",
             ),
             asks.lines,
         )
@@ -188,13 +188,16 @@ class ModelTest {
         assertEquals(true, choir.public)
         val told = addedFrom(choir)!!
         assertEquals(
-            listOf("Cy is in Choir, and you are not connected with them. They can see your always-on device's address."),
+            listOf(
+                "Cy was added to Choir, and you are not connected with them. They can see your always-on " +
+                    "device's address.",
+            ),
             told.lines,
         )
         // Each one is said, and one answer covers them.
         val two = addedFrom(choir.copy(reach = choir.reach.copy(added = listOf("Cy", "Dee"))))!!
         assertEquals(2, two.lines.size)
-        assertEquals(true, two.lines[1].startsWith("Dee is in Choir, and you are not connected with them."))
+        assertEquals(true, two.lines[1].startsWith("Dee was added to Choir, and you are not connected with them."))
         assertEquals(2, two.answers.size)
         // The choice in About the group is there only with an always-on device to share.
         assertEquals(true, choir.reach.canShare)
@@ -209,7 +212,81 @@ class ModelTest {
         assertEquals(null, addedFrom(choir.copy(reach = choir.reach.copy(added = emptyList()))))
         assertEquals(null, addedFrom(Person("Ben", "1", true, true, 0, "")))
 
+        // A group anyone can read asks where everyone in it is known, too: nobody is named.
+        assertEquals(
+            "If you share your always-on device with this group, the people in it and anyone added later can " +
+                "see its address, 203.0.113.9:7171.",
+            notConnected(emptyList(), listOf("203.0.113.9:7171")),
+        )
+        // A yes that waits for the always-on device says so, from the group and from the answer.
+        val waits = reachFrom(JSONObject().put("shared", false).put("waiting", true))
+        assertEquals(true, waits.waiting)
+        assertFalse(choir.reach.waiting)
+        val waitingWords = "Your always-on device cannot be reached right now. It will be shared with Choir " +
+            "when it can."
+        assertEquals(waitingWords, waitingLine("Choir"))
+        assertEquals(waitingWords, waitsFor(JSONObject().put("shared", false).put("waiting", true), "Choir"))
+        assertEquals(
+            waitingWords,
+            waitsFor(JSONObject().put("name", "Choir").put("waiting", true), "this group"),
+        )
+        assertEquals(null, waitsFor(JSONObject().put("shared", true).put("waiting", false), "Choir"))
+
+        // Refusing someone answers with the groups where they still see it: asked once, then.
+        val still = stillSeesFrom(
+            "Cy",
+            JSONObject().put(
+                "reach",
+                org.json.JSONArray()
+                    .put(JSONObject().put("group", "cd34").put("name", "Choir"))
+                    .put(JSONObject().put("group", "ef56").put("name", "Club")),
+            ),
+        )!!
+        assertEquals(
+            listOf("Cy is in Choir, Club and can still see your always-on device's address there."),
+            still.lines,
+        )
+        assertEquals(listOf("Stop sharing it there", "Keep sharing it"), still.answers.map { it.words })
+        assertEquals(
+            listOf(listOf("group" to "cd34", "share" to false), listOf("group" to "ef56", "share" to false)),
+            still.answers[0].requests.map { it.fields },
+        )
+        assertEquals(listOf("group-reach", "group-reach"), still.answers[0].requests.map { it.cmd })
+        // Keep sharing it sends nothing.
+        assertEquals(emptyList<Answer>(), still.answers[1].requests)
+        assertEquals(true, still.refusing)
+        assertEquals(null, stillSeesFrom("Cy", JSONObject()))
+        assertEquals(null, stillSeesFrom("Cy", JSONObject().put("reach", org.json.JSONArray())))
+
+        // An always-on device that is new is asked about once.
+        val sheet = JSONObject().put(
+            "hosts",
+            org.json.JSONArray().put(JSONObject().put("name", "nuc").put("key", "k1").put("addresses", org.json.JSONArray())),
+        )
+        val now = alwaysOnFrom(sheet)
+        assertEquals(listOf(AlwaysOn("nuc", "k1")), now)
+        assertEquals(emptyList<AlwaysOn>(), newAlwaysOn(null, now))
+        assertEquals(now, newAlwaysOn(emptySet(), now))
+        assertEquals(emptyList<AlwaysOn>(), newAlwaysOn(setOf("k1"), now))
+        assertEquals(emptyList<AlwaysOn>(), alwaysOnFrom(JSONObject()))
+        assertEquals("Share nuc with your groups?", newDeviceQuestion("nuc"))
+
+        // Changes that could not be saved.
+        assertEquals(null, notSavedLine(JSONObject()))
+        assertEquals(null, notSavedLine(JSONObject().put("not_saved", 0)))
+        assertEquals(
+            "3 changes in your Cardinal folder could not be saved. They are still on this device.",
+            notSavedLine(JSONObject().put("not_saved", 3)),
+        )
+        assertEquals(
+            "1 change in your Cardinal folder could not be saved. It is still on this device.",
+            notSavedLine(JSONObject().put("not_saved", 1)),
+        )
+
         val said = asks.lines + told.lines + asks.answers.map { it.words } + told.answers.map { it.words } +
+            still.lines + still.answers.map { it.words } +
+            listOf(waitingWords, newDeviceQuestion("nuc"), NEW_DEVICE_SEEN, SHARE, NOT_NOW, UNREADABLE_DATA,
+                ALREADY_RUNNING, notSavedLine(JSONObject().put("not_saved", 3))!!) +
             listOf(SHARE_HERE, OLD_DATA, LATER_DATA, OTHER_DATA, START_AGAIN, START_AGAIN_ASKS, START_AGAIN_YES) +
             startAgainRemoves(Store("other", "earlier", "", true, 3, 2_400_000, 2))
         for (word in listOf("host", "key", "session", "token", "identity", "space", "object")) {
@@ -271,6 +348,23 @@ class ModelTest {
         assertFalse(later.earlier)
         assertFalse(later.copy(writtenBy = "another").earlier)
         assertFalse(Store("current", "earlier").earlier)
+        // A marker that is there and cannot be read: refused in its own words, and never cleared from here.
+        val unreadable = storeFrom(
+            JSONObject().put("store", "unreadable").put("refusal", "Cardinal cannot tell which version …"),
+        )
+        assertEquals(true, unreadable.refused)
+        assertFalse(unreadable.earlier)
+        assertFalse(unreadable.copy(writtenBy = "earlier").earlier)
+        assertEquals(
+            "Cardinal cannot tell what its data on this device is, so it has not started. Nothing was changed.",
+            refusedWords(unreadable),
+        )
+        // A second service on the same data says so as it stops, and so does clearing under one.
+        assertEquals(true, saysAlreadyRunning("Error: Cardinal is already running on /data/x. Nothing was changed."))
+        assertEquals(true, saysAlreadyRunning("Cardinal is running on this data. Stop it first. Nothing was changed."))
+        assertFalse(saysAlreadyRunning(""))
+        assertFalse(saysAlreadyRunning("listening on 0.0.0.0:7171"))
+        assertEquals("Cardinal is already running.", ALREADY_RUNNING)
         assertFalse(storeFrom(JSONObject().put("store", "current")).refused)
         assertFalse(storeFrom(JSONObject().put("store", "empty").put("holds", JSONObject())).refused)
     }

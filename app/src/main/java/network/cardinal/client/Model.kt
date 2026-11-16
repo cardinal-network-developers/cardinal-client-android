@@ -90,8 +90,12 @@ data class Reach(
     val who: List<String> = emptyList(),
     /** The addresses they would see. */
     val what: List<String> = emptyList(),
-    /** People who can see it now, of whom this person has not been told. */
+    /** People added who can see it now, of whom this device has not yet told its person. */
     val added: List<String> = emptyList(),
+    /** Anyone at all can read the group, whoever is in it. */
+    val public: Boolean = false,
+    /** The person said yes, and this device keeps that until the always-on device can be reached. */
+    val waiting: Boolean = false,
 ) {
     /**
      * Whether there is an always-on device to share with the group, and so
@@ -104,7 +108,10 @@ fun reachFrom(r: JSONObject?): Reach {
     if (r == null) return Reach()
     fun names(key: String): List<String> =
         r.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
-    return Reach(r.optBoolean("shared"), r.optBoolean("ask"), names("who"), names("what"), names("added"))
+    return Reach(
+        r.optBoolean("shared"), r.optBoolean("ask"), names("who"), names("what"), names("added"),
+        r.optBoolean("public"), r.optBoolean("waiting"),
+    )
 }
 
 /** What a group that anyone can read says of itself. */
@@ -112,18 +119,66 @@ fun publicLine(group: String) = "Anyone can read what is written in $group, not 
 
 /** What a person is asked before joining a group with people in it they have not connected with. */
 fun notConnected(who: List<String>, what: List<String>) =
-    "You have not connected with ${who.joinToString(", ")}. If you share your always-on device with " +
-        "this group, they can see its address, ${what.joinToString(", ")}."
+    // A group anyone can read asks even where the person has connected with
+    // everyone in it: then there is nobody to name.
+    if (who.isEmpty()) {
+        "If you share your always-on device with this group, the people in it and anyone added later " +
+            "can see its address, ${what.joinToString(", ")}."
+    } else {
+        "You have not connected with ${who.joinToString(", ")}. If you share your always-on device with " +
+            "this group, they and anyone added later can see its address, ${what.joinToString(", ")}."
+    }
 
 const val JOIN_SHARING = "Join and share it"
 const val JOIN_NOT_SHARING = "Join without sharing it"
 
 /**
- * What a person is told of someone in a group who can see the address, and
- * about whom they have not been asked.
+ * What a person is told of someone added to a group who can see the address,
+ * and of whom they have not been told. Nothing waits for their answer.
  */
-fun isInLine(name: String, group: String) =
-    "$name is in $group, and you are not connected with them. They can see your always-on device's address."
+fun wasAddedLine(name: String, group: String) =
+    "$name was added to $group, and you are not connected with them. They can see your always-on " +
+        "device's address."
+
+/** What is said of a yes that waits for the always-on device. */
+fun waitingLine(group: String) =
+    "Your always-on device cannot be reached right now. It will be shared with $group when it can."
+
+/** What the service's answer to joining or sharing says to tell the person, or nothing. */
+fun waitsFor(reply: JSONObject, group: String): String? =
+    if (reply.optBoolean("waiting")) waitingLine(reply.optString("name").ifEmpty { group }) else null
+
+const val STOP_SHARING_THERE = "Stop sharing it there"
+
+/** What is asked about an always-on device that is new. */
+fun newDeviceQuestion(device: String) = "Share $device with your groups?"
+const val NEW_DEVICE_SEEN = "People in a group can see its address."
+const val SHARE = "Share"
+const val NOT_NOW = "Not now"
+
+/** One always-on device, as the service lists them (`recovery-sheet`). */
+data class AlwaysOn(val name: String, val key: String)
+
+fun alwaysOnFrom(sheet: JSONObject): List<AlwaysOn> {
+    val hosts = sheet.optJSONArray("hosts") ?: return emptyList()
+    return (0 until hosts.length()).map { hosts.getJSONObject(it) }
+        .map { AlwaysOn(it.optString("name"), it.optString("key")) }
+}
+
+/**
+ * The always-on devices that are new to this window: those there now that
+ * it has not seen. Nothing where nothing was ever noted: a window opened for
+ * the first time cannot tell which is new, and asks about none.
+ */
+fun newAlwaysOn(seen: Set<String>?, now: List<AlwaysOn>): List<AlwaysOn> =
+    if (seen == null) emptyList() else now.filter { it.key !in seen }
+
+/** What is said of changes in the folder that could not be saved, or nothing where every change was. */
+fun notSavedLine(status: JSONObject): String? = when (val n = status.optLong("not_saved")) {
+    0L -> null
+    1L -> "1 change in your Cardinal folder could not be saved. It is still on this device."
+    else -> "$n changes in your Cardinal folder could not be saved. They are still on this device."
+}
 
 /** What is said beneath a group's members of those who have left it, or nothing if nobody has. */
 fun leftLine(all: List<Member>): String? =
@@ -136,7 +191,20 @@ const val STOP_SHARING = "Stop sharing it"
 const val SHARE_HERE = "Share my always-on device with this group"
 
 /** One answer to something that waits: its words, and the request that says it to the service. */
-data class Answer(val words: String, val cmd: String, val fields: List<Pair<String, Any?>>)
+/**
+ * One answer to something that waits: its words, and the request that says
+ * it to the service, with any that follow it. An answer that changes
+ * nothing has no request: its `cmd` is empty.
+ */
+data class Answer(
+    val words: String,
+    val cmd: String,
+    val fields: List<Pair<String, Any?>>,
+    val then: List<Answer> = emptyList(),
+) {
+    /** Every request this answer sends, in order. */
+    val requests: List<Answer> get() = (if (cmd.isEmpty()) emptyList() else listOf(this)) + then
+}
 
 /**
  * Something waiting for this person's answer, above everything until they
@@ -144,7 +212,7 @@ data class Answer(val words: String, val cmd: String, val fields: List<Pair<Stri
  * where their always-on device is, or an introduction. The first answer is
  * the one suggested.
  */
-data class Waiting(val lines: List<String>, val answers: List<Answer>) {
+data class Waiting(val lines: List<String>, val answers: List<Answer>, val refusing: Boolean = false) {
     val line: String get() = lines.first()
     val yes: String get() = answers.first().words
 }
@@ -173,15 +241,33 @@ fun offerFrom(o: JSONObject): Waiting {
 }
 
 /**
- * Those in a group who can see the address and about whom the person has not
- * been asked: someone added since, or someone there whom they have refused.
- * Each is said, and one answer covers them.
+ * What is asked as part of refusing someone who is in groups where this
+ * person's always-on device is shared, from the service's answer to the
+ * refusal: once, then, and not again. Nothing where there is no such group.
+ */
+fun stillSeesFrom(who: String, reply: JSONObject): Waiting? {
+    val reach = reply.optJSONArray("reach") ?: return null
+    val groups = (0 until reach.length()).map { reach.getJSONObject(it) }
+    if (groups.isEmpty()) return null
+    val names = groups.joinToString(", ") { it.optString("name") }
+    val stop = groups.map { Answer(STOP_SHARING_THERE, "group-reach", listOf("group" to it.getString("group"), "share" to false)) }
+    return Waiting(
+        listOf("$who is in $names and can still see your always-on device's address there."),
+        listOf(stop.first().copy(then = stop.drop(1)), Answer(KEEP_SHARING, "", emptyList())),
+        refusing = true,
+    )
+}
+
+/**
+ * Those added to a group who can see the address and of whom the person has
+ * not been told. Each is said, and one answer covers them: either is their
+ * having been told.
  */
 fun addedFrom(g: Person): Waiting? {
     if (g.group == null || g.reach.added.isEmpty()) return null
     val group = "group" to g.group
     return Waiting(
-        g.reach.added.map { isInLine(it, g.name) },
+        g.reach.added.map { wasAddedLine(it, g.name) },
         listOf(
             Answer(KEEP_SHARING, "group-reach", listOf(group, "share" to true)),
             Answer(STOP_SHARING, "group-reach", listOf(group, "share" to false)),
@@ -202,15 +288,15 @@ data class Store(
     val bytes: Long = 0,
     val local: Long = 0,
 ) {
-    /** Another version wrote it, and this one will not start on it. */
-    val refused: Boolean get() = kind == "other"
+    /** Another version wrote it, or it cannot be read at all, and this one will not start on it. */
+    val refused: Boolean get() = kind == "other" || kind == "unreadable"
 
     /**
      * An earlier version wrote it: the one case where starting again is
      * offered. A later version's is used by updating, and what cannot be
      * told is left alone.
      */
-    val earlier: Boolean get() = refused && writtenBy == "earlier"
+    val earlier: Boolean get() = kind == "other" && writtenBy == "earlier"
 }
 
 fun storeFrom(s: JSONObject): Store {
@@ -239,6 +325,21 @@ const val LATER_DATA = "Cardinal's data on this device was written by a later ve
 const val OTHER_DATA = "Cardinal's data on this device was written by another version, and this version " +
     "cannot read it. Nothing was changed."
 
+/** And of data whose marker is there and cannot be read. */
+const val UNREADABLE_DATA = "Cardinal cannot tell what its data on this device is, so it has not started. " +
+    "Nothing was changed."
+
+/** What is said where a service already holds the data this one would start on. */
+const val ALREADY_RUNNING = "Cardinal is already running."
+
+/**
+ * Whether what the service's program said, on stopping or on being asked to
+ * clear, is that another holds its data. It says so in its own sentence,
+ * which names a directory and is never shown.
+ */
+fun saysAlreadyRunning(said: String): Boolean =
+    "Cardinal is already running on" in said || "Cardinal is running on this data" in said
+
 const val START_AGAIN = "Start again on this device"
 const val START_AGAIN_ASKS = "Start again on this device?"
 const val START_AGAIN_YES = "Start again"
@@ -248,9 +349,10 @@ const val START_AGAIN_YES = "Start again"
  * wrote it. The service's own sentence is never shown: it names commands a
  * phone does not have.
  */
-fun refusedWords(store: Store) = when (store.writtenBy) {
-    "earlier" -> OLD_DATA
-    "later" -> LATER_DATA
+fun refusedWords(store: Store) = when {
+    store.kind == "unreadable" -> UNREADABLE_DATA
+    store.writtenBy == "earlier" -> OLD_DATA
+    store.writtenBy == "later" -> LATER_DATA
     else -> OTHER_DATA
 }
 
