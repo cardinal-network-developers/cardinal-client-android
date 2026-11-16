@@ -433,7 +433,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      */
     private suspend fun lookForNewDevices(status: JSONObject) {
         whose = "always-on:" + status.optString("identity")
-        val now = alwaysOnFrom(service.ask(request("recovery-sheet")))
+        // Whatever the service says against listing them, the rest is still drawn.
+        val now = try {
+            alwaysOnFrom(service.ask(request("recovery-sheet")))
+        } catch (_: ServiceError) {
+            return
+        }
         val prefs = getApplication<Application>().getSharedPreferences("cardinal", 0)
         val seen = prefs.getStringSet(whose, null)
         if (seen == null) prefs.edit().putStringSet(whose, now.map { it.key }.toSet()).apply()

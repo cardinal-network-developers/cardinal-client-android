@@ -732,13 +732,15 @@ def phone_reach(sam, them, root, family, lea):
         # refused on the phone, and Stop sharing it there empties it.
         phone_ask({"cmd": "group-reach", "group": choir, "share": True})
         until(lambda: told("Choir")["reach"]["shared"] is True, "Choir is shown the address again", 20)
-        tap_exact("Sam")
-        tap("About Sam")
-        tap("Refuse Sam")
+        # What the phone calls Sam: renamed, in the long run.
+        called = "Samuel" if family else "Sam"
+        tap_exact(called)
+        tap(f"About {called}")
+        tap(f"Refuse {called}")
         tap_exact("Refuse")
         until(lambda: says("can still see your always-on device's address there."), "asked about Sam", 30)
         on_screen = [n["text"] for n in screen()]
-        asked = [t for t in on_screen if t.startswith("Sam is in ") and
+        asked = [t for t in on_screen if t.startswith(f"{called} is in ") and
                  t.endswith(" and can still see your always-on device's address there.")]
         check("refusing someone says where they still see the always-on device", len(asked) == 1 and "Choir" in asked[0])
         check("and leaves it shared until the person says", told("Choir")["reach"]["shared"] is True)
