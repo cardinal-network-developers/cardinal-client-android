@@ -18,7 +18,10 @@ will be removed, asks first, and clears it (`--clear`); of a later version's,
 or one it cannot tell, or data whose marker cannot be read at all, it offers
 nothing to clear. Where the program stopped because a service already holds
 its data, the last line of its log says so, and the window says Cardinal is
-already running.
+already running; where it could not lock the data at all, the window shows
+the service's own words, which say what to do. Your devices is asked again
+every few seconds while shown, since the service sends no news when a check
+of a copy comes back.
 
 The service says nothing when an always-on device is new, and shares it with
 no group by itself. So the window notes the always-on devices it has seen, in

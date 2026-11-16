@@ -271,6 +271,33 @@ class ModelTest {
         assertEquals(emptyList<AlwaysOn>(), alwaysOnFrom(JSONObject()))
         assertEquals("Share nuc with your groups?", newDeviceQuestion("nuc"))
 
+        // Deletions and choices between two versions are undone, and said apart.
+        assertEquals(
+            "1 change in your Cardinal folder could not be saved. It is still on this device. 2 deletions or " +
+                "choices between two versions could not be saved, and are undone: those files are as they were.",
+            notSavedLine(JSONObject().put("not_saved", 3).put("not_saved_undone", 2)),
+        )
+        assertEquals(
+            "1 deletion or choice between two versions could not be saved, and is undone: that file is as it was.",
+            notSavedLine(JSONObject().put("not_saved", 1).put("not_saved_undone", 1)),
+        )
+        // What each device that does not count as a copy is doing.
+        val holders = org.json.JSONArray()
+        for ((n, st) in listOf("laptop" to "passed", "nuc" to "copying", "phone" to "missing", "old" to "failed",
+            "away" to "stale", "new" to "unchecked")) {
+            holders.put(JSONObject().put("name", n).put("state", st))
+        }
+        val held = holderLines(JSONObject().put("copies", JSONObject().put("holders", holders)))
+        assertEquals(listOf("nuc: still copying", "phone: missing pieces", "old: did not answer its last checks"), held)
+        assertEquals(emptyList<String>(), holderLines(JSONObject()))
+        // Data that cannot be locked is said in the service's words; anything else is not.
+        val lock = "Error: Cardinal cannot lock its data directory /data/x (Permission denied), which is how it " +
+            "keeps two services off the same data. Some file systems do not allow it, network ones among them: " +
+            "keep the data on a local disk (`CARDINAL_HOME`). Nothing was changed."
+        assertEquals(true, cannotLock(lock)!!.startsWith("Cardinal cannot lock its data directory /data/x"))
+        assertEquals(null, cannotLock("Error: Cardinal is already running on /data/x. Nothing was changed."))
+        assertEquals(null, cannotLock(""))
+
         // Changes that could not be saved.
         assertEquals(null, notSavedLine(JSONObject()))
         assertEquals(null, notSavedLine(JSONObject().put("not_saved", 0)))
@@ -285,7 +312,7 @@ class ModelTest {
 
         val said = asks.lines + told.lines + asks.answers.map { it.words } + told.answers.map { it.words } +
             still.lines + still.answers.map { it.words } +
-            listOf(waitingWords, newDeviceQuestion("nuc"), NEW_DEVICE_SEEN, SHARE, NOT_NOW, UNREADABLE_DATA,
+            held + listOf(waitingWords, newDeviceQuestion("nuc"), NEW_DEVICE_SEEN, SHARE, NOT_NOW, UNREADABLE_DATA,
                 ALREADY_RUNNING, notSavedLine(JSONObject().put("not_saved", 3))!!) +
             listOf(SHARE_HERE, OLD_DATA, LATER_DATA, OTHER_DATA, START_AGAIN, START_AGAIN_ASKS, START_AGAIN_YES) +
             startAgainRemoves(Store("other", "earlier", "", true, 3, 2_400_000, 2))

@@ -150,6 +150,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private var clock: Job? = null
 
     init {
+        // The service sends no news when a check of a copy comes back, so
+        // Your devices is asked again while it is shown.
+        viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(5_000)
+                if (screen == Screen.Devices && away == null) load()
+            }
+        }
         val app = getApplication<Application>()
         app.startForegroundService(Intent(app, CardinalService::class.java))
         viewModelScope.launch {
@@ -174,7 +182,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * person starts again.
      */
     private fun gone() {
-        if (away != ALREADY_RUNNING) away = "Starting Cardinal"
+        // What the service's program said as it stopped stands until it is asked again.
+        if (away != ALREADY_RUNNING && away?.startsWith("Cardinal cannot lock") != true) away = "Starting Cardinal"
         awayFor += 1
         if (refused != null || asking || awayFor % ASK_WHY_EVERY != 2) return
         asking = true
@@ -189,7 +198,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             asking = false
             refused = store?.takeIf { it.refused }
             if (refused == null && away != null) {
-                away = if (saysAlreadyRunning(stopped)) ALREADY_RUNNING else "Starting Cardinal"
+                away = when {
+                    saysAlreadyRunning(stopped) -> ALREADY_RUNNING
+                    else -> cannotLock(stopped) ?: "Starting Cardinal"
+                }
             }
         }
     }
@@ -286,7 +298,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 }
                 Screen.Devices -> {
                     devices = list(status, "devices", ::deviceFrom)
-                    copies = copiesLine(status)
+                    copies = (listOf(copiesLine(status)) + holderLines(status)).joinToString("\n")
                 }
             }
         } catch (_: java.io.IOException) {

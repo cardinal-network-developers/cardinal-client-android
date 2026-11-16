@@ -173,12 +173,56 @@ fun alwaysOnFrom(sheet: JSONObject): List<AlwaysOn> {
 fun newAlwaysOn(seen: Set<String>?, now: List<AlwaysOn>): List<AlwaysOn> =
     if (seen == null) emptyList() else now.filter { it.key !in seen }
 
-/** What is said of changes in the folder that could not be saved, or nothing where every change was. */
-fun notSavedLine(status: JSONObject): String? = when (val n = status.optLong("not_saved")) {
-    0L -> null
-    1L -> "1 change in your Cardinal folder could not be saved. It is still on this device."
-    else -> "$n changes in your Cardinal folder could not be saved. They are still on this device."
+/**
+ * What is said of changes in the folder that could not be saved, or nothing
+ * where every change was. Of them, deletions and choices between two
+ * versions are undone, not kept (`not_saved_undone`), and are said apart.
+ */
+fun notSavedLine(status: JSONObject): String? {
+    val all = status.optLong("not_saved")
+    val undone = minOf(status.optLong("not_saved_undone"), all)
+    val kept = when (val n = all - undone) {
+        0L -> null
+        1L -> "1 change in your Cardinal folder could not be saved. It is still on this device."
+        else -> "$n changes in your Cardinal folder could not be saved. They are still on this device."
+    }
+    val gone = when (undone) {
+        0L -> null
+        1L -> "1 deletion or choice between two versions could not be saved, and is undone: that file is as it was."
+        else -> "$undone deletions or choices between two versions could not be saved, and are undone: " +
+            "those files are as they were."
+    }
+    return listOfNotNull(kept, gone).takeIf { it.isNotEmpty() }?.joinToString(" ")
 }
+
+/**
+ * What is said of each device meant to keep a copy of everything that does
+ * not count as one now: one that has never passed a check is still copying,
+ * one that passed and now does not is missing pieces, and one that did not
+ * answer its last checks is said so.
+ */
+fun holderLines(status: JSONObject): List<String> {
+    val holders = status.optJSONObject("copies")?.optJSONArray("holders") ?: return emptyList()
+    return (0 until holders.length()).mapNotNull { i ->
+        val h = holders.getJSONObject(i)
+        val what = when (h.optString("state")) {
+            "copying" -> "still copying"
+            "missing" -> "missing pieces"
+            "failed" -> "did not answer its last checks"
+            else -> return@mapNotNull null
+        }
+        "${h.optString("name").ifEmpty { "A device" }}: $what"
+    }
+}
+
+/**
+ * Why the data directory could not be locked, in the service's own words,
+ * where its program stopped for that; nothing otherwise. The words say what
+ * to do.
+ */
+fun cannotLock(said: String): String? =
+    said.takeIf { "Cardinal cannot lock its data directory" in it }
+        ?.removePrefix("Error:")?.trim()
 
 /** What is said beneath a group's members of those who have left it, or nothing if nobody has. */
 fun leftLine(all: List<Member>): String? =
