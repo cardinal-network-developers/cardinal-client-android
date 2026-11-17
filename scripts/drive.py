@@ -427,6 +427,253 @@ def phone_files(sam, them, root):
     check("a picture in a conversation is shown", True)
 
 
+def pdf(path):
+    """A one-page PDF with two coloured blocks and a line of text, written by hand."""
+    stream = (b"0.16 0.44 0.86 rg 40 500 515 220 re f 0.95 0.65 0.25 rg 40 80 300 300 re f "
+              b"BT /F1 36 Tf 60 760 Td (Trip plan) Tj ET")
+    objs = [
+        b"<</Type/Catalog/Pages 2 0 R>>",
+        b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+        b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>",
+        b"<</Length %d>>stream\n" % len(stream) + stream + b"\nendstream",
+        b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offs = []
+    for i, o in enumerate(objs, 1):
+        offs.append(len(out))
+        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    x = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    for o in offs:
+        out += b"%010d 00000 n \n" % o
+    out += b"trailer\n<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, x)
+    Path(path).write_bytes(bytes(out))
+
+
+def phone_polish(sam, them, root):
+    """What came with the polish: a picture in a conversation shown in place of
+    its name, with Open and Save on a long press; Files sorted, searched,
+    moved, with small pictures and who added what; the phone's devices
+    renamed; and the "+" by the field: a photo from the camera app, and a
+    photo from the pictures."""
+    home = f"/data/user/0/{PACKAGE}/files"
+    files = lambda path="": [f["name"] for f in phone_ask({"cmd": "files", "path": path}).get("files", [])]
+    keyboard_away = lambda: ("mInputShown=true" in adb("shell", "dumpsys", "input_method")
+                             and adb("shell", "input", "keyevent", "4"))
+
+    def hold(words):
+        n = until(lambda: [n for n in screen() if words in (n["text"], n["desc"])], f"to see {words!r}", 15)[0]
+        adb("shell", "input", "swipe", *n["at"], *n["at"], "900")
+        time.sleep(1)
+
+    def ys(names):
+        """Where each name is on screen, top to bottom."""
+        nodes = screen()
+        at = {n["text"]: n["at"][1] for n in nodes if n["text"] in names}
+        return sorted(at, key=at.get)
+
+    # The picture in the conversation, from phone_files: shown, and its name not.
+    check("a picture the phone holds is shown in place of its name",
+          not [n for n in screen() if n["text"].startswith("photo.jpg ·")])
+    hold("photo.jpg")
+    shot("android-17-picture-menu")
+    check("a long press on a picture offers Open and Save", says("Open") and says("Save…"))
+    tap_exact("Open")
+    opened = lambda: adb("exec-out", "run-as", PACKAGE, "cat", "files/opened").strip()
+    until(lambda: opened().endswith("photo.jpg"), "the picture opened", 15)
+    check("Open opens the picture", True)
+
+    # The "+" by the field.
+    tap("Add a photo or file")
+    time.sleep(0.8)
+    shot("android-18-add-menu")
+    check("the + offers a photo taken now, one from the pictures, or a file",
+          says("Take a photo") and says("Photo or video") and says("File"))
+    tap_exact("Take a photo")
+    # The emulator's own camera app, on its virtual scene.
+    taken = False
+    for _ in range(40):
+        nodes = screen()
+        words = {n["text"] for n in nodes} | {n["desc"] for n in nodes}
+        if any("Sending with your message" in w for w in words):
+            taken = True
+            break
+        hit = next((n for n in nodes if n["desc"] in ("Shutter", "Take photo", "Capture")
+                    or n["text"] in ("Done", "OK") or n["desc"] in ("Done", "OK", "Confirm")
+                    or n["text"] in ("While using the app", "Only this time", "Allow", "Next", "Got it")), None)
+        if hit:
+            adb("shell", "input", "tap", *hit["at"])
+        time.sleep(1.5)
+    shot("android-19-photo-attached")
+    check("a photo taken with the phone's camera app is ready to send", taken)
+    if taken:
+        type_in("Message Samuel", "from the camera")
+        tap("Send")
+        keyboard_away()
+        said = lambda: sam.ask({"cmd": "messages", "who": them})["messages"]
+        until(lambda: any(m["text"] == "from the camera" and m["attachments"] for m in said()), "the photo at Sam's", 30)
+        m = next(m for m in said() if m["text"] == "from the camera")
+        a = m["attachments"][0]
+        check("the photo arrives as a JPEG", a["name"].startswith("Photo ") and a["type"] == "image/jpeg")
+        got = Path(root) / "camera.jpg"
+        sam.ask({"cmd": "save-attachment", "who": them, "id": m["id"], "index": 0, "to": str(got)})
+        check("and is a picture", got.read_bytes()[:3] == b"\xff\xd8\xff")
+
+    picked = Path(root) / "picked.jpg"
+    subprocess.run(["convert", "-size", "300x300", "plasma:fractal", str(picked)], check=True, timeout=20)
+    adb("push", picked, "/data/local/tmp/picked.jpg")
+    adb("shell", f"run-as {PACKAGE} sh -c 'cp /data/local/tmp/picked.jpg files/picked.jpg; "
+                 f"echo {home}/picked.jpg > files/pick'")
+    tap("Add a photo or file")
+    tap_exact("Photo or video")
+    until(lambda: says("Sending with your message: picked.jpg"), "the picked photo", 10)
+    tap("Send")
+    keyboard_away()
+    said = lambda: sam.ask({"cmd": "messages", "who": them})["messages"]
+    until(lambda: any([a["name"] for a in m["attachments"]] == ["picked.jpg"] for m in said()),
+          "the picked photo at Sam's", 20)
+    check("Photo or video sends a photo from the pictures", True)
+    adb("exec-out", "run-as", PACKAGE, "rm", "files/pick")
+
+    # The conversation and the folder shared with Sam, both ways, and from a call.
+    tap("Files shared with Samuel")
+    until(lambda: says("Shared with Samuel"), "the shared folder", 15)
+    shot("android-19b-shared-from-chat")
+    check("Files in a conversation opens the folder shared with them", True)
+    tap("Open conversation with Samuel")
+    until(lambda: says("Message Samuel"), "the conversation again", 15)
+    check("Open conversation in the folder goes back to the conversation", True)
+    tap("Call Samuel")
+    until(lambda: sam.ask({"cmd": "call"})["call"], "Sam rung", 15)
+    sam.ask({"cmd": "call-answer"})
+    live = lambda: (sam.ask({"cmd": "call"})["call"] or {}).get("state") == "live"
+    until(lambda: says("Shared files"), "the call live on the phone", 15)
+    shot("android-19c-call")
+    tap_exact("Shared files")
+    until(lambda: says("Shared with Samuel") and says("On a call with Samuel"), "the folder in the call", 15)
+    shot("android-19d-shared-from-call")
+    check("from a call, Shared files opens the folder, and the call goes on", live())
+    tap("Open conversation with Samuel")
+    until(lambda: says("Message Samuel"), "the conversation in the call", 15)
+    shot("android-19e-conversation-in-call")
+    check("and Open conversation goes to the conversation, the call still on",
+          live() and says("On a call with Samuel"))
+    tap("Back to call")
+    until(lambda: says("End call"), "back to the call", 15)
+    check("Back to call returns to the call", live())
+    sam.ask({"cmd": "call-end"})
+    until(lambda: says("Message Samuel"), "the call over", 15)
+    adb("shell", "input", "keyevent", "4")
+
+    # Files: several of the phone's own, one from Sam, a picture and a PDF.
+    phone_ask({"cmd": "mkdir", "path": "Trip"})
+    made = ("head -c 300000 /dev/urandom > files/big.bin; echo small > files/small.txt; "
+            "cp /data/local/tmp/picked.jpg files/view.jpg")
+    adb("shell", f"run-as {PACKAGE} sh -c '{made}'")
+    doc = Path(root) / "plan.pdf"
+    pdf(doc)
+    adb("push", doc, "/data/local/tmp/plan.pdf")
+    adb("shell", f"run-as {PACKAGE} cp /data/local/tmp/plan.pdf files/plan.pdf")
+    for name in ("small.txt", "big.bin", "view.jpg", "plan.pdf"):
+        phone_ask({"cmd": "put", "from": f"{home}/{name}", "to": ""})
+        time.sleep(1.1)  # each a little newer than the last
+    tap("Files")
+    until(lambda: says("big.bin"), "the files", 15)
+    time.sleep(2)
+    shot("android-20-files")
+    thumbs = lambda: adb("exec-out", "run-as", PACKAGE, "ls", "cache/thumbs").split()
+    until(lambda: any(t.startswith("file-") for t in thumbs()), "a small picture made", 20)
+    check("a picture in Files is shown small", True)
+    order = ["big.bin", "plan.pdf", "small.txt", "view.jpg"]
+    check("folders first, then by name", ys(order + ["Trip", "People"])[:2] == ["People", "Trip"]
+          and ys(order) == order)
+    tap("Sort by")
+    tap_exact("Size")
+    time.sleep(1)
+    shot("android-21-by-size")
+    sizes = sorted(order, key=lambda n: -next(f["size"] for f in phone_ask({"cmd": "files"})["files"]
+                                              if f["name"] == n))
+    check("sorted by size, largest first", ys(order) == sizes)
+    tap("Sort by")
+    tap_exact("Modified")
+    time.sleep(1)
+    check("sorted by when changed, newest first", ys(order) == ["plan.pdf", "view.jpg", "big.bin", "small.txt"])
+    tap("Sort by")
+    tap_exact("Name")
+    type_in("Search this folder", "PLA")
+    keyboard_away()
+    time.sleep(1)
+    shot("android-22-search")
+    check("the search shows what has that in its name", ys(order) == ["plan.pdf"])
+    tap("Search this folder")
+    for _ in range(4):
+        adb("shell", "input", "keyevent", "67")
+    keyboard_away()
+    until(lambda: says("big.bin"), "everything again", 10)
+
+    hold("big.bin")
+    shot("android-23-held")
+    check("a long press offers what can be done", says("Move to…") and says("Rename") and says("Delete"))
+    tap_exact("Move to…")
+    until(lambda: says("Move big.bin"), "the folder picker", 10)
+    tap_exact("Trip")
+    time.sleep(1)
+    shot("android-24-move-to")
+    tap_exact("Move here")
+    until(lambda: "big.bin" in files("Trip"), "moved", 15)
+    check("Move to… moves a file into a folder", "big.bin" not in files())
+
+    phone_ask({"cmd": "retention", "mode": "full"})
+    adb("shell", "input", "keyevent", "4")
+    tap("Files")
+    until(lambda: len([t for t in thumbs() if t.startswith("file-")]) >= 2, "a PDF drawn small", 30)
+    time.sleep(1)
+    shot("android-25-pdf")
+    check("where the phone keeps everything, a PDF is shown small", True)
+    phone_ask({"cmd": "retention", "mode": "on-demand"})
+
+    from_sam = Path(root) / "from-sam.txt"
+    from_sam.write_text("hello\n")
+    sam.ask({"cmd": "put", "from": str(from_sam), "to": f"People/{them}"})
+    tap_exact("People")
+    tap_exact("Samuel")
+    until(lambda: says("from-sam.txt"), "Sam's file", 20)
+    shot("android-26-added-by")
+    check("a file someone else added says who", says("Added by Samuel"))
+    adb("shell", "input", "keyevent", "4")
+    adb("shell", "input", "keyevent", "4")
+
+    # Devices: this one, and another paired to it.
+    laptop = Person(root, "Laptop")
+    shown = laptop.ask({"cmd": "pair-show"})
+    code = shown["code"]
+    port = shown["addrs"][0].rsplit(":", 1)[1]
+    phone_ask({"cmd": "pair-type", "code": code, "at": f"10.0.2.2:{port}"})
+    until(lambda: len(phone_ask({"cmd": "devices"}).get("devices", [])) == 2, "the second device", 40)
+    tap("Devices")
+    until(lambda: says("Your devices"), "devices", 10)
+    names = lambda: sorted(d["name"] for d in phone_ask({"cmd": "devices"})["devices"])
+    mine = next(d["name"] for d in phone_ask({"cmd": "devices"})["devices"] if d["this"])
+    other = next(d["name"] for d in phone_ask({"cmd": "devices"})["devices"] if not d["this"])
+    shot("android-27-devices")
+    for was, now in ((mine, "Pixel"), (other, "Desk")):
+        tap(f"Rename {was}")
+        until(lambda: says("Rename device"), "the name asked", 10)
+        adb("shell", "input", "keyevent", "123")
+        for _ in range(len(was) + 2):
+            adb("shell", "input", "keyevent", "67")
+        adb("shell", "input", "text", now)
+        tap_exact("Rename")
+        until(lambda: now in names(), f"{now} named", 15)
+    shot("android-28-renamed")
+    check("this device and another are renamed", names() == ["Desk", "Pixel"])
+    until(lambda: sorted(d["name"] for d in laptop.ask({"cmd": "devices"})["devices"]) == ["Desk", "Pixel"],
+          "the other device sees the names", 30)
+    check("and the other device has the new names", True)
+    laptop.stop()
+
+
 def tap_exact(words, hold=False, secs=20):
     """Taps, or presses and holds, what says exactly this."""
     found = until(lambda: [n for n in screen() if words in (n["text"], n["desc"])], f"to see {words!r}", secs)
@@ -965,7 +1212,8 @@ def main():
         home = f"/data/user/0/{PACKAGE}/files"
         made = f"head -c 200000 /dev/urandom > files/plans.bin; echo {home}/plans.bin > files/pick"
         adb("shell", f"run-as {PACKAGE} sh -c '{made}'")
-        tap("Attach a file")
+        tap("Add a photo or file")
+        tap_exact("File")
         until(lambda: says("Sending with your message"), "the file to send", 10)
         type_in("Message Sam", "the plans")
         tap("Send")
@@ -1069,6 +1317,7 @@ def main():
         time.sleep(0.8)
         shot("android-11-files")
         phone_files(sam, them, root)
+        phone_polish(sam, them, root)
         system_files(sam, them)
         family = phone_groups(sam, lea, root)
         phone_helps()

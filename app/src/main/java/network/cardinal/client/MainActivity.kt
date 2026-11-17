@@ -13,6 +13,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -62,6 +63,19 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.FolderShared
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Computer
@@ -104,6 +118,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -240,7 +255,7 @@ fun Root(app: AppModel) {
         refused != null -> RefusedPage(app, refused)
         away != null -> Centered(away)
         app.needsSetup -> Setup(app)
-        app.callName != null -> CallPage(app)
+        app.callName != null && !app.callAside -> CallPage(app)
         else -> Pages(app)
     }
 }
@@ -282,6 +297,15 @@ fun CallPage(app: AppModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.weight(1f))
+            val who = app.callWho
+            if (live && who != null) {
+                OutlinedButton(onClick = { app.openShared(who, fromCall = true) }) {
+                    Icon(Icons.Filled.FolderShared, null)
+                    Spacer(Modifier.size(8.dp))
+                    Text("Shared files")
+                }
+                Spacer(Modifier.height(18.dp))
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (ringing) {
                     Button(onClick = { app.answer() }, modifier = Modifier.weight(1f).height(56.dp)) {
@@ -384,13 +408,36 @@ fun Pages(app: AppModel) {
             app.clearNote()
         }
     }
-    when (val s = app.screen) {
-        Screen.People -> PeoplePage(app, notes)
-        is Screen.Chat -> ChatPage(app, s.id, notes)
-        is Screen.About -> AboutPage(app, s.id, notes)
-        Screen.Files -> FilesPage(app, notes)
-        Screen.Devices -> DevicesPage(app, notes)
-        Screen.Add -> AddPage(app, notes)
+    val name = app.callName
+    Column(Modifier.fillMaxSize()) {
+        // A call stepped aside for the rest of the app is one tap away.
+        if (name != null) {
+            Surface(color = MaterialTheme.colorScheme.primaryContainer) {
+                Row(
+                    Modifier.fillMaxWidth().statusBarsPadding().padding(start = 18.dp, end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "On a call with $name · " + callLine(app.callState, app.callSeconds),
+                        Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    TextButton(onClick = { app.backToCall() }) { Text("Back to call") }
+                }
+            }
+        }
+        val below = if (name != null) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier
+        Box(Modifier.weight(1f).then(below)) {
+            when (val s = app.screen) {
+                Screen.People -> PeoplePage(app, notes)
+                is Screen.Chat -> ChatPage(app, s.id, notes)
+                is Screen.About -> AboutPage(app, s.id, notes)
+                Screen.Files -> FilesPage(app, notes)
+                Screen.Devices -> DevicesPage(app, notes)
+                Screen.Add -> AddPage(app, notes)
+            }
+        }
     }
 }
 
@@ -595,6 +642,32 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) app.attachFrom(uri)
     }
+    val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) app.attachFrom(uri)
+    }
+    // The phone's own camera app takes the photo, into a file of this app's.
+    var photo by remember { mutableStateOf<File?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        val f = photo
+        if (taken && f != null && f.length() > 0) app.addFile(f.path) else f?.delete()
+        photo = null
+    }
+    val takePhoto = {
+        val f = app.photoFile()
+        photo = f
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, "network.cardinal.client.files", f)
+        try {
+            camera.launch(uri)
+        } catch (_: android.content.ActivityNotFoundException) {
+            app.say("No app on this phone takes photos")
+        }
+    }
+    // A camera that is declared needs saying yes to before another app may use it for this one.
+    val cameraYes = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
+        if (yes) takePhoto() else app.say("Cardinal may not use the camera. You can allow it in Settings.")
+    }
+    var adding by remember { mutableStateOf(false) }
+    val canTakePhoto = remember { hasCamera(context) }
     var saving by remember { mutableStateOf<Attached?>(null) }
     val saveTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val file = saving
@@ -619,6 +692,11 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
             val line = if (person.isGroup) person.standing else "${person.standing} · ${person.connection}"
             Column {
                 BackBar(app, person.name, line) {
+                    if (!person.isGroup) {
+                        IconButton(onClick = { app.openShared(id) }) {
+                            Icon(Icons.Filled.FolderShared, "Files shared with ${person.name}")
+                        }
+                    }
                     IconButton(onClick = { app.call(person) }) {
                         Icon(Icons.Filled.Call, if (person.isGroup) "Call everyone" else "Call ${person.name}")
                     }
@@ -687,12 +765,50 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    IconButton(onClick = {
-                        // A test names the file here, since it cannot work the picker.
-                        val named = File(context.filesDir, "pick")
-                        if (named.exists()) app.addFile(named.readText().trim()) else pick.launch("*/*")
-                    }) {
-                        Icon(Icons.Filled.AttachFile, "Attach a file")
+                    Box {
+                        IconButton(onClick = { adding = true }) {
+                            Icon(Icons.Filled.Add, "Add a photo or file")
+                        }
+                        DropdownMenu(expanded = adding, onDismissRequest = { adding = false }) {
+                            // A test names the file here, since it cannot work the picker.
+                            val named = File(context.filesDir, "pick")
+                            if (canTakePhoto) {
+                                DropdownMenuItem(
+                                    text = { Text("Take a photo") },
+                                    leadingIcon = { Icon(Icons.Filled.PhotoCamera, null) },
+                                    onClick = {
+                                        adding = false
+                                        if (needsCameraYes(context)) {
+                                            cameraYes.launch(Manifest.permission.CAMERA)
+                                        } else {
+                                            takePhoto()
+                                        }
+                                    },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Photo or video") },
+                                leadingIcon = { Icon(Icons.Filled.Image, null) },
+                                onClick = {
+                                    adding = false
+                                    if (named.exists()) {
+                                        app.addFile(named.readText().trim())
+                                    } else {
+                                        pickMedia.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
+                                        )
+                                    }
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("File") },
+                                leadingIcon = { Icon(Icons.Filled.AttachFile, null) },
+                                onClick = {
+                                    adding = false
+                                    if (named.exists()) app.addFile(named.readText().trim()) else pick.launch("*/*")
+                                },
+                            )
+                        }
                     }
                     OutlinedTextField(
                         value = draft,
@@ -752,6 +868,7 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
                     onTakeBack = { app.takeBack(id, m.id) },
                     // Read to redraw when a picture arrives.
                     picture = { a -> app.picturesHere.let { app.picture(id, a) } },
+                    small = { kept -> app.smallPicture(kept) },
                     onOpen = { app.openLocal(it) },
                     onSave = { file ->
                         if (File(context.filesDir, "save-here").exists()) {
@@ -780,10 +897,10 @@ fun Bubble(
     onSave: (Attached) -> Unit,
     picture: (Attached) -> File? = { null },
     onOpen: (File) -> Unit = {},
+    small: suspend (File) -> android.graphics.Bitmap? = { null },
 ) {
     val colors = MaterialTheme.colorScheme
     var acting by remember { mutableStateOf(false) }
-    val clipboard = LocalClipboardManager.current
     Column(
         Modifier.fillMaxWidth(),
         horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start,
@@ -818,55 +935,45 @@ fun Bubble(
                     .padding(horizontal = 13.dp, vertical = 9.dp),
             )
             DropdownMenu(expanded = acting, onDismissRequest = { acting = false }) {
-                Row {
-                    for (e in REACTIONS) {
-                        TextButton(onClick = {
-                            acting = false
-                            onReact(e)
-                        }) { Text(e) }
-                    }
-                }
-                DropdownMenuItem(text = { Text("Reply") }, onClick = {
-                    acting = false
-                    onReply()
-                })
-                DropdownMenuItem(text = { Text("Copy") }, onClick = {
-                    acting = false
-                    clipboard.setText(AnnotatedString(m.text))
-                })
-                if (m.mine) {
-                    DropdownMenuItem(text = { Text("Edit") }, onClick = {
-                        acting = false
-                        onEdit()
-                    })
-                    DropdownMenuItem(
-                        text = { Text("Delete for both of you", color = colors.error) },
-                        onClick = {
-                            acting = false
-                            onTakeBack()
-                        },
-                    )
-                }
+                MessageActions(m, close = { acting = false }, onReact, onReply, onEdit, onTakeBack)
             }
         }
         for (file in m.files) {
-            if (file.picture) {
-                picture(file)?.let { kept ->
-                    val shown = remember(kept.path) { shrunk(kept)?.asImageBitmap() }
-                    shown?.let {
-                        Image(
-                            it,
-                            file.name,
-                            Modifier.widthIn(max = 260.dp).heightIn(max = 220.dp)
-                                .clip(RoundedCornerShape(12.dp)).clickable { onOpen(kept) },
-                        )
+            // A picture this phone holds is shown instead of its name.
+            val kept = if (file.picture) picture(file) else null
+            val shown by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, kept?.path) {
+                value = kept?.let { small(it)?.asImageBitmap() }
+            }
+            val pic = shown
+            if (kept != null && pic != null) {
+                var pictureMenu by remember { mutableStateOf(false) }
+                Box {
+                    Image(
+                        pic,
+                        file.name,
+                        Modifier.widthIn(max = 260.dp).heightIn(max = 220.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .combinedClickable(onClick = { onOpen(kept) }, onLongClick = { pictureMenu = true }),
+                    )
+                    DropdownMenu(expanded = pictureMenu, onDismissRequest = { pictureMenu = false }) {
+                        DropdownMenuItem(text = { Text("Open") }, onClick = {
+                            pictureMenu = false
+                            onOpen(kept)
+                        })
+                        DropdownMenuItem(text = { Text("Save…") }, onClick = {
+                            pictureMenu = false
+                            onSave(file)
+                        })
+                        HorizontalDivider()
+                        MessageActions(m, close = { pictureMenu = false }, onReact, onReply, onEdit, onTakeBack)
                     }
                 }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Filled.AttachFile, null, Modifier.size(18.dp))
-                Text(file.line, style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = { onSave(file) }) { Text("Save") }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Filled.AttachFile, null, Modifier.size(18.dp))
+                    Text(file.line, style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = { onSave(file) }) { Text("Save") }
+                }
             }
         }
         if (m.reactions.isNotEmpty()) {
@@ -888,6 +995,69 @@ fun Bubble(
             color = colors.onSurfaceVariant,
         )
     }
+}
+
+/** What can be done with a message: react, answer it, copy it, and change or take back one's own. */
+@Composable
+fun MessageActions(
+    m: Message,
+    close: () -> Unit,
+    onReact: (String) -> Unit,
+    onReply: () -> Unit,
+    onEdit: () -> Unit,
+    onTakeBack: () -> Unit,
+) {
+    val clipboard = LocalClipboardManager.current
+    Row {
+        for (e in REACTIONS) {
+            TextButton(onClick = {
+                close()
+                onReact(e)
+            }) { Text(e) }
+        }
+    }
+    DropdownMenuItem(text = { Text("Reply") }, onClick = {
+        close()
+        onReply()
+    })
+    if (m.text.isNotEmpty()) {
+        DropdownMenuItem(text = { Text("Copy") }, onClick = {
+            close()
+            clipboard.setText(AnnotatedString(m.text))
+        })
+    }
+    if (m.mine) {
+        DropdownMenuItem(text = { Text("Edit") }, onClick = {
+            close()
+            onEdit()
+        })
+        DropdownMenuItem(
+            text = { Text("Delete for both of you", color = MaterialTheme.colorScheme.error) },
+            onClick = {
+                close()
+                onTakeBack()
+            },
+        )
+    }
+}
+
+/** Whether this phone has a camera and an app to take a photo with it. */
+fun hasCamera(context: android.content.Context): Boolean =
+    context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) &&
+        Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).resolveActivity(context.packageManager) != null
+
+/**
+ * Whether the camera must be allowed first: an app that declares the camera
+ * (the QR scanner does) may hand a photo to the camera app only once allowed.
+ */
+fun needsCameraYes(context: android.content.Context): Boolean {
+    val declared = try {
+        context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+            .requestedPermissions?.contains(Manifest.permission.CAMERA) == true
+    } catch (_: Exception) {
+        false
+    }
+    return declared && context.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED
 }
 
 @Composable
@@ -1136,6 +1306,7 @@ fun PickPeople(
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FilesPage(app: AppModel, notes: SnackbarHostState) {
     val (title, line) = app.place.heading(app.path)
@@ -1143,8 +1314,12 @@ fun FilesPage(app: AppModel, notes: SnackbarHostState) {
     var renaming by remember { mutableStateOf<FileEntry?>(null) }
     var deleting by remember { mutableStateOf<FileEntry?>(null) }
     var sharing by remember { mutableStateOf<FileEntry?>(null) }
+    var moving by remember { mutableStateOf<String?>(null) }
     var naming by remember { mutableStateOf(false) }
+    var sorting by remember { mutableStateOf(false) }
     var savingAs by remember { mutableStateOf<String?>(null) }
+    // The search is of the folder shown, and starts again in another.
+    var search by remember(app.path) { mutableStateOf("") }
     val context = LocalContext.current
     val adding = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         if (uris.isNotEmpty()) app.addFrom(uris)
@@ -1154,6 +1329,27 @@ fun FilesPage(app: AppModel, notes: SnackbarHostState) {
         savingAs = null
     }
     val actions: @Composable () -> Unit = {
+        val with = app.place.who
+        if (app.place.shared && with != null) {
+            IconButton(onClick = { app.openConversation(with) }) {
+                Icon(Icons.AutoMirrored.Filled.Chat, "Open conversation with ${app.place.name}")
+            }
+        }
+        Box {
+            IconButton(onClick = { sorting = true }) { Icon(Icons.AutoMirrored.Filled.Sort, "Sort by") }
+            DropdownMenu(expanded = sorting, onDismissRequest = { sorting = false }) {
+                for (by in Sort.entries) {
+                    DropdownMenuItem(
+                        text = { Text(by.word) },
+                        leadingIcon = { RadioButton(selected = app.sort == by, onClick = null) },
+                        onClick = {
+                            sorting = false
+                            app.sort = by
+                        },
+                    )
+                }
+            }
+        }
         // A folder of people holds nothing else.
         if (!app.place.category) {
             IconButton(onClick = {
@@ -1164,6 +1360,7 @@ fun FilesPage(app: AppModel, notes: SnackbarHostState) {
             IconButton(onClick = { naming = true }) { Icon(Icons.Filled.CreateNewFolder, "New folder") }
         }
     }
+    val shown = shownFiles(app.files, app.sort, search)
     Scaffold(
         topBar = {
             if (app.path.isEmpty()) TitleBar("Files", actions) else BackBar(app, title, line, actions)
@@ -1181,33 +1378,50 @@ fun FilesPage(app: AppModel, notes: SnackbarHostState) {
                     )
                 }
             }
-            if (app.files.isEmpty()) {
-                item { Text("Nothing here yet", Modifier.padding(18.dp)) }
+            if (app.files.size > 1 || search.isNotEmpty()) {
+                item {
+                    OutlinedTextField(
+                        value = search,
+                        onValueChange = { search = it },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                        singleLine = true,
+                        leadingIcon = { Icon(Icons.Filled.Search, null) },
+                        placeholder = { Text("Search this folder") },
+                        shape = RoundedCornerShape(24.dp),
+                    )
+                }
             }
-            items(app.files, key = { it.name }) { f ->
+            if (shown.isEmpty()) {
+                item {
+                    Text(
+                        if (search.isBlank()) "Nothing here yet" else "Nothing here has that in its name",
+                        Modifier.padding(18.dp),
+                    )
+                }
+            }
+            items(shown, key = { it.name }) { f ->
                 val at = joined(app.path, f.name)
+                val movable = !f.category && f.who == null
                 ListItem(
-                    modifier = Modifier.clickable { app.open(f) },
-                    leadingContent = {
-                        Icon(
-                            when {
-                                f.category -> Icons.Filled.Groups
-                                f.who != null -> Icons.Filled.Person
-                                f.folder -> Icons.Filled.Folder
-                                else -> Icons.Filled.Description
-                            },
-                            null,
-                        )
-                    },
+                    modifier = Modifier.combinedClickable(
+                        onClick = { app.open(f) },
+                        onLongClick = { if (movable) acting = f.name },
+                        onLongClickLabel = "What to do with ${f.name}",
+                    ),
+                    leadingContent = { FileIcon(app, at, f) },
                     headlineContent = { Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     supportingContent = {
                         val facts = listOfNotNull(
-                            f.size?.takeIf { !f.folder }?.let(::sizeWord),
                             f.time?.takeIf { !f.folder }?.let { whenSaid(it) },
+                            f.size?.takeIf { !f.folder }?.let(::sizeWord),
                         )
-                        if (facts.isNotEmpty()) Text(facts.joinToString(" · "))
+                        val lines = listOfNotNull(
+                            facts.takeIf { it.isNotEmpty() }?.joinToString(" · "),
+                            f.addedBy?.let { "Added by $it" },
+                        )
+                        if (lines.isNotEmpty()) Text(lines.joinToString("\n"))
                     },
-                    trailingContent = if (f.category || f.who != null) null else {
+                    trailingContent = if (!movable) null else {
                         {
                             Box {
                                 IconButton(onClick = { acting = f.name }) {
@@ -1220,9 +1434,9 @@ fun FilesPage(app: AppModel, notes: SnackbarHostState) {
                                             then()
                                         })
                                     }
+                                    item("Open") { app.open(f) }
                                     if (!f.folder) {
-                                        item("Open") { app.open(f) }
-                                        item("Save as…") {
+                                        item("Save a copy…") {
                                             if (File(context.filesDir, "save-here").exists()) {
                                                 app.saveAs(at, f.name, null)
                                             } else {
@@ -1233,6 +1447,7 @@ fun FilesPage(app: AppModel, notes: SnackbarHostState) {
                                     }
                                     if (app.place.shared) item("Save to my files") { app.saveToMine(at) }
                                     item("Share with…") { sharing = f }
+                                    item("Move to…") { moving = at }
                                     item("Rename") { renaming = f }
                                     item("Delete") { deleting = f }
                                 }
@@ -1279,6 +1494,103 @@ fun FilesPage(app: AppModel, notes: SnackbarHostState) {
             app.share(joined(app.path, f.name), who, name, text)
         }
     }
+    moving?.let { from ->
+        MoveDialog(app, from, { moving = null }) { folder ->
+            moving = null
+            app.moveTo(from, folder)
+        }
+    }
+}
+
+/** A file's small picture where the phone holds one, or else what kind of thing it is. */
+@Composable
+fun FileIcon(app: AppModel, at: String, f: FileEntry) {
+    val small by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, at, f.size, f.time) {
+        value = if (f.picture || f.pdf) app.thumbnail(at, f)?.asImageBitmap() else null
+    }
+    val pic = small
+    if (pic != null) {
+        Image(
+            pic,
+            null,
+            Modifier.size(40.dp).clip(RoundedCornerShape(6.dp)),
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        )
+    } else {
+        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            Icon(
+                when {
+                    f.category -> Icons.Filled.Groups
+                    f.who != null -> Icons.Filled.Person
+                    f.folder -> Icons.Filled.Folder
+                    f.picture -> Icons.Filled.Image
+                    f.pdf -> Icons.Filled.PictureAsPdf
+                    else -> Icons.Filled.Description
+                },
+                null,
+            )
+        }
+    }
+}
+
+/** Picks a folder to move something into, going down through the folders. */
+@Composable
+fun MoveDialog(app: AppModel, from: String, dismiss: () -> Unit, done: (String) -> Unit) {
+    val name = from.substringAfterLast('/')
+    var folder by remember { mutableStateOf(from.substringBeforeLast('/', "")) }
+    var inside by remember { mutableStateOf(emptyList<FileEntry>()) }
+    var people by remember { mutableStateOf(false) }
+    LaunchedEffect(folder) {
+        try {
+            val (found, category) = app.foldersIn(folder)
+            inside = found.filter { val at = joined(folder, it.name); at != from && !at.startsWith("$from/") }
+            people = category
+        } catch (_: Exception) {
+            inside = emptyList()
+        }
+    }
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text("Move $name") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { folder = folder.substringBeforeLast('/', "") },
+                        enabled = folder.isNotEmpty(),
+                    ) { Icon(Icons.Filled.ArrowUpward, "Up one folder") }
+                    Text(
+                        if (folder.isEmpty()) "Files" else "Files › " + folder.replace("/", " › "),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                LazyColumn(Modifier.heightIn(max = 300.dp)) {
+                    if (inside.isEmpty()) item { Text("No folders here", Modifier.padding(12.dp)) }
+                    items(inside, key = { it.name }) { f ->
+                        ListItem(
+                            modifier = Modifier.clickable { folder = joined(folder, f.name) },
+                            leadingContent = {
+                                Icon(
+                                    when {
+                                        f.category -> Icons.Filled.Groups
+                                        f.who != null -> Icons.Filled.Person
+                                        else -> Icons.Filled.Folder
+                                    },
+                                    null,
+                                )
+                            },
+                            headlineContent = { Text(f.name) },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { done(folder) }, enabled = !people && canMove(from, folder)) { Text("Move here") }
+        },
+        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
+    )
 }
 
 /** Asks for a name. */
@@ -1382,6 +1694,13 @@ fun TitleBar(title: String, actions: @Composable () -> Unit = {}) {
 @Composable
 fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
     var code by remember { mutableStateOf("") }
+    var renaming by remember { mutableStateOf<Device?>(null) }
+    renaming?.let { d ->
+        NameDialog("Rename device", d.name, "Rename", { renaming = null }) {
+            renaming = null
+            if (it.trim() != d.name) app.renameDevice(d.key, it)
+        }
+    }
     Scaffold(
         topBar = { TitleBar("Your devices") },
         bottomBar = { MainBar(app) },
@@ -1395,12 +1714,17 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            items(app.devices, key = { it.name }) { d ->
+            items(app.devices, key = { it.key.ifEmpty { it.name } }) { d ->
                 ListItem(
                     leadingContent = { Icon(Icons.Filled.Computer, null) },
                     headlineContent = { Text(d.name) },
                     supportingContent = { Text(d.note) },
-                    trailingContent = { Text(if (d.online) "Online" else "Offline") },
+                    trailingContent = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (d.online) "Online" else "Offline")
+                            IconButton(onClick = { renaming = d }) { Icon(Icons.Filled.Edit, "Rename ${d.name}") }
+                        }
+                    },
                 )
             }
             item {

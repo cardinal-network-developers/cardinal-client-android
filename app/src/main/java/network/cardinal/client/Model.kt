@@ -537,7 +537,42 @@ data class FileEntry(
     val category: Boolean = false,
     /** Whose folder this is, for one shared with someone. */
     val who: String? = null,
-)
+    /** Who added it, where it was someone other than this person. */
+    val addedBy: String? = null,
+) {
+    val picture: Boolean get() = !folder && isPicture(name)
+    val pdf: Boolean get() = !folder && name.substringAfterLast('.', "").lowercase() == "pdf"
+}
+
+/** Whether a file's name says it is a picture the phone can draw. */
+fun isPicture(name: String) = name.substringAfterLast('.', "").lowercase() in
+    setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif")
+
+/** What a folder is sorted by. Folders come first whatever it is. */
+enum class Sort(val word: String) { Name("Name"), Modified("Modified"), Size("Size") }
+
+/**
+ * What of a folder is shown: whose names hold [search], ignoring case,
+ * folders first, then in the order chosen (newest and largest first), by
+ * name where that is the same.
+ */
+fun shownFiles(entries: List<FileEntry>, sort: Sort, search: String): List<FileEntry> {
+    val s = search.trim()
+    val byName = compareBy<FileEntry>({ it.name.lowercase() }, { it.name })
+    val order = when (sort) {
+        Sort.Name -> byName
+        Sort.Modified -> compareByDescending<FileEntry> { it.time ?: Long.MIN_VALUE }.then(byName)
+        Sort.Size -> compareByDescending<FileEntry> { it.size ?: Long.MIN_VALUE }.then(byName)
+    }
+    return entries.filter { s.isEmpty() || it.name.contains(s, ignoreCase = true) }
+        .sortedWith(compareByDescending<FileEntry> { it.folder }.then(order))
+}
+
+/** Whether something can be moved into a folder: not into itself, and not where it is. */
+fun canMove(from: String, toFolder: String): Boolean {
+    val parent = from.substringBeforeLast('/', "")
+    return from.isNotEmpty() && toFolder != parent && toFolder != from && !toFolder.startsWith("$from/")
+}
 
 /** What a folder of the Cardinal folder is, as the service says. */
 data class Place(val kind: String = "", val who: String? = null, val name: String? = null) {
@@ -565,7 +600,7 @@ fun placeFrom(p: JSONObject?) = Place(
 /** A path in a folder. */
 fun joined(folder: String, name: String) = if (folder.isEmpty()) name else "$folder/$name"
 
-data class Device(val name: String, val note: String, val online: Boolean)
+data class Device(val name: String, val note: String, val online: Boolean, val key: String = "")
 
 fun personFrom(c: JSONObject): Person {
     val last = c.optJSONObject("last")
@@ -623,6 +658,7 @@ fun fileFrom(f: JSONObject) = FileEntry(
     time = if (f.isNull("time")) null else f.getLong("time"),
     category = f.optBoolean("category"),
     who = if (f.has("who") && !f.isNull("who")) f.getString("who") else null,
+    addedBy = if (f.has("added_by") && !f.isNull("added_by")) f.getString("added_by") else null,
 )
 
 fun deviceFrom(d: JSONObject): Device {
@@ -631,7 +667,7 @@ fun deviceFrom(d: JSONObject): Device {
         d.optString("power") == "admin" || d.optString("power") == "root" -> "Manages your other devices"
         else -> "One of your devices"
     }
-    return Device(d.optString("name", "?"), note, d.optBoolean("this") || d.optBoolean("online"))
+    return Device(d.optString("name", "?"), note, d.optBoolean("this") || d.optBoolean("online"), d.optString("key"))
 }
 
 /** What a message's state is called. The same words on every client. */

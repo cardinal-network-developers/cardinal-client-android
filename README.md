@@ -23,6 +23,17 @@ the service's own words, which say what to do. Your devices is asked again
 every few seconds while shown, since the service sends no news when a check
 of a copy comes back.
 
+The "+" beside a message offers Take a photo, Photo or video, and File. A
+photo is taken by the phone's own camera app, into a file of this app's
+cache handed over through the FileProvider, and goes with the message; Take
+a photo is offered only where the phone has a camera and an app to take one.
+Small pictures of pictures and PDFs in Files, and of pictures in a
+conversation, are drawn off the window's thread (`ImageDecoder` and the
+built-in `PdfRenderer`) and kept in the app's cache; a PDF is drawn only
+where the phone keeps all of the person's files, so that showing a folder
+fetches nothing. Moving is by a long press and Move to…, with a folder
+picker; Files has no dragging.
+
 The service says nothing when an always-on device is new, and shares it with
 no group by itself. So the window notes the always-on devices it has seen, in
 its preferences, and asks once about one that is new which groups to share it
@@ -32,6 +43,7 @@ with. Opened for the first time, it notes what is there and asks about none.
 phone's QR code off a screenshot with `read_qr` from `../client-gtk`
 (`cargo build --example read_qr` there). The emulator's camera shows a scene
 of its own, so the scanner is opened but never reads a code there.
+The photo is taken by the emulator's camera app, on its virtual scene.
 `CARDINAL_TMP` says where the daemons' homes are made (`/tmp` if not given),
 and `DRIVE_QUICK=1` leaves out everything between the first message and what a
 group is told of an always-on device.

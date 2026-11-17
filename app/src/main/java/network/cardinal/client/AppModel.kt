@@ -16,6 +16,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -82,6 +84,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var picturesHere by mutableStateOf(0)
         private set
     private val fetching = mutableSetOf<String>()
+
+    /** How the folder shown is sorted. */
+    var sort by mutableStateOf(Sort.Name)
+
+    /** How much of the person's files this phone keeps, as the service says. */
+    private var retention = ""
+
+    /** Small pictures of files are made one at a time. */
+    private val thumbing = Mutex()
     var devices by mutableStateOf(emptyList<Device>())
         private set
     var copies by mutableStateOf("")
@@ -138,6 +149,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var callPeople by mutableStateOf<Int?>(null)
         private set
     var callInGroup by mutableStateOf(false)
+
+    /** Who a call with one person is with, by id. */
+    var callWho by mutableStateOf<String?>(null)
+
+    /** The call page steps aside, for the rest of the app, while the call goes on. */
+    var callAside by mutableStateOf(false)
         private set
     var muted by mutableStateOf(false)
         private set
@@ -273,6 +290,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             needsSetup = false
             away = null
             phoneKeeps(status)
+            retention = status.optString("retention")
             sync = syncLine(status)
             notSaved = notSavedLine(status)
             lookForNewDevices(status)
@@ -317,6 +335,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
         if (call == null) {
             callName = null
+            callWho = null
+            callAside = false
             callState = ""
             muted = false
             sound?.stop()
@@ -329,6 +349,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         callState = call.getString("state")
         callSeconds = call.optLong("seconds")
         callInGroup = !call.isNull("group")
+        callWho = if (callInGroup) null else call.optString("who")
         callPeople = if (call.isNull("people")) null else call.optInt("people")
         if (callState == "live") {
             if (sound == null) {
@@ -830,4 +851,144 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val code = service.ask(request("pair-show")).optString("code")
         setup = SetupStep.Pairing(code)
     }
+
+    /** Renames one of the person's devices, this one or another, on all of them. */
+    fun renameDevice(key: String, name: String) = act {
+        try {
+            service.ask(request("device-rename", "device" to key, "name" to name.trim()))
+        } catch (e: ServiceError) {
+            if (e.message?.contains("unknown command") == true) {
+                note = "This version of Cardinal cannot rename devices. Update it to rename one."
+            } else {
+                throw e
+            }
+        }
+    }
+
+    /** Moves a file or folder into another folder, under the same name. */
+    fun moveTo(from: String, folder: String) = act {
+        val name = from.substringAfterLast('/')
+        service.ask(request("move", "from" to from, "to" to joined(folder, name)))
+        note = "Moved $name to " + (folder.substringAfterLast('/').ifEmpty { "your files" })
+    }
+
+    /** A folder's folders, and whether it is a folder of people, for choosing where to move something. */
+    suspend fun foldersIn(folder: String): Pair<List<FileEntry>, Boolean> {
+        val reply = service.ask(request("files", "path" to folder))
+        return list(reply, "files", ::fileFrom).filter { it.folder } to placeFrom(reply.optJSONObject("place")).category
+    }
+
+    /**
+     * A small picture of a picture or a PDF the phone holds, made off the
+     * window's thread and kept in the cache: pictures are kept as they come
+     * on a phone (up to 16 MiB), and a PDF only where this phone keeps all of
+     * the person's files, so showing a folder fetches nothing.
+     */
+    suspend fun thumbnail(at: String, f: FileEntry): android.graphics.Bitmap? {
+        if (!(f.picture || f.pdf)) return null
+        val size = f.size ?: 0
+        val keepsAll = retention != "on-demand"
+        if (!keepsAll && (f.pdf || size > (16L shl 20))) return null
+        if (size > 50_000_000L) return null
+        val key = Integer.toHexString("$at|${f.size}|${f.time}".hashCode())
+        val small = File(cache("thumbs"), "file-$key.png")
+        return thumbing.withLock {
+            withContext(Dispatchers.IO) {
+                if (!small.exists()) {
+                    val copy = File(cache("thumbs-from"), File(f.name).name)
+                    try {
+                        service.ask(request("save", "path" to at, "to" to copy.path))
+                        makeThumb(copy, f.pdf, small, 192)
+                    } catch (_: Exception) {
+                    } finally {
+                        copy.delete()
+                    }
+                }
+                if (small.exists()) android.graphics.BitmapFactory.decodeFile(small.path) else null
+            }
+        }
+    }
+
+    /** A picture that came with a message, small, made off the window's thread. */
+    suspend fun smallPicture(kept: File): android.graphics.Bitmap? = withContext(Dispatchers.IO) {
+        val small = File(cache("thumbs"), "msg-" + kept.name + ".png")
+        if (!small.exists()) makeThumb(kept, false, small, 720)
+        if (small.exists()) android.graphics.BitmapFactory.decodeFile(small.path) else null
+    }
+
+    /** Where a photo taken now is kept until it is sent. */
+    fun photoFile(): File {
+        val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss", java.util.Locale.US).format(java.util.Date())
+        return File(cache("camera"), "Photo $stamp.jpg")
+    }
+
+    /**
+     * Opens the folder shared with someone, found by who it is shared with as
+     * the service lists it, and not by their name.
+     */
+    fun openShared(who: String, fromCall: Boolean = false) = act {
+        val top = service.ask(request("files", "path" to ""))
+        val categories = list(top, "files", ::fileFrom).filter { it.category }.map { it.name }
+        var found: String? = null
+        for (c in categories) {
+            val inside = service.ask(request("files", "path" to c)).optJSONArray("files") ?: continue
+            for (i in 0 until inside.length()) {
+                val f = inside.getJSONObject(i)
+                if (f.optString("who") == who) found = joined(c, f.getString("name"))
+            }
+        }
+        val at = found
+        if (at == null) {
+            note = "There is no folder shared with them yet."
+            return@act
+        }
+        if (fromCall) callAside = true
+        screen = Screen.Files
+        path = at
+    }
+
+    /** Goes to the conversation with whoever a shared folder is shared with. */
+    fun openConversation(who: String) {
+        show(Screen.Chat(who))
+    }
+
+    /** Back to the call page from the rest of the app. */
+    fun backToCall() {
+        callAside = false
+    }
+}
+
+/** Draws [src] small, no larger than [most] on either side, as a PNG at [to]. */
+fun makeThumb(src: File, pdf: Boolean, to: File, most: Int) {
+    val bitmap = if (pdf) {
+        android.os.ParcelFileDescriptor.open(src, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+            android.graphics.pdf.PdfRenderer(fd).use { doc ->
+                if (doc.pageCount == 0) return
+                doc.openPage(0).use { page ->
+                    val scale = most.toFloat() / maxOf(page.width, page.height)
+                    val w = maxOf(1, (page.width * scale).toInt())
+                    val h = maxOf(1, (page.height * scale).toInt())
+                    val b = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+                    b.eraseColor(android.graphics.Color.WHITE)
+                    page.render(b, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    b
+                }
+            }
+        }
+    } else {
+        // Turned as the camera says it was held.
+        try {
+            android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(src)) { d, info, _ ->
+                val scale = minOf(1f, most.toFloat() / maxOf(info.size.width, info.size.height))
+                d.setTargetSize(maxOf(1, (info.size.width * scale).toInt()), maxOf(1, (info.size.height * scale).toInt()))
+                d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+        } catch (_: Exception) {
+            return
+        }
+    }
+    to.parentFile?.mkdirs()
+    val part = File(to.path + ".part")
+    part.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+    part.renameTo(to)
 }

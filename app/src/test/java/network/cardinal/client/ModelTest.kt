@@ -408,4 +408,46 @@ class ModelTest {
         m.add("bo", shortArrayOf(32000))
         assertEquals(32767.toShort(), m.take(1)!![0])
     }
+
+    @Test
+    fun aFolderIsSortedWithFoldersFirstAndSearchedByName() {
+        fun f(name: String, folder: Boolean, size: Long, time: Long) =
+            FileEntry(name, folder, if (folder) null else size, if (folder) null else time)
+        val all = listOf(
+            f("b.txt", false, 10, 300),
+            f("Trip", true, 0, 0),
+            f("a.jpg", false, 500, 100),
+            f("C.pdf", false, 50, 200),
+            f("archive", true, 0, 0),
+        )
+        val names = { v: List<FileEntry> -> v.map { it.name } }
+        assertEquals(listOf("archive", "Trip", "a.jpg", "b.txt", "C.pdf"), names(shownFiles(all, Sort.Name, "")))
+        assertEquals(listOf("archive", "Trip", "b.txt", "C.pdf", "a.jpg"), names(shownFiles(all, Sort.Modified, "")))
+        assertEquals(listOf("archive", "Trip", "a.jpg", "C.pdf", "b.txt"), names(shownFiles(all, Sort.Size, "")))
+        assertEquals(listOf("archive", "C.pdf"), names(shownFiles(all, Sort.Name, " c")))
+        assertEquals(true, all[2].picture)
+        assertEquals(true, all[3].pdf)
+        assertFalse(all[1].picture)
+    }
+
+    @Test
+    fun aThingMovesOnlySomewhereElse() {
+        assertEquals(true, canMove("plan.txt", "Trip"))
+        assertEquals(true, canMove("Trip/plan.txt", ""))
+        assertEquals(true, canMove("Trip/plan.txt", "People/Bo"))
+        assertFalse(canMove("Trip/plan.txt", "Trip"))
+        assertFalse(canMove("plan.txt", ""))
+        assertFalse(canMove("Trip", "Trip"))
+        assertFalse(canMove("Trip", "Trip/inner"))
+        assertEquals(true, canMove("Trip", "Trips"))
+    }
+
+    @Test
+    fun whoAddedAFileAndADevicesKeyAreRead() {
+        val f = fileFrom(JSONObject("""{"name":"p.jpg","folder":false,"size":3,"time":4,"added_by":"Bo"}"""))
+        assertEquals("Bo", f.addedBy)
+        assertEquals(null, fileFrom(JSONObject("""{"name":"q","folder":true}""")).addedBy)
+        val d = deviceFrom(JSONObject("""{"name":"Laptop","key":"00aa11bb22cc33dd","this":true}"""))
+        assertEquals("00aa11bb22cc33dd", d.key)
+    }
 }

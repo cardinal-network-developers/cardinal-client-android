@@ -3,4 +3,6 @@
 <paths>
     <cache-path name="open" path="open/" />
     <cache-path name="pictures" path="pictures/" />
+    <!-- Where the camera app puts a photo taken for a message. -->
+    <cache-path name="camera" path="camera/" />
 </paths>
