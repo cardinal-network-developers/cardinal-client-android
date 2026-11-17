@@ -207,7 +207,7 @@ def desktop_call(sam, root):
         # the click is tried again until it lands.
         for _ in range(4):
             time.sleep(0.8)
-            subprocess.run([str(tools / "usr/bin/xdotool"), "mousemove", "644", "458", "click", "1"],
+            subprocess.run([str(tools / "usr/bin/xdotool"), "mousemove", "644", "432", "click", "1"],
                            env={**env, "LD_LIBRARY_PATH": str(tools / "usr/lib/x86_64-linux-gnu")},
                            capture_output=True, timeout=10)
             try:
