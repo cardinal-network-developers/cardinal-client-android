@@ -34,6 +34,14 @@ where the phone keeps all of the person's files, so that showing a folder
 fetches nothing. Moving is by a long press and Move to…, with a folder
 picker; Files has no dragging.
 
+A conversation with someone and the folder shared with them are one space,
+so each leads to the other: the folder button in the conversation, and
+Shared files on the page of a call with them, open the folder, found by who
+it is shared with as the service lists it; a shared folder has Open
+conversation. A call stepped aside for this stays in a bar at the top, with
+Back to call. A group's files are not in the one folder yet, so a group has
+neither.
+
 The service says nothing when an always-on device is new, and shares it with
 no group by itself. So the window notes the always-on devices it has seen, in
 its preferences, and asks once about one that is new which groups to share it

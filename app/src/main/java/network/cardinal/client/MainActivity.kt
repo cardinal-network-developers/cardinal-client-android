@@ -1593,10 +1593,19 @@ fun MoveDialog(app: AppModel, from: String, dismiss: () -> Unit, done: (String) 
     )
 }
 
-/** Asks for a name. */
+/** Asks for a name, with the one it has chosen, so that typing replaces it. */
 @Composable
 fun NameDialog(title: String, initial: String, button: String, dismiss: () -> Unit, done: (String) -> Unit) {
-    var name by remember { mutableStateOf(initial) }
+    var name by remember {
+        mutableStateOf(
+            androidx.compose.ui.text.input.TextFieldValue(
+                initial,
+                androidx.compose.ui.text.TextRange(0, initial.length),
+            ),
+        )
+    }
+    val field = remember { FocusRequester() }
+    LaunchedEffect(Unit) { field.requestFocus() }
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(title) },
@@ -1606,11 +1615,12 @@ fun NameDialog(title: String, initial: String, button: String, dismiss: () -> Un
                 onValueChange = { name = it },
                 singleLine = true,
                 label = { Text(title) },
+                modifier = Modifier.focusRequester(field),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { if (name.isNotBlank()) done(name) }),
+                keyboardActions = KeyboardActions(onDone = { if (name.text.isNotBlank()) done(name.text) }),
             )
         },
-        confirmButton = { TextButton(onClick = { if (name.isNotBlank()) done(name) }) { Text(button) } },
+        confirmButton = { TextButton(onClick = { if (name.text.isNotBlank()) done(name.text) }) { Text(button) } },
         dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
     )
 }
