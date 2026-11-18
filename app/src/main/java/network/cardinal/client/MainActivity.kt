@@ -713,17 +713,19 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
         saving = null
     }
     LaunchedEffect(id) { app.sendNoFiles() }
+    // Newest first, laid out from the bottom: what is at the bottom of the
+    // view stays there when the view gets shorter or taller (the keyboard,
+    // the box written in growing a line, a picture arriving), and scrolling
+    // chooses what is at the bottom.
     val list = rememberLazyListState()
+    var had by remember(id) { mutableStateOf(app.messages.size) }
     LaunchedEffect(app.messages.size) {
-        if (app.messages.isNotEmpty()) list.animateScrollToItem(app.messages.size - 1)
-    }
-    // A picture that arrives makes its message taller; at the end of the
-    // conversation, the end stays in view.
-    LaunchedEffect(app.picturesHere) {
-        val last = list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-        if (app.messages.isNotEmpty() && last >= app.messages.size - 2) {
-            list.animateScrollToItem(app.messages.size - 1)
-        }
+        val new = app.messages.size - had
+        had = app.messages.size
+        // At the end, or one's own: the end is shown. Reading further up,
+        // the place is kept.
+        val atEnd = list.firstVisibleItemIndex <= maxOf(new, 0)
+        if (new > 0 && (atEnd || app.messages.last().mine)) list.animateScrollToItem(0)
     }
     Scaffold(
         topBar = {
@@ -755,7 +757,13 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
         },
         snackbarHost = { SnackbarHost(notes) },
         bottomBar = {
-            Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
+            // Opaque, so nothing of the conversation shows through.
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .navigationBarsPadding()
+                    .imePadding(),
+            ) {
                 val doing = editing?.let { "Editing your message" }
                     ?: replying?.let { "Replying to: " + it.text.take(60) }
                 if (doing != null) {
@@ -854,6 +862,9 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
                         modifier = Modifier.weight(1f).focusRequester(field),
                         placeholder = { Text("Message ${person.name}") },
                         shape = RoundedCornerShape(24.dp),
+                        // Taller to six lines, then it scrolls, keeping
+                        // where one writes in view.
+                        maxLines = 6,
                     )
                     FilledIconButton(
                         onClick = {
@@ -877,16 +888,12 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
         }
         LazyColumn(
             state = list,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 14.dp,
-                end = 14.dp,
-                top = inner.calculateTopPadding() + 12.dp,
-                bottom = inner.calculateBottomPadding() + 12.dp,
-            ),
+            modifier = Modifier.fillMaxSize().padding(inner),
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+            reverseLayout = true,
             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom),
         ) {
-            items(app.messages, key = { it.id }) { m ->
+            items(app.messages.asReversed(), key = { it.id }) { m ->
                 Bubble(
                     m,
                     person.name,

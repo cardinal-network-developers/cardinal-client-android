@@ -2,6 +2,7 @@ package network.cardinal.client
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -117,5 +118,14 @@ class NotifyTest {
         assertEquals(GROUP_ID + "cd", g.id)
         assertTrue(g.group)
         assertEquals("Missed call from Sam", missedCallLine("Sam"))
+    }
+
+    @Test
+    fun aCallTakenOnAnotherDeviceIsNotMissed() {
+        assertTrue(takenElsewhere("c1", "c1", "answered_elsewhere"))
+        assertTrue(takenElsewhere("c1", "c1", "declined_elsewhere"))
+        assertFalse(takenElsewhere("c1", "c1", "missed"))
+        assertFalse(takenElsewhere("c1", "c0", "answered_elsewhere"))
+        assertFalse(takenElsewhere("c1", null, null))
     }
 }

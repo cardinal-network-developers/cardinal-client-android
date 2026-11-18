@@ -149,6 +149,14 @@ fun decide(
 /** What a call that rang here and was not answered says. */
 fun missedCallLine(name: String) = "Missed call from $name"
 
+/**
+ * Whether the service says call [id] ended by being answered or declined on
+ * another of this person's devices: `ended` in its `call` reply, with that
+ * call's [endedId] and [how]. Then it was not missed here.
+ */
+fun takenElsewhere(id: String, endedId: String?, how: String?): Boolean =
+    endedId == id && (how == "answered_elsewhere" || how == "declined_elsewhere")
+
 /** What the lock screen says in place of a message, where the phone hides what it says. */
 const val NEW_MESSAGE = "New message"
 const val MISSED_CALL = "Missed call"

@@ -10,7 +10,8 @@ DRIVE_QUICK=1 sets the phone up, connects it to one person, and goes straight
 to what a group is told of an always-on device and to data another version
 wrote, leaving out everything between. DRIVE_POLISH=1 goes straight to the
 polish: pictures, the "+", Files, a conversation's files, devices renamed.
-DRIVE_NAMES=1 goes straight to names (D71): the person's name and the
+DRIVE_KEYBOARD=1 goes straight to the place kept in a conversation as the
+keyboard opens and the box written in grows. DRIVE_NAMES=1 goes straight to names (D71): the person's name and the
 phone's, a contact's name cleared to their own, and a picture from the
 conversation used as theirs. DRIVE_NOTIFY=1 goes straight to notifications:
 new messages told of with the app in the background, Reply and Mark as read
@@ -86,7 +87,8 @@ def screen():
         if len(m) == 4:
             a, b, c, d = map(int, m)
             nodes.append({"text": n.get("text", ""), "desc": n.get("content-desc", ""),
-                          "at": ((a + c) // 2, (b + d) // 2)})
+                          "at": ((a + c) // 2, (b + d) // 2), "box": (a, b, c, d),
+                          "class": n.get("class", "")})
     # An emulator without a graphics card is slow to start its own screens,
     # and says so over everything else. That is not what is being tested.
     if any("isn't responding" in n["text"] for n in nodes):
@@ -1178,6 +1180,10 @@ def main():
         check("the phone says it was sent", True)
         shot("android-8-sent")
 
+        if os.environ.get("DRIVE_KEYBOARD"):
+            phone_keyboard(sam, them)
+            return finish()
+        phone_keyboard(sam, them)
         if os.environ.get("DRIVE_NOTIFY"):
             phone_notify(sam, them, root)
             return finish()
@@ -1388,6 +1394,117 @@ def main():
                 emu.kill()
         shutil.rmtree(root, ignore_errors=True)
     return finish()
+
+
+def pixel(picture, x, y):
+    """The colour of one pixel of a screenshot, as (r, g, b)."""
+    out = subprocess.run(["convert", str(picture), "-format", f"%[fx:int(255*p{{{x},{y}}}.r)],"
+                          f"%[fx:int(255*p{{{x},{y}}}.g)],%[fx:int(255*p{{{x},{y}}}.b)]", "info:"],
+                         capture_output=True, text=True, timeout=20).stdout
+    return tuple(int(v) for v in out.strip().split(","))
+
+
+def field_box():
+    """Where the box written in is: the conversation's one text field."""
+    return next((n["box"] for n in screen() if n["class"].endswith("EditText")), None)
+
+
+def lowest_line():
+    """The lowest of Sam's numbered lines wholly in view above the box written in."""
+    nodes = screen()
+    top = next((n["box"][1] for n in nodes if n["class"].endswith("EditText")), 10**6)
+    lines = [n for n in nodes if re.fullmatch(r"line \d+", n["text"]) and n["box"][3] <= top]
+    return max(lines, key=lambda n: n["box"][3], default=None)
+
+
+def phone_keyboard(sam, them):
+    """In a conversation longer than the screen: the message at the bottom of
+    the view stays there as the keyboard opens and the box written in grows,
+    to six lines; after scrolling, the one then at the bottom does; a message
+    arriving while reading further up leaves the place alone; and the box is
+    not see-through. In the conversation with Sam, keyboard down, box empty."""
+    for i in range(1, 31):
+        sam.ask({"cmd": "say", "who": them, "text": f"line {i}"})
+    until(lambda: [n for n in screen() if n["text"] == "line 30"], "the last line shown", 40)
+    time.sleep(1)
+    low = lowest_line()
+    check("at the end of a conversation, its last message is at the bottom",
+          low is not None and low["text"] == "line 30")
+    down = field_box()
+    tap("Message Sam")
+    until(lambda: (field_box() or down)[1] < down[1] - 200, "the keyboard up", 15)
+    time.sleep(1)
+    low = lowest_line()
+    check("the keyboard opening keeps the last message in view, just above the box",
+          low is not None and low["text"] == "line 30")
+    shot("android-keyboard-1-open")
+    one = field_box()
+    for _ in range(3):
+        adb("shell", "input", "text", "more")
+        adb("shell", "input", "keyevent", "66")
+    adb("shell", "input", "text", "more")
+    time.sleep(1)
+    four = field_box()
+    low = lowest_line()
+    check("the box grows a line at a time", four[3] - four[1] > (one[3] - one[1]) + 100)
+    check("and the last message stays just above it", low is not None and low["text"] == "line 30")
+    for _ in range(6):
+        adb("shell", "input", "keyevent", "66")
+        adb("shell", "input", "text", "more")
+    time.sleep(1)
+    ten = field_box()
+    adb("shell", "input", "keyevent", "66")
+    adb("shell", "input", "text", "more")
+    time.sleep(1)
+    eleven = field_box()
+    check("past six lines the box grows no more", ten[3] - ten[1] == eleven[3] - eleven[1]
+          and ten[3] - ten[1] < 900)
+    low = lowest_line()
+    check("and the last message is still in view above it", low is not None and low["text"] == "line 30")
+    shot("android-keyboard-2-long")
+    # Away with what was written, and with the keyboard.
+    adb("shell", "input", "keyevent", *(["67"] * 60))
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(1)
+
+    # Scrolled up to an earlier part: that place is kept.
+    w = int(re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1][0])
+    adb("shell", "input", "swipe", w // 2, 700, w // 2, 1500, 400)
+    time.sleep(1.5)
+    low = lowest_line()
+    n = int(low["text"].split()[1]) if low else 30
+    check(f"scrolling up puts an earlier message at the bottom ({low and low['text']})", n < 28)
+    down = field_box()
+    tap("Message Sam")
+    until(lambda: (field_box() or down)[1] < down[1] - 200, "the keyboard up again", 15)
+    time.sleep(1)
+    after = lowest_line()
+    check("the keyboard opening keeps that earlier message at the bottom",
+          after is not None and after["text"] == low["text"])
+    shot("android-keyboard-3-earlier")
+    sam.ask({"cmd": "say", "who": them, "text": "line 31"})
+    time.sleep(3)
+    after = lowest_line()
+    check("a message arriving while reading further up leaves the place alone",
+          after is not None and after["text"] == low["text"])
+
+    # Behind the box: the box's own colour, not a message showing through.
+    shot("android-keyboard-4-behind")
+    box = field_box()
+    # The strip between the box's left edge and the "+", in the bar, and the
+    # screen's edge at the same height.
+    y = (box[1] + box[3]) // 2
+    bar, corner = (pixel(OUT / "android-keyboard-4-behind.png", x, y) for x in (box[0] - 4, 2))
+    check(f"the bar is one colour edge to edge, nothing showing through ({bar}, {corner})",
+          max(abs(a - b) for a, b in zip(bar, corner)) < 12)
+
+    # One's own message brings the end into view.
+    adb("shell", "input", "text", "back%sto%sthe%send")
+    tap("Send")
+    until(lambda: [n for n in screen() if n["text"] == "back to the end"], "one's own message shown", 15)
+    check("sending a message shows the end, with what came while reading", bool(says("line 31")))
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(0.5)
 
 
 def colourful(picture, box):

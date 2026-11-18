@@ -211,14 +211,11 @@ class CardinalService : Service() {
             // A service just started knows nothing of power or network yet.
             if (!alive) told = false
             if (alive && !told) tellConditions()
-            val call = if (alive) {
-                runCatching { link.ask(request("call")).optJSONObject("call") }.getOrNull()
-            } else {
-                null
-            }
+            val reply = if (alive) runCatching { link.ask(request("call")) }.getOrNull() else null
+            val call = reply?.optJSONObject("call")
             val state = call?.optString("state")
             val who = call?.optString("name")
-            missedOrNot(call, state)
+            missedOrNot(call, state, reply?.optJSONObject("ended"))
             if (state == "ringing" && who != null) ring(who) else stopRinging()
             val calling = state == "live" || state == "calling"
             if (calling != onCall) {
@@ -253,10 +250,11 @@ class CardinalService : Service() {
 
     /**
      * A call that rang here and then ended, or gave way to another, without
-     * being answered here, was missed, unless it was declined here. (One
-     * answered on another of the person's devices looks the same.)
+     * being answered here, was missed, unless it was declined here, or the
+     * service says ([ended]) it was answered or declined on another of the
+     * person's devices. (A service from before 0.1.18 does not say.)
      */
-    private fun missedOrNot(call: JSONObject?, state: String?) {
+    private fun missedOrNot(call: JSONObject?, state: String?, ended: JSONObject?) {
         if (state == "ringing") {
             rang = call
             return
@@ -266,6 +264,7 @@ class CardinalService : Service() {
         val id = was.optString("id")
         if (state == "live" && call?.optString("id") == id) return
         if (Notices.declined == id) return
+        if (takenElsewhere(id, ended?.optString("id"), ended?.optString("how"))) return
         Notices.missed(this, was)
     }
 
