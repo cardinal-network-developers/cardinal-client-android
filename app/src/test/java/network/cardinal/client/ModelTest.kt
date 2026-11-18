@@ -450,4 +450,21 @@ class ModelTest {
         val d = deviceFrom(JSONObject("""{"name":"Laptop","key":"00aa11bb22cc33dd","this":true}"""))
         assertEquals("00aa11bb22cc33dd", d.key)
     }
+
+    @Test
+    fun theirOwnNameIsSaidWhereItDiffers() {
+        val p = { json: String -> personFrom(JSONObject("""{"id":"00aa","unread":0,$json}""")) }
+        val sis = p(""""name":"Sis","own":true,"suggested":"Ana","picture":"/data/p.png"""")
+        assertEquals("Their name: Ana", sis.theirNameLine)
+        assertEquals("/data/p.png", sis.picture)
+        val theirs = p(""""name":"Ana","own":false,"suggested":"Ana"""")
+        assertFalse(theirs.own)
+        assertEquals("This is the name they gave themselves.", theirs.theirNameLine)
+        assertEquals(null, p(""""name":"Ana","own":true,"suggested":"Ana"""").theirNameLine)
+        // A service that does not say: the name is the person's own.
+        val old = p(""""name":"Ana"""")
+        assertEquals(true, old.own)
+        assertEquals(null, old.theirNameLine)
+        assertEquals(null, old.picture)
+    }
 }

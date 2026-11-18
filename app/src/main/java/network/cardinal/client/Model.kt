@@ -35,8 +35,22 @@ data class Person(
     val public: Boolean = false,
     /** What a group's people are told of this person's always-on device. */
     val reach: Reach = Reach(),
+    /** Whether [name] is this person's own for them, not the name they gave themselves. */
+    val own: Boolean = true,
+    /** The name they gave themselves, as last heard. */
+    val suggested: String? = null,
+    /** The picture this person sees for them: a file on this phone. */
+    val picture: String? = null,
 ) {
     val isGroup: Boolean get() = group != null
+
+    /** Under what this person calls them: the name they gave themselves, where it is another. */
+    val theirNameLine: String?
+        get() = when {
+            !own -> "This is the name they gave themselves."
+            suggested.isNullOrBlank() || suggested.trim() == name -> null
+            else -> "Their name: ${suggested.trim()}"
+        }
     val initial: String get() = name.firstOrNull()?.uppercase() ?: "?"
     val standing: String
         get() = when {
@@ -448,9 +462,12 @@ data class Member(
     val admin: Boolean,
     /** They have left: the service goes on listing them, and says so. */
     val left: Boolean = false,
+    /** The picture this person sees for them, for a contact who has one. */
+    val picture: String? = null,
 )
 
 fun memberFrom(m: JSONObject) = Member(
+    picture = if (m.isNull("picture")) null else m.optString("picture"),
     name = m.getString("name"),
     shown = if (m.isNull("shown")) null else m.optString("shown"),
     you = m.optBoolean("you"),
@@ -619,6 +636,9 @@ fun personFrom(c: JSONObject): Person {
         relayed = c.optBoolean("relayed"),
         preview = preview,
         lastTime = last?.let { if (it.isNull("time")) null else it.getLong("time") },
+        own = !c.has("own") || c.optBoolean("own", true),
+        suggested = if (c.isNull("suggested")) null else c.optString("suggested"),
+        picture = if (c.isNull("picture")) null else c.optString("picture"),
     )
 }
 

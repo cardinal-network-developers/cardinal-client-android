@@ -10,6 +10,9 @@ DRIVE_QUICK=1 sets the phone up, connects it to one person, and goes straight
 to what a group is told of an always-on device and to data another version
 wrote, leaving out everything between. DRIVE_POLISH=1 goes straight to the
 polish: pictures, the "+", Files, a conversation's files, devices renamed.
+DRIVE_NAMES=1 goes straight to names (D71): the person's name and the
+phone's, a contact's name cleared to their own, and a picture from the
+conversation used as theirs.
 """
 import base64
 import json
@@ -1087,7 +1090,10 @@ def main():
         check("the service starts inside the app, and asks for setup", True)
         shot("android-1-welcome")
 
-        type_in("What should your devices call you?", "Maria")
+        type_in("What should people call you?", "Maria")
+        # What the field holds, as typed: the emulator's keyboard now and
+        # then doubles a first letter, which is not under test.
+        typed = next((n["text"] for n in screen() if n["text"].endswith("aria")), "Maria")
         tap("This is my first device")
         until(lambda: says("Write these 24 words down"), "the words", 15)
         nodes = screen()
@@ -1107,6 +1113,10 @@ def main():
         tap("Finish")
         until(lambda: says("People"), "the people page", 20)
         check("setup finishes, with no command line", True)
+        check("the name typed is the person's", phone_ask({"cmd": "me"}).get("name") == typed)
+        phone_name = adb("shell", "settings", "get", "global", "device_name").strip()
+        called = [d["name"] for d in phone_ask({"cmd": "devices"}).get("devices", [])]
+        check(f"and the phone is named as its settings name it ({phone_name})", called == [phone_name])
         shot("android-4-people")
 
         sam = Person(root, "Sam")
@@ -1150,6 +1160,9 @@ def main():
         check("the phone says it was sent", True)
         shot("android-8-sent")
 
+        if os.environ.get("DRIVE_NAMES"):
+            phone_names(sam, them, root, phone_name)
+            return finish()
         if os.environ.get("DRIVE_POLISH"):
             # Straight to what came with the polish, set up as phone_files leaves it.
             sam_id = phone_ask({"cmd": "conversations"})["conversations"][0]["id"]
@@ -1353,6 +1366,72 @@ def main():
                 emu.kill()
         shutil.rmtree(root, ignore_errors=True)
     return finish()
+
+
+def colourful(picture, box):
+    """Whether a box of a screenshot holds strong colour, as a photo does, and
+    not only the pale circle an initial is drawn on."""
+    x, y, w, h = box
+    r = subprocess.run(["convert", str(picture), "-crop", f"{w}x{h}+{x}+{y}", "-colorspace", "HCL",
+                        "-channel", "G", "-separate", "-format", "%[fx:maxima]", "info:"],
+                       capture_output=True, text=True, timeout=20)
+    return float(r.stdout or 0) > 0.35
+
+
+def phone_names(sam, them, root, phone_name):
+    """D71: the person's name shown and changed on Your devices, beside the
+    phone's; Sam called something else, then Clear name; a picture Sam sent
+    used as his, and shown in the list."""
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(1)
+    tap("Devices")
+    until(lambda: says("aria") and says("Your name: "), "the person's name on Your devices", 10)
+    check("Your devices shows the person's name, and the phone's", says(phone_name))
+    shot("android-names-1-devices")
+    tap("Change your name")
+    until(lambda: says("Your name"), "the name asked", 10)
+    time.sleep(0.8)
+    adb("shell", "input", "text", "Mia")
+    tap_exact("Change")
+    until(lambda: phone_ask({"cmd": "me"}).get("name") == "Mia", "the person's name changed", 15)
+    check("Change sets the person's name, and not the phone's",
+          [d["name"] for d in phone_ask({"cmd": "devices"})["devices"]] == [phone_name])
+    sam_c = lambda: phone_ask({"cmd": "contacts"})["contacts"][0]
+    check("Sam is heard as the name he gives himself", sam_c().get("suggested") == "Sam")
+    phone_ask({"cmd": "contact", "who": sam_c()["identity"], "name": "Sammy"})
+    tap("People")
+    picture = Path(root) / "sam.jpg"
+    subprocess.run(["convert", "-size", "320x320", "gradient:#d13b2a-#2a6fdb", str(picture)],
+                   check=True, timeout=20)
+    sam.ask({"cmd": "say", "who": them, "text": "me", "attach": [str(picture)]})
+    tap("Sammy")
+    until(lambda: [n for n in screen() if n["desc"] == "sam.jpg"], "the picture shown", 30)
+    tap("About Sammy")
+    until(lambda: says("How your devices reach them"), "about", 10)
+    # Below the rest, at the end of the page.
+    adb("shell", "input", "swipe", "540", "1900", "540", "500", "400")
+    time.sleep(1)
+    until(lambda: says("Their name: Sam"), "their own name said", 10)
+    shot("android-names-2-about")
+    tap("Clear name")
+    until(lambda: sam_c().get("own") is False, "the name cleared", 15)
+    check("Clear name shows the name Sam gives himself, as his", sam_c()["name"] == "Sam")
+    until(lambda: says("This is the name they gave themselves."), "said to be his", 10)
+    shot("android-names-3-cleared")
+    adb("shell", "input", "keyevent", "4")
+    pic = until(lambda: [n for n in screen() if n["desc"] == "sam.jpg"], "the picture in the conversation", 15)[0]
+    adb("shell", "input", "swipe", *pic["at"], *pic["at"], "1200")
+    time.sleep(0.8)
+    tap("Use as picture for Sam")
+    until(lambda: sam_c().get("picture"), "the picture set", 15)
+    check("Use as picture sets Sam's picture", True)
+    adb("shell", "input", "keyevent", "4")
+    row = until(lambda: [n for n in screen() if n["text"] == "Sam"], "Sam in the list", 10)[0]
+    time.sleep(1.5)
+    shot("android-names-4-list")
+    x, y = row["at"]
+    check("the list shows Sam's picture in place of his initial",
+          colourful(OUT / "android-names-4-list.png", (0, y - 60, max(x - 120, 40), 120)))
 
 
 def finish():

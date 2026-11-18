@@ -36,6 +36,8 @@ sealed interface SetupStep {
     data class Words(val words: List<String>, val ask: List<Int>) : SetupStep
     data class Check(val ask: List<Int>) : SetupStep
     data class Pairing(val code: String) : SetupStep
+    /** Adding this phone to the person's others: what to call it, offered. */
+    data class NameDevice(val offered: String) : SetupStep
 }
 
 /**
@@ -139,6 +141,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         private set
     var looking = false
     var callName by mutableStateOf<String?>(null)
+    /** The picture this person sees for whom the call is with, if any. */
+    var callPicture by mutableStateOf<String?>(null)
+    /** The name this person gives themselves, as Your devices shows it. */
+    var myName by mutableStateOf("")
         private set
     var callState by mutableStateOf("")
         private set
@@ -315,6 +321,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     place = placeFrom(reply.optJSONObject("place"))
                 }
                 Screen.Devices -> {
+                    myName = service.ask(request("me")).optString("name")
                     devices = list(status, "devices", ::deviceFrom)
                     copies = (listOf(copiesLine(status)) + holderLines(status)).joinToString("\n")
                 }
@@ -335,6 +342,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
         if (call == null) {
             callName = null
+            callPicture = null
             callWho = null
             callAside = false
             callState = ""
@@ -346,6 +354,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             return
         }
         callName = call.getString("name")
+        callPicture = if (call.isNull("picture")) null else call.optString("picture")
         callState = call.getString("state")
         callSeconds = call.optLong("seconds")
         callInGroup = !call.isNull("group")
@@ -842,14 +851,79 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         setup = SetupStep.Check(ask)
     }
 
+    /**
+     * `name` is the person's, the name they give the people they invite. The
+     * phone is named as its settings name it, which the service cannot read.
+     */
     fun finishSetup(name: String, first: String, second: String) = act {
         val answers = JSONArray().put(first).put(second)
-        service.ask(request("setup-finish", "name" to name, "answers" to answers))
+        service.ask(
+            request("setup-finish", "name" to name.trim(), "device" to phoneName(), "answers" to answers),
+        )
     }
 
-    fun joinDevices() = act {
-        val code = service.ask(request("pair-show")).optString("code")
+    /** Asks what to call this phone before it is added; the person's own name is not asked again. */
+    fun nameThisDevice() {
+        setup = SetupStep.NameDevice(phoneName())
+    }
+
+    fun joinDevices(device: String) = act {
+        val code = service.ask(request("pair-show", "device" to device.trim().ifEmpty { phoneName() }))
+            .optString("code")
         setup = SetupStep.Pairing(code)
+    }
+
+    /** What the phone's settings call it, or its maker and model. */
+    fun phoneName(): String {
+        val app = getApplication<Application>()
+        val set = android.provider.Settings.Global.getString(app.contentResolver, "device_name")
+        return set?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim()
+    }
+
+    /** Changes the name this person gives themselves, on all their devices. */
+    fun setMe(name: String) = act {
+        myName = service.ask(request("me", "name" to name.trim())).optString("name")
+    }
+
+    /** Calls someone by the name they gave themselves again. */
+    fun clearName(id: String) = act {
+        service.ask(request("contact", "who" to id, "name" to ""))
+    }
+
+    /**
+     * Sets the picture this person sees for someone: a file of the one
+     * folder or on this phone; empty clears it. Only this person sees it.
+     */
+    fun setPicture(id: String, from: String) = act {
+        service.ask(request("contact", "who" to id, "picture" to from))
+        if (from.isNotEmpty()) note = "Picture set"
+    }
+
+    /** A picture picked on the phone, as someone's: copied here first, for the service to read. */
+    fun pictureFrom(id: String, uri: android.net.Uri) = act {
+        val app = getApplication<Application>()
+        val copy = File(cache("outgoing"), "picture-${System.currentTimeMillis()}")
+        withContext(Dispatchers.IO) {
+            app.contentResolver.openInputStream(uri)?.use { input ->
+                copy.outputStream().use { input.copyTo(it) }
+            }
+        }
+        service.ask(request("contact", "who" to id, "picture" to copy.path))
+        copy.delete()
+        note = "Picture set"
+    }
+
+    /** A picture that came in a conversation, as the picture of whom it is with. */
+    fun pictureFromMessage(who: String, a: Attached) = act {
+        val kept = File(cache("pictures"), "${who.replace(':', '-')}-${a.messageId}-${a.index}-${File(a.name).name}")
+        if (!kept.exists()) {
+            service.ask(
+                request("save-attachment", target(who), "id" to a.messageId, "index" to a.index, "to" to kept.path),
+            )
+        }
+        service.ask(request("contact", "who" to who, "picture" to kept.path))
+        note = "Picture set"
     }
 
     /** Renames one of the person's devices, this one or another, on all of them. */

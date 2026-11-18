@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -143,6 +144,8 @@ import androidx.compose.ui.unit.dp
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.floor
 
 class MainActivity : ComponentActivity() {
@@ -288,7 +291,7 @@ fun CallPage(app: AppModel) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.weight(1f))
-            Avatar(name.take(1).uppercase(), 128)
+            Avatar(name.take(1).uppercase(), 128, app.callPicture)
             Spacer(Modifier.height(22.dp))
             Text(name, style = MaterialTheme.typography.headlineMedium)
             Text(
@@ -532,7 +535,7 @@ fun PeoplePage(app: AppModel, notes: SnackbarHostState) {
             items(app.people, key = { it.id }) { person ->
                 ListItem(
                     modifier = Modifier.clickable { app.show(Screen.Chat(person.id)) },
-                    leadingContent = { Avatar(person.initial) },
+                    leadingContent = { Avatar(person.initial, picture = person.picture) },
                     headlineContent = {
                         Text(person.name, fontWeight = FontWeight.Bold, maxLines = 1)
                     },
@@ -581,14 +584,30 @@ fun NewDeviceCard(app: AppModel, device: AlwaysOn) {
     }
 }
 
+/** Someone's picture: the one this person set for them, where there is one here, else their initial. */
 @Composable
-fun Avatar(initial: String, size: Int = 48) {
+fun Avatar(initial: String, size: Int = 48, picture: String? = null) {
+    val shown by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, picture) {
+        value = picture?.let { p ->
+            withContext(Dispatchers.IO) { File(p).takeIf { it.isFile }?.let { shrunk(it, 512)?.asImageBitmap() } }
+        }
+    }
     Box(
         Modifier.size(size.dp).clip(CircleShape)
             .background(MaterialTheme.colorScheme.secondaryContainer),
         contentAlignment = Alignment.Center,
     ) {
-        Text(initial, fontWeight = FontWeight.Bold)
+        val pic = shown
+        if (pic != null) {
+            Image(
+                pic,
+                null,
+                Modifier.fillMaxSize(),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            )
+        } else {
+            Text(initial, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
@@ -608,9 +627,20 @@ fun Badge(count: Int) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BackBar(app: AppModel, title: String, subtitle: String? = null, actions: @Composable () -> Unit = {}) {
+fun BackBar(
+    app: AppModel,
+    title: String,
+    subtitle: String? = null,
+    face: (@Composable () -> Unit)? = null,
+    actions: @Composable () -> Unit = {},
+) {
     TopAppBar(
         title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (face != null) {
+                face()
+                Spacer(Modifier.width(10.dp))
+            }
             Column {
                 Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (subtitle != null) {
@@ -620,6 +650,7 @@ fun BackBar(app: AppModel, title: String, subtitle: String? = null, actions: @Co
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
             }
         },
         navigationIcon = {
@@ -691,7 +722,7 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
         topBar = {
             val line = if (person.isGroup) person.standing else "${person.standing} · ${person.connection}"
             Column {
-                BackBar(app, person.name, line) {
+                BackBar(app, person.name, line, face = { Avatar(person.initial, 36, person.picture) }) {
                     if (!person.isGroup) {
                         IconButton(onClick = { app.openShared(id) }) {
                             Icon(Icons.Filled.FolderShared, "Files shared with ${person.name}")
@@ -866,6 +897,8 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
                         field.requestFocus()
                     },
                     onTakeBack = { app.takeBack(id, m.id) },
+                    pictureFor = if (person.isGroup) null else person.name,
+                    onUsePicture = { file -> app.pictureFromMessage(id, file) },
                     // Read to redraw when a picture arrives.
                     picture = { a -> app.picturesHere.let { app.picture(id, a) } },
                     small = { kept -> app.smallPicture(kept) },
@@ -898,6 +931,9 @@ fun Bubble(
     picture: (Attached) -> File? = { null },
     onOpen: (File) -> Unit = {},
     small: suspend (File) -> android.graphics.Bitmap? = { null },
+    /** With one person: whom a picture here could be the picture of. */
+    pictureFor: String? = null,
+    onUsePicture: (Attached) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     var acting by remember { mutableStateOf(false) }
@@ -964,6 +1000,12 @@ fun Bubble(
                             pictureMenu = false
                             onSave(file)
                         })
+                        if (pictureFor != null) {
+                            DropdownMenuItem(text = { Text("Use as picture for $pictureFor") }, onClick = {
+                                pictureMenu = false
+                                onUsePicture(file)
+                            })
+                        }
                         HorizontalDivider()
                         MessageActions(m, close = { pictureMenu = false }, onReact, onReply, onEdit, onTakeBack)
                     }
@@ -1179,6 +1221,38 @@ fun AboutPage(app: AppModel, id: String, notes: SnackbarHostState) {
                     Text("Refuse ${person.name}")
                 }
             }
+            // What they are called, as they say it, and their picture: below the
+            // rest, so that the rest stays where it was.
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            person.theirNameLine?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (person.own) {
+                OutlinedButton(onClick = { app.clearName(id) }) { Text("Clear name") }
+            }
+            Text("Their picture", fontWeight = FontWeight.Bold)
+            val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+                if (uri != null) app.pictureFrom(id, uri)
+            }
+            val context = LocalContext.current
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Avatar(person.initial, 64, person.picture)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    OutlinedButton(onClick = {
+                        // A file named in `pick-picture` stands in for the picker, for tests.
+                        val stand = File(context.filesDir, "pick-picture")
+                        if (stand.exists()) app.setPicture(id, stand.readText().trim()) else pickPicture.launch("image/*")
+                    }) { Text("Set picture…") }
+                    if (person.picture != null) {
+                        OutlinedButton(onClick = { app.setPicture(id, "") }) { Text("Clear picture") }
+                    }
+                }
+            }
+            Text(
+                "Only you see the name and picture you choose for them.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -1209,6 +1283,8 @@ fun GroupPage(app: AppModel, group: Person, notes: SnackbarHostState) {
             Text("Members", fontWeight = FontWeight.Bold)
             for (m in app.members) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(m.name.take(1).uppercase(), 32, m.picture)
+                    Spacer(Modifier.width(10.dp))
                     Text(if (m.admin) "${m.name} · Admin" else m.name, Modifier.weight(1f))
                     if (!m.you && !m.contact) {
                         TextButton(onClick = { app.askToMeet(group.id, m.shown ?: m.name) }) { Text("Ask to meet") }
@@ -1318,6 +1394,17 @@ fun FilesPage(app: AppModel, notes: SnackbarHostState) {
     var naming by remember { mutableStateOf(false) }
     var sorting by remember { mutableStateOf(false) }
     var savingAs by remember { mutableStateOf<String?>(null) }
+    // One of this person's own pictures, as whose picture is asked.
+    var picturing by remember { mutableStateOf<String?>(null) }
+    picturing?.let { at ->
+        val people = app.people.filter { !it.isGroup }
+        PickPeople(app, "Use as picture for…", "Use", named = false, one = true, people,
+            onDone = { _, chosen ->
+                picturing = null
+                chosen.firstOrNull()?.let { n -> people.firstOrNull { it.name == n }?.let { app.setPicture(it.id, at) } }
+            },
+            onCancel = { picturing = null })
+    }
     // The search is of the folder shown, and starts again in another.
     var search by remember(app.path) { mutableStateOf("") }
     val context = LocalContext.current
@@ -1446,6 +1533,15 @@ fun FilesPage(app: AppModel, notes: SnackbarHostState) {
                                         }
                                     }
                                     if (app.place.shared) item("Save to my files") { app.saveToMine(at) }
+                                    if (!f.folder && isPicture(f.name)) {
+                                        val place = app.place
+                                        val whose = place.who
+                                        if (place.shared && whose != null && place.name != null) {
+                                            item("Use as picture for ${place.name}") { app.setPicture(whose, at) }
+                                        } else if (!place.shared && !place.category) {
+                                            item("Use as picture for…") { picturing = at }
+                                        }
+                                    }
                                     item("Share with…") { sharing = f }
                                     item("Move to…") { moving = at }
                                     item("Rename") { renaming = f }
@@ -1705,6 +1801,13 @@ fun TitleBar(title: String, actions: @Composable () -> Unit = {}) {
 fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
     var code by remember { mutableStateOf("") }
     var renaming by remember { mutableStateOf<Device?>(null) }
+    var changingMe by remember { mutableStateOf(false) }
+    if (changingMe) {
+        NameDialog("Your name", app.myName, "Change", { changingMe = false }) {
+            changingMe = false
+            if (it.isNotBlank() && it.trim() != app.myName) app.setMe(it)
+        }
+    }
     renaming?.let { d ->
         NameDialog("Rename device", d.name, "Rename", { renaming = null }) {
             renaming = null
@@ -1717,6 +1820,18 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
         snackbarHost = { SnackbarHost(notes) },
     ) { inner ->
         LazyColumn(contentPadding = inner) {
+            item {
+                ListItem(
+                    leadingContent = { Icon(Icons.Filled.Person, null) },
+                    headlineContent = { Text("Your name: ${app.myName}") },
+                    supportingContent = {
+                        Text("The name the people you invite see, on all your devices. Each of them can call you something else.")
+                    },
+                    trailingContent = {
+                        IconButton(onClick = { changingMe = true }) { Icon(Icons.Filled.Edit, "Change your name") }
+                    },
+                )
+            }
             item {
                 Text(
                     app.copies,
@@ -1903,12 +2018,12 @@ fun Setup(app: AppModel) {
                         value = name,
                         onValueChange = { name = it },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("What should your devices call you?") },
+                        label = { Text("What should people call you?") },
                     )
                     Button(onClick = { app.beginSetup() }, modifier = Modifier.fillMaxWidth()) {
                         Text("This is my first device")
                     }
-                    OutlinedButton(onClick = { app.joinDevices() }, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { app.nameThisDevice() }, modifier = Modifier.fillMaxWidth()) {
                         Text("I already use Cardinal on another device")
                     }
                 }
@@ -1951,6 +2066,20 @@ fun Setup(app: AppModel) {
                         onClick = { app.finishSetup(name, first, second) },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Finish") }
+                }
+                is SetupStep.NameDevice -> {
+                    var device by remember(step) { mutableStateOf(step.offered) }
+                    Text("Add this device", style = MaterialTheme.typography.headlineMedium)
+                    OutlinedTextField(
+                        value = device,
+                        onValueChange = { device = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("What should your devices call this one?") },
+                        singleLine = true,
+                    )
+                    Button(onClick = { app.joinDevices(device) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Show the code")
+                    }
                 }
                 is SetupStep.Pairing -> {
                     Text("Add this device", style = MaterialTheme.typography.headlineMedium)
