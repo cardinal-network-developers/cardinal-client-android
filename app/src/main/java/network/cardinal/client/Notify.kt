@@ -1,0 +1,154 @@
+package network.cardinal.client
+
+import org.json.JSONObject
+
+/*
+ * What the phone says of new messages, decided apart from Android so that it
+ * can be tested: which conversations to notify of, with which lines, and
+ * which notifications to take away. `Notices` puts it on the screen.
+ */
+
+/** One message, as a notification shows it. */
+data class Said(
+    val id: String,
+    val mine: Boolean,
+    val text: String,
+    val time: Long?,
+    /** Who wrote it, in a group. */
+    val from: String? = null,
+)
+
+/** A message with no words says what came with it instead. */
+fun saidFrom(m: JSONObject): Said {
+    var text = m.optString("text")
+    if (text.isBlank()) {
+        val files = m.optJSONArray("attachments")
+        val first = files?.optJSONObject(0)
+        text = when {
+            first == null -> ""
+            first.optString("type").startsWith("image/") -> "Photo"
+            else -> first.optString("name")
+        }
+        if (files != null && files.length() > 1) text += " and ${files.length() - 1} more"
+    }
+    return Said(
+        id = m.getString("id"),
+        mine = m.optBoolean("mine"),
+        text = text,
+        time = if (m.isNull("time")) null else m.optLong("time"),
+        from = if (m.isNull("from") || m.optBoolean("mine")) null else m.optString("from"),
+    )
+}
+
+/**
+ * One conversation, as `conversations` or `groups` lists it: [seen] changes
+ * whenever something in it does, so that a conversation the same as last
+ * time is not asked for its messages again.
+ */
+data class Talk(
+    val id: String,
+    val name: String,
+    val group: Boolean,
+    val unread: Int,
+    val picture: String?,
+    val seen: String,
+)
+
+fun talkFrom(c: JSONObject) = Talk(
+    id = c.getString("id"),
+    name = c.getString("name"),
+    group = false,
+    unread = c.optInt("unread"),
+    picture = if (c.isNull("picture")) null else c.optString("picture"),
+    seen = "${c.optInt("unread")}|${c.optJSONObject("last")}",
+)
+
+fun groupTalkFrom(g: JSONObject) = Talk(
+    id = GROUP_ID + g.getString("group"),
+    name = g.getString("name"),
+    group = true,
+    unread = g.optInt("unread"),
+    picture = null,
+    seen = "${g.optInt("unread")}|${g.optJSONObject("last")}",
+)
+
+/** The most lines one notification shows: the newest. */
+const val NOTICE_LINES = 8
+
+/**
+ * The messages not yet read, as the service counts them: the last [unread]
+ * from others. The service moves a read marker, so those after it are the
+ * newest of theirs.
+ */
+fun unreadOf(messages: List<Said>, unread: Int): List<Said> =
+    if (unread <= 0) emptyList() else messages.filter { !it.mine }.takeLast(unread)
+
+/**
+ * What a notification shows: from the first unread message on, with this
+ * person's own after it, such as a reply sent from the notification.
+ */
+fun noticeLines(messages: List<Said>, unread: Int): List<Said> {
+    val first = unreadOf(messages, unread).firstOrNull() ?: return emptyList()
+    return messages.drop(messages.indexOf(first)).takeLast(NOTICE_LINES)
+}
+
+/** What is shown, to tell whether a notification would change. */
+fun shownAs(lines: List<Said>): List<String> = lines.map { "${it.id}:${it.text}" }
+
+sealed interface Notice {
+    /** No notification for it: take away any there is. */
+    data object Cancel : Notice
+
+    /** Leave it as it is. */
+    data object Leave : Notice
+
+    /** Show these lines, with a sound and a banner where [alert]. */
+    data class Show(val lines: List<Said>, val alert: Boolean) : Notice
+}
+
+/** What to do with a conversation's notification, and which messages count as told of after. */
+data class Decision(val notice: Notice, val notified: Set<String>)
+
+/**
+ * Decides for one conversation. A message is told of once: [notified] holds
+ * the unread ones already told of, kept across restarts. Never told of: this
+ * person's own, from any of their devices; anything in the conversation open
+ * on the screen; and what was there before the phone started telling
+ * ([priming], or older than [primedAt]: messages that come in while a new
+ * device catches up). [showing] is what the notification there now shows,
+ * or null where there is none; [force] shows it again even unchanged, as
+ * Android needs after a reply typed in it.
+ */
+fun decide(
+    unread: Int,
+    messages: List<Said>,
+    notified: Set<String>,
+    primedAt: Long,
+    open: Boolean = false,
+    priming: Boolean = false,
+    showing: List<String>? = null,
+    force: Boolean = false,
+): Decision {
+    val waiting = unreadOf(messages, unread)
+    if (waiting.isEmpty()) return Decision(Notice.Cancel, emptySet())
+    // Whatever happens now, every unread message has been told of, shown in
+    // the open conversation, or was there before: none is told of again.
+    val told = waiting.map { it.id }.toSet()
+    if (open) return Decision(Notice.Cancel, told)
+    val lines = noticeLines(messages, unread)
+    val fresh = waiting.filter { it.id !in notified && (it.time ?: Long.MAX_VALUE) >= primedAt }
+    val notice = when {
+        priming -> Notice.Leave
+        fresh.isNotEmpty() -> Notice.Show(lines, alert = true)
+        showing != null && (force || showing != shownAs(lines)) -> Notice.Show(lines, alert = false)
+        else -> Notice.Leave
+    }
+    return Decision(notice, told)
+}
+
+/** What a call that rang here and was not answered says. */
+fun missedCallLine(name: String) = "Missed call from $name"
+
+/** What the lock screen says in place of a message, where the phone hides what it says. */
+const val NEW_MESSAGE = "New message"
+const val MISSED_CALL = "Missed call"

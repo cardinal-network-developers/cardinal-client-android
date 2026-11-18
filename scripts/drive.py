@@ -12,7 +12,9 @@ wrote, leaving out everything between. DRIVE_POLISH=1 goes straight to the
 polish: pictures, the "+", Files, a conversation's files, devices renamed.
 DRIVE_NAMES=1 goes straight to names (D71): the person's name and the
 phone's, a contact's name cleared to their own, and a picture from the
-conversation used as theirs.
+conversation used as theirs. DRIVE_NOTIFY=1 goes straight to notifications:
+new messages told of with the app in the background, Reply and Mark as read
+on them, and a missed call.
 """
 import base64
 import json
@@ -35,6 +37,7 @@ APK = HERE / "app/build/outputs/apk/debug/app-debug.apk"
 READ_QR = HERE.parent / "client-gtk/target/debug/examples/read_qr"
 AVD = os.environ.get("AVD", "Medium_Phone_API_36")
 PACKAGE = "network.cardinal.client"
+GROUP_ID = "g:"
 OUT = Path(os.environ.get("DRIVE_SHOTS", HERE / "shots"))
 TMP = os.environ.get("CARDINAL_TMP", "/tmp")
 QUICK = os.environ.get("DRIVE_QUICK")
@@ -340,11 +343,20 @@ def ring_asleep(sam, them):
 
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
     time.sleep(1)
+    # A ring over another app is a banner, with its buttons.
+    adb("shell", "settings", "put", "global", "heads_up_notifications_enabled", "1")
+    until(lambda: adb("shell", "settings", "get", "global", "heads_up_notifications_enabled").strip() == "1",
+          "banners on", 10)
+    # The phone's own window for notifications takes the setting a moment after.
+    time.sleep(3)
     sam.ask({"cmd": "call-start", "who": them})
     until(lambda: "Is calling you" in adb("shell", "dumpsys", "notification", "--noredact"),
           "the ring over another app", 15)
     shot("android-ring-other-app")
-    tap_anywhere("Decline")
+    try:
+        tap_anywhere("Decline")
+    finally:
+        adb("shell", "settings", "put", "global", "heads_up_notifications_enabled", "0")
     until(lambda: sam.ask({"cmd": "call"})["call"] is None, "declined from the notification", 15)
     check("Decline on the notification declines", True)
     until(lambda: "Is calling you" not in adb("shell", "dumpsys", "notification", "--noredact"),
@@ -1083,6 +1095,9 @@ def main():
         adb("shell", "settings", "put", "global", "window_animation_scale", "0")
         adb("shell", "settings", "put", "global", "transition_animation_scale", "0")
         adb("shell", "settings", "put", "global", "animator_duration_scale", "0")
+        # A message's banner would lie over what is tapped: banners are shown
+        # only where they are under test.
+        adb("shell", "settings", "put", "global", "heads_up_notifications_enabled", "0")
         adb("uninstall", PACKAGE, timeout=30)
         adb("install", "-g", "-r", APK, timeout=120)
         adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
@@ -1113,7 +1128,10 @@ def main():
         tap("Finish")
         until(lambda: says("People"), "the people page", 20)
         check("setup finishes, with no command line", True)
-        check("the name typed is the person's", phone_ask({"cmd": "me"}).get("name") == typed)
+        kept = phone_ask({"cmd": "me"}).get("name")
+        if kept != typed:
+            print(f"typed {typed!r}, the service keeps {kept!r}", flush=True)
+        check("the name typed is the person's", kept == typed)
         phone_name = adb("shell", "settings", "get", "global", "device_name").strip()
         called = [d["name"] for d in phone_ask({"cmd": "devices"}).get("devices", [])]
         check(f"and the phone is named as its settings name it ({phone_name})", called == [phone_name])
@@ -1160,6 +1178,9 @@ def main():
         check("the phone says it was sent", True)
         shot("android-8-sent")
 
+        if os.environ.get("DRIVE_NOTIFY"):
+            phone_notify(sam, them, root)
+            return finish()
         if os.environ.get("DRIVE_NAMES"):
             phone_names(sam, them, root, phone_name)
             return finish()
@@ -1346,6 +1367,7 @@ def main():
         system_files(sam, them)
         family = phone_groups(sam, lea, root)
         phone_helps()
+        phone_notify(sam, them, root)
         phone_reach(sam, them, root, family, lea)
         phone_refused()
     except TimeoutError as e:
@@ -1432,6 +1454,188 @@ def phone_names(sam, them, root, phone_name):
     x, y = row["at"]
     check("the list shows Sam's picture in place of his initial",
           colourful(OUT / "android-names-4-list.png", (0, y - 60, max(x - 120, 40), 120)))
+
+
+def notices():
+    """The app's notifications, as Android holds them now: each record's
+    heading and what it says of itself."""
+    out = adb("shell", "dumpsys", "notification", "--noredact", timeout=40)
+    # Only the list of those showing, not the archive of those gone.
+    out = out.split("Notification List:", 1)[-1]
+    found = {}
+    for part in out.split("NotificationRecord(")[1:]:
+        head = part.split("\n", 1)[0]
+        if f"pkg={PACKAGE}" not in head:
+            continue
+        key = re.search(r"key=(\S+?):", head)
+        tag = re.search(r" tag=(\S+)", head)
+        number = re.search(r" id=(\d+)", head)
+        found.setdefault(key.group(1) if key else head, {
+            "head": head, "body": part, "tag": tag.group(1) if tag else None,
+            "id": int(number.group(1)) if number else None,
+            "importance": int((re.search(r"importance=(\d+)", head) or re.search(r"importance=(\d+)", part)
+                               or [0, 0])[1]),
+        })
+    return list(found.values())
+
+
+def over_all(words):
+    """Whether something says this in any window, a banner's included."""
+    adb("shell", "uiautomator", "dump", "--windows", "/sdcard/ui.xml", timeout=20)
+    xml = adb("shell", "cat", "/sdcard/ui.xml", timeout=20)
+    return f'text="{words}"' in xml
+
+
+def phone_notify(sam, them, root):
+    """New messages told of as any messaging app does, with the window
+    closed: a sound and a banner on the Messages channel, one notification
+    for each conversation, Reply and Mark as read on it, taken away once
+    read anywhere; nothing for this person's own messages or the
+    conversation on the screen; and a call not answered told of as missed."""
+    conversations = phone_ask({"cmd": "conversations"})["conversations"]
+    sam_c = next(c for c in conversations if c["name"] in ("Sam", "Samuel"))
+    sam_id, called = sam_c["id"], sam_c["name"]
+    of = lambda tag, kind=10: [n for n in notices() if n["tag"] == tag and n["id"] == kind]
+    on_sam = lambda: of(sam_id)
+    has = lambda tag, words: [n for n in of(tag) if words in n["body"]]
+    sams = lambda: [m["text"] for m in sam.ask({"cmd": "messages", "who": them})["messages"]]
+    unread = lambda: next(c["unread"] for c in phone_ask({"cmd": "conversations"})["conversations"]
+                          if c["id"] == sam_id)
+    shade = lambda: (adb("shell", "cmd", "statusbar", "expand-notifications"), time.sleep(1.5))
+    shut = lambda: (adb("shell", "cmd", "statusbar", "collapse"), time.sleep(1))
+    to_people()
+    adb("shell", "settings", "put", "global", "heads_up_notifications_enabled", "1")
+    time.sleep(3)
+    try:
+        notify_steps(sam, them, sam_id, called, of, on_sam, has, sams, unread, shade, shut)
+    finally:
+        adb("shell", "settings", "put", "global", "heads_up_notifications_enabled", "0")
+    # The group made here is left, so that what comes after finds what it did before.
+    for g in phone_ask({"cmd": "groups"}).get("groups", []):
+        if g["name"] == "Walk":
+            phone_ask({"cmd": "group-leave", "group": g["group"]})
+    to_people()
+
+
+def notify_steps(sam, them, sam_id, called, of, on_sam, has, sams, unread, shade, shut):
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    time.sleep(1)
+
+    # Written by this person, as by another of their devices: not told of.
+    phone_ask({"cmd": "say", "who": sam_id, "text": "written on another device"})
+    until(lambda: "written on another device" in sams(), "the person's own message at Sam's", 20)
+    time.sleep(3)
+    check("this person's own messages are not told of", not on_sam())
+
+    sam.cli("say", them, "Are you coming tonight?")
+    first = until(lambda: has(sam_id, "Are you coming tonight?"), "the notification", 30)[0]
+    shot("notify-1-banner")
+    # Over the home screen, with the shade closed: only a banner says it.
+    try:
+        until(lambda: over_all("Are you coming tonight?"), "the banner", 8)
+        banner = True
+    except TimeoutError:
+        banner = False
+    shot("notify-1b-banner")
+    check("it shows as a banner over whatever is on the screen", banner)
+    body = first["body"]
+    print("the notification:", first["head"], flush=True)
+    print("\n".join(l for l in body.splitlines()
+                    if re.search(r"channel|mSound|importance|Alert|ertedMs|shortcut|Shortcut|vis=|"
+                                 r"android\.(title|text|messages|conversationTitle|isGroup)|actions|"
+                                 r"Conversation|interrupt|Interrupt", l))[:4000], flush=True)
+    check("a message with the window closed is told of on the Messages channel, with its words",
+          "channel=messages" in body or "mId='messages'" in body)
+    sound = re.search(r"mSound=(\S+)", body)
+    check("importance high, with the phone's own notification sound",
+          first["importance"] == 4 and sound and "notification_sound" in sound.group(1))
+    # The emulator has no sound card: what Android would play, and that it interrupts.
+    check("and it sounds and interrupts, as a banner",
+          re.search(r"mSound= content://settings/system/notification_sound", body)
+          and "mIsInterruptive=true" in body)
+    check("as an Android conversation, with its shortcut", f"shortcut={sam_id} found valid? true" in body)
+    check("hidden on the lock screen as the phone's setting says", "vis=PRIVATE" in body)
+
+    sam.cli("say", them, "Bring the map")
+    until(lambda: has(sam_id, "Bring the map"), "the second message", 30)
+    now = on_sam()
+    check("a second message from Sam updates the same notification",
+          len(now) == 1 and "Are you coming tonight?" in now[0]["body"])
+
+    shade()
+    shot("notify-2-shade")
+    tap_anywhere("Reply")
+    time.sleep(1)
+    adb("shell", "input", "text", "'On%smy%sway'")
+    time.sleep(0.8)
+    shot("notify-3-replying")
+    tap_anywhere("Send")
+    until(lambda: "On my way" in sams(), "the reply at Sam's", 30)
+    check("Reply on the notification reaches Sam", True)
+    until(lambda: has(sam_id, "On my way"), "the reply in the notification", 15)
+    check("and the notification shows the reply", "Bring the map" in on_sam()[0]["body"])
+    time.sleep(1)
+    shot("notify-4-replied")
+    shut()
+
+    made = sam.ask({"cmd": "group-create", "name": "Walk", "people": [them]})
+    g = made["group"]
+    until(lambda: any(o["group"] == g for o in phone_ask({"cmd": "groups"}).get("offers", [])), "the group offered", 30)
+    phone_ask({"cmd": "group-join", "group": g})
+    sam.ask({"cmd": "say", "group": g, "text": "Meet at the gate"})
+    group = until(lambda: has(GROUP_ID + g, "Meet at the gate"), "the group's notification", 30)[0]
+    shot("notify-5-group-banner")
+    check("a message in a group is told of as the group's conversation, by its name",
+          "Walk" in group["body"] and re.search(r"isGroupConversation=Boolean \(true\)", group["body"]))
+    check("and Sam's own notification stays apart", len(on_sam()) == 1)
+    shade()
+    shot("notify-6-shade-both")
+    # The newest is on top, with its buttons.
+    tap_anywhere("Mark as read")
+    until(lambda: not of(GROUP_ID + g), "the group's taken away", 15)
+    grp = next(x for x in phone_ask({"cmd": "groups"})["groups"] if x["group"] == g)
+    check("Mark as read on a notification marks the conversation read and takes it away", grp["unread"] == 0)
+    check("and leaves Sam's", len(on_sam()) == 1)
+    shut()
+
+    # Read elsewhere: as another of the person's devices moves the marker.
+    phone_ask({"cmd": "mark-read", "who": sam_id})
+    until(lambda: not on_sam(), "Sam's taken away", 15)
+    check("read anywhere, the notification goes", unread() == 0)
+
+    sam.cli("say", them, "One more thing")
+    until(lambda: has(sam_id, "One more thing"), "a new notification", 30)
+    shade()
+    tap_anywhere("One more thing")
+    until(lambda: says(f"Message {called}"), "the conversation opened", 20)
+    check("tapping the notification opens the conversation", True)
+    until(lambda: not on_sam(), "read on the phone", 15)
+    check("and, read on the phone, the notification goes", unread() == 0)
+    shot("notify-7-opened")
+
+    sam.cli("say", them, "Seen it?")
+    until(lambda: says("Seen it?"), "the message on the screen", 30)
+    time.sleep(4)
+    check("the conversation on the screen is not told of", not on_sam())
+
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    time.sleep(1)
+    sam.ask({"cmd": "call-start", "who": them})
+    until(lambda: (phone_ask({"cmd": "call"}).get("call") or {}).get("state") == "ringing", "the phone rings", 20)
+    time.sleep(2)
+    sam.ask({"cmd": "call-end"})
+    missed = until(lambda: of(sam_id, 11), "the missed call", 20)[0]
+    check("a call not answered is told of as missed, on the Messages channel",
+          f"Missed call from {called}" in missed["body"]
+          and ("channel=messages" in missed["body"] or "mId='messages'" in missed["body"]))
+    shade()
+    shot("notify-8-missed")
+    tap_anywhere("Call back")
+    until(lambda: (sam.ask({"cmd": "call"})["call"] or {}).get("state") == "ringing", "Sam rung back", 20)
+    check("Call back on it calls back", True)
+    sam.ask({"cmd": "call-end"})
+    until(lambda: not of(sam_id, 11), "the missed call taken away", 15)
+    check("and the missed call goes once the conversation is open", says(f"Message {called}"))
 
 
 def finish():

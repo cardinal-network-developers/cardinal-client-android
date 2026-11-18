@@ -207,8 +207,10 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * A ring shows the call, Answer on it answers, and a `cardinal:` link
-     * fills in the invitation, leaving connecting to the person.
+     * A ring shows the call, Answer on it answers, a message's notification
+     * opens its conversation (Call back on a missed call calls too), and a
+     * `cardinal:` link fills in the invitation, leaving connecting to the
+     * person.
      */
     private fun opened(intent: Intent?) {
         when (intent?.action) {
@@ -216,6 +218,11 @@ class MainActivity : ComponentActivity() {
             CardinalService.ANSWER -> {
                 overLock(true)
                 model.answer()
+            }
+            Notices.OPEN, Notices.CALL_BACK -> {
+                val id = intent.getStringExtra(Notices.CONVERSATION) ?: return
+                model.show(Screen.Chat(id))
+                if (intent.action == Notices.CALL_BACK) model.callBack(id)
             }
             Intent.ACTION_VIEW -> {
                 val link = intent.data ?: return

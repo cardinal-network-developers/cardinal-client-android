@@ -75,6 +75,11 @@
                 android:resource="@xml/shared_files" />
         </provider>
 
+        <!-- Reply and Mark as read on a message's notification. -->
+        <receiver
+            android:name=".NoticeActions"
+            android:exported="false" />
+
         <service
             android:name=".CardinalService"
             android:exported="false"

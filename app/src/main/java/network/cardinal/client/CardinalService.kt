@@ -27,6 +27,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -43,6 +45,9 @@ class CardinalService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var watching = false
     private var ringing: String? = null
+
+    /** The call ringing here, until it is answered or ends: one that ends unanswered was missed. */
+    @Volatile private var rang: JSONObject? = null
     private var onCall = false
     private var networks: ConnectivityManager.NetworkCallback? = null
     private var power: BroadcastReceiver? = null
@@ -59,6 +64,7 @@ class CardinalService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == DECLINE) {
+            Notices.declined = rang?.optString("id")
             scope.launch { runCatching { ServiceLink(socketPath(this@CardinalService)).ask(request("call-end")) } }
             return START_STICKY
         }
@@ -73,6 +79,7 @@ class CardinalService : Service() {
         if (!watching) {
             watching = true
             scope.launch { watchCalls() }
+            scope.launch { watchMessages() }
             watchNetwork()
             watchPower()
             nowAndThen()
@@ -176,6 +183,7 @@ class CardinalService : Service() {
     private fun foreground(calling: Boolean) {
         val channel = NotificationChannel(CHANNEL, "Cardinal", NotificationManager.IMPORTANCE_MIN)
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        Notices.channel(this)
         val note = Notification.Builder(this, CHANNEL)
             .setContentTitle("Cardinal is running")
             .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
@@ -210,6 +218,7 @@ class CardinalService : Service() {
             }
             val state = call?.optString("state")
             val who = call?.optString("name")
+            missedOrNot(call, state)
             if (state == "ringing" && who != null) ring(who) else stopRinging()
             val calling = state == "live" || state == "calling"
             if (calling != onCall) {
@@ -217,6 +226,47 @@ class CardinalService : Service() {
                 foreground(calling)
             }
         }
+    }
+
+    /**
+     * New messages, told of as notifications ([Notices]). The service says
+     * only that something changed; news that comes while the last look is
+     * under way is looked at once, after it.
+     */
+    private suspend fun watchMessages() {
+        val poke = Channel<Unit>(Channel.CONFLATED)
+        scope.launch {
+            for (x in poke) {
+                try {
+                    Notices.look(this@CardinalService)
+                } catch (_: java.io.IOException) {
+                } catch (_: ServiceError) {
+                } catch (_: org.json.JSONException) {
+                }
+                delay(300)
+            }
+        }
+        ServiceLink(socketPath(this)).news().collect { alive ->
+            if (alive) poke.trySend(Unit) else Notices.forget()
+        }
+    }
+
+    /**
+     * A call that rang here and then ended, or gave way to another, without
+     * being answered here, was missed, unless it was declined here. (One
+     * answered on another of the person's devices looks the same.)
+     */
+    private fun missedOrNot(call: JSONObject?, state: String?) {
+        if (state == "ringing") {
+            rang = call
+            return
+        }
+        val was = rang ?: return
+        rang = null
+        val id = was.optString("id")
+        if (state == "live" && call?.optString("id") == id) return
+        if (Notices.declined == id) return
+        Notices.missed(this, was)
     }
 
     /** Rings as a phone call does: over the lock screen, turning it on, until answered. */

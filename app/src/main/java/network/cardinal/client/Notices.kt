@@ -1,0 +1,388 @@
+package network.cardinal.client
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.Person
+import androidx.core.app.RemoteInput
+import androidx.core.content.LocusIdCompat
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
+
+/**
+ * New messages, told of as any messaging app does: one notification for
+ * each conversation, with a sound and a banner, even with the window closed.
+ * The service, which runs while the window is closed, looks whenever the
+ * Cardinal service says something changed ([look]); what to show is decided
+ * in [decide].
+ *
+ * Each conversation is an Android conversation, with a shortcut of its own,
+ * so the phone's own settings for it (priority, silent, sound) apply.
+ */
+object Notices {
+    const val CHANNEL = "messages"
+
+    /** Opens a conversation: [CONVERSATION] says which. */
+    const val OPEN = "network.cardinal.client.OPEN_CONVERSATION"
+
+    /** Opens a conversation and calls back. */
+    const val CALL_BACK = "network.cardinal.client.CALL_BACK"
+    const val CONVERSATION = "conversation"
+    const val REPLY = "network.cardinal.client.REPLY"
+    const val MARK_READ = "network.cardinal.client.MARK_READ"
+    const val TYPED = "reply"
+
+    /** A conversation's notification is tagged with its id; these tell its two kinds apart. */
+    private const val MESSAGES = 10
+    private const val MISSED = 11
+
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val one = Mutex()
+
+    /** The conversation on the screen now, in the foreground: nothing is told of it. */
+    @Volatile var open: String? = null
+
+    /** A call this person declined here, which is then not missed. */
+    @Volatile var declined: String? = null
+
+    /** Whose service this is, once it has an identity. */
+    @Volatile private var identity: String? = null
+
+    /** What each conversation was when last looked at, and what its notification shows. */
+    private val seen = ConcurrentHashMap<String, String>()
+    private val shown = ConcurrentHashMap<String, List<String>>()
+
+    /** The Cardinal service went away: what it said may no longer hold. */
+    fun forget() {
+        identity = null
+        seen.clear()
+    }
+
+    fun channel(context: Context) {
+        // The phone's own sound and vibration for notifications: none of Cardinal's.
+        val channel = NotificationChannel(CHANNEL, "Messages", NotificationManager.IMPORTANCE_HIGH).apply {
+            enableVibration(true)
+            setShowBadge(true)
+        }
+        context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+    }
+
+    /**
+     * Asks the service what each conversation holds, and tells of what is
+     * new. A conversation the same as last time is not asked again. [force]
+     * shows that conversation's notification again even unchanged.
+     */
+    suspend fun look(context: Context, force: String? = null) = one.withLock {
+        val app = context.applicationContext
+        val link = ServiceLink(CardinalService.socketPath(app))
+        val me = identity ?: link.ask(request("status")).let { s ->
+            if (s.isNull("identity")) null else s.optString("identity")
+        } ?: return@withLock
+        identity = me
+        val talks = mutableListOf<Talk>()
+        link.ask(request("conversations")).optJSONArray("conversations")?.let { a ->
+            for (i in 0 until a.length()) talks += talkFrom(a.getJSONObject(i))
+        }
+        link.ask(request("groups")).optJSONArray("groups")?.let { a ->
+            for (i in 0 until a.length()) talks += groupTalkFrom(a.getJSONObject(i))
+        }
+        val prefs = app.getSharedPreferences("notices", 0)
+        // On first start, and after setup, what is there is noted and not told of.
+        val primed = "primed:$me"
+        val priming = !prefs.contains(primed)
+        val primedAt = if (priming) System.currentTimeMillis() else prefs.getLong(primed, 0)
+        val edit = prefs.edit()
+        val notes = NotificationManagerCompat.from(app)
+        val active = app.getSystemService(NotificationManager::class.java).activeNotifications
+        for (t in talks) {
+            if (t.seen == seen[t.id] && t.id != force) continue
+            val key = "told:$me:${t.id}"
+            val notified = prefs.getStringSet(key, null).orEmpty()
+            val messages = if (t.unread == 0) {
+                emptyList()
+            } else {
+                val asked = request("messages", target(t.id))
+                val all = link.ask(asked).optJSONArray("messages")
+                all?.let { a -> (0 until a.length()).map { saidFrom(a.getJSONObject(it)) } }.orEmpty()
+            }
+            val there = active.any { it.tag == t.id && it.id == MESSAGES }
+            val d = decide(
+                t.unread, messages, notified, primedAt,
+                open = open == t.id, priming = priming,
+                showing = if (there) shown[t.id] ?: emptyList() else null,
+                force = t.id == force,
+            )
+            when (val n = d.notice) {
+                Notice.Cancel -> {
+                    notes.cancel(t.id, MESSAGES)
+                    shown.remove(t.id)
+                }
+                Notice.Leave -> {}
+                is Notice.Show -> {
+                    post(app, link, t, n.lines, n.alert)
+                    shown[t.id] = shownAs(n.lines)
+                }
+            }
+            if (d.notified.isEmpty()) edit.remove(key) else edit.putStringSet(key, d.notified)
+            seen[t.id] = t.seen
+        }
+        // A conversation no longer listed, such as a group left, says nothing more.
+        val listed = talks.map { it.id }.toSet()
+        for (gone in shown.keys - listed) {
+            notes.cancel(gone, MESSAGES)
+            shown.remove(gone)
+        }
+        if (priming) edit.putLong(primed, primedAt)
+        edit.commit()
+    }
+
+    /** Takes away what is said of a conversation: it is on the screen now. */
+    fun cancel(context: Context, conversation: String) {
+        val notes = NotificationManagerCompat.from(context)
+        notes.cancel(conversation, MESSAGES)
+        notes.cancel(conversation, MISSED)
+        shown.remove(conversation)
+    }
+
+    /** Where the person said no to notifications, nothing is posted, and nothing else changes. */
+    private fun allowed(context: Context) = Build.VERSION.SDK_INT < 33 ||
+        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    private fun notify(context: Context, tag: String, id: Int, note: android.app.Notification) {
+        if (!allowed(context)) return
+        try {
+            NotificationManagerCompat.from(context).notify(tag, id, note)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    private suspend fun post(context: Context, link: ServiceLink, t: Talk, lines: List<Said>, alert: Boolean) {
+        // In a group, each writer with their picture, where this person has one for them.
+        val pictures = if (t.group) {
+            runCatching {
+                val all = link.ask(request("group-members", target(t.id))).optJSONArray("members")
+                all?.let { a ->
+                    (0 until a.length()).map { a.getJSONObject(it) }
+                        .filter { !it.isNull("picture") }
+                        .associate { it.optString("name") to it.optString("picture") }
+                }
+            }.getOrNull().orEmpty()
+        } else {
+            emptyMap()
+        }
+        val them = if (t.group) null else person(t.id, t.name, t.picture)
+        val you = Person.Builder().setName("You").setKey("me").build()
+        val style = NotificationCompat.MessagingStyle(you)
+        if (t.group) {
+            style.setConversationTitle(t.name)
+            style.setGroupConversation(true)
+        }
+        for (l in lines) {
+            val who = when {
+                l.mine -> null
+                t.group -> l.from.orEmpty().ifEmpty { "Someone" }.let { person("${t.id}/$it", it, pictures[it]) }
+                else -> them
+            }
+            style.addMessage(NotificationCompat.MessagingStyle.Message(l.text, l.time ?: System.currentTimeMillis(), who))
+        }
+        val shortcut = ShortcutInfoCompat.Builder(context, t.id)
+            .setShortLabel(t.name)
+            .setLongLived(true)
+            .setLocusId(LocusIdCompat(t.id))
+            .setIntent(opening(context, OPEN, t.id))
+            .setIcon(icon(t.picture) ?: IconCompat.createWithBitmap(initial(t.name)))
+            .apply { if (them != null) setPerson(them) }
+            .build()
+        runCatching { ShortcutManagerCompat.pushDynamicShortcut(context, shortcut) }
+        val reply = NotificationCompat.Action.Builder(
+            null, "Reply",
+            PendingIntent.getBroadcast(
+                context, 0, action(context, REPLY, t.id),
+                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            ),
+        )
+            .addRemoteInput(RemoteInput.Builder(TYPED).setLabel("Message ${t.name}").build())
+            .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+            .setShowsUserInterface(false)
+            .setAllowGeneratedReplies(true)
+            .build()
+        val read = NotificationCompat.Action.Builder(
+            null, "Mark as read",
+            PendingIntent.getBroadcast(
+                context, 0, action(context, MARK_READ, t.id),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            ),
+        )
+            .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
+            .setShowsUserInterface(false)
+            .build()
+        val note = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setStyle(style)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setShortcutId(t.id)
+            .setLocusId(LocusIdCompat(t.id))
+            .setContentIntent(activity(context, OPEN, t.id))
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(!alert)
+            .setWhen(lines.lastOrNull()?.time ?: System.currentTimeMillis())
+            .setShowWhen(true)
+            .setNumber(lines.count { !it.mine })
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(hidden(context, NEW_MESSAGE))
+            .addAction(reply)
+            .addAction(read)
+            .build()
+        notify(context, t.id, MESSAGES, note)
+    }
+
+    /**
+     * A call that rang here and was not answered or declined here: said on
+     * the Messages channel, opening the conversation, with Call back.
+     */
+    fun missed(context: Context, call: JSONObject) {
+        val app = context.applicationContext
+        val conversation = if (call.isNull("group")) call.optString("who") else GROUP_ID + call.optString("group")
+        if (conversation.isEmpty() || conversation == open) return
+        val name = call.optString("name").ifEmpty { "someone" }
+        val back = NotificationCompat.Action.Builder(null, "Call back", activity(app, CALL_BACK, conversation)).build()
+        val picture = if (call.isNull("picture")) null else call.optString("picture")
+        val note = NotificationCompat.Builder(app, CHANNEL)
+            .setSmallIcon(android.R.drawable.sym_call_missed)
+            .setContentTitle(missedCallLine(name))
+            .setLargeIcon(picture?.let(::bitmap))
+            .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
+            .setContentIntent(activity(app, OPEN, conversation))
+            .setAutoCancel(true)
+            .setShowWhen(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(hidden(app, MISSED_CALL))
+            .addAction(back)
+            .build()
+        notify(app, conversation, MISSED, note)
+    }
+
+    /** What the lock screen shows where the phone hides what notifications say. */
+    private fun hidden(context: Context, what: String) = NotificationCompat.Builder(context, CHANNEL)
+        .setSmallIcon(android.R.drawable.stat_notify_chat)
+        .setContentTitle(what)
+        .build()
+
+    private fun person(key: String, name: String, picture: String?): Person =
+        Person.Builder().setName(name).setKey(key)
+            .setIcon(icon(picture) ?: IconCompat.createWithBitmap(initial(name))).build()
+
+    /** Where there is no picture, the first letter of the name on a colour of its own, as the window draws it. */
+    private fun initial(name: String): Bitmap {
+        val side = 192
+        val b = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(b)
+        val hues = intArrayOf(0xFF5C6BC0.toInt(), 0xFF26A69A.toInt(), 0xFFEF6C00.toInt(), 0xFF8E24AA.toInt(),
+            0xFF43A047.toInt(), 0xFFD81B60.toInt(), 0xFF1E88E5.toInt(), 0xFF6D4C41.toInt())
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        paint.color = hues[Math.floorMod(name.hashCode(), hues.size)]
+        canvas.drawCircle(side / 2f, side / 2f, side / 2f, paint)
+        paint.color = android.graphics.Color.WHITE
+        paint.textSize = side * 0.45f
+        paint.textAlign = android.graphics.Paint.Align.CENTER
+        paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        val letter = name.trim().firstOrNull()?.uppercase() ?: "?"
+        canvas.drawText(letter, side / 2f, side / 2f - (paint.descent() + paint.ascent()) / 2, paint)
+        return b
+    }
+
+    private fun icon(picture: String?): IconCompat? = picture?.let(::bitmap)?.let(IconCompat::createWithBitmap)
+
+    /** Pictures are small in a notification: decoded once at that size, and kept. */
+    private val pictures = ConcurrentHashMap<String, Bitmap>()
+
+    private fun bitmap(path: String): Bitmap? {
+        val file = File(path)
+        if (!file.isFile) return null
+        val key = "$path|${file.lastModified()}"
+        pictures[key]?.let { return it }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 192) sample *= 2
+        val decoded = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        val side = minOf(decoded.width, decoded.height)
+        val square = Bitmap.createBitmap(decoded, (decoded.width - side) / 2, (decoded.height - side) / 2, side, side)
+        pictures[key] = square
+        return square
+    }
+
+    /** The window, opened on a conversation. */
+    private fun opening(context: Context, what: String, conversation: String) =
+        Intent(context, MainActivity::class.java)
+            .setAction(what)
+            .putExtra(CONVERSATION, conversation)
+            .setIdentifier("$what:$conversation")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+
+    private fun activity(context: Context, what: String, conversation: String): PendingIntent =
+        PendingIntent.getActivity(
+            context, 0, opening(context, what, conversation),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
+    private fun action(context: Context, what: String, conversation: String) =
+        Intent(context, NoticeActions::class.java)
+            .setAction(what)
+            .putExtra(CONVERSATION, conversation)
+            .setIdentifier("$what:$conversation")
+}
+
+/** Reply and Mark as read, from a notification, with the window closed. */
+class NoticeActions : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val conversation = intent.getStringExtra(Notices.CONVERSATION) ?: return
+        val app = context.applicationContext
+        val done = goAsync()
+        Notices.scope.launch {
+            try {
+                withTimeoutOrNull(9_000) {
+                    val link = ServiceLink(CardinalService.socketPath(app))
+                    when (intent.action) {
+                        Notices.REPLY -> {
+                            val typed = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notices.TYPED)
+                            if (!typed.isNullOrBlank()) {
+                                runCatching { link.ask(request("say", target(conversation), "text" to typed.toString())) }
+                            }
+                            // Shown again with the reply in it, which also tells Android it was sent.
+                            runCatching { Notices.look(app, force = conversation) }
+                        }
+                        Notices.MARK_READ -> {
+                            runCatching { link.ask(request("mark-read", target(conversation))) }
+                            Notices.cancel(app, conversation)
+                            runCatching { Notices.look(app) }
+                        }
+                    }
+                }
+            } finally {
+                done.finish()
+            }
+        }
+    }
+}

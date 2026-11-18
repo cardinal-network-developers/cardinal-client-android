@@ -47,8 +47,13 @@ sealed interface SetupStep {
 class AppModel(application: Application) : AndroidViewModel(application) {
     private val service = ServiceLink(CardinalService.socketPath(application))
 
-    var screen by mutableStateOf<Screen>(Screen.People)
-        private set
+    private var shownScreen by mutableStateOf<Screen>(Screen.People)
+    var screen: Screen
+        get() = shownScreen
+        private set(value) {
+            shownScreen = value
+            tellNotices()
+        }
     var people by mutableStateOf(emptyList<Person>())
         private set
 
@@ -139,7 +144,33 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** An invitation another app handed over as a `cardinal:` link, for the field. */
     var arrived by mutableStateOf<String?>(null)
         private set
+    /** The window is in the foreground. */
     var looking = false
+        set(value) {
+            field = value
+            tellNotices()
+        }
+
+    /**
+     * Nothing is told of the conversation on the screen, and what was said
+     * of it goes: the person is reading it.
+     */
+    private fun tellNotices() {
+        val open = (screen as? Screen.Chat)?.id?.takeIf { looking }
+        Notices.open = open
+        if (open != null) Notices.cancel(getApplication(), open)
+    }
+
+    /** A conversation to call once the people are known: Call back on a missed call. */
+    private var callingBack: String? = null
+
+    fun callBack(id: String) {
+        callingBack = id
+        refresh()
+    }
+
+    /** The call under way, by the service's id for it. */
+    private var callId: String? = null
     var callName by mutableStateOf<String?>(null)
     /** The picture this person sees for whom the call is with, if any. */
     var callPicture by mutableStateOf<String?>(null)
@@ -306,6 +337,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             // Groups and people together, the most recent first.
             val theirs = list(groups, "groups", ::groupFrom)
             people = (them + theirs).sortedByDescending { it.lastTime ?: 0L }
+            callingBack?.let { id ->
+                callingBack = null
+                people.firstOrNull { it.id == id }?.let(::call)
+            }
             // What waits above everything: groups offered, then someone new
             // who can see where the always-on device is, then introductions.
             waiting = listOfNotNull(stillSees) + list(groups, "offers", ::offerFrom) +
@@ -341,6 +376,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             talking(talk)
         }
         if (call == null) {
+            callId = null
             callName = null
             callPicture = null
             callWho = null
@@ -354,6 +390,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             return
         }
         callName = call.getString("name")
+        callId = call.optString("id")
         callPicture = if (call.isNull("picture")) null else call.optString("picture")
         callState = call.getString("state")
         callSeconds = call.optLong("seconds")
@@ -387,7 +424,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     fun answer() = act { service.ask(request("call-answer")) }
 
-    fun endCall() = act { service.ask(request("call-end")) }
+    fun endCall() = act {
+        // Declined here, it was not missed.
+        if (callState == "ringing") Notices.declined = callId
+        service.ask(request("call-end"))
+    }
 
     fun toggleSpeaker() {
         speaker = !speaker

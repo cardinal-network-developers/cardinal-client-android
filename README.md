@@ -42,6 +42,28 @@ conversation. A call stepped aside for this stays in a bar at the top, with
 Back to call. A group's files are not in the one folder yet, so a group has
 neither.
 
+New messages are told of as any messaging app tells of them, with the
+window closed: the foreground service, not the window, watches the Cardinal
+service (`watch`), and on each change asks `conversations` and `groups`, and
+`messages` only of a conversation that changed and has something unread.
+Each conversation has one notification on the Messages channel (high
+importance, the phone's own sound and vibration), in Android's messaging
+style, with a long-lived shortcut so that it is an Android conversation and
+the phone's own settings for it apply; there is no mute in the app. Reply
+on it sends with `say` and shows the reply in it; Mark as read sends
+`mark-read`. It goes when the conversation has nothing unread, whichever of
+the person's devices read it. Nothing is told of the person's own messages,
+of the conversation open on the screen, or of a message told of before:
+those told of are kept in the app's preferences (`notices`), so a restart
+tells nothing again. On first start, and after setup, what is there is
+noted and not told of, nor anything written before then that comes in
+later, as a new device catches up. The lock screen shows "New message" or
+what was said, as the phone's own setting for sensitive notifications says.
+A call that rang here and was neither answered nor declined here is told of
+as missed, with Call back; one answered on another of the person's devices
+looks the same, and is told of too. Where the person said no to
+notifications, nothing is posted and all else goes on.
+
 The service says nothing when an always-on device is new, and shares it with
 no group by itself. So the window notes the always-on devices it has seen, in
 its preferences, and asks once about one that is new which groups to share it
@@ -54,4 +76,6 @@ of its own, so the scanner is opened but never reads a code there.
 The photo is taken by the emulator's camera app, on its virtual scene.
 `CARDINAL_TMP` says where the daemons' homes are made (`/tmp` if not given),
 and `DRIVE_QUICK=1` leaves out everything between the first message and what a
-group is told of an always-on device.
+group is told of an always-on device. `DRIVE_NOTIFY=1` goes straight to
+notifications: with the app in the background, Sam's messages, a group's,
+Reply and Mark as read worked in the notification shade, and a missed call.
