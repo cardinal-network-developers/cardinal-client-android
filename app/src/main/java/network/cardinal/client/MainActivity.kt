@@ -239,7 +239,7 @@ class MainActivity : ComponentActivity() {
                 // its own, by a content URI. A file: path, or a URI of this
                 // app's own, would be read with Cardinal's rights, and could
                 // be its keys.
-                val theirs = uris.filter { it.scheme == "content" && !it.authority.orEmpty().startsWith(packageName) }
+                val theirs = uris.filter(::handedOver)
                 if (theirs.size < uris.size) model.say("Cardinal shares only what the app sharing it may hand over")
                 val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
                 if (theirs.isNotEmpty() || (uris.isEmpty() && text.isNotBlank())) {
@@ -247,6 +247,21 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * Whether a URI is one the app sharing it could hand over itself: a
+     * content URI of a provider that is not Cardinal's own. A `user@` before
+     * the authority still reaches the provider after it, so it is looked
+     * past, and the provider is asked of the system, not guessed from its
+     * name.
+     */
+    private fun handedOver(uri: android.net.Uri): Boolean {
+        if (uri.scheme != "content") return false
+        val authority = uri.authority?.substringAfterLast('@') ?: return false
+        if (authority.startsWith(packageName)) return false
+        val owner = packageManager.resolveContentProvider(authority, 0)?.packageName
+        return owner != packageName
     }
 
     override fun onResume() {

@@ -1490,10 +1490,11 @@ def phone_share(sam, them):
 
     adb("shell", "run-as", PACKAGE, "sh", "-c", "'mkdir -p cache/open && echo mine > cache/open/mine.txt'")
     for refused in (f"file:///data/data/{PACKAGE}/files/cardinal/device.key",
-                    f"content://{PACKAGE}.files/open/mine.txt"):
+                    f"content://{PACKAGE}.files/open/mine.txt",
+                    f"content://0@{PACKAGE}.files/open/mine.txt"):
         share_sheet("-t", "text/plain", "--eu", "android.intent.extra.STREAM", refused)
         time.sleep(2)
-        check(f"a URI another app could not hand over itself is refused: {refused.split(':')[0]}",
+        check(f"a URI another app could not hand over itself is refused: {refused.split('/')[2] or 'file'}",
               not says("Share ") and not says("Search people"))
     check("and nothing of Cardinal's own went anywhere",
           not seen("device.key") and not seen("mine.txt") and len(said()) == before + 1)
