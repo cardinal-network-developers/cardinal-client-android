@@ -16,3 +16,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "cardinal-android"
 include(":app")
+// Another app, for the tests of sharing into Cardinal.
+include(":sharer")

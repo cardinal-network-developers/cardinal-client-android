@@ -34,6 +34,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 SDK = Path(os.environ.get("ANDROID_SDK_ROOT", Path.home() / "Android/Sdk"))
 BIN = os.environ.get("CARDINAL_BIN", str(HERE.parent / "node/target/debug/cardinal"))
+SHARER = str(Path(__file__).resolve().parent.parent / "sharer/build/outputs/apk/debug/sharer-debug.apk")
 APK = HERE / "app/build/outputs/apk/debug/app-debug.apk"
 # Reads QR codes off a screenshot as a camera would: `cargo build --example read_qr` there.
 READ_QR = HERE.parent / "client-gtk/target/debug/examples/read_qr"
@@ -1431,22 +1432,26 @@ def phone_clip():
 def phone_share(sam, them):
     """Share with someone, in another app's share sheet: a file with no
     message is put in the folder shared with the person, and the
-    conversation shows nothing; with a message it is sent in it; words alone
-    are a message. The files are handed over as another app would, by a
-    content URI the app may read."""
-    for name, words in (("report.txt", "the report"), ("letter.txt", "a letter")):
-        adb("shell", "run-as", PACKAGE, "sh", "-c", f"'mkdir -p cache/open && echo {words} > cache/open/{name}'")
-    uri = lambda n: f"content://{PACKAGE}.files/open/{n}"
+    conversation shows nothing; words that come with a file are offered as
+    the message, and kept, the file is sent in it; words alone are a
+    message. The files come from another app (`sharer`, built beside the
+    app for this), by content URIs it grants. A file: path, or a URI of
+    Cardinal's own, is refused: it would be read with Cardinal's rights."""
+    adb("install", "-r", SHARER, timeout=120)
     folder = lambda: "People/" + sam.ask({"cmd": "files", "path": "People"})["files"][0]["name"]
     seen = lambda n: n in [f["name"] for f in sam.ask({"cmd": "files", "path": folder()})["files"]]
     said = lambda: sam.ask({"cmd": "messages", "who": them})["messages"]
 
+    def from_another_app(files, text=None):
+        extra = ["--es", "text", f"'{text}'"] if text else []
+        adb("shell", "am", "start", "-n", "network.cardinal.sharer/.Share", "--es", "files", f"'{files}'", *extra)
+
     def share_sheet(*extra):
         adb("shell", "am", "start", "-a", "android.intent.action.SEND", *extra,
-            "--grant-read-uri-permission", "-n", f"{PACKAGE}/.ShareWithSomeone")
+            "-n", f"{PACKAGE}/.ShareWithSomeone")
 
     before = len(said())
-    share_sheet("-t", "text/plain", "--eu", "android.intent.extra.STREAM", uri("report.txt"))
+    from_another_app("report.txt=the report")
     until(lambda: says("Share report.txt"), "the share dialog", 20)
     check("Share with someone in the share sheet asks who", True)
     tap_exact("Sam")
@@ -1456,19 +1461,27 @@ def phone_share(sam, them):
     time.sleep(1)
     check("and the conversation shows nothing", len(said()) == before)
 
-    share_sheet("-t", "text/plain", "--eu", "android.intent.extra.STREAM", uri("letter.txt"))
+    from_another_app("letter.txt=a letter", "a caption")
     until(lambda: says("Share letter.txt"), "the share dialog again", 20)
+    check("words that come with a file are offered as the message, not sent unasked", says("a caption"))
     tap_exact("Sam")
-    type_in("A message, if you like", "for you")
-    if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
-        adb("shell", "input", "keyevent", "4")
     shot("android-share-with-someone")
     tap("Share")
-    until(lambda: any(m["text"] == "for you" for m in said()), "the letter's message", 30)
-    m = next(m for m in said() if m["text"] == "for you")
-    check("with a message, the file is sent in it", [a["name"] for a in m["attachments"]] == ["letter.txt"])
+    until(lambda: any(m["text"] == "a caption" for m in said()), "the letter's message", 30)
+    m = next(m for m in said() if m["text"] == "a caption")
+    check("kept, the file is sent in it", [a["name"] for a in m["attachments"]] == ["letter.txt"])
     until(lambda: seen("letter.txt"), "the letter in the folder too", 30)
     check("and is in the folder too", True)
+
+    adb("shell", "run-as", PACKAGE, "sh", "-c", "'mkdir -p cache/open && echo mine > cache/open/mine.txt'")
+    for refused in (f"file:///data/data/{PACKAGE}/files/cardinal/device.key",
+                    f"content://{PACKAGE}.files/open/mine.txt"):
+        share_sheet("-t", "text/plain", "--eu", "android.intent.extra.STREAM", refused)
+        time.sleep(2)
+        check(f"a URI another app could not hand over itself is refused: {refused.split(':')[0]}",
+              not says("Share ") and not says("Search people"))
+    check("and nothing of Cardinal's own went anywhere",
+          not seen("device.key") and not seen("mine.txt") and len(said()) == before + 1)
 
     share_sheet("-t", "text/plain", "--es", "android.intent.extra.TEXT", "'words from another app'")
     until(lambda: says("Share this"), "the share dialog for words", 20)

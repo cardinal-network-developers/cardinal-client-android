@@ -1092,13 +1092,29 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      */
     fun shareIncoming(what: Incoming, who: String, name: String, message: String) = act {
         val app = getApplication<Application>()
-        val text = listOf(what.text.trim(), message.trim()).filter { it.isNotEmpty() }.joinToString("\n")
+        // Words handed over alone are the message; with files, what came
+        // with them was offered in the box, and the box is the message.
+        val text = if (what.uris.isEmpty()) {
+            listOf(what.text.trim(), message.trim()).filter { it.isNotEmpty() }.joinToString("\n")
+        } else {
+            message.trim()
+        }
         val dir = File(cache("sharing"), System.currentTimeMillis().toString()).apply { mkdirs() }
         try {
             val copies = what.uris.mapIndexed { i, uri ->
                 val copy = File(File(dir, i.toString()).apply { mkdirs() }, File(shownName(uri)).name)
-                withContext(Dispatchers.IO) {
-                    app.contentResolver.openInputStream(uri)?.use { input -> copy.outputStream().use { input.copyTo(it) } }
+                val read = withContext(Dispatchers.IO) {
+                    try {
+                        app.contentResolver.openInputStream(uri)?.use { input -> copy.outputStream().use { input.copyTo(it) } }
+                    } catch (_: Exception) {
+                        // No longer ours to read (a share brought back after
+                        // a restart), or the app that had it says no.
+                        null
+                    }
+                }
+                if (read == null) {
+                    note = "${copy.name} could not be read from the app that shared it"
+                    return@act
                 }
                 copy.path
             }

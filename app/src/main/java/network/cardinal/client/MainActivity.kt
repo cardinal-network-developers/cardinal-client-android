@@ -235,8 +235,16 @@ class MainActivity : ComponentActivity() {
                     Intent.ACTION_SEND -> listOfNotNull(intent.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM))
                     else -> intent.getParcelableArrayListExtra<android.net.Uri>(Intent.EXTRA_STREAM).orEmpty()
                 }
+                // Only what the other app could hand over itself: a file of
+                // its own, by a content URI. A file: path, or a URI of this
+                // app's own, would be read with Cardinal's rights, and could
+                // be its keys.
+                val theirs = uris.filter { it.scheme == "content" && !it.authority.orEmpty().startsWith(packageName) }
+                if (theirs.size < uris.size) model.say("Cardinal shares only what the app sharing it may hand over")
                 val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
-                if (uris.isNotEmpty() || text.isNotBlank()) model.incoming = AppModel.Incoming(uris, text)
+                if (theirs.isNotEmpty() || (uris.isEmpty() && text.isNotBlank())) {
+                    model.incoming = AppModel.Incoming(theirs, text)
+                }
             }
         }
     }
@@ -286,7 +294,10 @@ fun Root(app: AppModel) {
             incoming.uris.size == 1 -> app.shownName(incoming.uris[0])
             else -> "this"
         }
-        ShareDialog(app, what, { app.incoming = null }) { who, name, text ->
+        // Words that came with files (a caption, a link) are offered as the
+        // message, to keep or clear; words alone are the message.
+        val offered = if (incoming.uris.isEmpty()) "" else incoming.text
+        ShareDialog(app, what, { app.incoming = null }, offered) { who, name, text ->
             app.incoming = null
             app.shareIncoming(incoming, who, name, text)
         }
@@ -1764,11 +1775,17 @@ fun NameDialog(title: String, initial: String, button: String, dismiss: () -> Un
  * conversation.
  */
 @Composable
-fun ShareDialog(app: AppModel, name: String, dismiss: () -> Unit, done: (String, String, String) -> Unit) {
+fun ShareDialog(
+    app: AppModel,
+    name: String,
+    dismiss: () -> Unit,
+    offered: String = "",
+    done: (String, String, String) -> Unit,
+) {
     var people by remember { mutableStateOf(emptyList<Triple<String, String, String>>()) }
     var search by remember { mutableStateOf("") }
     var chosen by remember { mutableStateOf<Triple<String, String, String>?>(null) }
-    var text by remember { mutableStateOf("") }
+    var text by remember { mutableStateOf(offered) }
     LaunchedEffect(Unit) {
         people = try {
             app.sharable()
