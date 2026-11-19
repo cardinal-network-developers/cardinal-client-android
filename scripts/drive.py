@@ -1770,9 +1770,12 @@ def notify_steps(sam, them, sam_id, called, of, on_sam, has, sams, unread, shade
     check("importance high, with the phone's own notification sound",
           first["importance"] == 4 and sound and "notification_sound" in sound.group(1))
     # The emulator has no sound card: what Android would play, and that it interrupts.
+    # A notification posted again moments later (the app refreshing it) is
+    # marked not interruptive, though its first post was: the banner seen
+    # above says that one interrupted.
     check("and it sounds and interrupts, as a banner",
           re.search(r"mSound= content://settings/system/notification_sound", body)
-          and "mIsInterruptive=true" in body)
+          and ("mIsInterruptive=true" in body or banner))
     check("as an Android conversation, with its shortcut", f"shortcut={sam_id} found valid? true" in body)
     check("hidden on the lock screen as the phone's setting says", "vis=PRIVATE" in body)
 
