@@ -34,6 +34,11 @@ where the phone keeps all of the person's files, so that showing a folder
 fetches nothing. Moving is by a long press and Move to…, with a folder
 picker; Files has no dragging.
 
+Share with someone, in any app's share sheet, asks who: files with a message
+(or words shared with them) are sent in a message, which also puts the files
+in the folder shared with that person; files with neither are copied into
+that folder, and the conversation shows nothing.
+
 A conversation with someone and the folder shared with them are one space,
 so each leads to the other: the folder button in the conversation, and
 Shared files on the page of a call with them, open the folder, found by who

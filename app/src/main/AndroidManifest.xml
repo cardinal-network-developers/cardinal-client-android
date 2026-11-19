@@ -75,6 +75,20 @@
                 android:resource="@xml/shared_files" />
         </provider>
 
+        <!-- Share with someone, in the share sheet: files, or words, to a person. -->
+        <activity-alias
+            android:name=".ShareWithSomeone"
+            android:targetActivity=".MainActivity"
+            android:exported="true"
+            android:label="Share with someone">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity-alias>
+
         <!-- Copy to your devices, in the share sheet. -->
         <activity
             android:name=".ShareToDevices"

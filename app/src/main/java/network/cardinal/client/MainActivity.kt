@@ -228,6 +228,16 @@ class MainActivity : ComponentActivity() {
                 val link = intent.data ?: return
                 if (link.scheme == "cardinal") model.arrive(link.toString())
             }
+            // Share with someone, in another app's share sheet.
+            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
+                @Suppress("DEPRECATION")
+                val uris = when (intent.action) {
+                    Intent.ACTION_SEND -> listOfNotNull(intent.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM))
+                    else -> intent.getParcelableArrayListExtra<android.net.Uri>(Intent.EXTRA_STREAM).orEmpty()
+                }
+                val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+                if (uris.isNotEmpty() || text.isNotBlank()) model.incoming = AppModel.Incoming(uris, text)
+            }
         }
     }
 
@@ -267,6 +277,19 @@ fun Root(app: AppModel) {
         app.needsSetup -> Setup(app)
         app.callName != null && !app.callAside -> CallPage(app)
         else -> Pages(app)
+    }
+    // What another app shared, once there is someone to share it with.
+    val incoming = app.incoming
+    if (incoming != null && refused == null && away == null && !app.needsSetup) {
+        val what = when {
+            incoming.uris.size > 1 -> "${incoming.uris.size} files"
+            incoming.uris.size == 1 -> app.shownName(incoming.uris[0])
+            else -> "this"
+        }
+        ShareDialog(app, what, { app.incoming = null }) { who, name, text ->
+            app.incoming = null
+            app.shareIncoming(incoming, who, name, text)
+        }
     }
 }
 

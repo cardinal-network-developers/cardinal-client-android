@@ -1042,6 +1042,18 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * the service lists it, and not by their name.
      */
     fun openShared(who: String, fromCall: Boolean = false) = act {
+        val at = sharedFolder(who)
+        if (at == null) {
+            note = "There is no folder shared with them yet."
+            return@act
+        }
+        if (fromCall) callAside = true
+        screen = Screen.Files
+        path = at
+    }
+
+    /** The path of the folder shared with someone, as the service lists each category's folders. */
+    private suspend fun sharedFolder(who: String): String? {
         val top = service.ask(request("files", "path" to ""))
         val categories = list(top, "files", ::fileFrom).filter { it.category }.map { it.name }
         var found: String? = null
@@ -1052,14 +1064,59 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 if (f.optString("who") == who) found = joined(c, f.getString("name"))
             }
         }
-        val at = found
-        if (at == null) {
-            note = "There is no folder shared with them yet."
-            return@act
+        return found
+    }
+
+    /** What another app shared with Cardinal, to share with someone: files, or words. */
+    data class Incoming(val uris: List<android.net.Uri>, val text: String)
+
+    /** What a file handed over by another app is called, as that app names it. */
+    fun shownName(uri: android.net.Uri): String =
+        try {
+            getApplication<Application>().contentResolver.query(uri, null, null, null, null)?.use { c ->
+                val at = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (at >= 0 && c.moveToFirst()) c.getString(at) else null
+            }
+        } catch (_: Exception) {
+            null
+        } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+
+    /** Asked about until shared with someone, or let go. */
+    var incoming by mutableStateOf<Incoming?>(null)
+
+    /**
+     * Shares what another app handed over. With a message, or words handed
+     * over, the files go in a message, which also puts them in the folder
+     * shared with that person; with neither they are copied into that folder,
+     * and the conversation shows nothing.
+     */
+    fun shareIncoming(what: Incoming, who: String, name: String, message: String) = act {
+        val app = getApplication<Application>()
+        val text = listOf(what.text.trim(), message.trim()).filter { it.isNotEmpty() }.joinToString("\n")
+        val dir = File(cache("sharing"), System.currentTimeMillis().toString()).apply { mkdirs() }
+        try {
+            val copies = what.uris.mapIndexed { i, uri ->
+                val copy = File(File(dir, i.toString()).apply { mkdirs() }, File(shownName(uri)).name)
+                withContext(Dispatchers.IO) {
+                    app.contentResolver.openInputStream(uri)?.use { input -> copy.outputStream().use { input.copyTo(it) } }
+                }
+                copy.path
+            }
+            if (text.isNotEmpty()) {
+                val attach = JSONArray().apply { copies.forEach { put(it) } }
+                service.ask(request("say", "who" to who, "text" to text, "attach" to attach))
+            } else if (copies.isNotEmpty()) {
+                val to = sharedFolder(who)
+                if (to == null) {
+                    note = "There is no folder shared with them yet."
+                    return@act
+                }
+                for (c in copies) service.ask(request("put", "from" to c, "to" to to))
+            }
+            note = "Shared with $name"
+        } finally {
+            dir.deleteRecursively()
         }
-        if (fromCall) callAside = true
-        screen = Screen.Files
-        path = at
     }
 
     /** Goes to the conversation with whoever a shared folder is shared with. */

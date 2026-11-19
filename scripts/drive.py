@@ -10,6 +10,7 @@ DRIVE_QUICK=1 sets the phone up, connects it to one person, and goes straight
 to what a group is told of an always-on device and to data another version
 wrote, leaving out everything between. DRIVE_POLISH=1 goes straight to the
 polish: pictures, the "+", Files, a conversation's files, devices renamed.
+DRIVE_SHARE=1 goes straight to Share with someone in the share sheet.
 DRIVE_KEYBOARD=1 goes straight to the place kept in a conversation as the
 keyboard opens and the box written in grows. DRIVE_NAMES=1 goes straight to names (D71): the person's name and the
 phone's, a contact's name cleared to their own, and a picture from the
@@ -1186,6 +1187,9 @@ def main():
         if os.environ.get("DRIVE_CLIP"):
             phone_clip()
             return finish()
+        if os.environ.get("DRIVE_SHARE"):
+            phone_share(sam, them)
+            return finish()
         phone_keyboard(sam, them)
         phone_clip()
         if os.environ.get("DRIVE_NOTIFY"):
@@ -1422,6 +1426,56 @@ def phone_clip():
     check("Copy to your devices in the share sheet copies what was shared", c.get("here") is True)
     time.sleep(1)
     check("and leaves nothing on the screen", says("Message Sam") or says("People"))
+
+
+def phone_share(sam, them):
+    """Share with someone, in another app's share sheet: a file with no
+    message is put in the folder shared with the person, and the
+    conversation shows nothing; with a message it is sent in it; words alone
+    are a message. The files are handed over as another app would, by a
+    content URI the app may read."""
+    for name, words in (("report.txt", "the report"), ("letter.txt", "a letter")):
+        adb("shell", "run-as", PACKAGE, "sh", "-c", f"'mkdir -p cache/open && echo {words} > cache/open/{name}'")
+    uri = lambda n: f"content://{PACKAGE}.files/open/{n}"
+    folder = lambda: "People/" + sam.ask({"cmd": "files", "path": "People"})["files"][0]["name"]
+    seen = lambda n: n in [f["name"] for f in sam.ask({"cmd": "files", "path": folder()})["files"]]
+    said = lambda: sam.ask({"cmd": "messages", "who": them})["messages"]
+
+    def share_sheet(*extra):
+        adb("shell", "am", "start", "-a", "android.intent.action.SEND", *extra,
+            "--grant-read-uri-permission", "-n", f"{PACKAGE}/.ShareWithSomeone")
+
+    before = len(said())
+    share_sheet("-t", "text/plain", "--eu", "android.intent.extra.STREAM", uri("report.txt"))
+    until(lambda: says("Share report.txt"), "the share dialog", 20)
+    check("Share with someone in the share sheet asks who", True)
+    tap_exact("Sam")
+    tap("Share")
+    until(lambda: seen("report.txt"), "the report at Sam's", 30)
+    check("a file with no message is in the folder shared with them", True)
+    time.sleep(1)
+    check("and the conversation shows nothing", len(said()) == before)
+
+    share_sheet("-t", "text/plain", "--eu", "android.intent.extra.STREAM", uri("letter.txt"))
+    until(lambda: says("Share letter.txt"), "the share dialog again", 20)
+    tap_exact("Sam")
+    type_in("A message, if you like", "for you")
+    if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
+        adb("shell", "input", "keyevent", "4")
+    shot("android-share-with-someone")
+    tap("Share")
+    until(lambda: any(m["text"] == "for you" for m in said()), "the letter's message", 30)
+    m = next(m for m in said() if m["text"] == "for you")
+    check("with a message, the file is sent in it", [a["name"] for a in m["attachments"]] == ["letter.txt"])
+    until(lambda: seen("letter.txt"), "the letter in the folder too", 30)
+    check("and is in the folder too", True)
+
+    share_sheet("-t", "text/plain", "--es", "android.intent.extra.TEXT", "'words from another app'")
+    until(lambda: says("Share this"), "the share dialog for words", 20)
+    tap_exact("Sam")
+    tap("Share")
+    until(lambda: any(m["text"] == "words from another app" for m in said()), "the words said", 30)
+    check("words shared from another app are a message", True)
 
 
 def field_box():
