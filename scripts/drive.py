@@ -285,6 +285,34 @@ def tap_anywhere(words, secs=15):
     time.sleep(0.5)
 
 
+def asleep_timing(sam, them):
+    """How long a ring takes to reach a phone that has been asleep a while:
+    screen off, unplugged, Android idle."""
+    adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
+    until(lambda: not awake(), "the screen goes off", 10)
+    adb("shell", "dumpsys", "battery", "unplug")
+    print("idle:", adb("shell", "dumpsys", "deviceidle", "force-idle").strip(), flush=True)
+    try:
+        for wait in [int(w) for w in os.environ.get("DRIVE_ASLEEP_WAITS", "0,30,90,300").split(",")]:
+            time.sleep(wait)
+            began = time.monotonic()
+            reply = sam.ask({"cmd": "call-start", "who": them})
+            asked = time.monotonic() - began
+            until(lambda: (phone_ask({"cmd": "call"}).get("call") or {}).get("state") == "ringing",
+                  "the idle phone hears the ring", 60)
+            rang = time.monotonic() - began
+            print(f"MEASURE asleep {wait} s: call-start {asked:.2f} s, ringing {rang:.2f} s", flush=True)
+            check(f"a phone asleep {wait} s rings within 2 s", rang < 2)
+            sam.ask({"cmd": "call-end"})
+            until(lambda: not (phone_ask({"cmd": "call"}).get("call")), "the call ends", 20)
+            adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
+            print("idle:", adb("shell", "dumpsys", "deviceidle", "force-idle").strip(), flush=True)
+    finally:
+        adb("shell", "dumpsys", "deviceidle", "unforce")
+        adb("shell", "dumpsys", "battery", "reset")
+        adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+
+
 def ring_asleep(sam, them):
     """A call to a locked phone with its screen off and Android idle, then one
     to a phone busy with another app."""
@@ -1193,6 +1221,9 @@ def main():
             return finish()
         if os.environ.get("DRIVE_BUSY"):
             phone_busy(sam, root)
+            return finish()
+        if os.environ.get("DRIVE_ASLEEP"):
+            asleep_timing(sam, them)
             return finish()
         phone_keyboard(sam, them)
         phone_clip()
