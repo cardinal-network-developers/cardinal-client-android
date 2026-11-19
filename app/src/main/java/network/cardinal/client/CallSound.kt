@@ -34,26 +34,55 @@ private const val HANGOVER = 20
 /** How much of one voice is held at most, so a late one does not build a delay. */
 private const val MOST_HELD = RATE / 3
 
+/** The cushion a voice keeps against frames that come unevenly: 60 ms. */
+const val KEEP = 3 * FRAME
+
+/** How much playing a delay is watched over before any of it is let go. */
+private const val WATCH = RATE
+
 /**
- * The voices of a group call, each kept apart until played, then summed.
+ * The voices of a call, each kept apart until played, then summed: one in a
+ * call between two people.
+ *
+ * It keeps the delay short. After a stall the frames held up come all at
+ * once, and without this they would be played that late for the rest of the
+ * call. Over each second of playing, the least a voice held is cushion that
+ * was never needed: past [KEEP] and a frame more, it goes.
  */
 class Mixer {
-    private val voices = HashMap<String, ArrayDeque<Short>>()
+    private class Held {
+        val q = ArrayDeque<Short>()
+        var least = Int.MAX_VALUE
+        var taken = 0
+    }
+
+    private val voices = HashMap<String, Held>()
 
     @Synchronized
     fun add(voice: String, samples: ShortArray) {
-        val q = voices.getOrPut(voice) { ArrayDeque() }
+        val q = voices.getOrPut(voice) { Held() }.q
         samples.forEach { q.addLast(it) }
         while (q.size > MOST_HELD) q.removeFirst()
     }
 
+    /** What one voice has waiting to be played. */
+    @Synchronized
+    fun held(voice: String): Int = voices[voice]?.q?.size ?: 0
+
     /** The next `n` samples of all voices summed, or null when none has any. */
     @Synchronized
     fun take(n: Int): ShortArray? {
-        if (voices.values.all { it.isEmpty() }) return null
+        if (voices.values.all { it.q.isEmpty() }) return null
         val sum = IntArray(n)
-        for (q in voices.values) {
-            for (i in 0 until n) sum[i] += (q.removeFirstOrNull() ?: 0).toInt()
+        for (v in voices.values) {
+            for (i in 0 until n) sum[i] += (v.q.removeFirstOrNull() ?: 0).toInt()
+            v.least = minOf(v.least, v.q.size)
+            v.taken += n
+            if (v.taken >= WATCH) {
+                if (v.least > KEEP + FRAME) repeat(v.least - KEEP) { v.q.removeFirst() }
+                v.least = Int.MAX_VALUE
+                v.taken = 0
+            }
         }
         return ShortArray(n) { sum[it].coerceIn(-32768, 32767).toShort() }
     }
@@ -260,8 +289,9 @@ class CallSound(private val socketPath: String, private val files: File, private
         var lost = 0
         val kept = ArrayList<Short>()
         val info = MediaCodec.BufferInfo()
-        // A group call's voices are summed and played as the track takes them.
-        if (group && track != null) {
+        // The voices are summed and played as the track takes them, so a
+        // burst waits here, where its delay can be let go, not in the socket.
+        if (track != null) {
             thread(name = "call-mix") {
                 while (!stopping) {
                     val mixed = mixer.take(FRAME)
@@ -289,8 +319,7 @@ class CallSound(private val socketPath: String, private val files: File, private
                 frames += 1
                 when {
                     track == null -> if (kept.size < RATE * 30) samples.forEach(kept::add)
-                    group -> mixer.add(name, samples)
-                    else -> track.write(samples, 0, samples.size)
+                    else -> mixer.add(name, samples)
                 }
             }
         }

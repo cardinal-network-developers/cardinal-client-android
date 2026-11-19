@@ -410,6 +410,49 @@ class ModelTest {
     }
 
     @Test
+    fun aStandingDelayGoesWithinASecond() {
+        val frame = 960
+        val m = Mixer()
+        // A stall left a second waiting, and it stays: all but the cushion goes.
+        m.add("", ShortArray(48000))
+        repeat(50) {
+            m.take(frame)
+            m.add("", ShortArray(frame))
+        }
+        // The cushion is what is left as the speakers take; the frame after came since.
+        assertEquals(KEEP + frame, m.held(""))
+    }
+
+    @Test
+    fun unevenArrivalKeepsItsCushion() {
+        val frame = 960
+        val m = Mixer()
+        var untrimmed = 12 * frame
+        m.add("", ShortArray(untrimmed))
+        repeat(250) { n ->
+            m.take(frame)
+            untrimmed = maxOf(0, untrimmed - frame)
+            // Nothing for a while, nearly dry, then a burst catches up.
+            val came = when (n % 25) {
+                in 0..10 -> 0
+                11 -> 12 * frame
+                else -> frame
+            }
+            m.add("", ShortArray(came))
+            untrimmed += came
+        }
+        assertEquals(untrimmed, m.held(""))
+        // A cushion and a little more is no delay to speak of: none of it goes.
+        val n = Mixer()
+        n.add("", ShortArray(4 * frame))
+        repeat(250) {
+            n.take(frame)
+            n.add("", ShortArray(frame))
+        }
+        assertEquals(4 * frame, n.held(""))
+    }
+
+    @Test
     fun aFolderIsSortedWithFoldersFirstAndSearchedByName() {
         fun f(name: String, folder: Boolean, size: Long, time: Long) =
             FileEntry(name, folder, if (folder) null else size, if (folder) null else time)
