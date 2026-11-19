@@ -121,6 +121,18 @@ class NotifyTest {
     }
 
     @Test
+    fun aCopyFromAnotherDeviceIsToldOfOnceByWhereAndItsStart() {
+        val clip = JSONObject().put("text", "first line\nsecond").put("from", "Saint Joseph").put("here", false)
+        val news = clipIsNews(clip, null)
+        assertEquals("Saint Joseph" to "first line\nsecond", news)
+        assertEquals("Copied on Saint Joseph" to "first line…", clipTold(news!!.first, news.second))
+        assertEquals(null, clipIsNews(clip, news))
+        assertEquals(null, clipIsNews(JSONObject().put("text", "x").put("from", "desk").put("here", true), null))
+        assertEquals(null, clipIsNews(JSONObject().put("text", JSONObject.NULL), null))
+        assertEquals(81, clipTold("a", "x".repeat(100)).second.length)
+    }
+
+    @Test
     fun aCallTakenOnAnotherDeviceIsNotMissed() {
         assertTrue(takenElsewhere("c1", "c1", "answered_elsewhere"))
         assertTrue(takenElsewhere("c1", "c1", "declined_elsewhere"))

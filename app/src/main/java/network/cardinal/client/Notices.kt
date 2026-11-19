@@ -51,6 +51,46 @@ object Notices {
     const val CONVERSATION = "conversation"
     const val REPLY = "network.cardinal.client.REPLY"
     const val MARK_READ = "network.cardinal.client.MARK_READ"
+    const val COPY_HERE = "network.cardinal.client.COPY_HERE"
+    private const val CLIP = 12
+    private const val CLIP_TAG = "clip"
+
+    /** The last copy from another device told of. */
+    private var clipTold: Pair<String, String>? = null
+
+    /**
+     * A copy made on another of the person's devices, as the service's
+     * `clip` says: told of once, quietly, with Copy here, which puts it on
+     * the phone's clipboard. An app may write the clipboard from behind;
+     * only reading is kept from it.
+     */
+    fun clip(context: Context, reply: org.json.JSONObject?) {
+        val news = clipIsNews(reply, clipTold) ?: return
+        clipTold = news
+        val app = context.applicationContext
+        val (title, body) = clipTold(news.first, news.second)
+        val here = NotificationCompat.Action.Builder(
+            null, "Copy here",
+            PendingIntent.getBroadcast(
+                app, 0, action(app, COPY_HERE, CLIP_TAG),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            ),
+        ).setShowsUserInterface(false).build()
+        val note = NotificationCompat.Builder(app, CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_menu_edit)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setSilent(true)
+            .setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(hidden(app, "Copied on another device"))
+            .addAction(here)
+            .build()
+        notify(app, CLIP_TAG, CLIP, note)
+    }
+
+    fun cancelClip(context: Context) =
+        NotificationManagerCompat.from(context).cancel(CLIP_TAG, CLIP)
     const val TYPED = "reply"
 
     /** A conversation's notification is tagged with its id; these tell its two kinds apart. */
@@ -372,6 +412,15 @@ class NoticeActions : BroadcastReceiver() {
                             }
                             // Shown again with the reply in it, which also tells Android it was sent.
                             runCatching { Notices.look(app, force = conversation) }
+                        }
+                        Notices.COPY_HERE -> {
+                            val r = runCatching { link.ask(request("clip")) }.getOrNull()
+                            val text = if (r == null || r.isNull("text")) null else r.optString("text")
+                            if (!text.isNullOrEmpty()) {
+                                val clipboard = app.getSystemService(android.content.ClipboardManager::class.java)
+                                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Cardinal", text))
+                            }
+                            Notices.cancelClip(app)
                         }
                         Notices.MARK_READ -> {
                             runCatching { link.ask(request("mark-read", target(conversation))) }

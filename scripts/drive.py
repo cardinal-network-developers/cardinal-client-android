@@ -1183,7 +1183,11 @@ def main():
         if os.environ.get("DRIVE_KEYBOARD"):
             phone_keyboard(sam, them)
             return finish()
+        if os.environ.get("DRIVE_CLIP"):
+            phone_clip()
+            return finish()
         phone_keyboard(sam, them)
+        phone_clip()
         if os.environ.get("DRIVE_NOTIFY"):
             phone_notify(sam, them, root)
             return finish()
@@ -1402,6 +1406,22 @@ def pixel(picture, x, y):
                           f"%[fx:int(255*p{{{x},{y}}}.g)],%[fx:int(255*p{{{x},{y}}}.b)]", "info:"],
                          capture_output=True, text=True, timeout=20).stdout
     return tuple(int(v) for v in out.strip().split(","))
+
+
+def phone_clip():
+    """Copy to your devices in the share sheet: text shared from any app goes
+    on the clipboard the person's devices share, and the phone says so.
+    (Another device of the person's cannot be paired here, behind the
+    emulator's NAT, so a copy coming the other way is left to the tests of
+    the decision.)"""
+    adb("shell", "am", "start", "-a", "android.intent.action.SEND", "-t", "text/plain",
+        "--es", "android.intent.extra.TEXT", "'shared from the phone'",
+        "-n", f"{PACKAGE}/.ShareToDevices")
+    until(lambda: phone_ask({"cmd": "clip"}).get("text") == "shared from the phone", "the copy kept", 20)
+    c = phone_ask({"cmd": "clip"})
+    check("Copy to your devices in the share sheet copies what was shared", c.get("here") is True)
+    time.sleep(1)
+    check("and leaves nothing on the screen", says("Message Sam") or says("People"))
 
 
 def field_box():

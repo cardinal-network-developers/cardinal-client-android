@@ -216,6 +216,8 @@ class CardinalService : Service() {
             val state = call?.optString("state")
             val who = call?.optString("name")
             missedOrNot(call, state, reply?.optJSONObject("ended"))
+            // A copy on another of the person's devices (a service before 0.1.18 has none).
+            if (alive) runCatching { Notices.clip(this, link.ask(request("clip"))) }
             if (state == "ringing" && who != null) ring(who) else stopRinging()
             val calling = state == "live" || state == "calling"
             if (calling != onCall) {

@@ -75,6 +75,21 @@
                 android:resource="@xml/shared_files" />
         </provider>
 
+        <!-- Copy to your devices, in the share sheet. -->
+        <activity
+            android:name=".ShareToDevices"
+            android:exported="true"
+            android:label="Copy to your devices"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <!-- Reply and Mark as read on a message's notification. -->
         <receiver
             android:name=".NoticeActions"

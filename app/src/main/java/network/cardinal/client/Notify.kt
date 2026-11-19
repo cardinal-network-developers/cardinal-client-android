@@ -149,6 +149,25 @@ fun decide(
 /** What a call that rang here and was not answered says. */
 fun missedCallLine(name: String) = "Missed call from $name"
 
+/** What a copy from another of the person's devices is told of as: where, and its start. */
+fun clipTold(from: String, text: String): Pair<String, String> {
+    val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    val first = lines.firstOrNull() ?: ""
+    var preview = first.take(80)
+    if (first.length > 80 || lines.size > 1) preview += "…"
+    return "Copied on $from" to preview
+}
+
+/**
+ * Whether a copy is to be told of: one made on another device, as the
+ * service says (`clip`, from 0.1.18), and not told of already.
+ */
+fun clipIsNews(clip: org.json.JSONObject?, told: Pair<String, String>?): Pair<String, String>? {
+    if (clip == null || clip.isNull("text") || !clip.has("here") || clip.optBoolean("here", true)) return null
+    val now = clip.optString("from") to clip.optString("text")
+    return if (now == told) null else now
+}
+
 /**
  * Whether the service says call [id] ended by being answered or declined on
  * another of this person's devices: `ended` in its `call` reply, with that
