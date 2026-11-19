@@ -1473,6 +1473,21 @@ def phone_share(sam, them):
     until(lambda: seen("letter.txt"), "the letter in the folder too", 30)
     check("and is in the folder too", True)
 
+    # Handed a file the app sharing it then will not open: nothing is
+    # shared, and the app does not fall over (the crash log says, where a
+    # restarted process would not).
+    adb("logcat", "-b", "crash", "-c")
+    adb("shell", "am", "start", "-n", "network.cardinal.sharer/.Share", "--es", "files", "'refused.txt=no'")
+    until(lambda: says("Share refused.txt"), "the share dialog, for a file it cannot read", 20)
+    tap_exact("Sam")
+    tap("Share")
+    time.sleep(3)
+    crashed = adb("logcat", "-d", "-b", "crash")
+    if PACKAGE in crashed:
+        print("crash:", crashed[-3000:], flush=True)
+    check("a file the sharing app will not open is not shared, and the app goes on",
+          PACKAGE not in crashed and not seen("refused.txt"))
+
     adb("shell", "run-as", PACKAGE, "sh", "-c", "'mkdir -p cache/open && echo mine > cache/open/mine.txt'")
     for refused in (f"file:///data/data/{PACKAGE}/files/cardinal/device.key",
                     f"content://{PACKAGE}.files/open/mine.txt"):

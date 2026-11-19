@@ -9,7 +9,10 @@ import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import java.io.File
 
-/** This app's shared files, by name, to whoever it grants them. */
+/**
+ * This app's shared files, by name, to whoever it grants them; one named
+ * `refused…` it will not open, as an app that changed its mind.
+ */
 class Files : ContentProvider() {
     private fun file(uri: Uri) = File(File(context!!.cacheDir, "out"), File(uri.lastPathSegment ?: "").name)
 
@@ -22,8 +25,10 @@ class Files : ContentProvider() {
         }
     }
 
-    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
-        ParcelFileDescriptor.open(file(uri), ParcelFileDescriptor.MODE_READ_ONLY)
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        if (file(uri).name.startsWith("refused")) throw SecurityException("not any more")
+        return ParcelFileDescriptor.open(file(uri), ParcelFileDescriptor.MODE_READ_ONLY)
+    }
 
     override fun getType(uri: Uri) = "text/plain"
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
