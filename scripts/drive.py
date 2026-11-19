@@ -1191,6 +1191,9 @@ def main():
         if os.environ.get("DRIVE_SHARE"):
             phone_share(sam, them)
             return finish()
+        if os.environ.get("DRIVE_BUSY"):
+            phone_busy(sam, root)
+            return finish()
         phone_keyboard(sam, them)
         phone_clip()
         if os.environ.get("DRIVE_NOTIFY"):
@@ -1411,6 +1414,24 @@ def pixel(picture, x, y):
                           f"%[fx:int(255*p{{{x},{y}}}.g)],%[fx:int(255*p{{{x},{y}}}.b)]", "info:"],
                          capture_output=True, text=True, timeout=20).stdout
     return tuple(int(v) for v in out.strip().split(","))
+
+
+def phone_busy(sam, root):
+    """A call that meets someone on another call says so: Cy rings Sam, and
+    the phone's call to Sam is ended as busy, which the app tells of."""
+    cy = Person(root, "Cy")
+    cy.cli("init", "--yes", "--name", "Cy")
+    code = sam.ask({"cmd": "invite", "address": f"127.0.0.1:{sam.port}", "name": "Sam"})["code"]
+    cy.cli("accept", code, "--name", "Sam")
+    until(lambda: any(c["connected"] for c in cy.ask({"cmd": "contacts"})["contacts"]), "Cy meets Sam", 30)
+    cy.ask({"cmd": "call-start", "who": cy.ask({"cmd": "contacts"})["contacts"][0]["name"]})
+    until(lambda: (sam.ask({"cmd": "call"})["call"] or {}).get("state") == "ringing", "Cy rings Sam", 10)
+    tap("Call Sam")
+    until(lambda: says("Sam is on another call."), "the phone says Sam is busy", 20)
+    shot("android-busy")
+    check("a call that meets someone on another call says they are", True)
+    cy.ask({"cmd": "call-end"})
+    cy.stop()
 
 
 def phone_clip():

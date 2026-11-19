@@ -368,8 +368,21 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** The last call that ended, as first seen: null until the first look. */
+    private var endedSeen: String? = null
+
     private suspend fun loadCall() {
-        val call = service.ask(request("call")).optJSONObject("call")
+        val reply = service.ask(request("call"))
+        val call = reply.optJSONObject("call")
+        // A call this person made that met someone busy says so; any other
+        // ending is plain to see. Not one that ended before the app looked.
+        val ended = reply.optJSONObject("ended")
+        val endedId = ended?.optString("id").orEmpty()
+        val before = endedSeen
+        endedSeen = endedId
+        if (before != null && before != endedId && ended?.optString("how") == "busy") {
+            note = "${ended.optString("name", "They")} is on another call."
+        }
         val talk = call?.optString("state") in setOf("live", "calling")
         if (talk != inCall) {
             inCall = talk
