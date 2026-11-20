@@ -68,8 +68,14 @@ def until(f, what, secs=30):
 
 
 def adb(*args, timeout=30, check_rc=False):
-    r = subprocess.run(["adb", "-s", "emulator-5554", *map(str, args)], capture_output=True,
-                       text=True, timeout=timeout)
+    # On a busy computer the emulator now and then takes longer than this to
+    # answer: that is no answer, and what waits for one asks again.
+    try:
+        r = subprocess.run(["adb", "-s", "emulator-5554", *map(str, args)], capture_output=True,
+                           text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        print("adb took too long:", " ".join(map(str, args))[:80], flush=True)
+        return ""
     return r.stdout
 
 
@@ -149,7 +155,10 @@ def read_qr(picture):
 def shot(name):
     OUT.mkdir(parents=True, exist_ok=True)
     with open(OUT / f"{name}.png", "wb") as f:
-        subprocess.run(["adb", "-s", "emulator-5554", "exec-out", "screencap", "-p"], stdout=f, timeout=20)
+        try:
+            subprocess.run(["adb", "-s", "emulator-5554", "exec-out", "screencap", "-p"], stdout=f, timeout=20)
+        except subprocess.TimeoutExpired:
+            print("no screenshot: the emulator took too long", flush=True)
 
 
 class Person:
