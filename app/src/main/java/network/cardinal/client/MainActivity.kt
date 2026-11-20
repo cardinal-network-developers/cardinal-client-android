@@ -27,6 +27,12 @@ import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.VideocamOff
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -334,7 +340,23 @@ fun CallPage(app: AppModel) {
             null
         }
     }
-    val atEar = !ringing && !app.speaker
+    // A call with video: their newest picture, and this person's, about
+    // fifteen times a second.
+    val video = app.callVideo
+    var theirs by remember(video) { mutableStateOf<ImageBitmap?>(null) }
+    var mine by remember(video) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(video) {
+        while (video != null) {
+            kotlinx.coroutines.delay(66)
+            video.theirs.getAndSet(null)?.let { theirs = it.asImageBitmap() }
+            mine = if (video.camera) video.mine.get()?.asImageBitmap() ?: mine else null
+            video.trouble.getAndSet(null)?.let { app.cameraFailed(it) }
+        }
+    }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) app.setCamera(true) else app.cameraFailed("Cardinal may not use the camera, so they cannot see you.")
+    }
+    val atEar = !ringing && !app.speaker && !app.cameraOn && theirs == null
     DisposableEffect(near, atEar) {
         if (atEar) near?.acquire()
         onDispose {
@@ -342,63 +364,107 @@ fun CallPage(app: AppModel) {
         }
     }
     Scaffold { inner ->
-        Column(
-            Modifier.fillMaxSize().padding(inner).padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Spacer(Modifier.weight(1f))
-            Avatar(name.take(1).uppercase(), 128, app.callPicture)
-            Spacer(Modifier.height(22.dp))
-            Text(name, style = MaterialTheme.typography.headlineMedium)
-            Text(
-                callLine(app.callState, app.callSeconds) +
-                    (app.callPeople?.takeIf { app.callState == "live" }?.let { " · $it on the call" } ?: ""),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.weight(1f))
-            val who = app.callWho
-            if (live && who != null) {
-                OutlinedButton(onClick = { app.openShared(who, fromCall = true) }) {
-                    Icon(Icons.Filled.FolderShared, null)
-                    Spacer(Modifier.size(8.dp))
-                    Text("Shared files")
-                }
-                Spacer(Modifier.height(18.dp))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                if (ringing) {
-                    Button(onClick = { app.answer() }, modifier = Modifier.weight(1f).height(56.dp)) {
-                        Text("Answer")
-                    }
-                }
-                if (live) {
-                    OutlinedButton(onClick = { app.toggleMute() }, modifier = Modifier.weight(1f).height(56.dp)) {
-                        Text(if (app.muted) "Unmute" else "Mute")
-                    }
-                }
-                if (!ringing) {
-                    OutlinedButton(onClick = { app.toggleSpeaker() }, modifier = Modifier.weight(1f).height(56.dp)) {
-                        Text(if (app.speaker) "Speaker off" else "Speaker")
-                    }
-                }
-                Button(
-                    onClick = { app.endCall() },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
-                    modifier = Modifier.weight(1f).height(56.dp),
-                ) {
-                    Text(
-                        when {
-                            ringing -> "Decline"
-                            app.callInGroup -> "Leave call"
-                            else -> "End call"
-                        },
+        Box(Modifier.fillMaxSize().padding(inner)) {
+            Column(
+                Modifier.fillMaxSize().padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Spacer(Modifier.weight(1f))
+                val picture = theirs
+                if (picture != null) {
+                    Image(
+                        picture,
+                        "Their camera",
+                        Modifier.fillMaxWidth().weight(6f),
+                        contentScale = ContentScale.Fit,
                     )
+                    Spacer(Modifier.height(12.dp))
+                } else {
+                    Avatar(name.take(1).uppercase(), 128, app.callPicture)
+                    Spacer(Modifier.height(22.dp))
                 }
+                Text(name, style = MaterialTheme.typography.headlineMedium)
+                Text(
+                    callLine(app.callState, app.callSeconds) +
+                        (app.callPeople?.takeIf { app.callState == "live" }?.let { " · $it on the call" } ?: ""),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                app.cameraTrouble?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                Spacer(Modifier.weight(1f))
+                val who = app.callWho
+                if (live && who != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        OutlinedButton(onClick = { app.openShared(who, fromCall = true) }) {
+                            Icon(Icons.Filled.FolderShared, null)
+                            Spacer(Modifier.size(8.dp))
+                            Text("Shared files")
+                        }
+                        if (video != null) {
+                            val context = LocalContext.current
+                            OutlinedButton(onClick = {
+                                app.cameraTrouble = null
+                                val allowed = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                                    PackageManager.PERMISSION_GRANTED
+                                when {
+                                    app.cameraOn -> app.setCamera(false)
+                                    allowed -> app.setCamera(true)
+                                    else -> camera.launch(Manifest.permission.CAMERA)
+                                }
+                            }) {
+                                Icon(if (app.cameraOn) Icons.Filled.VideocamOff else Icons.Filled.Videocam, null)
+                                Spacer(Modifier.size(8.dp))
+                                Text(if (app.cameraOn) "Camera off" else "Camera")
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(18.dp))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (ringing) {
+                        Button(onClick = { app.answer() }, modifier = Modifier.weight(1f).height(56.dp)) {
+                            Text("Answer")
+                        }
+                    }
+                    if (live) {
+                        OutlinedButton(onClick = { app.toggleMute() }, modifier = Modifier.weight(1f).height(56.dp)) {
+                            Text(if (app.muted) "Unmute" else "Mute")
+                        }
+                    }
+                    if (!ringing) {
+                        OutlinedButton(onClick = { app.toggleSpeaker() }, modifier = Modifier.weight(1f).height(56.dp)) {
+                            Text(if (app.speaker) "Speaker off" else "Speaker")
+                        }
+                    }
+                    Button(
+                        onClick = { app.endCall() },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                        modifier = Modifier.weight(1f).height(56.dp),
+                    ) {
+                        Text(
+                            when {
+                                ringing -> "Decline"
+                                app.callInGroup -> "Leave call"
+                                else -> "End call"
+                            },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(24.dp))
             }
-            Spacer(Modifier.height(24.dp))
+            // This person's camera, small in a corner and over the page, so that
+            // turning it on moves nothing.
+            mine?.let {
+                Image(
+                    it,
+                    "Your camera",
+                    Modifier.align(Alignment.TopEnd).padding(16.dp).width(96.dp)
+                        .aspectRatio(it.width.toFloat() / it.height),
+                    contentScale = ContentScale.Fit,
+                )
+            }
         }
     }
 }

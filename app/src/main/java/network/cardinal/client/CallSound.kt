@@ -1,6 +1,7 @@
 package network.cardinal.client
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioRecord
@@ -123,11 +124,6 @@ class Jitter {
     }
 }
 
-private fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
-
-private fun unhex(text: String): ByteArray =
-    ByteArray(text.length / 2) { text.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
-
 /**
  * A call's sound, the same on the wire as every client: a four-byte sequence
  * number and an Opus packet of 20 ms at 48 kHz, mono.
@@ -136,22 +132,45 @@ private fun unhex(text: String): ByteArray =
  * microphone and writes what it heard to `heard.json`, so tests touch no sound
  * hardware.
  */
-class CallSound(private val socketPath: String, private val files: File, private val group: Boolean = false) {
+class CallSound(
+    private val socketPath: String,
+    private val files: File,
+    private val group: Boolean = false,
+    context: Context? = null,
+) {
     @Volatile private var stopping = false
     @Volatile var muted = false
     private val socket = LocalSocket()
     private val testing = File(files, "tone").exists()
+    private val writing = Object()
+
+    /** The call's video, where it took some (`context` given). */
+    val video: CallVideo? = context?.let { CallVideo(it, files, ::send) }
+
+    /** Sound and video both write on the link, one whole line at a time. */
+    private fun send(line: String) {
+        val bytes = line.toByteArray()
+        synchronized(writing) { socket.outputStream.write(bytes) }
+    }
 
     fun start() {
         socket.connect(LocalSocketAddress(socketPath, LocalSocketAddress.Namespace.FILESYSTEM))
         socket.outputStream.write("{\"cmd\":\"call-media\"}\n".toByteArray())
         socket.outputStream.flush()
-        thread(name = "call-send") { send() }
-        thread(name = "call-listen") { listen() }
+        thread(name = "call-send") {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
+            speak()
+        }
+        thread(name = "call-listen") {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
+            listen()
+        }
+        video?.start()
     }
 
     fun stop() {
         stopping = true
+        video?.stop()
         runCatching { socket.close() }
     }
 
@@ -163,7 +182,7 @@ class CallSound(private val socketPath: String, private val files: File, private
     }
 
     @SuppressLint("MissingPermission")
-    private fun send() {
+    private fun speak() {
         val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_OPUS)
         encoder.configure(opusFormat(), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         encoder.start()
@@ -225,8 +244,7 @@ class CallSound(private val socketPath: String, private val files: File, private
                         val frame = ByteBuffer.allocate(4 + packet.size)
                             .putInt(seq.toInt()).put(packet).array()
                         seq += 1
-                        val line = JSONObject().put("audio", hex(frame)).toString() + "\n"
-                        socket.outputStream.write(line.toByteArray())
+                        send(JSONObject().put("audio", hex(frame)).toString() + "\n")
                     }
                     encoder.releaseOutputBuffer(output, false)
                 }
@@ -293,6 +311,7 @@ class CallSound(private val socketPath: String, private val files: File, private
         // burst waits here, where its delay can be let go, not in the socket.
         if (track != null) {
             thread(name = "call-mix") {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
                 while (!stopping) {
                     val mixed = mixer.take(FRAME)
                     // The track may be stopping as this writes.
@@ -328,6 +347,11 @@ class CallSound(private val socketPath: String, private val files: File, private
             while (!stopping) {
                 val line = lines.readLine() ?: break
                 val said = JSONObject(line)
+                val picture = said.optString("frame")
+                if (picture.isNotEmpty()) {
+                    if (said.optString("format") == VIDEO_FORMAT_ID) video?.take(unhex(picture))
+                    continue
+                }
                 val audio = said.optString("audio")
                 if (audio.isEmpty()) continue
                 val frame = unhex(audio)

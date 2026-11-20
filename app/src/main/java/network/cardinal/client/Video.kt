@@ -1,0 +1,633 @@
+package network.cardinal.client
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.ImageFormat
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraDevice
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CaptureRequest
+import android.hardware.display.DisplayManager
+import android.media.Image
+import android.media.ImageReader
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaCodecList
+import android.media.MediaFormat
+import android.os.Handler
+import android.os.HandlerThread
+import android.util.Log
+import android.util.Range
+import android.view.Display
+import android.view.Surface
+import java.io.File
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
+import org.json.JSONObject
+
+/** The draft names of the formats a call offers and takes (core `proposals/video.md`). */
+const val VOICE_FORMAT = "voice 1"
+const val VIDEO_FORMAT = "video vp8 1"
+
+/** `BLAKE3("cardinal draft format: video vp8 1")`, as the service shows it in `taken`. */
+const val VIDEO_FORMAT_ID = "5f9a87a001479485126e0c7c2b6dd8f2efbd5ffafb72960cdd48f021f9142df4"
+
+private const val VP8 = MediaFormat.MIMETYPE_VIDEO_VP8
+private const val WIDTH = 640
+private const val HEIGHT = 360
+private const val FPS = 15
+private const val BIT_RATE = 500_000
+private const val TAG = "CardinalVideo"
+
+/** Video's threads run behind sound's, though not in the background, which may be held back long. */
+private const val LESS_THAN_SOUND = 5
+
+const val NO_CAMERA = "Cardinal cannot use this phone's camera, so they cannot see you."
+
+/** A VP8 codec of this phone's, by name: Android's own software one where there is one. */
+private fun vp8Codec(encoder: Boolean): String? {
+    val all = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+        .filter { it.isEncoder == encoder && it.supportedTypes.any { t -> t.equals(VP8, true) } }
+    return (all.firstOrNull { it.name.startsWith("c2.android.") } ?: all.firstOrNull())?.name
+}
+
+/** Whether this phone can send and show video: a VP8 encoder and decoder. */
+val videoHere: Boolean by lazy {
+    runCatching { vp8Codec(true) != null && vp8Codec(false) != null }.getOrDefault(false)
+}
+
+/** A picture in I420: all of Y, then U, then V, each a quarter of Y. */
+class Yuv(val width: Int, val height: Int, val data: ByteArray = ByteArray(width * height * 3 / 2))
+
+/** Where pictures to send come from: a camera, or a test picture. */
+private interface Source {
+    /** The newest picture, waiting up to `ms` for one. */
+    fun next(ms: Long): Yuv?
+    fun close()
+}
+
+/** A moving test picture, so tests never open a camera: colour bars and a square going round. */
+private class TestSource : Source {
+    private val began = System.nanoTime()
+    private var count = 0L
+
+    /** Colour bars, made once: each picture is these and the square. */
+    private val bars = ByteArray(WIDTH * HEIGHT * 3 / 2).also { f ->
+        val ys = intArrayOf(235, 210, 170, 145, 106, 81, 41, 16)
+        val us = intArrayOf(128, 16, 166, 54, 202, 90, 240, 128)
+        val vs = intArrayOf(128, 146, 16, 34, 222, 240, 110, 128)
+        for (y in 0 until HEIGHT) for (x in 0 until WIDTH) f[y * WIDTH + x] = ys[x * 8 / WIDTH].toByte()
+        val q = WIDTH * HEIGHT / 4
+        for (y in 0 until HEIGHT / 2) for (x in 0 until WIDTH / 2) {
+            val bar = x * 16 / WIDTH
+            f[WIDTH * HEIGHT + y * WIDTH / 2 + x] = us[bar].toByte()
+            f[WIDTH * HEIGHT + q + y * WIDTH / 2 + x] = vs[bar].toByte()
+        }
+    }
+
+    override fun next(ms: Long): Yuv? {
+        val due = began + count * 1_000_000_000L / FPS
+        val wait = (due - System.nanoTime()) / 1_000_000
+        if (wait > ms) {
+            Thread.sleep(ms)
+            return null
+        }
+        if (wait > 0) Thread.sleep(wait)
+        val f = Yuv(WIDTH, HEIGHT, bars.copyOf())
+        val sx = ((count * 8) % (WIDTH - 64)).toInt()
+        val sy = ((count * 4) % (HEIGHT - 64)).toInt()
+        for (y in sy until sy + 64) java.util.Arrays.fill(f.data, y * WIDTH + sx, y * WIDTH + sx + 64, 255.toByte())
+        count += 1
+        return f
+    }
+
+    override fun close() {}
+}
+
+/**
+ * The phone's camera, the front one where there is one, through Camera2. Its
+ * pictures are turned upright and cut to 640×360 (360×640 held upright).
+ */
+private class CameraSource(context: Context) : Source {
+    private val manager = context.getSystemService(CameraManager::class.java)
+    private val worker = HandlerThread("call-camera").also { it.start() }
+    private val handler = Handler(worker.looper)
+    private val latest = AtomicReference<Yuv?>(null)
+    private val lock = Object()
+    @Volatile private var failed: String? = null
+    private var device: CameraDevice? = null
+    private var session: CameraCaptureSession? = null
+    private val reader: ImageReader
+    private var lastAt = 0L
+    private var map: IntArray? = null
+    private var chromaMap: IntArray? = null
+    private var mappedFor = ""
+    private val outW: Int
+    private val outH: Int
+    private val rotation: Int
+    private val srcW: Int
+    private val srcH: Int
+
+    init {
+        val ids = manager.cameraIdList
+        require(ids.isNotEmpty()) { "this phone has no camera" }
+        val id = ids.firstOrNull {
+            manager.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) ==
+                CameraCharacteristics.LENS_FACING_FRONT
+        } ?: ids[0]
+        val about = manager.getCameraCharacteristics(id)
+        val front = about.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT
+        val sensor = about.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
+        val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
+        val turned = when (display?.rotation) {
+            Surface.ROTATION_90 -> 90
+            Surface.ROTATION_180 -> 180
+            Surface.ROTATION_270 -> 270
+            else -> 0
+        }
+        rotation = if (front) (sensor + turned) % 360 else (sensor - turned + 360) % 360
+        val upright = rotation % 180 != 0
+        outW = if (upright) HEIGHT else WIDTH
+        outH = if (upright) WIDTH else HEIGHT
+        val sizes = about.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)!!
+            .getOutputSizes(ImageFormat.YUV_420_888)
+        // The smallest that holds 640×360, as near to its shape as there is.
+        val big = sizes.filter { it.width >= WIDTH && it.height >= HEIGHT }
+        val size = big.minWithOrNull(
+            compareBy({ kotlin.math.abs(it.width * 9 - it.height * 16) > it.width / 8 }, { it.width * it.height }),
+        ) ?: sizes.maxBy { it.width * it.height }
+        srcW = size.width
+        srcH = size.height
+        reader = ImageReader.newInstance(srcW, srcH, ImageFormat.YUV_420_888, 3)
+        reader.setOnImageAvailableListener({ r ->
+            val image = runCatching { r.acquireLatestImage() }.getOrNull() ?: return@setOnImageAvailableListener
+            try {
+                val now = System.nanoTime()
+                // No more than fifteen a second are sent.
+                if (now - lastAt >= 1_000_000_000L / FPS - 5_000_000L) {
+                    lastAt = now
+                    latest.set(convert(image))
+                    synchronized(lock) { lock.notifyAll() }
+                }
+            } finally {
+                image.close()
+            }
+        }, handler)
+        open(id)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun open(id: String) {
+        manager.openCamera(id, object : CameraDevice.StateCallback() {
+            override fun onOpened(camera: CameraDevice) {
+                device = camera
+                @Suppress("DEPRECATION")
+                camera.createCaptureSession(listOf(reader.surface), object : CameraCaptureSession.StateCallback() {
+                    override fun onConfigured(s: CameraCaptureSession) {
+                        session = s
+                        runCatching {
+                            val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
+                                addTarget(reader.surface)
+                                set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(FPS, 30))
+                            }
+                            s.setRepeatingRequest(request.build(), null, handler)
+                        }.onFailure { fail("the camera would not start: ${it.message}") }
+                    }
+
+                    override fun onConfigureFailed(s: CameraCaptureSession) = fail("the camera would not start")
+                }, handler)
+            }
+
+            override fun onDisconnected(camera: CameraDevice) = fail("the camera was taken by something else")
+
+            override fun onError(camera: CameraDevice, error: Int) = fail("the camera failed ($error)")
+        }, handler)
+    }
+
+    private fun fail(why: String) {
+        Log.w(TAG, why)
+        failed = why
+        synchronized(lock) { lock.notifyAll() }
+    }
+
+    /** For each place in the upright picture, the place it comes from in the camera's. */
+    private fun mapping(w: Int, h: Int, step: Int, stride: Int, pixel: Int): IntArray {
+        val (uw, uh) = if (rotation % 180 != 0) srcH / step to srcW / step else srcW / step to srcH / step
+        val ow = outW / step
+        val oh = outH / step
+        // Cut to the shape sent, from the middle.
+        val scale = minOf(uw.toFloat() / ow, uh.toFloat() / oh)
+        val x0 = (uw - ow * scale) / 2
+        val y0 = (uh - oh * scale) / 2
+        val sw = srcW / step
+        val sh = srcH / step
+        return IntArray(ow * oh) { i ->
+            val ux = (x0 + (i % ow) * scale).toInt().coerceIn(0, uw - 1)
+            val uy = (y0 + (i / ow) * scale).toInt().coerceIn(0, uh - 1)
+            val (sx, sy) = when (rotation) {
+                90 -> uy to sh - 1 - ux
+                180 -> sw - 1 - ux to sh - 1 - uy
+                270 -> sw - 1 - uy to ux
+                else -> ux to uy
+            }
+            sy.coerceIn(0, h - 1) * stride + sx.coerceIn(0, w - 1) * pixel
+        }
+    }
+
+    private fun convert(image: Image): Yuv {
+        val planes = image.planes
+        val key = "${planes[0].rowStride},${planes[1].rowStride},${planes[1].pixelStride}"
+        if (key != mappedFor) {
+            map = mapping(srcW, srcH, 1, planes[0].rowStride, planes[0].pixelStride)
+            chromaMap = mapping(srcW / 2, srcH / 2, 2, planes[1].rowStride, planes[1].pixelStride)
+            mappedFor = key
+        }
+        val f = Yuv(outW, outH)
+        val y = planes[0].buffer
+        val u = planes[1].buffer
+        val v = planes[2].buffer
+        val m = map!!
+        for (i in m.indices) f.data[i] = y.get(m[i])
+        val c = chromaMap!!
+        val q = outW * outH / 4
+        val base = outW * outH
+        for (i in c.indices) {
+            f.data[base + i] = u.get(c[i].coerceAtMost(u.limit() - 1))
+            f.data[base + q + i] = v.get(c[i].coerceAtMost(v.limit() - 1))
+        }
+        return f
+    }
+
+    override fun next(ms: Long): Yuv? {
+        failed?.let { throw IllegalStateException(it) }
+        latest.getAndSet(null)?.let { return it }
+        synchronized(lock) { lock.wait(ms) }
+        failed?.let { throw IllegalStateException(it) }
+        return latest.getAndSet(null)
+    }
+
+    override fun close() {
+        runCatching { session?.close() }
+        runCatching { device?.close() }
+        runCatching { reader.close() }
+        worker.quitSafely()
+    }
+}
+
+/** A VP8 encoder taking I420 pictures and giving VP8 pictures with their time. */
+private class Encoder(val width: Int, val height: Int) {
+    private val codec: MediaCodec = MediaCodec.createByCodecName(vp8Codec(true)!!)
+    private val info = MediaCodec.BufferInfo()
+    private val began = System.nanoTime()
+
+    init {
+        fun format(cbr: Boolean) = MediaFormat.createVideoFormat(VP8, width, height).apply {
+            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+            setInteger(MediaFormat.KEY_BIT_RATE, BIT_RATE)
+            setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+            if (cbr) setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
+        }
+        try {
+            codec.configure(format(true), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        } catch (_: Exception) {
+            codec.reset()
+            codec.configure(format(false), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        }
+        codec.start()
+    }
+
+    /** Gives a picture to encode; and what the encoder has ready, each with its 90 kHz time. */
+    fun encode(picture: Yuv?): List<Pair<ByteArray, Long>> {
+        if (picture != null) {
+            val input = codec.dequeueInputBuffer(20_000)
+            if (input >= 0) {
+                val image = codec.getInputImage(input)
+                if (image != null) {
+                    write(picture, image)
+                } else {
+                    codec.getInputBuffer(input)!!.apply {
+                        clear()
+                        put(picture.data, 0, minOf(remaining(), picture.data.size))
+                    }
+                }
+                codec.queueInputBuffer(input, 0, picture.data.size, (System.nanoTime() - began) / 1000, 0)
+            }
+        }
+        val out = ArrayList<Pair<ByteArray, Long>>()
+        while (true) {
+            val output = codec.dequeueOutputBuffer(info, 0)
+            if (output < 0) break
+            val config = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
+            if (!config && info.size > 0) {
+                val bytes = ByteArray(info.size)
+                codec.getOutputBuffer(output)!!.apply {
+                    position(info.offset)
+                    get(bytes)
+                }
+                out.add(bytes to info.presentationTimeUs * 9 / 100)
+            }
+            codec.releaseOutputBuffer(output, false)
+        }
+        return out
+    }
+
+    private fun write(p: Yuv, image: Image) {
+        val w = p.width
+        val h = p.height
+        val planes = image.planes
+        for (plane in 0 until 3) {
+            val pw = if (plane == 0) w else w / 2
+            val ph = if (plane == 0) h else h / 2
+            val from = when (plane) {
+                0 -> 0
+                1 -> w * h
+                else -> w * h + w * h / 4
+            }
+            val buffer = planes[plane].buffer
+            val row = planes[plane].rowStride
+            val pixel = planes[plane].pixelStride
+            for (y in 0 until ph) {
+                if (pixel == 1) {
+                    buffer.position(y * row)
+                    buffer.put(p.data, from + y * pw, pw)
+                } else {
+                    for (x in 0 until pw) buffer.put(y * row + x * pixel, p.data[from + y * pw + x])
+                }
+            }
+        }
+    }
+
+    fun close() {
+        runCatching { codec.stop() }
+        runCatching { codec.release() }
+    }
+}
+
+/** A VP8 decoder giving pictures as bitmaps. */
+private class Decoder {
+    private val codec: MediaCodec = MediaCodec.createByCodecName(vp8Codec(false)!!).also {
+        it.configure(MediaFormat.createVideoFormat(VP8, WIDTH, HEIGHT), null, null, 0)
+        it.start()
+    }
+    private val info = MediaCodec.BufferInfo()
+    private var clock = 0L
+    private var pixels = IntArray(0)
+
+    fun decode(picture: ByteArray): List<Bitmap> {
+        val input = codec.dequeueInputBuffer(50_000)
+        if (input >= 0) {
+            codec.getInputBuffer(input)!!.apply {
+                clear()
+                put(picture)
+            }
+            codec.queueInputBuffer(input, 0, picture.size, clock, 0)
+            clock += 1_000_000L / FPS
+        }
+        val out = ArrayList<Bitmap>()
+        while (true) {
+            val output = codec.dequeueOutputBuffer(info, 10_000)
+            if (output < 0) break
+            codec.getOutputImage(output)?.let { image -> out.add(bitmap(image)) }
+            codec.releaseOutputBuffer(output, false)
+        }
+        return out
+    }
+
+    private var planes = arrayOf(ByteArray(0), ByteArray(0), ByteArray(0))
+
+    /** A plane's bytes, copied out at once: reading a buffer byte by byte is slow. */
+    private fun plane(i: Int, image: Image): ByteArray {
+        val b = image.planes[i].buffer
+        b.rewind()
+        if (planes[i].size != b.remaining()) planes[i] = ByteArray(b.remaining())
+        b.get(planes[i])
+        return planes[i]
+    }
+
+    private fun bitmap(image: Image): Bitmap {
+        val crop = image.cropRect
+        val w = crop.width()
+        val h = crop.height()
+        if (pixels.size != w * h) pixels = IntArray(w * h)
+        val (yp, up, vp) = image.planes
+        val y = plane(0, image)
+        val u = plane(1, image)
+        val v = plane(2, image)
+        val yr = yp.rowStride
+        val yx = yp.pixelStride
+        val ur = up.rowStride
+        val ux = up.pixelStride
+        val vr = vp.rowStride
+        val vx = vp.pixelStride
+        for (row in 0 until h) {
+            val sy = row + crop.top
+            for (col in 0 until w) {
+                val sx = col + crop.left
+                val l = (y[sy * yr + sx * yx].toInt() and 0xff) - 16
+                val cb = (u[(sy / 2) * ur + (sx / 2) * ux].toInt() and 0xff) - 128
+                val cr = (v[(sy / 2) * vr + (sx / 2) * vx].toInt() and 0xff) - 128
+                val c = 298 * l
+                val r = ((c + 409 * cr + 128) shr 8).coerceIn(0, 255)
+                val g = ((c - 100 * cb - 208 * cr + 128) shr 8).coerceIn(0, 255)
+                val b = ((c + 516 * cb + 128) shr 8).coerceIn(0, 255)
+                pixels[row * w + col] = (0xff shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
+        return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+    }
+
+    fun close() {
+        runCatching { codec.stop() }
+        runCatching { codec.release() }
+    }
+}
+
+/** A small picture of what is sent, for the corner: a quarter each way, mirrored as a mirror is. */
+private fun preview(p: Yuv): Bitmap {
+    val w = p.width / 4
+    val h = p.height / 4
+    val pixels = IntArray(w * h)
+    for (y in 0 until h) for (x in 0 until w) {
+        val l = p.data[(y * 4) * p.width + (w - 1 - x) * 4].toInt() and 0xff
+        pixels[y * w + x] = (0xff shl 24) or (l shl 16) or (l shl 8) or l
+    }
+    // In colour: the chroma, a quarter as wide.
+    val q = p.width * p.height / 4
+    for (y in 0 until h) for (x in 0 until w) {
+        val ci = (y * 2) * (p.width / 2) + (w - 1 - x) * 2
+        val cb = (p.data[p.width * p.height + ci].toInt() and 0xff) - 128
+        val cr = (p.data[p.width * p.height + q + ci].toInt() and 0xff) - 128
+        val c = 298 * ((pixels[y * w + x] and 0xff) - 16)
+        val r = ((c + 409 * cr + 128) shr 8).coerceIn(0, 255)
+        val g = ((c - 100 * cb - 208 * cr + 128) shr 8).coerceIn(0, 255)
+        val b = ((c + 516 * cb + 128) shr 8).coerceIn(0, 255)
+        pixels[y * w + x] = (0xff shl 24) or (r shl 16) or (g shl 8) or b
+    }
+    return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+}
+
+/**
+ * A call's video, beside its sound and on threads of its own, so that sound
+ * never waits on a picture. While the camera is on, its pictures go out as VP8
+ * in RTP packets of the video format; what comes in is put together, decoded,
+ * and kept as the newest picture for the call page.
+ *
+ * With a file `camera` beside the service's, a moving test picture stands in
+ * for the camera, and `video.json` says how many packets went and pictures
+ * were shown, so tests never open a camera.
+ */
+class CallVideo(private val context: Context, private val files: File, private val write: (String) -> Unit) {
+    @Volatile private var stopping = false
+    /** Whether this person's camera is on. */
+    @Volatile var camera = false
+    /** Their newest picture, and this person's, for the page to take. */
+    val theirs = AtomicReference<Bitmap?>(null)
+    val mine = AtomicReference<Bitmap?>(null)
+    /** What went wrong with the camera, once, for the page to say. */
+    val trouble = AtomicReference<String?>(null)
+    val sent = AtomicLong(0)
+    val shown = AtomicLong(0)
+    private val testing = File(files, "camera").exists()
+    private val incoming = LinkedBlockingQueue<ByteArray>(256)
+    /** Pictures given up on, by assemblers before this one. */
+    @Volatile private var droppedBefore = 0
+    @Volatile private var assembler = RtpAssembler()
+
+    fun start() {
+        // Sound comes first: pictures wait for it, never the other way.
+        thread(name = "call-video-out") {
+            android.os.Process.setThreadPriority(LESS_THAN_SOUND)
+            send()
+        }
+        thread(name = "call-video-in") {
+            android.os.Process.setThreadPriority(LESS_THAN_SOUND)
+            show()
+        }
+        if (testing) {
+            thread(name = "call-video-report") {
+                while (!stopping) {
+                    report()
+                    Thread.sleep(1000)
+                }
+                report()
+            }
+        }
+    }
+
+    fun stop() {
+        stopping = true
+    }
+
+    /** A packet from the call; dropped when pictures are already behind. */
+    fun take(packet: ByteArray) {
+        incoming.offer(packet)
+    }
+
+    private fun report() {
+        val r = JSONObject().put("sent", sent.get()).put("shown", shown.get())
+            .put("dropped", droppedBefore + assembler.dropped).put("camera", camera)
+        runCatching {
+            val tmp = File(files, "video.json.tmp")
+            tmp.writeText(r.toString())
+            tmp.renameTo(File(files, "video.json"))
+        }
+    }
+
+    private fun send() {
+        var source: Source? = null
+        var encoder: Encoder? = null
+        val packer = RtpPacker()
+        val close = {
+            runCatching { source?.close() }
+            runCatching { encoder?.close() }
+            source = null
+            encoder = null
+            mine.set(null)
+        }
+        while (!stopping) {
+            if (!camera) {
+                if (source != null) close()
+                Thread.sleep(100)
+                continue
+            }
+            try {
+                val s = source ?: (if (testing) TestSource() else CameraSource(context)).also { source = it }
+                val picture = s.next(100)
+                if (picture != null) {
+                    mine.set(preview(picture))
+                    if (encoder?.let { it.width != picture.width || it.height != picture.height } == true) {
+                        encoder?.close()
+                        encoder = null
+                    }
+                }
+                val e = encoder ?: picture?.let { Encoder(it.width, it.height).also { n -> encoder = n } } ?: continue
+                for ((bytes, time) in e.encode(picture)) {
+                    for (packet in packer.pack(bytes, time)) {
+                        write(JSONObject().put("frame", hex(packet)).put("format", VIDEO_FORMAT_ID).toString() + "\n")
+                        sent.incrementAndGet()
+                    }
+                }
+            } catch (e: java.io.IOException) {
+                break
+            } catch (e: Exception) {
+                Log.w(TAG, "camera: $e")
+                trouble.set(NO_CAMERA)
+                camera = false
+                close()
+            }
+        }
+        close()
+    }
+
+    private fun show() {
+        var decoder: Decoder? = null
+        try {
+            while (!stopping) {
+                val packet = incoming.poll(100, TimeUnit.MILLISECONDS) ?: continue
+                for (picture in assembler.push(packet, System.nanoTime() / 1_000_000)) {
+                    try {
+                        val d = decoder ?: Decoder().also { decoder = it }
+                        for (b in d.decode(picture)) {
+                            theirs.set(b)
+                            shown.incrementAndGet()
+                        }
+                    } catch (e: Exception) {
+                        // A decoder that fails starts again, from the next key picture.
+                        Log.w(TAG, "decoder: $e")
+                        decoder?.close()
+                        decoder = null
+                        droppedBefore += assembler.dropped
+                        assembler = RtpAssembler()
+                    }
+                }
+            }
+        } finally {
+            decoder?.close()
+        }
+    }
+}
+
+internal fun hex(bytes: ByteArray): String {
+    val digits = "0123456789abcdef"
+    val out = CharArray(bytes.size * 2)
+    for (i in bytes.indices) {
+        val b = bytes[i].toInt() and 0xff
+        out[2 * i] = digits[b shr 4]
+        out[2 * i + 1] = digits[b and 0xf]
+    }
+    return String(out)
+}
+
+internal fun unhex(text: String): ByteArray {
+    val out = ByteArray(text.length / 2)
+    for (i in out.indices) {
+        out[i] = ((Character.digit(text[2 * i], 16) shl 4) or Character.digit(text[2 * i + 1], 16)).toByte()
+    }
+    return out
+}

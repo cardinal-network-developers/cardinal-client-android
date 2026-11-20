@@ -201,6 +201,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         private set
     private var inCall = false
     private var sound: CallSound? = null
+
+    /** The call's video, while it is live and took some. */
+    var callVideo by mutableStateOf<CallVideo?>(null)
+        private set
+    /** Whether this person's camera goes to the call. */
+    var cameraOn by mutableStateOf(false)
+        private set
+    /** What went wrong with the camera in this call, if anything. */
+    var cameraTrouble by mutableStateOf<String?>(null)
     private var clock: Job? = null
 
     init {
@@ -398,6 +407,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             muted = false
             sound?.stop()
             sound = null
+            callVideo = null
+            cameraOn = false
+            cameraTrouble = null
             clock?.cancel()
             clock = null
             return
@@ -414,7 +426,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             if (sound == null) {
                 val app = getApplication<Application>()
                 val path = CardinalService.socketPath(app)
-                sound = CallSound(path, app.filesDir, callInGroup).also { it.start() }
+                // Video in a call between two, where the call took it.
+                val taken = call.optJSONArray("taken")
+                val video = !callInGroup && taken != null &&
+                    (0 until taken.length()).any { taken.optString(it) == VIDEO_FORMAT_ID }
+                sound = CallSound(path, app.filesDir, callInGroup, if (video) app else null).also { it.start() }
+                callVideo = sound?.video
             }
             if (clock == null) {
                 clock = viewModelScope.launch {
@@ -432,10 +449,32 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             note = callsOff(person.name)
             return
         }
-        act { service.ask(request("call-start", target(person.id))) }
+        act { service.ask(withFormats(request("call-start", target(person.id)), person.id.startsWith(GROUP_ID))) }
     }
 
-    fun answer() = act { service.ask(request("call-answer")) }
+    fun answer() = act { service.ask(withFormats(request("call-answer"), callInGroup)) }
+
+    /**
+     * What a call is started or answered with: voice, and video where this
+     * phone can do it, in a call between two.
+     */
+    private fun withFormats(req: JSONObject, group: Boolean): JSONObject {
+        if (!group && videoHere) req.put("format_names", JSONArray(listOf(VOICE_FORMAT, VIDEO_FORMAT)))
+        return req
+    }
+
+    /** Turns this person's camera on for the call, or off. */
+    fun setCamera(on: Boolean) {
+        val video = callVideo ?: return
+        video.camera = on
+        cameraOn = on
+    }
+
+    /** The camera went wrong, and turned itself off: the page says so. */
+    fun cameraFailed(why: String) {
+        cameraOn = false
+        cameraTrouble = why
+    }
 
     fun endCall() = act {
         // Declined here, it was not missed.
