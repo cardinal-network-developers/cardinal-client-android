@@ -1230,7 +1230,7 @@ def main():
             phone_share(sam, them)
             return finish()
         if os.environ.get("DRIVE_GUARDIANS"):
-            phone_guardians(sam, them, words, sam_words)
+            phone_guardians(sam, them, words, sam_words, root)
             return finish()
         if os.environ.get("DRIVE_VIDEO"):
             phone_video(sam, Path(root))
@@ -1623,7 +1623,7 @@ def phone_video(sam, root):
     adb("exec-out", "run-as", PACKAGE, "rm", "-f", "files/camera")
 
 
-def phone_guardians(sam, them, words, sam_words):
+def phone_guardians(sam, them, words, sam_words, root):
     """Guardians on the devices page. The phone names Sam its guardian
     through its service, with its words; Sam names the phone his. The page
     says who the phone's guardian is, lists Sam among the people it guards,
@@ -1634,10 +1634,19 @@ def phone_guardians(sam, them, words, sam_words):
                    "words": phrase(words)}, wait=8)
     print("phone set:", r, flush=True)
     check("the phone names Sam its guardian", r.get("ok", True) is not False and "error" not in r)
-    r = sam.ask({"cmd": "guardians-set", "who": [them], "threshold": 1, "delay": 3 * 86400,
+    # Sam's one device is his host, which a new device of his recovers from.
+    sheet = sam.cli("host", "--address", f"127.0.0.1:{sam.port}")
+    key = next(l.split("Key:", 1)[1].strip() for l in sheet.splitlines() if "Key:" in l)
+    cy = Person(root, "Cy")
+    cy.cli("init", "--yes", "--name", "Cy")
+    invite = sam.ask({"cmd": "invite", "address": f"127.0.0.1:{sam.port}", "name": "Sam"})["code"]
+    cy.cli("accept", invite, "--name", "Sam")
+    until(lambda: len(sam.ask({"cmd": "contacts"})["contacts"]) == 2, "Sam meets Cy", 40)
+    cy_on_sam = next(c["name"] for c in sam.ask({"cmd": "contacts"})["contacts"] if c["name"] != them)
+    r = sam.ask({"cmd": "guardians-set", "who": [them, cy_on_sam], "threshold": 2, "delay": 3 * 86400,
                  "words": phrase(sam_words)})
     print("Sam set:", r, flush=True)
-    check("Sam names the phone his guardian", "error" not in r)
+    check("Sam names the phone and Cy his guardians", "error" not in r)
     until(lambda: phone_ask({"cmd": "guarding"}).get("guarding"), "the phone sees it guards Sam", 60)
     adb("shell", "input", "keyevent", "4")
     time.sleep(0.5)
@@ -1654,7 +1663,7 @@ def phone_guardians(sam, them, words, sam_words):
         adb("shell", "input", "swipe", "540", "1800", "540", "700", "400")
         time.sleep(0.8)
     check("and Sam is among the people it guards", found("People you guard") and
-          found("one of 1 guardians, any 1 after 3 days"))
+          found("one of 2 guardians, any 2 after 3 days"))
     tap(f"Help {sam_on_phone} recover")
     check("Help them recover shows a code", found("This code works for a day"))
     code = [n["text"] for n in screen() if len(n["text"]) > 30 and " " not in n["text"].strip()]
@@ -1664,6 +1673,37 @@ def phone_guardians(sam, them, words, sam_words):
     tap("Done")
     time.sleep(0.5)
     shot("android-guardians-3")
+
+    new = None
+    try:
+        until(lambda: cy.ask({"cmd": "guarding"})["guarding"], "Cy guards Sam", 60)
+        help_code = next(l.strip() for l in cy.cli("guarding", "code", "Sam", "--address",
+                                                   f"127.0.0.1:{cy.port}").splitlines()
+                         if l.strip().startswith("cardinal-help:"))
+        new = Person(root, "New")
+        started = new.cli("recover", "start", help_code, "--key", key)
+        fp = next(l.strip() for l in started.splitlines() if len(l.strip()) == 11 and l.strip()[5] == "-")
+        print("fingerprint", fp, flush=True)
+        recovery = lambda: [r for g in phone_ask({"cmd": "guarding"}).get("guarding", [])
+                            for r in g.get("recoveries", [])]
+        until(recovery, "the phone sees Sam's recovery", 90)
+        check("the phone sees a new device of Sam's recovering", True)
+        found("The code they read you")
+        shot("android-guardians-4-recovering")
+        type_in("The code they read you", fp)
+        if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
+            adb("shell", "input", "keyevent", "4")
+        tap_exact("Agree")
+        until(lambda: any(r.get("endorsed_by_me") for r in recovery()), "the phone agrees", 30)
+        check("the phone agrees, with the code the new device shows", True)
+        time.sleep(1)
+        shot("android-guardians-5-agreed")
+        check("and says it is waiting for more of Sam's guardians",
+              found("You agreed; waiting for more of their guardians."))
+    finally:
+        cy.stop()
+        if new:
+            new.stop()
 
 
 def phone_busy(sam, root):
