@@ -16,7 +16,7 @@ keyboard opens and the box written in grows. DRIVE_NAMES=1 goes straight to name
 phone's, a contact's name cleared to their own, and a picture from the
 conversation used as theirs. DRIVE_NOTIFY=1 goes straight to notifications:
 new messages told of with the app in the background, Reply and Mark as read
-on them, and a missed call.
+on them, and a missed call. DRIVE_VIDEO=1 goes straight to a video call.
 """
 import base64
 import json
@@ -1219,6 +1219,9 @@ def main():
         if os.environ.get("DRIVE_SHARE"):
             phone_share(sam, them)
             return finish()
+        if os.environ.get("DRIVE_VIDEO"):
+            phone_video(sam, Path(root))
+            return finish()
         if os.environ.get("DRIVE_BUSY"):
             phone_busy(sam, root)
             return finish()
@@ -1352,6 +1355,7 @@ def main():
         until(lambda: says("Message Sam"), "the call ends on the phone", 15)
         check("hanging up on one side ends it on the other", True)
 
+        phone_video(sam, Path(root))
         desktop_call(sam, root)
         ring_asleep(sam, them)
         moves_asleep(sam)
@@ -1445,6 +1449,165 @@ def pixel(picture, x, y):
                           f"%[fx:int(255*p{{{x},{y}}}.g)],%[fx:int(255*p{{{x},{y}}}.b)]", "info:"],
                          capture_output=True, text=True, timeout=20).stdout
     return tuple(int(v) for v in out.strip().split(","))
+
+# BLAKE3("cardinal draft format: " + short name), as the service names them.
+VOICE_ID = "b3e966f6aa7edff73816f82022426be1f9c77dee4822cb654674bf6c17177c94"
+VIDEO_ID = "5f9a87a001479485126e0c7c2b6dd8f2efbd5ffafb72960cdd48f021f9142df4"
+
+
+def video_report():
+    out = adb("exec-out", "run-as", PACKAGE, "cat", "files/video.json").strip()
+    try:
+        return json.loads(out)
+    except ValueError:
+        return {}
+
+
+def phone_video(sam, root):
+    """A video call between the phone and Sam. Sam has no window: this script
+    speaks for Sam, sending GStreamer's test picture as VP8 in RTP and keeping
+    what the phone sends. The phone's camera is its test picture (a file
+    `camera` beside its service), so no camera is opened."""
+    adb("exec-out", "run-as", PACKAGE, "touch", "files/tone")
+    adb("exec-out", "run-as", PACKAGE, "touch", "files/camera")
+    adb("exec-out", "run-as", PACKAGE, "rm", "-f", "files/video.json")
+    tap("Call Sam")
+    ringing = until(lambda: sam.ask({"cmd": "call"})["call"], "the phone rings Sam", 15)
+    check("the phone's call offers voice and video", ringing.get("offered") == [VOICE_ID, VIDEO_ID])
+    sam.ask({"cmd": "call-answer", "format_names": ["voice 1", "video vp8 1"]})
+    until(lambda: says("End call"), "the call goes live", 15)
+    check("a call that took video has a Camera button", until(lambda: says("Camera"), "Camera", 10))
+    check("and the phone has not turned its camera on by itself", not says("Your camera"))
+
+    media = socket.socket(socket.AF_UNIX)
+    media.connect(str(sam.sock))
+    media.sendall(b'{"cmd":"call-media"}\n')
+    counts = {"audio": 0, "video": 0}
+    kept = Path(root) / "from-phone.rtp"
+    stop = [False]
+
+    def listen():
+        f = media.makefile()
+        with open(kept, "wb") as out:
+            while not stop[0]:
+                try:
+                    line = f.readline()
+                except (OSError, ValueError):
+                    return
+                if not line:
+                    return
+                v = json.loads(line)
+                if v.get("audio"):
+                    counts["audio"] += 1
+                elif v.get("frame") and v.get("format") == VIDEO_ID:
+                    packet = bytes.fromhex(v["frame"])
+                    counts["video"] += 1
+                    if packet[1] & 0x80:
+                        counts["pictures"] = counts.get("pictures", 0) + 1
+                    counts["biggest"] = max(counts.get("biggest", 0), len(packet))
+                    out.write(len(packet).to_bytes(2, "big") + packet)
+
+    import threading
+    listener = threading.Thread(target=listen, daemon=True)
+    listener.start()
+    # Sam's camera: GStreamer's test picture, as the desktop client sends it.
+    gst = subprocess.Popen(
+        ["gst-launch-1.0", "-q", "videotestsrc", "is-live=true", "pattern=ball", "!",
+         "video/x-raw,width=640,height=360,framerate=15/1", "!",
+         "vp8enc", "deadline=1", "target-bitrate=500000", "end-usage=cbr", "keyframe-max-dist=30", "!",
+         "rtpvp8pay", "mtu=1000", "pt=96", "!", "rtpstreampay", "!", "fdsink", "fd=1"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    sent = [0]
+
+    def send():
+        while not stop[0]:
+            head = gst.stdout.read(2)
+            if len(head) < 2:
+                return
+            packet = gst.stdout.read(int.from_bytes(head, "big"))
+            try:
+                media.sendall((json.dumps({"frame": packet.hex(), "format": VIDEO_ID}) + "\n").encode())
+            except OSError:
+                return
+            sent[0] += 1
+
+    sender = threading.Thread(target=send, daemon=True)
+    sender.start()
+    try:
+        shown = until(lambda: video_report().get("shown", 0) > 30 and video_report(), "pictures on the phone", 30)
+        print("sent to the phone:", sent[0], "packets; the phone says", shown, flush=True)
+        check("the phone shows Sam's pictures", shown["shown"] > 30)
+        check("in place of Sam's face", until(lambda: says("Their camera"), "their picture", 10))
+        check("and sends nothing while its camera is off", counts["video"] == 0 and shown["sent"] == 0)
+        shot("android-video-theirs")
+
+        # The phone's sound with its camera off, to compare with it on.
+        start = counts["audio"]
+        time.sleep(5)
+        quiet = counts["audio"] - start
+        tap("Camera")
+        until(lambda: says("Camera off"), "the camera on", 10)
+        until(lambda: counts["video"] > 0, "video from the phone", 20)
+        time.sleep(1)
+        audio_before, video_before = counts["audio"], counts["video"]
+        pictures_before = counts.get("pictures", 0)
+        time.sleep(5)
+        audio, video = counts["audio"] - audio_before, counts["video"] - video_before
+        pictures = counts.get("pictures", 0) - pictures_before
+        print(f"in 5 s with the camera off: {quiet} sound frames; with it on: {audio} sound frames, "
+              f"{video} video packets, {pictures} pictures, biggest {counts.get('biggest')} bytes; "
+              f"the phone says {video_report()}", flush=True)
+        check("with its camera on the phone sends ten pictures a second or more", pictures >= 50)
+        check("in packets of at most 1000 bytes", counts.get("biggest", 0) <= 1000)
+        check("and its sound does not suffer", audio >= 0.9 * quiet)
+        check("its own picture is in the corner", says("Your camera"))
+        check("their picture still shows", video_report().get("shown", 0) > shown["shown"])
+        shot("android-video-both")
+
+        tap("Camera off")
+        until(lambda: says("Camera") and not says("Camera off"), "the camera off", 10)
+        time.sleep(1)
+        before = counts["video"]
+        time.sleep(2)
+        check("with the camera off again the phone sends no video", counts["video"] == before)
+        check("and its own picture goes", not says("Your camera"))
+    finally:
+        stop[0] = True
+        gst.terminate()
+        try:
+            gst.wait(5)
+        except subprocess.TimeoutExpired:
+            gst.kill()
+        media.close()
+    sam.ask({"cmd": "call-end"})
+    until(lambda: says("Message Sam"), "the call ends on the phone", 15)
+
+    # What the phone sent is VP8 that GStreamer decodes, as the desktop would.
+    pictures = Path(root) / "pictures"
+    pictures.mkdir()
+    subprocess.run(
+        ["gst-launch-1.0", "-q", "filesrc", f"location={kept}", "!",
+         "application/x-rtp-stream,media=video,clock-rate=90000,encoding-name=VP8,payload=96", "!",
+         "rtpstreamdepay", "!", "rtpvp8depay", "!", "vp8dec", "!", "videoconvert", "!", "pngenc", "!",
+         "multifilesink", f"location={pictures}/%04d.png"],
+        capture_output=True, timeout=120)
+    made = sorted(pictures.glob("*.png"))
+    print("pictures GStreamer made of the phone's video:", len(made), flush=True)
+    check("GStreamer decodes the phone's video", len(made) > 50)
+    if made:
+        OUT.mkdir(parents=True, exist_ok=True)
+        shutil.copy(made[len(made) // 2], OUT / "android-video-sent.png")
+
+    # A call answered with voice alone has no camera.
+    tap("Call Sam")
+    until(lambda: sam.ask({"cmd": "call"})["call"], "the phone rings Sam", 15)
+    sam.ask({"cmd": "call-answer", "format_names": ["voice 1"]})
+    until(lambda: says("End call"), "the call goes live", 15)
+    time.sleep(1.5)
+    check("a call answered with voice alone has no Camera button", not says("Camera"))
+    sam.ask({"cmd": "call-end"})
+    until(lambda: says("Message Sam"), "the call ends on the phone", 15)
+    adb("exec-out", "run-as", PACKAGE, "rm", "-f", "files/camera")
 
 
 def phone_busy(sam, root):
