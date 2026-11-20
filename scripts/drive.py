@@ -16,7 +16,7 @@ keyboard opens and the box written in grows. DRIVE_NAMES=1 goes straight to name
 phone's, a contact's name cleared to their own, and a picture from the
 conversation used as theirs. DRIVE_NOTIFY=1 goes straight to notifications:
 new messages told of with the app in the background, Reply and Mark as read
-on them, and a missed call. DRIVE_VIDEO=1 goes straight to a video call.
+on them, and a missed call. DRIVE_VIDEO=1 goes straight to a video call. DRIVE_GUARDIANS=1 goes straight to guardians.
 """
 import base64
 import json
@@ -1179,7 +1179,8 @@ def main():
         shot("android-4-people")
 
         sam = Person(root, "Sam")
-        sam.cli("init", "--yes", "--name", "Sam")
+        sam_said = sam.cli("init", "--yes", "--name", "Sam")
+        sam_words = {int(n): w for n, w in re.findall(r"\b(\d+)\.\s+([a-z]+)", sam_said)}
         code = sam.ask({"cmd": "invite", "address": f"10.0.2.2:{sam.port}", "name": "Sam"})["code"]
         tap("Add someone")
         type_in("Paste what they sent you", code)
@@ -1227,6 +1228,9 @@ def main():
             return finish()
         if os.environ.get("DRIVE_SHARE"):
             phone_share(sam, them)
+            return finish()
+        if os.environ.get("DRIVE_GUARDIANS"):
+            phone_guardians(sam, them, words, sam_words)
             return finish()
         if os.environ.get("DRIVE_VIDEO"):
             phone_video(sam, Path(root))
@@ -1617,6 +1621,49 @@ def phone_video(sam, root):
     sam.ask({"cmd": "call-end"})
     until(lambda: says("Message Sam"), "the call ends on the phone", 15)
     adb("exec-out", "run-as", PACKAGE, "rm", "-f", "files/camera")
+
+
+def phone_guardians(sam, them, words, sam_words):
+    """Guardians on the devices page. The phone names Sam its guardian
+    through its service, with its words; Sam names the phone his. The page
+    says who the phone's guardian is, lists Sam among the people it guards,
+    and gives a code to help him recover."""
+    phrase = lambda w: " ".join(w[i] for i in range(1, 25))
+    sam_on_phone = phone_ask({"cmd": "contacts"})["contacts"][0]["name"]
+    r = phone_ask({"cmd": "guardians-set", "who": [sam_on_phone], "threshold": 1, "delay": 86400,
+                   "words": phrase(words)}, wait=8)
+    print("phone set:", r, flush=True)
+    check("the phone names Sam its guardian", r.get("ok", True) is not False and "error" not in r)
+    r = sam.ask({"cmd": "guardians-set", "who": [them], "threshold": 1, "delay": 3 * 86400,
+                 "words": phrase(sam_words)})
+    print("Sam set:", r, flush=True)
+    check("Sam names the phone his guardian", "error" not in r)
+    until(lambda: phone_ask({"cmd": "guarding"}).get("guarding"), "the phone sees it guards Sam", 60)
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(0.5)
+    tap("Devices")
+    until(lambda: says("Your devices"), "devices", 10)
+    found = lambda words: until(lambda: says(words), words, 20)
+    check("the page says who the phone's guardian is",
+          found(f"{sam_on_phone} can give you back who you are, after 1 day."))
+    shot("android-guardians-1")
+    # The rest is further down the page.
+    for _ in range(3):
+        if says("People you guard"):
+            break
+        adb("shell", "input", "swipe", "540", "1800", "540", "700", "400")
+        time.sleep(0.8)
+    check("and Sam is among the people it guards", found("People you guard") and
+          found("one of 1 guardians, any 1 after 3 days"))
+    tap(f"Help {sam_on_phone} recover")
+    check("Help them recover shows a code", found("This code works for a day"))
+    code = [n["text"] for n in screen() if len(n["text"]) > 30 and " " not in n["text"].strip()]
+    print("code shown:", code[:1], flush=True)
+    check("the code is there to copy or share", code and says("Copy") and says("Share"))
+    shot("android-guardians-2-code")
+    tap("Done")
+    time.sleep(0.5)
+    shot("android-guardians-3")
 
 
 def phone_busy(sam, root):
