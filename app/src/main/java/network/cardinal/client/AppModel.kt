@@ -368,6 +368,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     myName = service.ask(request("me")).optString("name")
                     devices = list(status, "devices", ::deviceFrom)
                     copies = (listOf(copiesLine(status)) + holderLines(status)).joinToString("\n")
+                    loadGuardians()
                 }
             }
         } catch (_: java.io.IOException) {
@@ -644,6 +645,70 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private fun <T> list(reply: JSONObject, key: String, make: (JSONObject) -> T): List<T> {
         val items: JSONArray = reply.optJSONArray(key) ?: return emptyList()
         return (0 until items.length()).map { make(items.getJSONObject(it)) }
+    }
+
+    /** What the devices page says of this person's guardians. */
+    var guardians by mutableStateOf("")
+        private set
+    /** Whether this person has none yet, and may choose them. */
+    var noGuardians by mutableStateOf(false)
+        private set
+    var recoveries by mutableStateOf(emptyList<Recovery>())
+        private set
+    /** The people this person guards. */
+    var guarding by mutableStateOf(emptyList<Guarded>())
+        private set
+    /** A code to help someone recover: for whom, and the code. */
+    var helpCode by mutableStateOf<Pair<String, String>?>(null)
+
+    private suspend fun loadGuardians() {
+        // An older service has no guardians: the page leaves them out.
+        val mine = try {
+            service.ask(request("guardians"))
+        } catch (_: ServiceError) {
+            guardians = ""
+            return
+        }
+        guardians = guardiansLine(mine)
+        noGuardians = mine.optLong("guardians") == 0L
+        recoveries = recoveriesFrom(mine)
+        guarding = guardedFrom(service.ask(request("guarding")))
+    }
+
+    /** Names guardians: who, how many must agree, how long they wait (s), and the 24 words. */
+    fun setGuardians(who: List<String>, threshold: Int, delay: Long, words: String, done: (String?) -> Unit) {
+        viewModelScope.launch {
+            try {
+                service.ask(
+                    request(
+                        "guardians-set", "who" to JSONArray(who), "threshold" to threshold,
+                        "delay" to delay, "words" to words.trim(),
+                    ),
+                )
+                done(null)
+                note = "Your guardians are chosen."
+            } catch (e: ServiceError) {
+                done(e.message)
+            } catch (_: java.io.IOException) {
+                done("Cardinal is not running")
+            }
+            load()
+        }
+    }
+
+    /** A recovery of this person's that is not them: it waits twice as long. */
+    fun objectTo(fingerprint: String) = act { service.ask(request("guardians-object", "fingerprint" to fingerprint)) }
+
+    /** A code for someone this person guards, for their new device. */
+    fun helpRecover(who: String) = act {
+        val code = service.ask(request("guarding-help", "who" to who)).optString("code")
+        helpCode = who to code
+    }
+
+    /** Agrees to, or confirms, someone's recovery, with the code they read out. */
+    fun guard(who: String, act: GuardAct, fingerprint: String) = act {
+        service.ask(request(act.cmd, "who" to who, "fingerprint" to fingerprint.trim().uppercase()))
+        note = "Done, for $who."
     }
 
     private fun act(work: suspend () -> Unit) {
