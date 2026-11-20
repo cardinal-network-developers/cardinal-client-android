@@ -424,6 +424,26 @@ class ModelTest {
     }
 
     @Test
+    fun aMicrophoneThatGotAheadIsCaughtUpWithinASecond() {
+        val frame = 960
+        val b = Behind()
+        // 200 ms ahead and staying there: by a second, all but a frame goes.
+        var dropped = 0
+        repeat(50) { dropped += b.after(10 * frame, frame) }
+        assertEquals(9 * frame, dropped)
+    }
+
+    @Test
+    fun aMicrophoneOnlyAFrameOrTwoAheadIsLeftAlone() {
+        val frame = 960
+        val b = Behind()
+        var dropped = 0
+        // Ahead by up to two frames now and then, never more: nothing goes.
+        repeat(200) { n -> dropped += b.after(if (n % 7 == 0) 2 * frame else frame / 2, frame) }
+        assertEquals(0, dropped)
+    }
+
+    @Test
     fun unevenArrivalKeepsItsCushion() {
         val frame = 960
         val m = Mixer()

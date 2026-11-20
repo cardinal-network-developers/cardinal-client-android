@@ -89,6 +89,31 @@ class Mixer {
     }
 }
 
+/**
+ * How far the microphone has got ahead of what is sent. A phone that once
+ * fell behind (a slow first encode, a socket that blocked) stays that far
+ * behind for the rest of the call, since the microphone keeps recording into
+ * its buffer at its own pace: on a Pixel 4a, a call one way had twice the
+ * delay of the other. Over each second, the least it was ahead is delay that
+ * was never needed: past a frame and a frame more, it goes, from the oldest.
+ */
+class Behind {
+    private var least = Int.MAX_VALUE
+    private var taken = 0
+
+    /** After a frame is taken with `ahead` samples still waiting: how many of
+     * those to drop now. */
+    fun after(ahead: Int, took: Int): Int {
+        least = minOf(least, ahead)
+        taken += took
+        if (taken < WATCH) return 0
+        val drop = if (least > 2 * FRAME) least - FRAME else 0
+        least = Int.MAX_VALUE
+        taken = 0
+        return drop
+    }
+}
+
 /** Whether a frame is speech, for a group call's silence. */
 fun loudness(pcm: ShortArray): Double {
     var sum = 0.0
@@ -198,6 +223,12 @@ class CallSound(
             ).also { it.startRecording() }
         }
         val pcm = ShortArray(FRAME)
+        val scratch = ShortArray(RATE / 2)
+        val behind = Behind()
+        val stamp = android.media.AudioTimestamp()
+        // Samples read from the microphone so far, to set against how many it
+        // has recorded.
+        var consumed = 0L
         var seq = 0L
         var phase = 0.0
         val info = MediaCodec.BufferInfo()
@@ -213,6 +244,23 @@ class CallSound(
                         val n = record.read(pcm, got, FRAME - got)
                         if (n <= 0) break
                         got += n
+                    }
+                    consumed += got
+                    // How far ahead the microphone is, from when it says it
+                    // recorded what; where it cannot say, nothing is dropped.
+                    if (record.getTimestamp(stamp, android.media.AudioTimestamp.TIMEBASE_MONOTONIC) ==
+                        AudioRecord.SUCCESS
+                    ) {
+                        val since = (System.nanoTime() - stamp.nanoTime) * RATE / 1_000_000_000L
+                        val recorded = stamp.framePosition + maxOf(0L, since)
+                        val ahead = (recorded - consumed).coerceIn(0L, scratch.size.toLong()).toInt()
+                        var drop = behind.after(ahead, got)
+                        while (drop > 0) {
+                            val n = record.read(scratch, 0, drop, AudioRecord.READ_NON_BLOCKING)
+                            if (n <= 0) break
+                            consumed += n
+                            drop -= n
+                        }
                     }
                 } else {
                     for (i in pcm.indices) {
@@ -234,8 +282,12 @@ class CallSound(
                     buffer.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(pcm)
                     encoder.queueInputBuffer(input, 0, FRAME * 2, System.nanoTime() / 1000, 0)
                 }
+                // This frame's packet, not the last one's: the encoder is given
+                // a moment for it, then whatever else is ready goes too.
+                var first = true
                 while (true) {
-                    val output = encoder.dequeueOutputBuffer(info, 0)
+                    val output = encoder.dequeueOutputBuffer(info, if (first) 10_000L else 0L)
+                    first = false
                     if (output < 0) break
                     val config = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
                     if (!config && info.size > 0 && (!group || speaking > 0)) {
