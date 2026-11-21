@@ -44,6 +44,7 @@ class CardinalService : Service() {
     private var process: Process? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var watching = false
+    private var bluetooth: BluetoothBridge? = null
     private var ringing: String? = null
 
     /** The call ringing here, until it is answered or ends: one that ends unanswered was missed. */
@@ -82,6 +83,7 @@ class CardinalService : Service() {
             scope.launch { watchMessages() }
             watchNetwork()
             watchPower()
+            bluetooth = BluetoothBridge(this, bridgePath(this), scope).also { it.start() }
             nowAndThen()
         }
         return START_STICKY
@@ -339,6 +341,7 @@ class CardinalService : Service() {
         networks?.let { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) }
         power?.let { unregisterReceiver(it) }
         if (awake.isHeld) awake.release()
+        bluetooth?.stop()
         scope.cancel()
         stopRinging()
         process?.destroy()
@@ -366,6 +369,9 @@ class CardinalService : Service() {
 
         fun socketPath(context: Context): String = File(context.filesDir, "s").path
 
+        /** Where the service listens for this app's Bluetooth (`BluetoothBridge`). */
+        fun bridgePath(context: Context): String = File(context.filesDir, "b").path
+
         /** The service's program, with where its data is, and what it is asked. */
         private fun program(context: Context, vararg asked: String): ProcessBuilder {
             val program = File(context.applicationInfo.nativeLibraryDir, "libcardinald.so").path
@@ -374,6 +380,7 @@ class CardinalService : Service() {
             val builder = ProcessBuilder(program, *asked)
             builder.environment()["CARDINAL_HOME"] = home.path
             builder.environment()["CARDINAL_SOCKET"] = socketPath(context)
+            builder.environment()["CARDINAL_BLE_BRIDGE"] = bridgePath(context)
             builder.environment()["HOME"] = context.filesDir.path
             builder.environment()["CARDINAL_LOG"] = "info,cardinald=debug"
             // For tests: a `test-router` file names the router the service

@@ -96,6 +96,28 @@ whether to tell them, each one named to them with Take out, and the no the
 person gave (D75); the service answers what became of it (`named`), which
 the window says in words.
 
+Bluetooth (`carriers/ble.md`) is in Settings: Bluetooth, on while Cardinal
+is open, and Also while Cardinal is closed; turning it on asks for the
+phone's Bluetooth permissions (on Android 11 and earlier, location). The
+service cannot reach Android's Bluetooth, so the app drives the radio for
+it (`Bluetooth.kt`): the service listens on `files/b`
+(`CARDINAL_BLE_BRIDGE`), and the foreground service keeps one connection
+to it, on which the service asks to listen, advertise and scan and to open
+channels, and the app says what it sees; each L2CAP channel, opened with
+the insecure calls since the link session proves and encrypts, is one
+more connection whose bytes are copied both ways. An extended
+advertisement carries every tag where the phone supports one; otherwise a
+legacy one carries the UUID, and one tag in the scan response. While the
+window is shown it watches the service with `"window": true`, which is what
+"while Cardinal is open" means to the service.
+
+    APK=app/build/outputs/apk/debug/app-debug.apk scripts/two-phones-bluetooth.py
+
+runs two read-only emulators, which share Bluetooth through the emulator's
+netsim and nothing else: Ana invites with an address that leads nowhere,
+Bo takes the invitation up over Bluetooth, they write, the app stops and
+opens again on both, and they find each other by their tags.
+
 `drive.py` starts the emulator read-only, so it changes no saved phone. It reads the
 phone's QR code off a screenshot with `read_qr` from `../client-gtk`
 (`cargo build --example read_qr` there). The emulator's camera shows a scene

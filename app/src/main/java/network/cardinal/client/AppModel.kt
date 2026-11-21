@@ -131,6 +131,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         private set
     /** Whether this person's devices ask routers (`router`). */
     var routers by mutableStateOf(Routers())
+
+    /** Bluetooth on this phone (`bluetooth`). */
+    var bluetooth by mutableStateOf(BluetoothState())
         private set
     /** Whether others see what this person has read; null where the service cannot say. */
     var readMarkers by mutableStateOf<Boolean?>(null)
@@ -388,6 +391,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 }
                 Screen.Settings -> {
                     routers = routersFrom(status.optJSONObject("router"))
+                    bluetooth = try {
+                        bluetoothFrom(service.ask(request("bluetooth")))
+                    } catch (_: ServiceError) {
+                        bluetoothFrom(status.optJSONObject("bluetooth"))
+                    }
                     // A service that cannot turn them off shows nothing to turn off.
                     readMarkers = try {
                         readMarkersFrom(service.ask(request("read-markers")))
@@ -843,6 +851,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             service.ask(request("router", "on" to on))
         }
         routers = routersFrom(reply)
+    }
+
+    /** Bluetooth on this phone: `off`, `open` or `always` (`bluetooth`). */
+    fun setBluetooth(mode: String) = act {
+        bluetooth = bluetoothFrom(service.ask(request("bluetooth", "mode" to mode)))
     }
 
     /** Whether others see what this person has read, on every device of theirs (`read-markers`). */

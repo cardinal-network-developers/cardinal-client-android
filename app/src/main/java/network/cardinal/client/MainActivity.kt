@@ -158,6 +158,7 @@ import kotlin.math.floor
 
 class MainActivity : ComponentActivity() {
     private val model: AppModel by viewModels()
+    private val window by lazy { WindowOpen(CardinalService.socketPath(this)) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -186,7 +187,13 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) opened(intent)
     }
 
+    override fun onStart() {
+        super.onStart()
+        window.opened()
+    }
+
     override fun onStop() {
+        window.closed()
         if (model.callName == null) overLock(false)
         super.onStop()
     }
@@ -646,6 +653,35 @@ fun SettingsPage(app: AppModel, notes: SnackbarHostState) {
             Text("Routers", fontWeight = FontWeight.Bold)
             SwitchRow(ASK_ROUTERS, ASK_ROUTERS_WHY, r.everywhere) { app.setRouters(it, thisDevice = false) }
             SwitchRow(THIS_DEVICE_ASKS, THIS_DEVICE_ASKS_WHY, r.thisDevice) { app.setRouters(it, thisDevice = true) }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Text("Bluetooth", fontWeight = FontWeight.Bold)
+            val b = app.bluetooth
+            val context = androidx.compose.ui.platform.LocalContext.current
+            var asked by remember { mutableStateOf<String?>(null) }
+            val ask = androidx.activity.compose.rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
+            ) { granted ->
+                val mode = asked
+                asked = null
+                if (mode != null && granted.values.all { it }) app.setBluetooth(mode)
+            }
+            val choose = { mode: String ->
+                if (mode != "off" && !hasBluetoothPermissions(context)) {
+                    asked = mode
+                    ask.launch(bluetoothPermissions())
+                } else {
+                    app.setBluetooth(mode)
+                }
+            }
+            SwitchRow(BLUETOOTH, BLUETOOTH_WHY, b.mode != "off") { choose(if (it) "open" else "off") }
+            if (b.mode != "off") {
+                SwitchRow(BLUETOOTH_CLOSED, BLUETOOTH_CLOSED_WHY, b.mode == "always") {
+                    choose(if (it) "always" else "open")
+                }
+            }
+            b.line?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             app.readMarkers?.let { on ->
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 Text("Messages", fontWeight = FontWeight.Bold)
