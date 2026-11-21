@@ -127,6 +127,29 @@ account given back yet, it asks plainly before going on without it. The new
 24 words come next, then "Pair your other devices again". A recovery under
 way is taken up again when the app opens.
 
+Nobody is taken out of a group in place: its owner moves it on, to one that
+carries on without them, and everyone else's devices follow by themselves.
+In About a group, the menu beside a member has Take out of the group… (for
+its owner) and Change role… (reader, member or admin; an admin may only give
+a higher one, and a lower one is the owner's and moves the group on too).
+Each asks first, says what it does, and sends `group-remove` or
+`group-role`; whatever the service says against it is shown as it says it.
+A group on show is followed to its new id (`was`), on the same page. Those
+taken out are named beneath its members (`taken_out`).
+
+Under a group's name, quietly: who moved it on and what that changed, from
+the service's `moved`, with OK, which clears it (`group-moved-seen`); not to
+whoever moved it. That it has ended here, with the service's reason
+(`ended`), when the person was taken out: it is then kept to read, with no
+field to write in and no call, and the list says Ended. What this device
+held back from it (`held_back`), with Post again (`group-post-again`); what
+was not posted again since the person's role no longer allows it
+(`not_posted`); and the person's own changes that did not take
+(`did_not_stand`), each with what it was for (`did_not_stand_changes`). A
+reader sees, in place of the field, that they can read the group and not
+write in it. The words are the Linux window's, and plain functions
+(Succession.kt), tested in SuccessionTest.
+
 `drive.py` starts the emulator read-only, so it changes no saved phone. It reads the
 phone's QR code off a screenshot with `read_qr` from `../client-gtk`
 (`cargo build --example read_qr` there). The emulator's camera shows a scene
@@ -134,6 +157,9 @@ of its own, so the scanner is opened but never reads a code there.
 The photo is taken by the emulator's camera app, on its virtual scene.
 `CARDINAL_TMP` says where the daemons' homes are made (`/tmp` if not given),
 and `DRIVE_QUICK=1` leaves out everything between the first message and what a
-group is told of an always-on device. `DRIVE_NOTIFY=1` goes straight to
+group is told of an always-on device. `DRIVE_SUCCESSION=1` goes straight to groups that move on, with the phone
+as one member and Sam and Bo here: Sam takes Bo out, and the phone follows
+and keeps talking; Sam lowers the phone to a reader, then takes it out, and
+its Choir has ended; then the phone's own group, worked by taps. `DRIVE_NOTIFY=1` goes straight to
 notifications: with the app in the background, Sam's messages, a group's,
 Reply and Mark as read worked in the notification shade, and a missed call.

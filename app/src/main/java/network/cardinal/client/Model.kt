@@ -56,8 +56,13 @@ data class Person(
     val suggested: String? = null,
     /** The picture this person sees for them: a file on this phone. */
     val picture: String? = null,
+    /** For a group: what the service says of how it moved on, or ended here. */
+    val moves: Moves = Moves(),
 ) {
     val isGroup: Boolean get() = group != null
+
+    /** Whether this person can still write here: not in a group that ended for them, kept only to read. */
+    val open: Boolean get() = moves.open
 
     /** Under what this person calls them: the name they gave themselves, where it is another. */
     val theirNameLine: String?
@@ -69,6 +74,7 @@ data class Person(
     val initial: String get() = name.firstOrNull()?.uppercase() ?: "?"
     val standing: String
         get() = when {
+            !moves.open -> "Ended"
             isGroup -> peopleWord(members)
             trusted -> "Trusted"
             else -> "Through always-on devices only"
@@ -278,7 +284,7 @@ fun cannotLock(said: String): String? =
 
 /** What is said beneath a group's members of those who have left it, or nothing if nobody has. */
 fun leftLine(all: List<Member>): String? =
-    all.filter { it.left }.takeIf { it.isNotEmpty() }?.let { left -> "Left the group: " + left.joinToString(", ") { it.name } }
+    all.filter { it.left && !it.takenOut }.takeIf { it.isNotEmpty() }?.let { left -> "Left the group: " + left.joinToString(", ") { it.name } }
 
 const val KEEP_SHARING = "Keep sharing it"
 const val STOP_SHARING = "Stop sharing it"
@@ -502,9 +508,15 @@ data class Member(
     val left: Boolean = false,
     /** The picture this person sees for them, for a contact who has one. */
     val picture: String? = null,
+    /** Their role, as the service names it: owner, admin, member, reader, or `taken out`. */
+    val role: String = "member",
+    /** Taken out of the group when it moved on: still listed, by the name the others saw. */
+    val takenOut: Boolean = false,
 )
 
 fun memberFrom(m: JSONObject) = Member(
+    role = m.optString("role", "member"),
+    takenOut = m.optBoolean("taken_out"),
     picture = if (m.isNull("picture")) null else m.optString("picture"),
     name = m.getString("name"),
     shown = if (m.isNull("shown")) null else m.optString("shown"),
@@ -553,6 +565,7 @@ fun groupFrom(g: JSONObject): Person {
         lastTime = last?.let { if (it.isNull("time")) null else it.getLong("time") },
         public = g.optBoolean("public"),
         reach = reachFrom(g.optJSONObject("reach")),
+        moves = movesFrom(g),
     )
 }
 

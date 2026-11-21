@@ -754,7 +754,9 @@ fun PeoplePage(app: AppModel, notes: SnackbarHostState) {
                         Text(person.name, fontWeight = FontWeight.Bold, maxLines = 1)
                     },
                     supportingContent = {
-                        Text(person.preview, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        // A group that ended here says so before what was last written.
+                        val line = if (person.open) person.preview else "Ended · " + person.preview
+                        Text(line, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     },
                     trailingContent = {
                         if (person.unread > 0) Badge(person.unread)
@@ -951,8 +953,11 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
                             Icon(Icons.Filled.FolderShared, "Files shared with ${person.name}")
                         }
                     }
-                    IconButton(onClick = { app.call(person) }) {
-                        Icon(Icons.Filled.Call, if (person.isGroup) "Call everyone" else "Call ${person.name}")
+                    // A group that ended here is kept to read, and nothing more.
+                    if (person.open) {
+                        IconButton(onClick = { app.call(person) }) {
+                            Icon(Icons.Filled.Call, if (person.isGroup) "Call everyone" else "Call ${person.name}")
+                        }
                     }
                     IconButton(onClick = { app.show(Screen.About(id)) }) {
                         Icon(Icons.Filled.Info, "About ${person.name}")
@@ -976,10 +981,28 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                if (person.isGroup) GroupMoves(app, person)
             }
         },
         snackbarHost = { SnackbarHost(notes) },
         bottomBar = {
+            // A group that ended here has nothing to write in; a reader is
+            // told, in place of the field, that they can read and not write.
+            if (!person.open) {
+                Spacer(Modifier.navigationBarsPadding())
+                return@Scaffold
+            }
+            if (person.isGroup && app.myRole == "reader") {
+                Text(
+                    readerLine(person.name),
+                    Modifier.fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 18.dp, vertical = 16.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                return@Scaffold
+            }
             // Opaque, so nothing of the conversation shows through.
             Column(
                 Modifier.fillMaxWidth()
@@ -1150,6 +1173,37 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
                     },
                 )
             }
+        }
+    }
+}
+
+/**
+ * Under a group's name, quietly, in the service's terms: that it ended here
+ * and why, or who moved it on and what that changed, with OK once seen;
+ * changes of this person's that did not take; what was not posted again;
+ * and what waits to be posted again, with Post again.
+ */
+@Composable
+fun GroupMoves(app: AppModel, group: Person) {
+    val quiet = MaterialTheme.typography.bodySmall
+    val dim = MaterialTheme.colorScheme.onSurfaceVariant
+    val moved = movedLine(group.name, group.moves)
+    for (line in quietLines(group.name, group.moves)) {
+        Row(Modifier.padding(horizontal = 18.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(line, Modifier.weight(1f), style = quiet, color = dim)
+            if (line == moved) {
+                TextButton(onClick = { app.movedSeen(group.id) }) { Text(MOVED_SEEN) }
+            }
+        }
+    }
+    heldBackLine(group.name, group.moves)?.let { line ->
+        Row(Modifier.padding(horizontal = 18.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(line, Modifier.weight(1f), style = quiet)
+            var posting by remember(group.id, group.moves.heldBack) { mutableStateOf(false) }
+            OutlinedButton(enabled = !posting, onClick = {
+                posting = true
+                app.postAgain(group.id)
+            }) { Text(POST_AGAIN) }
         }
     }
 }
@@ -1546,28 +1600,31 @@ fun GroupPage(app: AppModel, group: Person, notes: SnackbarHostState) {
                 Text(publicLine(group.name), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text("Members", fontWeight = FontWeight.Bold)
+            // What this person may do about each is what their role is in it,
+            // and nothing in a group that ended for them.
+            val mine = app.myRole
             for (m in app.members) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Avatar(m.name.take(1).uppercase(), 32, m.picture)
                     Spacer(Modifier.width(10.dp))
-                    Text(if (m.admin) "${m.name} · Admin" else m.name, Modifier.weight(1f))
-                    if (!m.you && !m.contact) {
+                    Text(memberLabel(m), Modifier.weight(1f))
+                    if (!m.you && !m.contact && group.open) {
                         TextButton(onClick = { app.askToMeet(group.id, m.shown ?: m.name) }) { Text("Ask to meet") }
                     }
-                    if (group.admin && !m.you) {
-                        TextButton(onClick = { app.removeMember(group.id, m.name) }) { Text("Remove from group") }
-                    }
+                    val roles = if (m.you) emptyList() else rolesOffered(mine, m.role)
+                    val out = mayTakeOut(mine, m.role, m.you)
+                    if (out || roles.isNotEmpty()) MemberMenu(app, group, m, out, roles)
                 }
             }
-            // Beneath them, who has left.
-            app.leftTheGroup?.let {
+            // Beneath them, who was taken out when it moved on, and who has left.
+            for (line in listOfNotNull(app.takenOutOfGroup, app.leftTheGroup)) {
                 Text(
-                    it,
+                    line,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (group.admin) {
+            if (group.admin && group.open) {
                 OutlinedButton(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) { Text("Add people") }
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
@@ -1586,14 +1643,92 @@ fun GroupPage(app: AppModel, group: Person, notes: SnackbarHostState) {
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
             }
-            Button(
-                onClick = { app.leaveGroup(group.id) },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Leave group") }
+            if (group.open) {
+                Button(
+                    onClick = { app.leaveGroup(group.id) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Leave group") }
+            }
+        }
+    }
+}
+
+/**
+ * What this person may do about one member of a group: take them out of
+ * it, or change their role, each asked first, saying what it does.
+ */
+@Composable
+fun MemberMenu(app: AppModel, group: Person, m: Member, out: Boolean, roles: List<String>) {
+    var open by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf<String?>(null) }
+    Box {
+        IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, "What to do about ${m.name}") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (roles.isNotEmpty()) {
+                DropdownMenuItem(text = { Text(CHANGE_ROLE_ITEM) }, onClick = {
+                    open = false
+                    asking = "role"
+                })
+            }
+            if (out) {
+                DropdownMenuItem(text = { Text(TAKE_OUT_ITEM) }, onClick = {
+                    open = false
+                    asking = "out"
+                })
+            }
+        }
+    }
+    when (asking) {
+        "out" -> AlertDialog(
+            onDismissRequest = { asking = null },
+            title = { Text(takeOutTitle(m.name, group.name)) },
+            text = { Text(takeOutSays(m.name, group.name)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        asking = null
+                        app.takeOutOfGroup(group.id, group.name, m.name)
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) { Text(TAKE_OUT) }
+            },
+            dismissButton = { TextButton(onClick = { asking = null }) { Text("Cancel") } },
+        )
+        "role" -> {
+            var picked by remember(m.name, m.role) { mutableStateOf(m.role) }
+            AlertDialog(
+                onDismissRequest = { asking = null },
+                title = { Text(roleTitle(m.name, group.name)) },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        Text(roleAsks(m.name, group.name))
+                        for ((role, called, what) in ROLES.filter { it.first in roles }) {
+                            Choice("$called: $what", picked == role) { picked = role }
+                        }
+                        if ("reader" in roles) {
+                            Text(
+                                LOWER_ROLE_SAYS,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = picked != m.role,
+                        onClick = {
+                            asking = null
+                            app.changeRole(group.id, group.name, m.name, picked)
+                        },
+                    ) { Text(CHANGE_ROLE) }
+                },
+                dismissButton = { TextButton(onClick = { asking = null }) { Text("Cancel") } },
+            )
         }
     }
 }

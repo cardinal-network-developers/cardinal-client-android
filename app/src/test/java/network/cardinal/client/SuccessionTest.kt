@@ -1,0 +1,169 @@
+package network.cardinal.client
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SuccessionTest {
+    private fun group(json: String) = groupFrom(JSONObject(json))
+
+    @Test
+    fun a_group_says_how_it_moved_on_ended_or_holds_back() {
+        val choir = group(
+            """{"group":"bb","name":"Choir","members":2,"was":"aa","ended":null,"held_back":2,"not_posted":1,
+            "moved":{"by":"Ana","at":1700000000000,"taken_out":["Bo"],"roles":[]},
+            "did_not_stand":["cc"],"did_not_stand_changes":[{"group":"cc","taken_out":["Cy"],"roles":[]}]}""",
+        )
+        val club = group(
+            """{"group":"dd","name":"Club","members":3,"was":null,"ended":"you were left out of what took its place",
+            "held_back":0,"not_posted":0,"moved":null,"did_not_stand":[],"did_not_stand_changes":[]}""",
+        )
+        val band = group("""{"group":"ee","name":"Band","members":3}""")
+        assertEquals("aa", choir.moves.was)
+        assertTrue(choir.open && !club.open && band.open)
+        assertEquals(
+            "Ana moved Choir on: Bo was taken out of it. It carries on here with what it had.",
+            movedLine(choir.name, choir.moves),
+        )
+        assertEquals(
+            "2 things you wrote before Choir moved on are waiting: someone is in it now who was not when you " +
+                "wrote them. Post again, and they will see them too.",
+            heldBackLine(choir.name, choir.moves),
+        )
+        assertEquals(
+            "1 thing you wrote before Choir moved on was not posted again: your role in it no longer allows it.",
+            notPostedLine(choir.name, choir.moves),
+        )
+        assertEquals(
+            "A change you made to who is in Choir, taking Cy out, did not take: another change was made at the " +
+                "same time, and that one stands. Look at who is in it now, and make it again if you still want to.",
+            didNotStandLine(choir.name, choir.moves),
+        )
+        assertEquals("2 people", choir.standing)
+        // Ended: why, in the service's words, and kept to read.
+        assertEquals(
+            "Club has ended: you were left out of what took its place. What was written here until then stays, " +
+                "to read. Nothing new can be written here.",
+            endedLine(club.name, club.moves),
+        )
+        assertEquals("Ended", club.standing)
+        assertNull(movedLine(club.name, club.moves))
+        assertEquals(listOf(endedLine(club.name, club.moves)), quietLines(club.name, club.moves))
+        // A service that says none of it says nothing.
+        assertTrue(quietLines(band.name, band.moves).isEmpty())
+        assertNull(heldBackLine(band.name, band.moves))
+        // A group that ended holds nothing back to post.
+        val endedHolding = club.moves.copy(heldBack = 1, notPosted = 1)
+        assertNull(heldBackLine("Club", endedHolding))
+        assertNull(notPostedLine("Club", endedHolding))
+        val one = band.moves.copy(heldBack = 1, didNotStand = listOf("a", "b"))
+        assertTrue(heldBackLine("Band", one)!!.startsWith("1 thing you wrote before Band moved on is waiting"))
+        // A service that gives only the ids still says how many.
+        assertTrue(didNotStandLine("Band", one)!!.startsWith("2 changes you made to who is in Band did not take"))
+        for (line in quietLines(choir.name, choir.moves) + listOfNotNull(heldBackLine(choir.name, choir.moves))) {
+            for (word in listOf("space", "succe", "key", "epoch", "identity")) {
+                assertFalse(line, word in line.lowercase())
+            }
+        }
+    }
+
+    @Test
+    fun how_it_moved_is_said_until_seen_and_not_to_whoever_moved_it() {
+        val roles = group(
+            """{"group":"bb","name":"Choir","was":"aa","moved":{"by":"Ana","at":1,"taken_out":[],
+            "roles":[{"name":"You","from":"member","to":"reader"},{"name":"Cy","from":"member","to":"admin"}]}}""",
+        )
+        assertEquals(
+            "Ana moved Choir on: you are now a reader and Cy is now an admin. It carries on here with what it had.",
+            movedLine(roles.name, roles.moves),
+        )
+        // Seen, or a week gone: the service says no more of it.
+        val seen = group("""{"group":"bb","name":"Choir","was":"aa","moved":null}""")
+        assertNull(movedLine(seen.name, seen.moves))
+        // Whoever moved it needs no note of that.
+        val mine = group("""{"group":"bb","name":"Choir","was":"aa","moved":{"by":"You","taken_out":["Bo"],"roles":[]}}""")
+        assertNull(movedLine(mine.name, mine.moves))
+        // A record that says nothing of what changed says what moving on is.
+        val bare = group("""{"group":"bb","name":"Choir","was":"aa","moved":{"by":"Ana","taken_out":[],"roles":[]}}""")
+        assertEquals(
+            "Ana moved Choir on: its owner took someone out of it, or changed what someone may do there. It " +
+                "carries on here with what it had.",
+            movedLine(bare.name, bare.moves),
+        )
+        val two = group(
+            """{"group":"bb","name":"Choir","was":"aa","moved":{"by":"Ana","taken_out":["Bo","Di"],"roles":[]}}""",
+        )
+        assertTrue(movedLine(two.name, two.moves)!!.startsWith("Ana moved Choir on: Bo and Di were taken out of it."))
+        val lost = group(
+            """{"group":"bb","name":"Choir","did_not_stand":["x","y"],"did_not_stand_changes":[
+            {"group":"x","taken_out":["Bo"],"roles":[]},{"group":"y","taken_out":[],"roles":[{"name":"Cy","from":"member","to":"reader"}]}]}""",
+        )
+        assertTrue(
+            didNotStandLine(lost.name, lost.moves)!!
+                .startsWith("2 changes you made to who is in Choir, taking Bo out and making Cy a reader, did not take"),
+        )
+    }
+
+    @Test
+    fun a_group_open_under_its_old_id_is_found_under_its_new_one() {
+        val list = listOf(
+            group("""{"group":"bb","name":"Choir","was":"aa"}"""),
+            group("""{"group":"cc","name":"Band"}"""),
+        )
+        assertEquals("g:bb", movedTo(list, "g:aa"))
+        assertNull(movedTo(list, "g:bb"))
+        assertNull(movedTo(list, "g:zz"))
+        assertNull(movedTo(list, "someone"))
+    }
+
+    @Test
+    fun roles_offered_are_the_ones_this_person_may_give() {
+        assertEquals(listOf("reader", "member", "admin"), rolesOffered("owner", "member"))
+        assertEquals(listOf("reader", "member", "admin"), rolesOffered("owner", "admin"))
+        assertTrue(rolesOffered("owner", "owner").isEmpty())
+        assertTrue(rolesOffered("owner", "taken out").isEmpty())
+        assertEquals(listOf("member", "admin"), rolesOffered("admin", "reader"))
+        assertEquals(listOf("admin"), rolesOffered("admin", "member"))
+        assertTrue(rolesOffered("admin", "admin").isEmpty())
+        assertTrue(rolesOffered("member", "reader").isEmpty())
+        assertTrue(rolesOffered("", "member").isEmpty())
+        assertTrue(mayTakeOut("owner", "admin", false))
+        assertFalse(mayTakeOut("owner", "owner", true))
+        assertFalse(mayTakeOut("owner", "taken out", false))
+        assertFalse(mayTakeOut("admin", "member", false))
+        assertEquals("Reader", roleName("reader"))
+        assertEquals("You can read Choir, and not write in it.", readerLine("Choir"))
+        assertEquals("Bo is now a reader in Choir.", roleChangedLine("Bo", "reader", "Choir"))
+        assertEquals("Bo is now an admin in Choir.", roleChangedLine("Bo", "admin", "Choir"))
+        assertEquals("Take Bo out of Choir?", takeOutTitle("Bo", "Choir"))
+        assertEquals(
+            "Choir carries on without Bo, for everyone else. Bo keeps what they already have from it, and will not " +
+                "see anything new. They are told the group ended for them.",
+            takeOutSays("Bo", "Choir"),
+        )
+        assertEquals("Bo is out of Choir. It carries on without them.", takenOutLine("Bo", "Choir"))
+    }
+
+    @Test
+    fun members_taken_out_are_shown_as_such_and_roles_beside_names() {
+        val all = listOf(
+            memberFrom(JSONObject("""{"name":"You","you":true,"role":"reader"}""")),
+            memberFrom(JSONObject("""{"name":"Ana","role":"owner"}""")),
+            memberFrom(JSONObject("""{"name":"Cy","role":"member","left":true}""")),
+            memberFrom(JSONObject("""{"name":"Bo","role":"taken out","taken_out":true,"left":true}""")),
+        )
+        assertEquals(listOf("You", "Ana"), membersShown(all).map { it.name })
+        assertEquals("Taken out of the group: Bo", takenOutMembersLine(all))
+        // Someone taken out has not left of their own accord.
+        assertEquals("Left the group: Cy", leftLine(all))
+        assertNull(takenOutMembersLine(membersShown(all)))
+        assertEquals("You · Reader", memberLabel(all[0]))
+        assertEquals("Ana · Admin", memberLabel(all[1]))
+        assertEquals("reader", roleIn(all, Moves()))
+        // Nothing may be done in a group that ended for this person.
+        assertEquals("", roleIn(all, Moves(ended = "you were left out")))
+    }
+}

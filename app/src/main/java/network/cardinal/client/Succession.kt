@@ -1,0 +1,276 @@
+package network.cardinal.client
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/*
+ * Groups that move on, in words: nobody is taken out of a group in place;
+ * its owner moves it on, to one that carries on without them, and everyone
+ * else's devices follow by themselves. What the service says of a group
+ * that did (`groups`: was, ended, held_back, not_posted, moved,
+ * did_not_stand, did_not_stand_changes), and what may be done about a
+ * member. Only words and what may be done; the pages draw them.
+ */
+
+/** Someone's role changed when a group moved on, as the service names roles. */
+data class RoleChange(val name: String, val from: String, val to: String)
+
+/** What a group's moving on changed: who was taken out, and whose role changed. */
+data class GroupChange(
+    val takenOut: List<String> = emptyList(),
+    val roles: List<RoleChange> = emptyList(),
+) {
+    val isEmpty: Boolean get() = takenOut.isEmpty() && roles.isEmpty()
+}
+
+/** Who moved a group here, when by their clock, and what that changed. */
+data class Moved(val by: String, val at: Long?, val change: GroupChange)
+
+/** What the service says of a group that moved on, or ended here. */
+data class Moves(
+    /** The id the group had before it moved on, as the service says it. */
+    val was: String? = null,
+    /** Why it ended here, in the service's words, where it did. It is kept, to read. */
+    val ended: String? = null,
+    /** What this device wrote before it moved on that waits to be posted again. */
+    val heldBack: Long = 0,
+    /** What was not posted again, since this person's role no longer allows it. */
+    val notPosted: Long = 0,
+    /** How it moved here, until the person has seen it (`group-moved-seen`) or a week has gone. */
+    val moved: Moved? = null,
+    /** Successors this person's devices made that another took the place of, by id. */
+    val didNotStand: List<String> = emptyList(),
+    /** What each of those would have changed, where the service says it. */
+    val didNotStandChanges: List<GroupChange> = emptyList(),
+) {
+    /** Whether this person can still write here: not in a group that ended for them. */
+    val open: Boolean get() = ended == null
+}
+
+private fun objects(a: JSONArray?): List<JSONObject> =
+    if (a == null) emptyList() else (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+
+private fun JSONObject.textOrNull(key: String): String? = if (isNull(key)) null else optString(key).ifEmpty { null }
+
+fun changeFrom(c: JSONObject) = GroupChange(
+    takenOut = strings(c.optJSONArray("taken_out")),
+    roles = objects(c.optJSONArray("roles")).map {
+        RoleChange(it.optString("name"), it.optString("from"), it.optString("to"))
+    },
+)
+
+/** What a group in `groups` says of how it moved on, or ended. */
+fun movesFrom(g: JSONObject) = Moves(
+    was = g.textOrNull("was"),
+    ended = g.textOrNull("ended"),
+    heldBack = g.optLong("held_back"),
+    notPosted = g.optLong("not_posted"),
+    moved = g.optJSONObject("moved")?.let {
+        Moved(it.optString("by").ifEmpty { "Its owner" }, if (it.isNull("at")) null else it.optLong("at"), changeFrom(it))
+    },
+    didNotStand = strings(g.optJSONArray("did_not_stand")),
+    didNotStandChanges = objects(g.optJSONArray("did_not_stand_changes")).map(::changeFrom),
+)
+
+/** "1 thing" or "3 things". */
+fun things(n: Long) = if (n == 1L) "1 thing" else "$n things"
+
+/** "a reader", "an admin". */
+fun aRole(role: String) = when (role) {
+    "admin" -> "an admin"
+    "owner" -> "the owner"
+    else -> "a " + roleName(role).lowercase()
+}
+
+/** What a change did, as clauses: "Bo was taken out of it", "you are now a reader". */
+private fun clauses(c: GroupChange): List<String> {
+    val out = c.takenOut.takeIf { it.isNotEmpty() }?.let {
+        val who = andList(it.map { n -> if (n == "You") "you" else n })
+        val was = if (it.size == 1 && it[0] != "You") "was" else "were"
+        listOf("$who $was taken out of it")
+    }.orEmpty()
+    val roles = c.roles.map { r ->
+        if (r.name == "You") "you are now ${aRole(r.to)}" else "${r.name} is now ${aRole(r.to)}"
+    }
+    return out + roles
+}
+
+/** What a change that did not stand would have done: "taking Bo out", "making Cy a reader". */
+private fun doings(c: GroupChange): List<String> =
+    c.takenOut.map { "taking $it out" } + c.roles.map { "making ${it.name} ${aRole(it.to)}" }
+
+/**
+ * A quiet note in a group that moved on and carries on here: who moved it,
+ * and what that changed, as the service says it, until the person has seen
+ * it. Its owner moved it on, and needs no note of that.
+ */
+fun movedLine(group: String, m: Moves): String? {
+    val moved = m.moved ?: return null
+    if (!m.open || moved.by == "You") return null
+    val what = clauses(moved.change).takeIf { it.isNotEmpty() }?.let { andList(it) }
+        ?: "its owner took someone out of it, or changed what someone may do there"
+    val by = if (moved.by == "Its owner") "Its owner" else moved.by
+    return "$by moved $group on: $what. It carries on here with what it had."
+}
+
+/** Clears [movedLine]: the person has seen it. */
+const val MOVED_SEEN = "OK"
+
+/** Why a group ended here, and that it stays to read. */
+fun endedLine(group: String, m: Moves): String? {
+    val why = m.ended?.trim()?.trimEnd('.') ?: return null
+    return "$group has ended: $why. What was written here until then stays, to read. Nothing new can be written here."
+}
+
+/** What this device wrote before the group moved on and holds back, for the person to post again or not. */
+fun heldBackLine(group: String, m: Moves): String? {
+    val n = m.heldBack
+    if (n <= 0 || !m.open) return null
+    val (waits, it) = if (n == 1L) "is" to "it" else "are" to "them"
+    return "${things(n)} you wrote before $group moved on $waits waiting: someone is in it now who was not " +
+        "when you wrote $it. Post again, and they will see $it too."
+}
+
+/** Posts again what waits ([heldBackLine]). */
+const val POST_AGAIN = "Post again"
+
+/** What was not posted again, since this person's role there no longer allows it. */
+fun notPostedLine(group: String, m: Moves): String? {
+    val n = m.notPosted
+    if (n <= 0 || !m.open) return null
+    val was = if (n == 1L) "was" else "were"
+    return "${things(n)} you wrote before $group moved on $was not posted again: your role in it no longer allows it."
+}
+
+/**
+ * Changes this person made to who is in the group that did not take, since
+ * another was made at the same time and stands instead: what each was for,
+ * where the service says it.
+ */
+fun didNotStandLine(group: String, m: Moves): String? {
+    val n = maxOf(m.didNotStand.size, m.didNotStandChanges.size)
+    if (n == 0) return null
+    val what = if (n == 1) "A change you made" else "$n changes you made"
+    val it = if (n == 1) "it" else "them"
+    val doing = m.didNotStandChanges.flatMap(::doings).takeIf { d -> d.isNotEmpty() }
+        ?.let { d -> ", " + andList(d) + "," }.orEmpty()
+    return "$what to who is in $group$doing did not take: another change was made at the same time, and that one " +
+        "stands. Look at who is in it now, and make $it again if you still want to."
+}
+
+/** The lines under a group's name, in order, beside [heldBackLine] and its Post again. */
+fun quietLines(group: String, m: Moves): List<String> = listOfNotNull(
+    endedLine(group, m),
+    movedLine(group, m),
+    didNotStandLine(group, m),
+    notPostedLine(group, m),
+)
+
+/**
+ * The id under which a conversation is listed now, where `id` is a group's
+ * old one that it moved on from and is no longer listed; nothing where it
+ * is listed as it is, or is gone. Each successor names only the one before
+ * it: one that moved on twice while the app was away is not found.
+ */
+fun movedTo(list: List<Person>, id: String): String? {
+    if (list.any { it.id == id }) return null
+    val old = id.takeIf { it.startsWith(GROUP_ID) }?.removePrefix(GROUP_ID) ?: return null
+    return list.firstOrNull { it.moves.was == old }?.id
+}
+
+/** The roles in a group, as the service names them, with what each is called and what it may do. */
+val ROLES = listOf(
+    Triple("reader", "Reader", "Can read, and cannot write"),
+    Triple("member", "Member", "Can read and write"),
+    Triple("admin", "Admin", "Can also add people and rename the group"),
+)
+
+/** What a role is called, from the service's name for it. */
+fun roleName(role: String) = when (role) {
+    "owner" -> "Owner"
+    "admin" -> "Admin"
+    "reader" -> "Reader"
+    else -> "Member"
+}
+
+private fun rank(role: String) = when (role) {
+    "owner" -> 3
+    "admin" -> 2
+    "reader" -> 0
+    else -> 1
+}
+
+/**
+ * The roles this person may give a member, from this person's role and
+ * theirs: the owner any, an admin only a higher one than they have; the
+ * owner's own, nobody. Empty: there is nothing to change.
+ */
+fun rolesOffered(mine: String, theirs: String): List<String> {
+    if (theirs == "owner" || theirs == "taken out") return emptyList()
+    val offered = when (mine) {
+        "owner" -> ROLES.map { it.first }
+        "admin" -> ROLES.map { it.first }.filter { rank(it) > rank(theirs) }
+        else -> emptyList()
+    }
+    // Only another role than theirs is a change.
+    return if (offered.all { it == theirs }) emptyList() else offered
+}
+
+/** Whether this person may take someone out of a group: its owner alone, and not themselves, nor the owner. */
+fun mayTakeOut(mine: String, theirs: String, themYou: Boolean) =
+    mine == "owner" && theirs != "owner" && theirs != "taken out" && !themYou
+
+const val CHANGE_ROLE_ITEM = "Change role…"
+const val TAKE_OUT_ITEM = "Take out of the group…"
+
+/** Above taking someone out of a group. */
+fun takeOutTitle(who: String, group: String) = "Take $who out of $group?"
+
+/** What taking someone out of a group does, said before it is done. */
+fun takeOutSays(who: String, group: String) =
+    "$group carries on without $who, for everyone else. $who keeps what they already have from it, and will " +
+        "not see anything new. They are told the group ended for them."
+
+/** The answer that takes them out. */
+const val TAKE_OUT = "Take out"
+
+/** Said once they are out. */
+fun takenOutLine(who: String, group: String) = "$who is out of $group. It carries on without them."
+
+/** Above changing someone's role in a group. */
+fun roleTitle(who: String, group: String) = "$who's role in $group"
+
+/** What is asked, above the roles. */
+fun roleAsks(who: String, group: String) = "What may $who do in $group?"
+
+/** Under the roles: what a lower one does. */
+const val LOWER_ROLE_SAYS = "A lower role moves the group on, as taking someone out does: everyone's devices " +
+    "follow by themselves, and the group carries on as it was."
+
+/** The answer that changes it. */
+const val CHANGE_ROLE = "Change"
+
+/** Said once a role is changed. */
+fun roleChangedLine(who: String, role: String, group: String) = "$who is now ${aRole(role)} in $group."
+
+/** In place of the field, for a reader. */
+fun readerLine(group: String) = "You can read $group, and not write in it."
+
+/** A member's name with their role, as listed in About the group. */
+fun memberLabel(m: Member) = when (m.role) {
+    "owner", "admin" -> "${m.name} · Admin"
+    "reader" -> "${m.name} · Reader"
+    else -> m.name
+}
+
+/**
+ * Beneath a group's members: who was taken out of it when it moved on, by
+ * the name the others saw; nothing where nobody was.
+ */
+fun takenOutMembersLine(all: List<Member>): String? =
+    all.filter { it.takenOut && !it.you }.takeIf { it.isNotEmpty() }
+        ?.let { out -> "Taken out of the group: " + out.joinToString(", ") { it.name } }
+
+/** This person's own role in a group, from its members; nothing where it ended for them. */
+fun roleIn(all: List<Member>, m: Moves): String =
+    if (!m.open) "" else all.firstOrNull { it.you && !it.takenOut }?.role.orEmpty()

@@ -86,6 +86,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var leftTheGroup by mutableStateOf<String?>(null)
         private set
 
+    /** Who was taken out of the group on show when it moved on, said beneath its members, or nothing. */
+    var takenOutOfGroup by mutableStateOf<String?>(null)
+        private set
+
+    /** This person's role in the group on show, as its members say; empty where it ended for them. */
+    var myRole by mutableStateOf("")
+        private set
+
     /** How this person met the person on show. */
     var met by mutableStateOf("")
         private set
@@ -338,6 +346,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         if (next is Screen.Chat) {
             messages = emptyList()
             recovered = null
+            if ((shownScreen as? Screen.About)?.id != next.id) {
+                members = emptyList()
+                myRole = ""
+            }
         }
         refresh()
     }
@@ -399,6 +411,13 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             waiting = listOfNotNull(stillSees) + list(groups, "offers", ::offerFrom) +
                 theirs.mapNotNull(::addedFrom) +
                 list(service.ask(request("introductions")), "introductions", ::introductionFrom)
+            // A group on show that moved on is on show under its new id,
+            // as it was: the same group.
+            when (val s = screen) {
+                is Screen.Chat -> movedTo(people, s.id)?.let { screen = Screen.Chat(it) }
+                is Screen.About -> movedTo(people, s.id)?.let { screen = Screen.About(it) }
+                else -> {}
+            }
             when (val s = screen) {
                 is Screen.Chat -> loadChat(s.id)
                 is Screen.About -> if (s.id.startsWith(GROUP_ID)) loadMembers(s.id)
@@ -591,6 +610,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val all = list(service.ask(request("group-members", target(id))), "members", ::memberFrom)
         members = membersShown(all)
         leftTheGroup = leftLine(all)
+        takenOutOfGroup = takenOutMembersLine(all)
+        myRole = roleIn(all, people.firstOrNull { it.id == id }?.moves ?: Moves())
     }
 
     /**
@@ -679,8 +700,29 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         service.ask(request("group-add", target(id), "people" to JSONArray(who)))
     }
 
-    fun removeMember(id: String, name: String) = act {
-        service.ask(request("group-remove", target(id), "who" to name))
+    /**
+     * Takes someone out of a group: its owner's, and the group moves on
+     * without them. The page follows it to its new id when it is listed.
+     */
+    fun takeOutOfGroup(id: String, group: String, who: String) = act {
+        service.ask(request("group-remove", target(id), "who" to who))
+        note = takenOutLine(who, group)
+    }
+
+    /** Gives someone another role in a group; a lower one moves the group on, as taking someone out does. */
+    fun changeRole(id: String, group: String, who: String, role: String) = act {
+        service.ask(request("group-role", target(id), "who" to who, "role" to role))
+        note = roleChangedLine(who, role, group)
+    }
+
+    /** Posts again what this device held back from a group that moved on. */
+    fun postAgain(id: String) = act {
+        service.ask(request("group-post-again", target(id)))
+    }
+
+    /** The person has seen how a group moved on: the note of it goes. */
+    fun movedSeen(id: String) = act {
+        service.ask(request("group-moved-seen", target(id)))
     }
 
     fun leaveGroup(id: String) = act {
