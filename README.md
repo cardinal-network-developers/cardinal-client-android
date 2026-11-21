@@ -74,6 +74,28 @@ no group by itself. So the window notes the always-on devices it has seen, in
 its preferences, and asks once about one that is new which groups to share it
 with. Opened for the first time, it notes what is there and asks about none.
 
+Where the service says to ask (`network`, `ask`), a quiet line above the
+page asks "Is this your network?", with No and Yes; it waits, and left
+unanswered it is a no, as the service takes it (D76). The answer is the
+service's to keep, for all the person's devices. Settings, the gear on
+People and on Your devices, says which network this is and whether it is
+the person's, with the same question as a switch; asking routers on the
+person's networks, for all their devices (`router`, `on`) and for this one
+(`this_device`); and "Let others see when I've read their messages"
+(`read-markers`), on unless turned off, shown only where the service can
+say. A phone usually cannot read its router's hardware address, and then
+the service says it cannot tell which network it is on: Settings says so,
+plainly, and offers nothing to mark. A `test-router` file in the app's
+folder names the router the service is to see, for tests, and then a router
+asked is on loopback, where nothing answers.
+
+How a person is reached, under their name, says "Connected nearby, on this
+network" where the service says `nearby`. Where it says what they are told
+of the person's always-on devices (a person's `reach`), About them ends with
+whether to tell them, each one named to them with Take out, and the no the
+person gave (D75); the service answers what became of it (`named`), which
+the window says in words.
+
 `drive.py` starts the emulator read-only, so it changes no saved phone. It reads the
 phone's QR code off a screenshot with `read_qr` from `../client-gtk`
 (`cargo build --example read_qr` there). The emulator's camera shows a scene

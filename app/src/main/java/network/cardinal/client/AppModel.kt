@@ -29,6 +29,8 @@ sealed interface Screen {
     data object Files : Screen
     data object Devices : Screen
     data object Add : Screen
+    /** Network and messages settings. */
+    data object Settings : Screen
 }
 
 sealed interface SetupStep {
@@ -120,6 +122,19 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var newDevices by mutableStateOf(emptyList<AlwaysOn>())
         private set
     private var whose = ""
+    /** Whether this person has any always-on device, as last listed. */
+    var haveAlwaysOn by mutableStateOf(false)
+        private set
+
+    /** The network this phone is on, as the service says it (`network`). */
+    var network by mutableStateOf(Network())
+        private set
+    /** Whether this person's devices ask routers (`router`). */
+    var routers by mutableStateOf(Routers())
+        private set
+    /** Whether others see what this person has read; null where the service cannot say. */
+    var readMarkers by mutableStateOf<Boolean?>(null)
+        private set
 
     /**
      * Data another version of Cardinal wrote, which the service will not
@@ -311,7 +326,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             is Screen.About -> show(Screen.Chat(s.id))
             is Screen.Chat, Screen.Add -> show(Screen.People)
             Screen.Files -> if (path.isNotEmpty()) up() else show(Screen.People)
-            Screen.Devices -> show(Screen.People)
+            Screen.Devices, Screen.Settings -> show(Screen.People)
             Screen.People -> return false
         }
         return true
@@ -339,6 +354,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             retention = status.optString("retention")
             sync = syncLine(status)
             notSaved = notSavedLine(status)
+            network = networkFrom(status.optJSONObject("network"))
             lookForNewDevices(status)
             loadCall()
             val them = list(service.ask(request("conversations")), "conversations", ::personFrom)
@@ -369,6 +385,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     devices = list(status, "devices", ::deviceFrom)
                     copies = (listOf(copiesLine(status)) + holderLines(status)).joinToString("\n")
                     loadGuardians()
+                }
+                Screen.Settings -> {
+                    routers = routersFrom(status.optJSONObject("router"))
+                    // A service that cannot turn them off shows nothing to turn off.
+                    readMarkers = try {
+                        readMarkersFrom(service.ask(request("read-markers")))
+                    } catch (_: ServiceError) {
+                        null
+                    }
                 }
             }
         } catch (_: java.io.IOException) {
@@ -575,6 +600,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         } catch (_: ServiceError) {
             return
         }
+        haveAlwaysOn = now.isNotEmpty()
         val prefs = getApplication<Application>().getSharedPreferences("cardinal", 0)
         val seen = prefs.getStringSet(whose, null)
         if (seen == null) prefs.edit().putStringSet(whose, now.map { it.key }.toSet()).apply()
@@ -798,6 +824,42 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     fun takeBack(id: String, message: String) = act {
         service.ask(request("delete-message", target(id), "id" to message))
+    }
+
+    /**
+     * The person's answer to "Is this your network?", for every device of
+     * theirs; unanswered is a no, as the service takes it (D76).
+     */
+    fun answerNetwork(mine: Boolean) {
+        network = network.copy(ask = false)
+        act { service.ask(request("network", "mine" to mine)) }
+    }
+
+    /** Asking routers, on every device of the person's or on this one alone (`router`). */
+    fun setRouters(on: Boolean, thisDevice: Boolean) = act {
+        val reply = if (thisDevice) {
+            service.ask(request("router", "on" to on, "this_device" to true))
+        } else {
+            service.ask(request("router", "on" to on))
+        }
+        routers = routersFrom(reply)
+    }
+
+    /** Whether others see what this person has read, on every device of theirs (`read-markers`). */
+    fun setReadMarkers(on: Boolean) = act {
+        readMarkers = readMarkersFrom(service.ask(request("read-markers", "on" to on))) ?: on
+    }
+
+    /** The person says yes or no to telling someone where their always-on devices are (D75). */
+    fun tellWhere(id: String, name: String, yes: Boolean) = act {
+        val reply = service.ask(request("contact", "who" to id, "setting" to if (yes) "name-hosts" else "no-hosts"))
+        namedLine(reply.optString("named"), name)?.let { note = it }
+    }
+
+    /** Takes one always-on device out, for someone. */
+    fun takeOut(id: String, name: String, device: String) = act {
+        val reply = service.ask(request("contact", "who" to id, "setting" to "no-host", "host" to device))
+        namedLine(reply.optString("named"), name, device)?.let { note = it }
     }
 
     fun regard(id: String, setting: String) = act {

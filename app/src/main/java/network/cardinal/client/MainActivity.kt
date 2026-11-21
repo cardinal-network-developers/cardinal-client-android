@@ -90,6 +90,7 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -113,6 +114,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -534,12 +536,17 @@ fun Pages(app: AppModel) {
         }
     }
     val name = app.callName
+    // Quiet: it waits above the page, and asks nothing of the person.
+    // Unanswered is a no, as No is. Not on Settings, which asks it too.
+    val asking = app.network.ask && app.screen != Screen.Settings
     Column(Modifier.fillMaxSize()) {
+        if (asking) NetworkNotice(app)
         // A call stepped aside for the rest of the app is one tap away.
         if (name != null) {
             Surface(color = MaterialTheme.colorScheme.primaryContainer) {
                 Row(
-                    Modifier.fillMaxWidth().statusBarsPadding().padding(start = 18.dp, end = 8.dp),
+                    Modifier.fillMaxWidth().then(if (asking) Modifier else Modifier.statusBarsPadding())
+                        .padding(start = 18.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -552,7 +559,7 @@ fun Pages(app: AppModel) {
                 }
             }
         }
-        val below = if (name != null) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier
+        val below = if (name != null || asking) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier
         Box(Modifier.weight(1f).then(below)) {
             when (val s = app.screen) {
                 Screen.People -> PeoplePage(app, notes)
@@ -561,6 +568,88 @@ fun Pages(app: AppModel) {
                 Screen.Files -> FilesPage(app, notes)
                 Screen.Devices -> DevicesPage(app, notes)
                 Screen.Add -> AddPage(app, notes)
+                Screen.Settings -> SettingsPage(app, notes)
+            }
+        }
+    }
+}
+
+/** "Is this your network?", quietly above the page, where the service says to ask (D76). */
+@Composable
+fun NetworkNotice(app: AppModel) {
+    Surface(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)) {
+        Row(
+            Modifier.fillMaxWidth().statusBarsPadding().padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(NETWORK_QUESTION, fontWeight = FontWeight.Bold)
+                Text(
+                    NETWORK_WHY,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            TextButton(onClick = { app.answerNetwork(false) }) { Text("No") }
+            TextButton(onClick = { app.answerNetwork(true) }) { Text("Yes") }
+        }
+    }
+}
+
+/** A setting that is on or off: its words, what it means, and the switch. */
+@Composable
+fun SwitchRow(words: String, why: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(words)
+            Text(why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.size(12.dp))
+        Switch(checked = on, onCheckedChange = null)
+    }
+}
+
+/**
+ * Network settings, as the service says them, and whether others see what
+ * this person has read, where the service can say (`read-markers`).
+ */
+@Composable
+fun SettingsPage(app: AppModel, notes: SnackbarHostState) {
+    val n = app.network
+    val r = app.routers
+    Scaffold(
+        topBar = { BackBar(app, "Settings") },
+        snackbarHost = { SnackbarHost(notes) },
+    ) { inner ->
+        Column(
+            Modifier.padding(inner).padding(18.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("This network", fontWeight = FontWeight.Bold)
+            // Where the phone cannot tell, it says so, and offers nothing to mark.
+            Text(n.line)
+            n.router?.let {
+                Text(
+                    "Its router: $it",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (n.known) {
+                SwitchRow(MY_NETWORK, MY_NETWORK_WHY, n.mine) { app.answerNetwork(it) }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Text("Routers", fontWeight = FontWeight.Bold)
+            SwitchRow(ASK_ROUTERS, ASK_ROUTERS_WHY, r.everywhere) { app.setRouters(it, thisDevice = false) }
+            SwitchRow(THIS_DEVICE_ASKS, THIS_DEVICE_ASKS_WHY, r.thisDevice) { app.setRouters(it, thisDevice = true) }
+            app.readMarkers?.let { on ->
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                Text("Messages", fontWeight = FontWeight.Bold)
+                SwitchRow(READ_MARKERS, READ_MARKERS_OFF, on) { app.setReadMarkers(it) }
             }
         }
     }
@@ -605,6 +694,9 @@ fun PeoplePage(app: AppModel, notes: SnackbarHostState) {
                 actions = {
                     IconButton(onClick = { making = true }) {
                         Icon(Icons.Filled.Groups, "New group")
+                    }
+                    IconButton(onClick = { app.show(Screen.Settings) }) {
+                        Icon(Icons.Filled.Settings, "Settings")
                     }
                 },
             )
@@ -1382,6 +1474,34 @@ fun AboutPage(app: AppModel, id: String, notes: SnackbarHostState) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // Last, so that nothing above moves when it is shown: only where the
+            // service says what they are told, and there is something to tell.
+            if (showsHosts(person, app.haveAlwaysOn)) {
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                Text("Your always-on devices", fontWeight = FontWeight.Bold)
+                Check(tellWhere(person.name), tellsWhere(person.reach)) { app.tellWhere(id, person.name, it) }
+                Text(
+                    TELL_WHERE_WHY,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                for (device in person.reach.named) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(device, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        TextButton(
+                            onClick = { app.takeOut(id, person.name, device) },
+                            modifier = Modifier.semantics { contentDescription = "Take $device out" },
+                        ) { Text("Take out") }
+                    }
+                }
+                if (person.reach.saidNo) {
+                    Text(
+                        SAID_NO,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 }
@@ -1951,7 +2071,11 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
         }
     }
     Scaffold(
-        topBar = { TitleBar("Your devices") },
+        topBar = {
+            TitleBar("Your devices") {
+                IconButton(onClick = { app.show(Screen.Settings) }) { Icon(Icons.Filled.Settings, "Settings") }
+            }
+        },
         bottomBar = { MainBar(app) },
         snackbarHost = { SnackbarHost(notes) },
     ) { inner ->

@@ -376,6 +376,14 @@ class CardinalService : Service() {
             builder.environment()["CARDINAL_SOCKET"] = socketPath(context)
             builder.environment()["HOME"] = context.filesDir.path
             builder.environment()["CARDINAL_LOG"] = "info,cardinald=debug"
+            // For tests: a `test-router` file names the router the service
+            // is to see (a hardware address), and a router asked is on
+            // loopback, where nothing answers, so no real one is asked.
+            val router = File(context.filesDir, "test-router")
+            if (router.exists()) {
+                builder.environment()["CARDINAL_TEST_ROUTER_MAC"] = router.readText().trim()
+                builder.environment()["CARDINAL_TEST_GATEWAY"] = "127.0.0.1:9"
+            }
             return builder
         }
 

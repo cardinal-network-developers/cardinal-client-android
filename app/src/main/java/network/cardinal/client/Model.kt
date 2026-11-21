@@ -25,6 +25,11 @@ data class Person(
     val preview: String,
     val connected: Boolean = false,
     val relayed: Boolean = false,
+    /**
+     * Found on the local network: a session with one of their devices
+     * there, not a tag seen alone (`hosts.md#local-discovery`, D74).
+     */
+    val nearby: Boolean = false,
     /** A group's id, for a group. */
     val group: String? = null,
     val members: Int = 0,
@@ -34,8 +39,17 @@ data class Person(
     val lastTime: Long? = null,
     /** Anyone can read a group that is public, not only the people in it. */
     val public: Boolean = false,
-    /** What a group's people are told of this person's always-on device. */
+    /**
+     * What a group's people are told of this person's always-on device;
+     * for a person, what they are told of this person's always-on devices (D75).
+     */
     val reach: Reach = Reach(),
+    /**
+     * For a person: the service said what they are told of this person's
+     * always-on devices (`reach`), so that it can be shown. A service that
+     * says nothing is not taken to say "nothing".
+     */
+    val reachSaid: Boolean = false,
     /** Whether [name] is this person's own for them, not the name they gave themselves. */
     val own: Boolean = true,
     /** The name they gave themselves, as last heard. */
@@ -65,6 +79,7 @@ data class Person(
         get() = when {
             !connected -> "Not connected right now"
             relayed -> "Connected through an always-on device"
+            nearby -> "Connected nearby, on this network"
             else -> "Connected directly"
         }
 }
@@ -111,6 +126,13 @@ data class Reach(
     val public: Boolean = false,
     /** The person said yes, and this device keeps that until the always-on device can be reached. */
     val waiting: Boolean = false,
+    /**
+     * The person said no here, so their always-on devices do not name
+     * themselves until they say yes again (D75).
+     */
+    val saidNo: Boolean = false,
+    /** For a person: the always-on devices of this person's named to them now, by name. */
+    val named: List<String> = emptyList(),
 ) {
     /**
      * Whether there is an always-on device to share with the group, and so
@@ -125,7 +147,7 @@ fun reachFrom(r: JSONObject?): Reach {
         r.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
     return Reach(
         r.optBoolean("shared"), r.optBoolean("ask"), names("who"), names("what"), names("added"),
-        r.optBoolean("public"), r.optBoolean("waiting"),
+        r.optBoolean("public"), r.optBoolean("waiting"), r.optBoolean("said_no"), names("named"),
     )
 }
 
@@ -635,6 +657,9 @@ fun personFrom(c: JSONObject): Person {
         unread = c.optInt("unread"),
         connected = c.optBoolean("connected"),
         relayed = c.optBoolean("relayed"),
+        nearby = c.optBoolean("nearby"),
+        reach = reachFrom(c.optJSONObject("reach")),
+        reachSaid = c.optJSONObject("reach") != null,
         preview = preview,
         lastTime = last?.let { if (it.isNull("time")) null else it.getLong("time") },
         own = !c.has("own") || c.optBoolean("own", true),
@@ -891,3 +916,129 @@ private fun helping(name: String, threshold: Long, r: JSONObject, now: Long): He
         "guardians agreed). $state"
     return Helping(r.optString("fingerprint"), line, act)
 }
+
+/** In About a person: whether they are told where this person's always-on devices are (D75). */
+fun tellWhere(name: String) = "Tell $name where your always-on devices are"
+
+/** Under it. */
+const val TELL_WHERE_WHY = "Then their devices can find yours through them when you are not connected directly."
+
+/** Under it, where the person said no. */
+const val SAID_NO = "You said no. Your always-on devices stay out until you tick this again."
+
+/**
+ * Whether About a person shows what they are told of this person's
+ * always-on devices: only where the service says (`reach`), and there is
+ * something to tell or something told.
+ */
+fun showsHosts(p: Person, haveAlwaysOn: Boolean): Boolean {
+    val r = p.reach
+    return !p.isGroup && p.reachSaid &&
+        (haveAlwaysOn || r.shared || r.waiting || r.saidNo || r.named.isNotEmpty())
+}
+
+/** Whether the person's yes to telling them stands, as the service says it. */
+fun tellsWhere(r: Reach) = (r.shared || r.waiting || r.named.isNotEmpty()) && !r.saidNo
+
+/**
+ * What is said of the person's answer about their always-on devices for
+ * someone, by what the service answers (`named`), or nothing where it says
+ * nothing known.
+ */
+fun namedLine(named: String, who: String, device: String? = null): String? {
+    val it = device ?: "That always-on device"
+    return when (named) {
+        "named" -> "$who can now find your devices through your always-on devices."
+        "waiting" -> "Your always-on device cannot be reached right now. $who is told where it is as soon as it can be."
+        "no host" -> "You have no always-on device to tell them of."
+        "none" -> "$who is no longer told where your always-on devices are. They stay out until you say yes again."
+        "taken out" -> "$it is no longer named for $who, and stays out until you say yes again."
+        "not named" -> "$it was not named for $who. It stays out until you say yes again."
+        else -> null
+    }
+}
+
+/**
+ * The network this phone is on, as the service says it (`network`, D76).
+ * The service says when to ask; the window only asks.
+ */
+data class Network(
+    /** The phone can tell which network it is on. */
+    val known: Boolean = false,
+    /** Its router's hardware address. */
+    val router: String? = null,
+    /** What the person calls it. */
+    val name: String? = null,
+    val answered: Boolean = false,
+    val mine: Boolean = false,
+    /** Ask "Is this your network?", quietly. */
+    val ask: Boolean = false,
+    /** This phone asks routers at all. */
+    val routers: Boolean = false,
+) {
+    /** What settings say of the network this phone is on. */
+    val line: String
+        get() {
+            if (!known) return "This phone cannot tell which network it is on, so it never asks a router."
+            val which = name?.trim()?.takeIf { it.isNotEmpty() } ?: "The network this phone is on"
+            return when {
+                mine -> "$which is yours."
+                answered -> "$which is not yours."
+                else -> "$which: you have not said whether it is yours."
+            }
+        }
+}
+
+fun networkFrom(n: JSONObject?): Network {
+    if (n == null) return Network()
+    return Network(
+        known = n.optBoolean("known"),
+        router = if (n.isNull("router")) null else n.optString("router"),
+        name = if (n.isNull("name")) null else n.optString("name"),
+        answered = n.optBoolean("answered"),
+        mine = n.optBoolean("mine"),
+        ask = n.optBoolean("ask"),
+        routers = n.optBoolean("routers"),
+    )
+}
+
+/**
+ * Whether this person's devices ask routers, as the service says it
+ * (`router`): the account's switch for all of them, and this phone's.
+ */
+data class Routers(
+    /** This phone asks: both switches on. */
+    val on: Boolean = false,
+    val thisDevice: Boolean = false,
+    val everywhere: Boolean = false,
+)
+
+fun routersFrom(r: JSONObject?): Routers =
+    if (r == null) Routers() else Routers(r.optBoolean("on"), r.optBoolean("this_device"), r.optBoolean("everywhere"))
+
+/**
+ * Whether others see what this person has read, from `read-markers`
+ * (`{on}`); null where the service cannot say, and nothing is shown.
+ */
+fun readMarkersFrom(reply: JSONObject?): Boolean? =
+    if (reply == null || !reply.has("on") || reply.isNull("on")) null else reply.optBoolean("on", true)
+
+/** The quiet question, and what it is for. */
+const val NETWORK_QUESTION = "Is this your network?"
+const val NETWORK_WHY = "If it is, your devices may ask its router to let the people you trust reach " +
+    "them here. Say no at someone else's."
+
+/** The words of network settings. */
+const val MY_NETWORK = "This is my network"
+const val MY_NETWORK_WHY = "Your answer holds on all your devices. A network is known by its router, " +
+    "so a network that is not yours stays not yours wherever you take this device."
+const val ASK_ROUTERS = "Ask routers on my networks"
+const val ASK_ROUTERS_WHY = "On your own networks only, and on all your devices: your devices ask the " +
+    "router to let the people you trust reach them, and tell those people the address it gives."
+const val THIS_DEVICE_ASKS = "This device asks too"
+const val THIS_DEVICE_ASKS_WHY = "Off, this device never asks a router, wherever it is."
+
+/** The words of the read-marker setting (`profiles.md`, "Read markers are the person's to give"). */
+const val READ_MARKERS = "Let others see when I've read their messages"
+const val READ_MARKERS_OFF = "When this is off, others won't see what you've read. You still see " +
+    "what they've read, where they let you."
