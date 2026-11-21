@@ -24,6 +24,9 @@ saying whom it is for, says Never to one recovery and agrees and confirms anothe
 words; then, installed afresh, it brings Ana back from the welcome page through Bo and Eve, who
 are strangers, with no host: new words, and her device to pair again. DRIVE_GUARD_FROM=guarding
 or recovering starts at the second or third part.
+DRIVE_SUCCESSION=1 goes straight to groups that move on: Sam takes Bo out of Choir and the phone
+follows, says who moved it and keeps talking; the phone lowered to a reader; the phone taken out
+sees Choir ended; then Take out of the group… and Change role… by taps in the phone's own group.
 DRIVE_SETTINGS=1 goes straight to "Is this your network?" and Settings: the
 phone's service is told its router is one hardware address (a `test-router`
 file), and a router asked is on loopback, so no real router is asked; the
@@ -1265,6 +1268,9 @@ def main():
             return finish()
         if os.environ.get("DRIVE_GUARDIANS"):
             phone_guardians(sam, them, words, sam_words, root)
+            return finish()
+        if os.environ.get("DRIVE_SUCCESSION"):
+            phone_succession(sam, them, root)
             return finish()
         if os.environ.get("DRIVE_SETTINGS"):
             phone_settings(sam, them)
@@ -2852,6 +2858,204 @@ def notify_steps(sam, them, sam_id, called, of, on_sam, has, sams, unread, shade
     sam.ask({"cmd": "call-end"})
     until(lambda: not of(sam_id, 11), "the missed call taken away", 15)
     check("and the missed call goes once the conversation is open", says(f"Message {called}"))
+
+
+def group_of(ask, name):
+    """The group of that name as a service lists it, or an empty one."""
+    return next((g for g in ask({"cmd": "groups"}).get("groups", []) if g["name"] == name), {})
+
+
+def texts_in(ask, group):
+    return [(m.get("from"), m["text"]) for m in ask({"cmd": "messages", "group": group}).get("messages", [])]
+
+
+def role_in(ask, group, name):
+    members = ask({"cmd": "group-members", "group": group}).get("members", [])
+    return next((m["role"] for m in members if m["name"] == name), None)
+
+
+def phone_succession(sam, them, root):
+    """Groups that move on, with the phone as one member and Sam and Bo on
+    this computer. Sam, Choir's owner, takes Bo out: the phone follows by
+    itself, says quietly who moved it on and what that changed until OK, shows
+    Bo taken out in About the group, and goes on talking with Sam. Sam lowers
+    the phone to a reader: it follows, and shows in place of the field that it
+    can read and not write. Sam takes the phone out: its Choir has ended,
+    saying why, kept to read. Then the phone's own group, Band: Take out of
+    the group… and Change role… by taps, each asked first; Sam and Bo follow
+    and are told."""
+    bo, _ = fresh(root, "Bo")
+    try:
+        meet(sam, bo)
+        sam_on_phone = next(c["name"] for c in phone_ask({"cmd": "contacts"})["contacts"]
+                            if c["name"].lower().startswith("sam"))
+        first = sam.ask({"cmd": "group-create", "name": "Choir", "people": [them, "Bo"]})["group"]
+        until(lambda: any(o["group"] == first for o in bo.ask({"cmd": "groups"})["offers"]), "bo is offered Choir", 40)
+        bo.ask({"cmd": "group-join", "group": first})
+        until(lambda: any(o["group"] == first for o in phone_ask({"cmd": "groups"}).get("offers", [])),
+              "the phone is offered Choir", 40)
+        phone_ask({"cmd": "group-join", "group": first})
+        bo.ask({"cmd": "say", "group": first, "text": "bo was here"})
+        until(lambda: ("Bo", "bo was here") in texts_in(phone_ask, first), "the phone has bo's message", 40)
+        to_people()
+        tap_exact("Choir")
+        until(lambda: says("Message Choir"), "Choir on the phone", 15)
+        type_in("Message Choir", "phone was here")
+        tap("Send")
+        keyboard_away()
+        until(lambda: any(t == "phone was here" for _, t in texts_in(sam.ask, first)),
+              "sam has the phone's message", 40)
+        shot("succession-1-choir")
+
+        # Sam takes Bo out: the group moves on, and the phone follows.
+        out = sam.ask({"cmd": "group-remove", "group": first, "who": "Bo"})
+        check("the owner takes Bo out of Choir", out.get("ok") is not False and out.get("was") == first)
+        second = out["group"]
+        until(lambda: group_of(phone_ask, "Choir").get("group") == second, "the phone follows", 60)
+        g = group_of(phone_ask, "Choir")
+        check("the phone's Choir moved on by itself, saying what it took the place of, and who moved it",
+              g.get("was") == first and (g.get("moved") or {}).get("by") == sam_on_phone
+              and (g.get("moved") or {}).get("taken_out") == ["Bo"] or print("  phone:", g))
+        line = f"{sam_on_phone} moved Choir on: Bo was taken out of it. It carries on here with what it had."
+        seen = until_true(lambda: says(line), 20)
+        check("the conversation on show follows it, and says quietly who moved it on and what changed",
+              seen and says("Message Choir"))
+        shot("succession-2-moved-on")
+        carried = texts_in(phone_ask, second)
+        check("what was said before carries on in it", ("Bo", "bo was here") in carried
+              and ("You", "phone was here") in carried or print("  phone has:", carried))
+        type_in("Message Choir", "still here")
+        tap("Send")
+        keyboard_away()
+        until(lambda: any(t == "still here" for _, t in texts_in(sam.ask, second)), "sam hears the phone", 40)
+        sam.ask({"cmd": "say", "group": second, "text": "me too"})
+        until(lambda: says("me too"), "the phone hears sam", 40)
+        check("the phone and Sam go on talking in it", True)
+        check("Bo does not have what was said after",
+              not any(t == "still here" for _, t in texts_in(bo.ask, first)))
+        check("Bo's Choir has ended, saying why",
+              until_true(lambda: "left out" in (group_of(bo.ask, "Choir").get("ended") or ""), 40))
+        tap("About Choir")
+        until(lambda: says("Members"), "About Choir", 15)
+        check("About the group shows Bo taken out", until_true(lambda: says("Taken out of the group: Bo"), 15))
+        check("and the phone, a member, has nothing to do about the others",
+              not says("What to do about"))
+        shot("succession-3-taken-out")
+        adb("shell", "input", "keyevent", "4")
+        until(lambda: says("Message Choir"), "back in Choir", 15)
+        tap_exact("OK")
+        check("OK clears how it moved, on the service (group-moved-seen) and on the page",
+              until_true(lambda: group_of(phone_ask, "Choir").get("moved") is None, 20)
+              and until_true(lambda: not says(line), 15))
+
+        # Sam lowers the phone to a reader: the group moves on again.
+        low = sam.ask({"cmd": "group-role", "group": second, "who": them, "role": "reader"})
+        check("the owner lowers the phone to a reader", low.get("ok") is not False and low.get("was") == second)
+        third = low["group"]
+        until(lambda: group_of(phone_ask, "Choir").get("group") == third, "the phone follows again", 60)
+        check("the phone is a reader in it", role_in(phone_ask, third, "You") == "reader")
+        reader = until_true(lambda: says("You can read Choir, and not write in it."), 20)
+        check("in place of the field, the phone says it can read Choir and not write in it",
+              reader and not says("Message Choir"))
+        check("and says quietly what moved it on",
+              until_true(lambda: says(f"{sam_on_phone} moved Choir on: you are now a reader."), 10))
+        shot("succession-4-reader")
+        no = phone_ask({"cmd": "say", "group": third, "text": "can I?"})
+        check("the service refuses a reader's message", no.get("ok") is False or print("  said:", no))
+        sam.ask({"cmd": "say", "group": third, "text": "read this"})
+        check("a reader still reads", until_true(lambda: says("read this"), 40))
+
+        # Sam takes the phone out: its Choir has ended there.
+        gone = sam.ask({"cmd": "group-remove", "group": third, "who": them})
+        check("the owner takes the phone out", gone.get("ok") is not False)
+        ended = until_true(lambda: group_of(phone_ask, "Choir").get("ended"), 60)
+        g = group_of(phone_ask, "Choir")
+        check("the phone's Choir has ended, kept under the id it had", ended and g.get("group") == third
+              or print("  phone:", g))
+        check("the page says it ended and why, kept to read",
+              until_true(lambda: says("Choir has ended: ") and says("Nothing new can be written here."), 20))
+        check("with nothing to write in, and no call",
+              not says("Message Choir") and not says("You can read Choir") and not says("Call everyone")
+              and says("read this"))
+        shot("succession-5-ended")
+        check("the service refuses a message there", phone_ask({"cmd": "say", "group": third, "text": "hi?"})
+              .get("ok") is False)
+        to_people()
+        check("the list says it ended", until_true(lambda: says("Ended · "), 10))
+
+        phone_owns(sam, bo, sam_on_phone)
+    finally:
+        bo.stop()
+
+
+def phone_owns(sam, bo, sam_on_phone):
+    """The phone's own group: Take out of the group… and Change role… by
+    taps, each asked first, saying what it does; Sam's and Bo's devices are
+    told, and the page follows the group to its new id."""
+    bo_on_phone, phone_on_bo = meet_phone(bo)
+    made = phone_ask({"cmd": "group-create", "name": "Band", "people": [sam_on_phone, bo_on_phone]}, wait=5)
+    band = made.get("group")
+    check("the phone makes Band with Sam and Bo", band or print("  made:", made))
+    for p in (sam, bo):
+        until(lambda: any(o["group"] == band for o in p.ask({"cmd": "groups"})["offers"]),
+              f"{p.name} is offered Band", 40)
+        p.ask({"cmd": "group-join", "group": band})
+    until(lambda: group_of(phone_ask, "Band").get("members") == 3, "both are in Band", 40)
+    to_people()
+    tap_exact("Band")
+    until(lambda: says("Message Band"), "Band on the phone", 15)
+    tap("About Band")
+    until(lambda: says("Members"), "About Band", 15)
+    until(lambda: says(f"What to do about {bo_on_phone}"), "the members, with what may be done", 20)
+    shot("succession-6-members")
+    tap(f"What to do about {bo_on_phone}")
+    until(lambda: says("Take out of the group…"), "the menu", 10)
+    check("beside a member, the owner may change their role or take them out",
+          says("Change role…") and says("Take out of the group…"))
+    shot("succession-7-menu")
+    tap("Take out of the group…")
+    until(lambda: says(f"Take {bo_on_phone} out of Band?"), "the dialog", 10)
+    check("taking someone out asks first, saying what it does",
+          says(f"Band carries on without {bo_on_phone}, for everyone else."))
+    shot("succession-8-take-out")
+    check("nothing changes before it is answered", group_of(phone_ask, "Band").get("group") == band)
+    tap_exact("Take out")
+    moved = until_true(lambda: group_of(phone_ask, "Band").get("group") not in (None, band), 40)
+    g = group_of(phone_ask, "Band")
+    check("Take out moves Band on without Bo", moved and g.get("was") == band and g.get("members") == 2
+          or print("  phone:", g))
+    second = g.get("group")
+    check("the page says Bo is out, and stays on About Band",
+          until_true(lambda: says(f"{bo_on_phone} is out of Band. It carries on without them."), 10)
+          and says("About Band"))
+    check("About Band, followed to its new id, shows Bo taken out",
+          until_true(lambda: says(f"Taken out of the group: {bo_on_phone}"), 20))
+    check("the phone, its owner, is not told it moved it", not says("moved Band on"))
+    check("Sam's device follows", until_true(lambda: group_of(sam.ask, "Band").get("group") == second, 60))
+    check("Bo's Band has ended", until_true(lambda: group_of(bo.ask, "Band").get("ended"), 60))
+    shot("succession-9-band-moved")
+    until(lambda: says(f"What to do about {sam_on_phone}"), "Sam's menu", 20)
+    tap(f"What to do about {sam_on_phone}")
+    check("the same menu beside Sam has Change role…",
+          until_true(lambda: says("Change role…"), 10))
+    tap("Change role…")
+    until(lambda: says(f"What may {sam_on_phone} do in Band?"), "the roles", 10)
+    check("the roles are offered, with what a lower one does",
+          says("Reader: Can read, and cannot write") and says("A lower role moves the group on"))
+    shot("succession-10-role")
+    tap("Reader: Can read, and cannot write")
+    tap_exact("Change")
+    third = until_true(lambda: group_of(phone_ask, "Band").get("group") not in (None, second), 40)
+    third = group_of(phone_ask, "Band").get("group")
+    check("a lower role moves Band on again", third != second and role_in(phone_ask, third, sam_on_phone) == "reader")
+    check("the page says so", until_true(lambda: says(f"{sam_on_phone} is now a reader in Band."), 10))
+    check("Sam's device follows, and sees himself a reader",
+          until_true(lambda: group_of(sam.ask, "Band").get("group") == third
+                     and role_in(sam.ask, third, "You") == "reader", 60))
+    check("About Band shows Sam a reader", until_true(lambda: says(f"{sam_on_phone} · Reader"), 20))
+    shot("succession-11-reader")
+    no = sam.ask({"cmd": "say", "group": third, "text": "may I?"})
+    check("Sam, a reader, is refused", no.get("ok") is False)
 
 
 def finish():
