@@ -40,7 +40,22 @@ sealed interface SetupStep {
     data class Pairing(val code: String) : SetupStep
     /** Adding this phone to the person's others: what to call it, offered. */
     data class NameDevice(val offered: String) : SetupStep
+    /** Lost every device and the words: a guardian's invitation starts the way back. */
+    data object Recover : SetupStep
+    /** The five words to read out, and how far the recovery has come. */
+    data class Reading(val now: Recovering) : SetupStep
+    /** Back: the new words, shown once. */
+    data class NewWords(val back: Back) : SetupStep
+    /** Then the devices to pair again. */
+    data class PairAgain(val back: Back) : SetupStep
 }
+
+/** The setup steps that stay on show once the phone is the person's again. */
+private val SetupStep.afterRecovery: Boolean
+    get() = this is SetupStep.Reading || this is SetupStep.NewWords || this is SetupStep.PairAgain
+
+/** An invitation to pass on, as text and a QR code. */
+data class ShownInvitation(val heading: String, val says: String, val code: String)
 
 /**
  * What is on show. It holds what the service last said, and asks again when
@@ -73,6 +88,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** How this person met the person on show. */
     var met by mutableStateOf("")
+        private set
+    /** Under their name, where their guardians recovered them: said quietly, in the service's words. */
+    var recovered by mutableStateOf<String?>(null)
         private set
     var messages by mutableStateOf(emptyList<Message>())
         private set
@@ -317,7 +335,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun show(next: Screen) {
         screen = next
         if (next is Screen.Files) path = ""
-        if (next is Screen.Chat) messages = emptyList()
+        if (next is Screen.Chat) {
+            messages = emptyList()
+            recovered = null
+        }
         refresh()
     }
 
@@ -343,9 +364,16 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 return
             }
             val status = service.ask(request("status"))
-            if (status.isNull("identity")) {
+            // Back with guardians' help, the person is shown their new
+            // words before anything else, though the phone is theirs again.
+            if (status.isNull("identity") || setup.afterRecovery) {
                 needsSetup = true
                 away = null
+                // A recovery under way on this phone goes on where it was.
+                if (setup == SetupStep.Start && !resumed) {
+                    resumed = true
+                    takeUpRecovery()
+                }
                 return
             }
             needsSetup = false
@@ -546,6 +574,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             val theirs = all?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
                 ?.firstOrNull { it.optString("identity") == id }
             met = metLine(theirs?.optJSONObject("met"))
+            recovered = recoveredLine(people.firstOrNull { it.id == id }?.name ?: theirs?.optString("name") ?: "", theirs)
         }
         val unread = people.firstOrNull { it.id == id }?.unread ?: 0
         if (unread > 0 && looking) {
@@ -674,46 +703,80 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         return (0 until items.length()).map { make(items.getJSONObject(it)) }
     }
 
-    /** What the devices page says of this person's guardians. */
-    var guardians by mutableStateOf("")
+    /** This person's own guardians, as the service says; null for a service without them. */
+    var mine by mutableStateOf<Mine?>(null)
         private set
-    /** Whether this person has none yet, and may choose them. */
-    var noGuardians by mutableStateOf(false)
+    /** Those who asked this person to guard them, and the people they guard. */
+    var guarding by mutableStateOf(Guarding())
         private set
-    var recoveries by mutableStateOf(emptyList<Recovery>())
-        private set
-    /** The people this person guards. */
-    var guarding by mutableStateOf(emptyList<Guarded>())
-        private set
-    /** A code to help someone recover: for whom, and the code. */
-    var helpCode by mutableStateOf<Pair<String, String>?>(null)
+    /** An invitation to pass on: its heading, what to say of it, and the code. */
+    var shownInvitation by mutableStateOf<ShownInvitation?>(null)
+    private var waitEnds: Job? = null
 
     private suspend fun loadGuardians() {
         // An older service has no guardians: the page leaves them out.
-        val mine = try {
+        val own = try {
             service.ask(request("guardians"))
         } catch (_: ServiceError) {
-            guardians = ""
+            mine = null
             return
         }
-        guardians = guardiansLine(mine)
-        noGuardians = mine.optLong("guardians") == 0L
-        recoveries = recoveriesFrom(mine)
-        guarding = guardedFrom(service.ask(request("guarding")))
+        mine = mineFrom(own)
+        val theirs = service.ask(request("guarding"))
+        guarding = guardingFrom(theirs)
+        // A wait that ends offers, then, what it held back.
+        waitEnds?.cancel()
+        nextWait(theirs)?.let { ms ->
+            waitEnds = viewModelScope.launch {
+                delay(ms + 200)
+                if (screen == Screen.Devices) load()
+            }
+        }
     }
 
-    /** Names guardians: who, how many must agree, how long they wait (s), and the 24 words. */
-    fun setGuardians(who: List<String>, threshold: Int, delay: Long, words: String, done: (String?) -> Unit) {
+    /** Trusted contacts this person could ask to be a guardian. */
+    suspend fun trustedContacts(): List<String> = try {
+        val all = service.ask(request("contacts")).optJSONArray("contacts") ?: JSONArray()
+        (0 until all.length()).map { all.getJSONObject(it) }
+            .filter { it.optBoolean("trusted") && !it.optBoolean("refused") }
+            .map { it.optString("name") }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    /** Whom this person asked to be a guardian, not yet answered, and whom they have now. */
+    suspend fun guardiansNow(): JSONObject = try {
+        service.ask(request("guardians"))
+    } catch (_: Exception) {
+        JSONObject()
+    }
+
+    /** Asks someone to be a guardian: they accept on their own device. Null, or what went wrong. */
+    suspend fun askGuardian(who: String): String? = tried { service.ask(request("guardians-ask", "who" to who)) }
+
+    /** Accepts guarding someone who asked. */
+    fun acceptGuarding(who: String) = act {
+        val r = service.ask(request("guarding-accept", "who" to who))
+        note = accepted(r.optString("name").ifEmpty { who })
+    }
+
+    /**
+     * Names guardians: who, how many must agree, and how long they wait (s);
+     * the first take the 24 words, a change none, and waits for the
+     * guardians in office.
+     */
+    fun setGuardians(who: List<String>, threshold: Int, delay: Long, words: String?, done: (String?) -> Unit) {
         viewModelScope.launch {
+            val req = request("guardians-set", "who" to JSONArray(who), "threshold" to threshold, "delay" to delay)
+            if (words != null) req.put("words", words.trim())
             try {
-                service.ask(
-                    request(
-                        "guardians-set", "who" to JSONArray(who), "threshold" to threshold,
-                        "delay" to delay, "words" to words.trim(),
-                    ),
-                )
+                val r = service.ask(req)
                 done(null)
-                note = "Your guardians are chosen."
+                note = if (r.optBoolean("pending")) {
+                    "Your guardians are asked to confirm the change."
+                } else {
+                    "Your guardians are chosen."
+                }
             } catch (e: ServiceError) {
                 done(e.message)
             } catch (_: java.io.IOException) {
@@ -724,18 +787,188 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** A recovery of this person's that is not them: it waits twice as long. */
-    fun objectTo(fingerprint: String) = act { service.ask(request("guardians-object", "fingerprint" to fingerprint)) }
-
-    /** A code for someone this person guards, for their new device. */
-    fun helpRecover(who: String) = act {
-        val code = service.ask(request("guarding-help", "who" to who)).optString("code")
-        helpCode = who to code
+    fun objectTo(fingerprint: String) = act {
+        service.ask(request("guardians-object", "fingerprint" to fingerprint))
+        note = OBJECTED_NOW
     }
 
-    /** Agrees to, or confirms, someone's recovery, with the code they read out. */
-    fun guard(who: String, act: GuardAct, fingerprint: String) = act {
-        service.ask(request(act.cmd, "who" to who, "fingerprint" to fingerprint.trim().uppercase()))
-        note = "Done, for $who."
+    /** A recovery invitation for someone this person guards, for their new device. */
+    fun recoveryInvitation(who: String) = act {
+        val code = service.ask(request("guarding-invite", "who" to who)).optString("code")
+        shownInvitation = ShownInvitation("For $who's new device", recoveryInvitationSays(who), code)
+    }
+
+    /** The service's warning before agreeing or confirming, however `who` names them. */
+    suspend fun caution(who: String): String? = try {
+        service.ask(request("guarding-caution", "who" to who)).optString("caution").ifEmpty { null }
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * Agrees to or confirms someone's recovery, with the five words they read
+     * out, or confirms a change of their guardians, having been shown the
+     * warning. Null, or what went wrong.
+     */
+    suspend fun heed(act: Heed, who: String, understood: Boolean, words: String, fingerprint: String?): String? {
+        val req = request(act.cmd, "who" to who, "understood" to understood)
+        if (act.asksWords) req.put("fingerprint", words.trim())
+        else if (fingerprint != null) req.put("fingerprint", fingerprint)
+        val wrong = tried { service.ask(req) }
+        if (wrong == null) {
+            note = act.done(who)
+            load()
+        }
+        return wrong
+    }
+
+    /** Never to confirm a recovery of someone guarded, on all this person's devices. */
+    suspend fun never(who: String, fingerprint: String): String? {
+        val wrong = tried { service.ask(request("guarding-never", "who" to who, "fingerprint" to fingerprint)) }
+        load()
+        return wrong
+    }
+
+    /** Null where the request went through, else what went wrong, in the service's words. */
+    private suspend fun tried(work: suspend () -> Unit): String? = try {
+        work()
+        null
+    } catch (e: ServiceError) {
+        e.message ?: "That did not work"
+    } catch (_: java.io.IOException) {
+        "Cardinal is not running"
+    }
+
+    // The welcome page's way back with guardians.
+
+    /** What was last said on the recovery pages: progress, or what went wrong. */
+    var recoverSaid by mutableStateOf("")
+    var finishSaid by mutableStateOf("")
+    /** A finish under way: how far it has come is not asked meanwhile. */
+    var finishing by mutableStateOf(false)
+        private set
+    private var following: Job? = null
+    /** Whether a recovery under way was looked for since the app opened. */
+    private var resumed = false
+
+    /** "I lost my devices": one already under way on this phone goes on from where it was. */
+    fun lostDevices() {
+        recoverSaid = ""
+        setup = SetupStep.Recover
+        viewModelScope.launch { takeUpRecovery() }
+    }
+
+    /** Where a recovery on this phone stands, shown: true if there is one. */
+    private suspend fun takeUpRecovery(): Boolean {
+        val now = try {
+            service.ask(request("recover"))
+        } catch (_: Exception) {
+            return false
+        }
+        when {
+            now.optBoolean("finished") -> setup = SetupStep.NewWords(backFrom(now))
+            now.optBoolean("under_way") -> reading(now)
+            else -> return false
+        }
+        return true
+    }
+
+    private fun reading(now: JSONObject) {
+        setup = SetupStep.Reading(recoveringFrom(now))
+        follow()
+    }
+
+    /** While the five words are on show, how far the recovery has come is asked again and again. */
+    private fun follow() {
+        if (following?.isActive == true) return
+        following = viewModelScope.launch {
+            while (setup is SetupStep.Reading) {
+                delay(1_500)
+                if (finishing) continue
+                val now = try {
+                    service.ask(request("recover"))
+                } catch (_: Exception) {
+                    continue
+                }
+                if (setup !is SetupStep.Reading || finishing) continue
+                when {
+                    now.optBoolean("finished") -> setup = SetupStep.NewWords(backFrom(now))
+                    now.optBoolean("under_way") -> setup = SetupStep.Reading(recoveringFrom(now))
+                }
+            }
+        }
+    }
+
+    /** Starts a recovery with a guardian's invitation, or none, for a guardian who is here. */
+    fun startRecovery(code: String?) = viewModelScope.launch {
+        recoverSaid = if (code != null) "Reaching your guardian's device…" else ""
+        val req = request("recover-start")
+        if (code != null) req.put("code", code.trim())
+        val wrong = tried { service.ask(req) }
+        if (wrong != null) {
+            recoverSaid = wrong
+            return@launch
+        }
+        recoverSaid = ""
+        finishSaid = ""
+        if (!takeUpRecovery()) recoverSaid = "The recovery did not start. Try again."
+        if (code == null) inviteHere()
+    }
+
+    /** Another guardian's invitation, once one is under way. */
+    fun anotherGuardian(code: String) = viewModelScope.launch {
+        finishSaid = tried { service.ask(request("recover-start", "code" to code.trim())) }
+            ?: "That guardian has your recovery too."
+    }
+
+    /** An invitation made here, for a guardian who is here with the person. */
+    fun inviteHere() = viewModelScope.launch {
+        try {
+            val code = service.ask(request("recover-invite")).optString("code")
+            shownInvitation = ShownInvitation("For a guardian here with you", HERE_SAYS, code)
+        } catch (e: ServiceError) {
+            finishSaid = e.message ?: ""
+        } catch (_: java.io.IOException) {
+            finishSaid = "Cardinal is not running"
+        }
+    }
+
+    /** Finishes a recovery in effect: this phone becomes the person's. */
+    fun finishRecovery(lostWhen: Int, withoutAccount: Boolean) = viewModelScope.launch {
+        val req = request("recover-finish")
+        lostAt(lostWhen)?.let { req.put("lost_at", it) }
+        if (withoutAccount) req.put("without_account", true)
+        finishing = true
+        finishSaid = "Finishing…"
+        try {
+            val done = service.ask(req)
+            finishSaid = ""
+            setup = SetupStep.NewWords(backFrom(done))
+        } catch (e: ServiceError) {
+            finishSaid = e.message ?: ""
+        } catch (_: java.io.IOException) {
+            finishSaid = "Cardinal is not running"
+        }
+        finishing = false
+    }
+
+    /** The new words are written down: the devices to pair again, if any, then the app. */
+    fun newWordsWritten(back: Back) {
+        if (back.pairAgain.isNotEmpty() || back.setAside.isNotEmpty()) {
+            setup = SetupStep.PairAgain(back)
+        } else {
+            backToStart()
+        }
+    }
+
+    /** Back to the welcome page from asking for an invitation. */
+    fun recoverBack() {
+        setup = SetupStep.Start
+    }
+
+    fun backToStart() {
+        setup = SetupStep.Start
+        refresh()
     }
 
     private fun act(work: suspend () -> Unit) {
@@ -1050,10 +1283,41 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         arrived = null
     }
 
-    fun useInvitation(code: String) = act {
-        service.ask(request("accept", "code" to code.trim()))
-        note = "Connected."
-        show(Screen.People)
+    /**
+     * A recovery invitation a new device made for whomever its guardian
+     * names: the invitation, and the people this person guards, to choose from.
+     */
+    var askingWhom by mutableStateOf<Pair<String, List<String>>?>(null)
+
+    fun useInvitation(code: String, whom: String? = null) = viewModelScope.launch {
+        val req = request("accept", "code" to code.trim())
+        if (whom != null) req.put("for", whom)
+        try {
+            val r = service.ask(req)
+            if (whom != null) {
+                note = whomTakenUp(whom)
+            } else if (!r.isNull("recovery_of")) {
+                note = RECOVERY_TAKEN_UP
+            } else {
+                note = "Connected."
+                show(Screen.People)
+            }
+        } catch (e: ServiceError) {
+            if (whom == null && asksWhom(e.message, e.reply)) {
+                val guarded = try {
+                    guardingFrom(service.ask(request("guarding"))).people.map { it.name }
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                note = e.message
+                askingWhom = code to guarded
+            } else {
+                note = e.message
+            }
+        } catch (_: java.io.IOException) {
+            note = "Cardinal is not running"
+        }
+        load()
     }
 
     fun addDevice(code: String) = act {

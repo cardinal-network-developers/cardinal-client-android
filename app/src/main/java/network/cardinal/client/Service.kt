@@ -15,7 +15,8 @@ import org.json.JSONObject
 /** The interface this client was written for. */
 const val API = 1
 
-class ServiceError(message: String) : Exception(message)
+/** The service said no: its words, and the whole reply, for what else it says. */
+class ServiceError(message: String, val reply: JSONObject? = null) : Exception(message)
 
 /**
  * The Cardinal service, as this client reaches it: one JSON request per line
@@ -38,7 +39,7 @@ class ServiceLink(private val path: String) {
         }
         val json = JSONObject(reply)
         if (!json.optBoolean("ok")) {
-            throw ServiceError(json.optString("error", "no answer"))
+            throw ServiceError(json.optString("error", "no answer"), json)
         }
         json
     }

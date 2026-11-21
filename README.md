@@ -96,6 +96,37 @@ whether to tell them, each one named to them with Take out, and the no the
 person gave (D75); the service answers what became of it (`named`), which
 the window says in words.
 
+Guardians are on Your devices, as the service has them (D77-D80). A person
+asks contacts they trust to be guardians (`guardians-ask`); each accepts on
+their own device, under People you guard (`guarding-accept`), and the page
+says who accepted and who has not answered. The first guardians are chosen
+with the 24 words; a later change asks none, and waits for the guardians in
+office to confirm it (`pending`), which the page says, from the service's
+`changes`, with "It is not me". A recovery of the person's under way is a
+warning with "It is not me" too.
+
+For the people they guard, a guardian gives a recovery invitation, as text
+and a QR code (`guarding-invite`). A recovery of someone shows the five
+words its new device shows; Agree and, after the wait, Confirm first show
+the service's warning (`caution`), word for word, and go on only with "I
+understand" ticked and the five words typed as the person reads them.
+"Never confirm this one" is for a recovery the person says is not theirs,
+or a new device they lost; a change of their guardians is confirmed the same
+way, without words. In Add someone, a new device's invitation made before
+it knew whom it recovers asks whom it is for, of those guarded (`for`).
+Someone whose guardians recovered them says so, quietly, under their name
+in the conversation (`recovered`).
+
+On a new phone, "I lost my devices, and my guardians can help" takes a
+guardian's invitation, pasted or scanned, or makes one for a guardian who is
+there; then it shows the five words to read out and how far it has come, as
+`recover` says. Another guardian's invitation can be added, or one made
+here. Once it is in effect, it asks when the devices were lost where the
+recovery removes any (`lost_devices`, `lost_at`) and finishes; with no
+account given back yet, it asks plainly before going on without it. The new
+24 words come next, then "Pair your other devices again". A recovery under
+way is taken up again when the app opens.
+
 `drive.py` starts the emulator read-only, so it changes no saved phone. It reads the
 phone's QR code off a screenshot with `read_qr` from `../client-gtk`
 (`cargo build --example read_qr` there). The emulator's camera shows a scene

@@ -958,6 +958,15 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
                         Icon(Icons.Filled.Info, "About ${person.name}")
                     }
                 }
+                // Their guardians gave them back who they are: said quietly, under their name.
+                app.recovered?.takeIf { !person.isGroup }?.let {
+                    Text(
+                        it,
+                        Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 // A group anyone can read says so, where it is written in.
                 if (person.public) {
                     Text(
@@ -2061,7 +2070,7 @@ fun TitleBar(title: String, actions: @Composable () -> Unit = {}) {
 
 @Composable
 fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
-    app.helpCode?.let { (who, code) -> HelpCodeDialog(who, code) { app.helpCode = null } }
+    app.shownInvitation?.let { InvitationDialog(it) { app.shownInvitation = null } }
     var code by remember { mutableStateOf("") }
     var renaming by remember { mutableStateOf<Device?>(null) }
     var changingMe by remember { mutableStateOf(false) }
@@ -2106,7 +2115,7 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (app.guardians.isNotEmpty()) item { Guardians(app) }
+            if (app.mine != null) item { Guardians(app) }
             items(app.devices, key = { it.key.ifEmpty { it.name } }) { d ->
                 ListItem(
                     leadingContent = { Icon(Icons.Filled.Computer, null) },
@@ -2167,6 +2176,7 @@ fun AddPage(app: AppModel, notes: SnackbarHostState) {
     val scan = rememberLauncherForActivityResult(ScanContract()) { read ->
         read.contents?.let { app.useInvitation(it) }
     }
+    app.askingWhom?.let { (invitation, guarded) -> WhomDialog(app, invitation, guarded) { app.askingWhom = null } }
     Scaffold(
         topBar = { BackBar(app, "Add someone") },
         snackbarHost = { SnackbarHost(notes) },
@@ -2269,6 +2279,7 @@ fun Setup(app: AppModel) {
             app.clearNote()
         }
     }
+    app.shownInvitation?.let { InvitationDialog(it) { app.shownInvitation = null } }
     var name by remember { mutableStateOf("") }
     var first by remember { mutableStateOf("") }
     var second by remember { mutableStateOf("") }
@@ -2294,7 +2305,12 @@ fun Setup(app: AppModel) {
                     OutlinedButton(onClick = { app.nameThisDevice() }, modifier = Modifier.fillMaxWidth()) {
                         Text("I already use Cardinal on another device")
                     }
+                    TextButton(onClick = { app.lostDevices() }, modifier = Modifier.fillMaxWidth()) {
+                        Text(LOST)
+                    }
                 }
+                SetupStep.Recover, is SetupStep.Reading, is SetupStep.NewWords, is SetupStep.PairAgain ->
+                    RecoverySteps(app, step)
                 is SetupStep.Words -> {
                     Text("Write these 24 words down", style = MaterialTheme.typography.headlineMedium)
                     Text(
@@ -2364,178 +2380,3 @@ fun Setup(app: AppModel) {
 }
 
 
-/**
- * Guardians, on the devices page: this person's own (or choosing them), a
- * recovery of theirs under way, and the people they guard.
- */
-@Composable
-fun Guardians(app: AppModel) {
-    var choosing by remember { mutableStateOf(false) }
-    if (choosing) ChooseGuardiansDialog(app) { choosing = false }
-    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Guardians", fontWeight = FontWeight.Bold)
-        Text(app.guardians, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (app.noGuardians) {
-            OutlinedButton(onClick = { choosing = true }) { Text("Choose guardians") }
-        }
-        for (r in app.recoveries) {
-            Text(r.warning, color = MaterialTheme.colorScheme.error)
-            if (!r.objected) {
-                Button(
-                    onClick = { app.objectTo(r.fingerprint) },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
-                ) { Text("It is not me") }
-            }
-        }
-        if (app.guarding.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            Text("People you guard", fontWeight = FontWeight.Bold)
-        }
-        for (g in app.guarding) {
-            Text(g.line)
-            OutlinedButton(onClick = { app.helpRecover(g.name) }) { Text("Help ${g.name} recover") }
-            for (h in g.recoveries) {
-                Text(h.line, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                val act = h.act ?: continue
-                var typed by remember(h.fingerprint, act) { mutableStateOf("") }
-                OutlinedTextField(
-                    value = typed,
-                    onValueChange = { typed = it },
-                    singleLine = true,
-                    label = { Text("The code they read you") },
-                    placeholder = { Text("XXXXX-XXXXX") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Button(
-                    onClick = { app.guard(g.name, act, typed) },
-                    enabled = typed.isNotBlank(),
-                ) { Text(act.label) }
-            }
-        }
-    }
-}
-
-/** The code a guardian gives the person recovering, to type on their new device. */
-@Composable
-fun HelpCodeDialog(name: String, code: String, dismiss: () -> Unit) {
-    val context = LocalContext.current
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text("A code for $name") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    "Send $name this code, or show it to them: they type it on their new device to " +
-                        "start recovering. Then they read you a short code from that device, by voice " +
-                        "or face to face, and you agree only if it is them. This code works for a day.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                androidx.compose.foundation.text.selection.SelectionContainer {
-                    Text(code, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = {
-                        context.getSystemService(ClipboardManager::class.java)
-                            .setPrimaryClip(ClipData.newPlainText("Recovery code", code))
-                    }) { Text("Copy") }
-                    OutlinedButton(onClick = {
-                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, code)
-                        context.startActivity(Intent.createChooser(send, "Send the code to $name"))
-                    }) { Text("Share") }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = dismiss) { Text("Done") } },
-    )
-}
-
-/**
- * Choosing guardians: trusted people, how many must agree (more than half),
- * how long they wait, and the 24 recovery words, which the guardians take.
- */
-@Composable
-fun ChooseGuardiansDialog(app: AppModel, dismiss: () -> Unit) {
-    val people = remember { app.trusted().map { it.name } }
-    var chosen by remember { mutableStateOf(setOf<String>()) }
-    var threshold by remember { mutableStateOf(1) }
-    val delays = listOf(1, 3, 7, 30)
-    var days by remember { mutableStateOf(7) }
-    var words by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    val n = chosen.size
-    val least = minOf(n / 2 + 1, maxOf(n, 1))
-    val most = maxOf(n, 1)
-    if (threshold < least) threshold = least
-    if (threshold > most) threshold = most
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text("Choose guardians") },
-        text = {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    "People you trust, who would know it is really you. Nobody is told who the others " +
-                        "are. More than half of them must agree before anyone can take your place, and " +
-                        "only after a wait you choose.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (people.isEmpty()) Text("Guardians are people you trust. Add someone first.")
-                for (p in people) {
-                    Row(
-                        Modifier.fillMaxWidth().toggleable(
-                            value = p in chosen,
-                            onValueChange = { on -> chosen = if (on) chosen + p else chosen - p },
-                        ),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(checked = p in chosen, onCheckedChange = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(p)
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Any ")
-                    TextButton(onClick = { if (threshold > least) threshold -= 1 }) { Text("−") }
-                    Text("$threshold", fontWeight = FontWeight.Bold)
-                    TextButton(onClick = { if (threshold < most) threshold += 1 }) { Text("+") }
-                    Text(" of them")
-                }
-                Text("They wait")
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (d in delays) {
-                        FilterChip(
-                            selected = days == d,
-                            onClick = { days = d },
-                            label = { Text(waitWords(d * 86_400L)) },
-                        )
-                    }
-                }
-                OutlinedTextField(
-                    value = words,
-                    onValueChange = { words = it },
-                    label = { Text("Your 24 recovery words") },
-                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = n >= 1 && words.isNotBlank(),
-                onClick = {
-                    error = null
-                    app.setGuardians(people.filter { it in chosen }, threshold, days * 86_400L, words) {
-                        if (it == null) dismiss() else error = it
-                    }
-                },
-            ) { Text("Choose them") }
-        },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
-    )
-}
