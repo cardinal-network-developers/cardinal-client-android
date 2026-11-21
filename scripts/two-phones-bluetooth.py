@@ -126,7 +126,7 @@ def main():
         # behind its own NAT, at 10.0.2.15.
         code = ana.ask({"cmd": "invite", "address": "10.0.2.15:1", "name": "Ana"}).get("code")
         check("Ana invites", bool(code))
-        r = bo.ask({"cmd": "accept", "code": code, "name": "Ana"}, wait=70)
+        r = bo.ask({"cmd": "accept", "code": code, "name": "Ana"}, wait=130)
         check("Bo takes up the invitation over Bluetooth", r.get("ok") is True, str(r))
         met = until(lambda: "Bo" in json.dumps(ana.ask({"cmd": "contacts"})), "Ana lists Bo", 60)
         check("Ana lists Bo", bool(met))

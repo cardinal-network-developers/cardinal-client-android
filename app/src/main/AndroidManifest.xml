@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
+    <!-- Only Android 10 and 11 start the service with the location type, for Bluetooth scans in the background. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission
         android:name="android.permission.BLUETOOTH_SCAN"
         android:usesPermissionFlags="neverForLocation" />
@@ -124,7 +126,7 @@
         <service
             android:name=".CardinalService"
             android:exported="false"
-            android:foregroundServiceType="specialUse|dataSync|microphone">
+            android:foregroundServiceType="specialUse|dataSync|microphone|location">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps the person reachable by their contacts' own devices, with no server to wake the phone" />

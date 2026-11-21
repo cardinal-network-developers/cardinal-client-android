@@ -105,9 +105,14 @@ it (`Bluetooth.kt`): the service listens on `files/b`
 to it, on which the service asks to listen, advertise and scan and to open
 channels, and the app says what it sees; each L2CAP channel, opened with
 the insecure calls since the link session proves and encrypts, is one
-more connection whose bytes are copied both ways. An extended
-advertisement carries every tag where the phone supports one; otherwise a
-legacy one carries the UUID, and one tag in the scan response. While the
+more connection whose bytes are copied both ways. The control connection
+begins `{"control": true}`. An extended advertisement carries every tag
+where the phone supports one, and a legacy one goes beside it where the
+phone has room: the UUID, and one tag in the scan response. A failed
+scan is told to the service, which shows why and starts again. On
+Android 10 and 11 a scan goes on in the background only with location
+allowed: the service then runs with the location foreground type too
+(Android 12 and later need no location). While the
 window is shown it watches the service with `"window": true`, which is what
 "while Cardinal is open" means to the service.
 

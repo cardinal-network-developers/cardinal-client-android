@@ -197,13 +197,22 @@ class CardinalService : Service() {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
         }
         if (calling && Build.VERSION.SDK_INT >= 30) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        // On Android 10 and 11 a Bluetooth scan goes on in the background
+        // only for a service of the location type, with location allowed.
+        val location = Build.VERSION.SDK_INT <= 30 &&
+            checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (location) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
         try {
             startForeground(1, note, types)
         } catch (e: RuntimeException) {
-            // Android lets a service start hearing only while the person is
-            // using the app. Without it the call still carries their voice
-            // while the window is open.
-            if (calling) startForeground(1, note, types and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE.inv())
+            // Android lets a service start hearing, or locating, only while
+            // the person is using the app. Without it the call still carries
+            // their voice while the window is open, and Bluetooth scans while
+            // it is.
+            val without = types and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE.inv() and
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION.inv()
+            if (calling || location) startForeground(1, note, without)
         }
     }
 

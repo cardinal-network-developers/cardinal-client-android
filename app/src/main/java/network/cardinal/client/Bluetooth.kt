@@ -29,7 +29,6 @@ import java.io.InputStream
 import java.io.InputStreamReader
 import java.io.OutputStream
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -72,10 +71,15 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
         context.getSystemService(BluetoothManager::class.java)?.adapter
     @Volatile private var out: OutputStream? = null
     private var server: BluetoothServerSocket? = null
-    private var advertising: AdvertisingSetCallback? = null
+    private val advertising = mutableListOf<AdvertisingSetCallback>()
     private var scanning: ScanCallback? = null
-    /** Devices seen, by address: a random address is connected as it was seen. */
-    private val seen = ConcurrentHashMap<String, BluetoothDevice>()
+    /**
+     * Devices seen, by address: a random address is connected as it was
+     * seen. At most [SEEN_MAX], the one seen longest ago going first.
+     */
+    private val seen = object : java.util.LinkedHashMap<String, BluetoothDevice>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, BluetoothDevice>?) = size > SEEN_MAX
+    }
     private var stateReceiver: BroadcastReceiver? = null
 
     fun start() {
@@ -133,6 +137,8 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
     private fun control() {
         connectSocket().use { socket ->
             out = socket.outputStream
+            // The first line says this is the connection that drives the radio.
+            say(JSONObject().put("control", true))
             tellState()
             val lines = BufferedReader(InputStreamReader(socket.inputStream))
             while (true) {
@@ -187,7 +193,7 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
     private fun connect(a: BluetoothAdapter, id: Long, addr: String, random: Boolean, psm: Int) {
         scope.launch(Dispatchers.IO) {
             try {
-                val device = seen[addr] ?: if (Build.VERSION.SDK_INT >= 33) {
+                val device = synchronized(seen) { seen[addr] } ?: if (Build.VERSION.SDK_INT >= 33) {
                     a.getRemoteLeDevice(addr, if (random) BluetoothDevice.ADDRESS_TYPE_RANDOM else BluetoothDevice.ADDRESS_TYPE_PUBLIC)
                 } else {
                     a.getRemoteDevice(addr)
@@ -233,7 +239,7 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
         unadvertise(a)
         val advertiser = a.bluetoothLeAdvertiser ?: return
         val uuid = ParcelUuid(CARDINAL_UUID)
-        val callback = object : AdvertisingSetCallback() {
+        fun callback() = object : AdvertisingSetCallback() {
             override fun onAdvertisingSetStarted(set: AdvertisingSet?, txPower: Int, status: Int) {
                 if (status != ADVERTISE_SUCCESS) {
                     say(JSONObject().put("op", "advertise-failed").put("error", "status $status"))
@@ -250,9 +256,14 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
                 .setTxPowerLevel(AdvertisingSetParameters.TX_POWER_MEDIUM)
                 .build()
             val ad = AdvertiseData.Builder().addServiceUuid(uuid).addServiceData(uuid, data).build()
-            advertiser.startAdvertisingSet(params, ad, null, null, null, callback)
-        } else {
-            // A legacy one: the UUID, and one short tag in the scan response.
+            val cb = callback()
+            advertiser.startAdvertisingSet(params, ad, null, null, null, cb)
+            advertising += cb
+        }
+        // A legacy one too, where the phone has room for a second set, for
+        // phones that see no extended advertisement: the UUID, and one short
+        // tag in the scan response.
+        if (legacy.isNotEmpty()) {
             val params = AdvertisingSetParameters.Builder()
                 .setLegacyMode(true)
                 .setConnectable(true)
@@ -262,15 +273,16 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
                 .build()
             val ad = AdvertiseData.Builder().addServiceUuid(uuid).build()
             val response = AdvertiseData.Builder().addServiceData(uuid, legacy).build()
-            advertiser.startAdvertisingSet(params, ad, response, null, null, callback)
+            val cb = callback()
+            runCatching { advertiser.startAdvertisingSet(params, ad, response, null, null, cb) }
+                .onSuccess { advertising += cb }
         }
-        advertising = callback
     }
 
     private fun unadvertise(a: BluetoothAdapter) {
-        val cb = advertising ?: return
-        advertising = null
-        runCatching { a.bluetoothLeAdvertiser?.stopAdvertisingSet(cb) }
+        val all = advertising.toList()
+        advertising.clear()
+        all.forEach { cb -> runCatching { a.bluetoothLeAdvertiser?.stopAdvertisingSet(cb) } }
     }
 
     private fun scan(a: BluetoothAdapter) {
@@ -288,7 +300,7 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 val data = result.scanRecord?.getServiceData(uuid) ?: return
                 val addr = result.device.address
-                seen[addr] = result.device
+                synchronized(seen) { seen[addr] = result.device }
                 say(
                     JSONObject().put("op", "seen").put("addr", addr).put("random", true)
                         .put("data", hex(data)),
@@ -296,6 +308,12 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
             }
 
             override fun onBatchScanResults(results: MutableList<ScanResult>) = results.forEach { onScanResult(0, it) }
+
+            // The service hears why, says so, and asks for a scan again.
+            override fun onScanFailed(errorCode: Int) {
+                scanning = null
+                say(JSONObject().put("op", "scan-failed").put("error", scanError(errorCode)))
+            }
         }
         scanner.startScan(listOf(filter), settings, callback)
         scanning = callback
@@ -316,6 +334,20 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
             unscan(it)
         }
     }
+}
+
+/** The most devices seen kept for connecting to. */
+private const val SEEN_MAX = 300
+
+/** Why a scan failed, in words. */
+fun scanError(code: Int): String = when (code) {
+    ScanCallback.SCAN_FAILED_ALREADY_STARTED -> "a scan was already running"
+    ScanCallback.SCAN_FAILED_APPLICATION_REGISTRATION_FAILED -> "the phone would not register the scan"
+    ScanCallback.SCAN_FAILED_FEATURE_UNSUPPORTED -> "this phone cannot scan this way"
+    ScanCallback.SCAN_FAILED_INTERNAL_ERROR -> "the phone's Bluetooth failed"
+    5 -> "the phone's Bluetooth has no room for another scan"
+    6 -> "the phone scanned too often; it lets it again in a while"
+    else -> "error $code"
 }
 
 /**
