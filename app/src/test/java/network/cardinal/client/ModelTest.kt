@@ -270,6 +270,16 @@ class ModelTest {
         assertEquals(emptyList<AlwaysOn>(), newAlwaysOn(setOf("k1"), now))
         assertEquals(emptyList<AlwaysOn>(), alwaysOnFrom(JSONObject()))
         assertEquals("Share nuc with your groups?", newDeviceQuestion("nuc"))
+        // A group already shared with comes ticked, and Share leaves it be.
+        val shared = Reach(shared = true)
+        assertEquals(true, deviceTicked(null, shared))
+        assertEquals(false, deviceTicked(null, Reach()))
+        assertEquals(false, deviceTicked(false, shared))
+        assertEquals(true, deviceTicked(true, Reach()))
+        assertEquals(null, deviceShare(shared, true))
+        assertEquals(false, deviceShare(shared, false))
+        assertEquals(true, deviceShare(Reach(), true))
+        assertEquals(null, deviceShare(Reach(), false))
 
         // Deletions and choices between two versions are undone, and said apart.
         assertEquals(

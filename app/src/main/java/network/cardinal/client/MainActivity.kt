@@ -767,13 +767,15 @@ fun PeoplePage(app: AppModel, notes: SnackbarHostState) {
 
 /**
  * An always-on device that is new: which of the person's groups to share
- * it with, each to tick and none ticked, asked once. The service shares it
- * with no group by itself.
+ * it with, each to tick, asked once. A group it already names itself in,
+ * where everyone else is the person's contact (D75), comes ticked; unticked,
+ * Share stops it there.
  */
 @Composable
 fun NewDeviceCard(app: AppModel, device: AlwaysOn) {
     val groups = app.people.filter { it.isGroup }
-    var ticked by remember(device.key) { mutableStateOf(emptySet<String>()) }
+    // What the person ticked or unticked; the rest as the service says it is shared.
+    var choices by remember(device.key) { mutableStateOf(emptyMap<String, Boolean>()) }
     // With no group there is nothing to ask.
     if (groups.isEmpty()) {
         LaunchedEffect(device.key) { app.shareNewDevice(device, emptyList()) }
@@ -783,7 +785,7 @@ fun NewDeviceCard(app: AppModel, device: AlwaysOn) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(newDeviceQuestion(device.name))
             for (g in groups) {
-                Check(g.name, g.id in ticked) { on -> ticked = if (on) ticked + g.id else ticked - g.id }
+                Check(g.name, deviceTicked(choices[g.id], g.reach)) { on -> choices = choices + (g.id to on) }
             }
             Text(
                 NEW_DEVICE_SEEN,
@@ -791,7 +793,12 @@ fun NewDeviceCard(app: AppModel, device: AlwaysOn) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { app.shareNewDevice(device, groups.filter { it.id in ticked }) }) { Text(SHARE) }
+                Button(onClick = {
+                    val changes = groups.mapNotNull { g ->
+                        deviceShare(g.reach, deviceTicked(choices[g.id], g.reach))?.let { g to it }
+                    }
+                    app.shareNewDevice(device, changes)
+                }) { Text(SHARE) }
                 OutlinedButton(onClick = { app.shareNewDevice(device, emptyList()) }) { Text(NOT_NOW) }
             }
         }

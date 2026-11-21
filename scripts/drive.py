@@ -951,19 +951,21 @@ def phone_reach(sam, them, root, family, lea):
             return next((g for g in all.get("groups", []) + all.get("offers", []) if g["name"] == name), None)
 
         if family:
-            # The always-on device is new, and the phone is in Family: it is
-            # offered to the group once, not ticked, and shared when ticked.
+            # The always-on device is new, and the phone is in Family, where
+            # everyone else is its person's contact: it names itself there
+            # unasked (D75), and the question, asked once, shows Family ticked.
             until(lambda: says("with your groups?"), "the new always-on device, asked about", 30)
-            check("a new always-on device is shared with no group by itself",
-                  told("Family")["reach"]["shared"] is False)
+            until(lambda: told("Family")["reach"]["shared"] is True, "the new device names itself in Family", 30)
+            check("a new always-on device names itself where everyone else is a contact", True)
             check("the phone says what sharing it shows",
                   bool(says("People in a group can see its address.")))
             shot("android-22b-new-device")
-            tap_exact("Family")
+            # Unticked, Share would stop it there: shared after Share, it was ticked.
             tap_exact("Share")
-            until(lambda: told("Family")["reach"]["shared"] is True, "the phone shares it with Family", 30)
-            check("Share shares the new always-on device with the group ticked", True)
             until(lambda: not says("with your groups?"), "the question gone", 20)
+            time.sleep(2)
+            check("the question shows Family ticked, and Share keeps it shared",
+                  told("Family")["reach"]["shared"] is True)
 
         def offered(name):
             made = sam.ask({"cmd": "group-create", "name": name, "people": [them, "Noa"]})

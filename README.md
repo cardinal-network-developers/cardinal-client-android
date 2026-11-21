@@ -69,10 +69,10 @@ as missed, with Call back; one answered on another of the person's devices
 looks the same, and is told of too. Where the person said no to
 notifications, nothing is posted and all else goes on.
 
-The service says nothing when an always-on device is new, and shares it with
-no group by itself. So the window notes the always-on devices it has seen, in
+The service says nothing when an always-on device is new, and shares it by
+itself only with groups where everyone else is the person's contact (D75). So the window notes the always-on devices it has seen, in
 its preferences, and asks once about one that is new which groups to share it
-with. Opened for the first time, it notes what is there and asks about none.
+with. Opened for the first time, it notes what is there and asks about none. A group it already names itself in comes ticked; unticked, Share stops it there.
 
 Where the service says to ask (`network`, `ask`), a quiet line above the
 page asks "Is this your network?", with No and Yes; it waits, and left

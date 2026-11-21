@@ -189,6 +189,21 @@ const val STOP_SHARING_THERE = "Stop sharing it there"
 
 /** What is asked about an always-on device that is new. */
 fun newDeviceQuestion(device: String) = "Share $device with your groups?"
+
+/**
+ * Whether a group is ticked for a new always-on device: as the person ticked
+ * it, where they did; else as the service says it is shared. A host names
+ * itself, unasked, where every other member is a contact (D75), so such a
+ * group comes ticked.
+ */
+fun deviceTicked(choice: Boolean?, reach: Reach) = choice ?: (reach.shared || reach.waiting)
+
+/**
+ * What Share changes for a group: shares it where it is ticked and not
+ * shared, stops where it is shared and not ticked, and leaves the rest (null).
+ */
+fun deviceShare(reach: Reach, ticked: Boolean): Boolean? =
+    if (ticked != (reach.shared || reach.waiting)) ticked else null
 const val NEW_DEVICE_SEEN = "People in a group can see its address."
 const val SHARE = "Share"
 const val NOT_NOW = "Not now"

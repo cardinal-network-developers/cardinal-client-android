@@ -588,8 +588,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * Finds the always-on devices that are new since this window last
-     * looked. The service says nothing of one being new, and shares it with
-     * no group by itself: the window asks once, when it is set up. A window
+     * looked. The service says nothing of one being new, and shares it by
+     * itself only where everyone else is the person's contact (D75): the window asks once, when it is set up. A window
      * that has never looked notes what is there and asks about none of it.
      */
     private suspend fun lookForNewDevices(status: JSONObject) {
@@ -609,16 +609,17 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * The person's answer about an always-on device that was new: it is
-     * shared with the groups they ticked, and is new no longer.
+     * shared with the groups they ticked, and stops where they unticked one
+     * it named itself in; and it is new no longer.
      */
-    fun shareNewDevice(device: AlwaysOn, groups: List<Person>) = act {
+    fun shareNewDevice(device: AlwaysOn, changes: List<Pair<Person, Boolean>>) = act {
         val prefs = getApplication<Application>().getSharedPreferences("cardinal", 0)
         val seen = prefs.getStringSet(whose, emptySet()).orEmpty()
         prefs.edit().putStringSet(whose, seen + device.key).apply()
         newDevices = newDevices.filter { it.key != device.key }
-        for (g in groups) {
+        for ((g, share) in changes) {
             try {
-                val reply = service.ask(request("group-reach", "group" to g.group, "share" to true))
+                val reply = service.ask(request("group-reach", "group" to g.group, "share" to share))
                 waitsFor(reply, g.name)?.let { note = it }
             } catch (e: ServiceError) {
                 note = e.message
