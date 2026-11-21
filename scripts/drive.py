@@ -137,6 +137,16 @@ def type_in(words, text):
     time.sleep(0.4)
 
 
+def keyboard_away():
+    """Back, to put the keyboard away, only where it is shown: a back with
+    none would leave the page."""
+    shown = "mInputShown=true" in adb("shell", "dumpsys", "input_method")
+    print("keyboard shown:", shown, flush=True)
+    if shown:
+        adb("shell", "input", "keyevent", "4")
+        time.sleep(0.5)
+
+
 def phone_ask(req, wait=2):
     """Asks the phone's own service, as its window does, waiting `wait` seconds for the answer."""
     line = base64.b64encode((json.dumps(req) + "\n").encode()).decode()
@@ -1153,7 +1163,10 @@ def main():
         adb("install", "-g", "-r", APK, timeout=120)
         if os.environ.get("DRIVE_SETTINGS"):
             # Before the service first starts: the router it is to see.
-            adb("exec-out", "run-as", PACKAGE, "sh", "-c", f"'mkdir -p files && echo {TEST_ROUTER} > files/test-router'")
+            adb("exec-out", "run-as", PACKAGE, "mkdir", "-p", "files")
+            adb("exec-out", f"echo {TEST_ROUTER} | run-as {PACKAGE} sh -c 'cat > files/test-router'")
+            told = adb("exec-out", "run-as", PACKAGE, "cat", "files/test-router").strip()
+            print("the router the phone's service is to see:", repr(told), flush=True)
         adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
         until(lambda: says("Welcome to Cardinal"), "the welcome page", 40)
         check("the service starts inside the app, and asks for setup", True)
@@ -1199,8 +1212,7 @@ def main():
         type_in("Paste what they sent you", code)
         shown = [n["text"] for n in screen() if n["text"].startswith("cardinal:")]
         check("the invitation reached the field intact", shown == [code])
-        adb("shell", "input", "keyevent", "4")  # away with the keyboard
-        time.sleep(0.5)
+        keyboard_away()
         shot("android-5-accept")
         tap("Connect")
         time.sleep(1.5)
@@ -1224,7 +1236,7 @@ def main():
 
         type_in("Message Sam", "Hello from the phone")
         tap("Send")
-        adb("shell", "input", "keyevent", "4")
+        keyboard_away()
         until(lambda: any(m["text"] == "Hello from the phone"
                           for m in sam.ask({"cmd": "messages", "who": them})["messages"]),
               "the reply reaches the laptop", 20)
@@ -1879,9 +1891,14 @@ def phone_settings(sam, them):
     nearby_said()
     time.sleep(3)
     check("with them off, Sam does not see that the phone read it", state("did you read this?") != "read")
-    check("and the phone has nothing unread from him",
-          until(lambda: phone_ask({"cmd": "conversations"})["conversations"][0]["unread"] == 0 or None,
-                "read here", 10))
+    # Read here all the same: the service keeps where the person read to
+    # for their own devices, with no marker for Sam.
+    unread = lambda: phone_ask({"cmd": "conversations"})["conversations"][0]["unread"]
+    try:
+        until(lambda: unread() == 0, "read here", 10)
+    except TimeoutError:
+        pass
+    check("and the phone has nothing unread from him", unread() == 0)
     to_settings()
     tap(READ_MARKERS)
     until(lambda: markers_on() is True, "read markers on", 10)
