@@ -16,7 +16,14 @@ keyboard opens and the box written in grows. DRIVE_NAMES=1 goes straight to name
 phone's, a contact's name cleared to their own, and a picture from the
 conversation used as theirs. DRIVE_NOTIFY=1 goes straight to notifications:
 new messages told of with the app in the background, Reply and Mark as read
-on them, and a missed call. DRIVE_VIDEO=1 goes straight to a video call. DRIVE_GUARDIANS=1 goes straight to guardians.
+on them, and a missed call. DRIVE_VIDEO=1 goes straight to a video call. DRIVE_GUARDIANS=1 goes straight to guardians
+(D77-D80): the phone asks Sam and Cy, chooses them with its words, asks to change them (the
+change waits) and says It is not me; it accepts guarding Sam on the page, confirms his change
+after the warning, shows a recovery invitation as a QR code, takes up a new device's invitation
+saying whom it is for, says Never to one recovery and agrees and confirms another with the five
+words; then, installed afresh, it brings Ana back from the welcome page through Bo and Eve, who
+are strangers, with no host: new words, and her device to pair again. DRIVE_GUARD_FROM=guarding
+or recovering starts at the second or third part.
 DRIVE_SETTINGS=1 goes straight to "Is this your network?" and Settings: the
 phone's service is told its router is one hardware address (a `test-router`
 file), and a router asked is on loopback, so no real router is asked; the
@@ -1666,87 +1673,554 @@ def phone_video(sam, root):
     adb("exec-out", "run-as", PACKAGE, "rm", "-f", "files/camera")
 
 
-def phone_guardians(sam, them, words, sam_words, root):
-    """Guardians on the devices page. The phone names Sam its guardian
-    through its service, with its words; Sam names the phone his. The page
-    says who the phone's guardian is, lists Sam among the people it guards,
-    and gives a code to help him recover."""
-    phrase = lambda w: " ".join(w[i] for i in range(1, 25))
-    sam_on_phone = phone_ask({"cmd": "contacts"})["contacts"][0]["name"]
-    r = phone_ask({"cmd": "guardians-set", "who": [sam_on_phone], "threshold": 1, "delay": 86400,
-                   "words": phrase(words)}, wait=8)
-    print("phone set:", r, flush=True)
-    check("the phone names Sam its guardian", r.get("ok", True) is not False and "error" not in r)
-    # Sam's one device is his host, which a new device of his recovers from.
-    sheet = sam.cli("host", "--address", f"127.0.0.1:{sam.port}")
-    key = next(l.split("Key:", 1)[1].strip() for l in sheet.splitlines() if "Key:" in l)
-    cy = Person(root, "Cy")
-    cy.cli("init", "--yes", "--name", "Cy")
-    invite = sam.ask({"cmd": "invite", "address": f"127.0.0.1:{sam.port}", "name": "Sam"})["code"]
-    cy.cli("accept", invite, "--name", "Sam")
-    until(lambda: len(sam.ask({"cmd": "contacts"})["contacts"]) == 2, "Sam meets Cy", 40)
-    cy_on_sam = next(c["name"] for c in sam.ask({"cmd": "contacts"})["contacts"] if c["name"] != them)
-    r = sam.ask({"cmd": "guardians-set", "who": [them, cy_on_sam], "threshold": 2, "delay": 3 * 86400,
-                 "words": phrase(sam_words)})
-    print("Sam set:", r, flush=True)
-    check("Sam names the phone and Cy his guardians", "error" not in r)
-    until(lambda: phone_ask({"cmd": "guarding"}).get("guarding"), "the phone sees it guards Sam", 60)
-    adb("shell", "input", "keyevent", "4")
-    time.sleep(0.5)
+LOST = "I lost my devices, and my guardians can help"
+
+
+def phrase(w):
+    """The 24 words, as numbered on a page or by `init`."""
+    return " ".join(w[i] for i in range(1, 25))
+
+
+def seek(words, secs=40):
+    """Scrolls the page until something says this: down first, then back up."""
+    end, n = time.time() + secs, 0
+    while time.time() < end:
+        if says(words):
+            return True
+        a, b = ("1700", "900") if (n // 8) % 2 == 0 else ("900", "1700")
+        adb("shell", "input", "swipe", "540", a, "540", b, "300")
+        n += 1
+        time.sleep(0.6)
+    return False
+
+
+def seek_tap(words, exact=False, secs=40):
+    if not seek(words, secs):
+        raise TimeoutError(f"to see {words!r}")
+    tap_exact(words) if exact else tap(words)
+
+
+def to_devices():
+    to_people()
     tap("Devices")
     until(lambda: says("Your devices"), "devices", 10)
-    found = lambda words: until(lambda: says(words), words, 20)
-    check("the page says who the phone's guardian is",
-          found(f"{sam_on_phone} can give you back who you are, after 1 day."))
-    shot("android-guardians-1")
-    # The rest is further down the page.
-    for _ in range(3):
-        if says("People you guard"):
-            break
-        adb("shell", "input", "swipe", "540", "1800", "540", "700", "400")
-        time.sleep(0.8)
-    check("and Sam is among the people it guards", found("People you guard") and
-          found("one of 2 guardians, any 2 after 3 days"))
-    tap(f"Help {sam_on_phone} recover")
-    check("Help them recover shows a code", found("This code works for a day"))
-    code = [n["text"] for n in screen() if len(n["text"]) > 30 and " " not in n["text"].strip()]
-    print("code shown:", code[:1], flush=True)
-    check("the code is there to copy or share", code and says("Copy") and says("Share"))
-    shot("android-guardians-2-code")
-    tap("Done")
-    time.sleep(0.5)
-    shot("android-guardians-3")
 
-    new = None
+
+def until_true(f, secs):
+    end = time.time() + secs
+    while time.time() < end:
+        try:
+            if f():
+                return True
+        except (KeyError, IndexError, StopIteration, TypeError):
+            pass
+        time.sleep(0.5)
+    return False
+
+
+def fresh(root, name):
+    """A person on this computer, set up: their device and what `init` said."""
+    p = Person(root, name)
+    said = p.cli("init", "--yes", "--name", name)
+    until(lambda: p.ask({"cmd": "status"}).get("mounted"), f"{name} mounts")
+    return p, {int(n): w for n, w in re.findall(r"\b(\d+)\.\s+([a-z]+)", said)}
+
+
+def meet(a, b):
+    """`b` takes up `a`'s invitation; both are each other's contacts."""
+    code = a.ask({"cmd": "invite", "address": f"127.0.0.1:{a.port}", "name": a.name})["code"]
+    b.cli("accept", code, "--name", a.name)
+    until(lambda: any(c["name"].lower() == b.name.lower() and c["connected"]
+                      for c in a.ask({"cmd": "contacts"})["contacts"]), f"{a.name} meets {b.name}", 40)
+
+
+def meet_phone(p):
+    """The phone takes up `p`'s invitation: what the phone calls them, and they the phone."""
+    code = p.ask({"cmd": "invite", "address": f"10.0.2.2:{p.port}", "name": p.name})["code"]
+    phone_ask({"cmd": "accept", "code": code}, wait=10)
+    until(lambda: p.ask({"cmd": "contacts"})["contacts"], f"the phone meets {p.name}", 60)
+    on_phone = until(lambda: next((c["name"] for c in phone_ask({"cmd": "contacts"}).get("contacts", [])
+                                   if c["name"].lower() == p.name.lower()), None), f"{p.name} on the phone", 30)
+    return on_phone, p.ask({"cmd": "contacts"})["contacts"][0]["name"]
+
+
+def name_for(p, other):
+    return next(c["name"] for c in p.ask({"cmd": "contacts"})["contacts"] if c["name"].lower() == other.lower())
+
+
+def name_guardians(who, names, words, delay=4, reaccept=lambda: None):
+    """Names guardians through the service, once each has a fresh persona there."""
+    last = {}
+
+    def named():
+        req = {"cmd": "guardians-set", "who": names, "threshold": len(names), "delay": delay}
+        if words:
+            req["words"] = words
+        last["r"] = who.ask(req)
+        if last["r"].get("ok") is False:
+            reaccept()
+            return False
+        return True
+
+    until(named, f"{who.name} names {names}", 90)
+    print(who.name, "named", names, last["r"], flush=True)
+    return last["r"]
+
+
+def ports(p):
+    """The ports `p`'s program listens on, a recovery helper's among them."""
+    out = subprocess.run(["ss", "-H", "-lnup"], capture_output=True, text=True, timeout=10).stdout
+    out += subprocess.run(["ss", "-H", "-lntp"], capture_output=True, text=True, timeout=10).stdout
+    return {int(line.split()[3].rsplit(":", 1)[1]) for line in out.splitlines() if f"pid={p.proc.pid}," in line}
+
+
+def invite_phone_here(new):
+    """A new device's invitation for a guardian beside it, which the phone can reach: its
+    recovery helper listens on a port of its own, reached from the emulator at 10.0.2.2."""
+    new.ask({"cmd": "recover-invite"})
+    helper = until(lambda: sorted(ports(new) - {new.port}), "the recovery helper listens", 20)
+    return new.ask({"cmd": "recover-invite", "at": f"10.0.2.2:{helper[0]}"})["code"]
+
+
+def persona_port(g, who):
+    """Where `g`'s persona for `who` listens, as its log says: a guardian's
+    recovery invitation leads there, not to the guardian's own service."""
+    persona = next(x for x in g.ask({"cmd": "guarding"})["guarding"] if x["name"] == who)["persona"]
+    said = (g.home / "log").read_text(errors="replace")
+    return int(re.findall(rf"personas/{persona}, listening on [0-9.]+:(\d+)", said)[-1])
+
+
+def same_identity(a, b):
+    return bool(a and b) and (a.startswith(b) or b.startswith(a))
+
+
+def phone_guarding(name):
+    return next((g for g in phone_ask({"cmd": "guarding"}).get("guarding", []) if g["name"] == name), None)
+
+
+def clear_field(words):
+    tap(words)
+    adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
+    adb("shell", "input", "keyevent", *(["67"] * 80))
+    time.sleep(0.5)
+
+
+def phone_guardians(sam, them, words, sam_words, root):
+    """Guardians as the service has them (D77-D80), in three parts: the
+    phone's own guardians, people the phone guards, and a whole recovery
+    from the welcome page with two guardians who are strangers and no host."""
+    sam_on_phone = phone_ask({"cmd": "contacts"})["contacts"][0]["name"]
+    # DRIVE_GUARD_FROM=guarding or recovering leaves out the parts before it.
+    start = ["mine", "guarding", "recovering"].index(os.environ.get("DRIVE_GUARD_FROM", "mine"))
+    if start == 2:
+        return recovering_on_phone(root)
+    others = []
     try:
-        until(lambda: cy.ask({"cmd": "guarding"})["guarding"], "Cy guards Sam", 60)
-        help_code = next(l.strip() for l in cy.cli("guarding", "code", "Sam", "--address",
-                                                   f"127.0.0.1:{cy.port}").splitlines()
-                         if l.strip().startswith("cardinal-help:"))
-        new = Person(root, "New")
-        started = new.cli("recover", "start", help_code, "--key", key)
-        fp = next(l.strip() for l in started.splitlines() if len(l.strip()) == 11 and l.strip()[5] == "-")
-        print("fingerprint", fp, flush=True)
-        recovery = lambda: [r for g in phone_ask({"cmd": "guarding"}).get("guarding", [])
-                            for r in g.get("recoveries", [])]
-        until(recovery, "the phone sees Sam's recovery", 90)
-        check("the phone sees a new device of Sam's recovering", True)
-        found("The code they read you")
-        shot("android-guardians-4-recovering")
-        type_in("The code they read you", fp)
-        if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
-            adb("shell", "input", "keyevent", "4")
-        tap_exact("Agree")
-        until(lambda: any(r.get("endorsed_by_me") for r in recovery()), "the phone agrees", 30)
-        check("the phone agrees, with the code the new device shows", True)
-        time.sleep(1)
-        shot("android-guardians-5-agreed")
-        check("and says it is waiting for more of Sam's guardians",
-              found("You agreed; waiting for more of their guardians."))
+        cy, _ = fresh(root, "Cy")
+        di, di_words = fresh(root, "Di")
+        others += [cy, di]
+        cy_on_phone, phone_on_cy = meet_phone(cy)
+        di_on_phone, phone_on_di = meet_phone(di)
+        if start == 0:
+            guardians_mine(sam, them, words, sam_on_phone, cy, cy_on_phone, phone_on_cy, di, di_on_phone,
+                           phone_on_di, root, others)
+        guarding_sam(sam, them, sam_words, sam_on_phone, cy, root, others)
+        guarding_change(di, di_words, di_on_phone, phone_on_di, cy)
     finally:
-        cy.stop()
-        if new:
-            new.stop()
+        for p in others:
+            p.stop()
+    recovering_on_phone(root)
+
+
+def guardians_mine(sam, them, words, sam_on_phone, cy, cy_on_phone, phone_on_cy, di, di_on_phone,
+                   phone_on_di, root, others):
+    """Your devices: asking, choosing with the words, a change that waits, and It is not me."""
+    to_devices()
+    check("the page says what guardians are, and asks for some",
+          seek("If you lose every device and your 24 words") and seek("Ask someone to be a guardian…"))
+    shot("android-guardians-1-none")
+    tap("Ask someone to be a guardian…")
+    until(lambda: says(f"Ask {cy_on_phone}"), "the people to ask", 15)
+    shot("android-guardians-2-ask")
+    tap_exact(f"Ask {sam_on_phone}")
+    tap_exact(f"Ask {cy_on_phone}")
+    check("Ask turns to Asked", until_true(lambda: len([n for n in screen() if n["text"] == "Asked"]) == 2, 10))
+    tap_exact("Done")
+    check("Sam and Cy are asked on their own devices, by the page",
+          until_true(lambda: them in sam.ask({"cmd": "guarding"})["asked"]
+                     and phone_on_cy in cy.ask({"cmd": "guarding"})["asked"], 40))
+    check("Di, not asked, is not told", phone_on_di not in di.ask({"cmd": "guarding"})["asked"])
+    sam.ask({"cmd": "guarding-accept", "who": them})
+    cy.ask({"cmd": "guarding-accept", "who": phone_on_cy})
+    check("the phone's service has both ready to be named",
+          until_true(lambda: set(phone_ask({"cmd": "guardians"})["ready"]) >= {sam_on_phone, cy_on_phone}, 60))
+    check("and the page says they accepted", seek("Accepted, and can be chosen:"))
+    shot("android-guardians-3-ready")
+
+    # The first guardians, chosen with the 24 words.
+    seek_tap("Choose guardians…")
+    until(lambda: says("Your 24 recovery words"), "the choice", 15)
+    check("each says where they stand", says("accepted"))
+    tap_exact(sam_on_phone)
+    tap_exact(cy_on_phone)
+    tap_exact("1 day")
+    type_in("Your 24 recovery words", phrase(words))
+    keyboard_away()
+    shot("android-guardians-4-choose")
+    tap_exact("Choose them")
+    want = sorted([sam_on_phone, cy_on_phone], key=str.lower)
+    check("choosing on the page, with the words, names Sam and Cy",
+          until_true(lambda: phone_ask({"cmd": "guardians"})["names"] == want, 30))
+    check("the page says who they are",
+          seek(f"{want[0]} and {want[1]}, all of them, can give you back who you are, after 1 day."))
+    shot("android-guardians-5-chosen")
+
+    # A change, which asks no words and waits for the guardians in office.
+    phone_ask({"cmd": "guardians-ask", "who": di_on_phone})
+    until(lambda: phone_on_di in di.ask({"cmd": "guarding"})["asked"], "Di is asked", 40)
+    di.ask({"cmd": "guarding-accept", "who": phone_on_di})
+    sam.ask({"cmd": "guarding-accept", "who": them})
+    until(lambda: set(phone_ask({"cmd": "guardians"})["ready"]) >= {sam_on_phone, di_on_phone},
+          "Sam and Di have fresh personas there", 60)
+    seek_tap("Change guardians…")
+    until(lambda: says("Ask them to confirm"), "the change", 15)
+    check("a change asks no words", not says("Your 24 recovery words"))
+    tap_exact(cy_on_phone)
+    tap_exact(di_on_phone)
+    shot("android-guardians-6-change")
+    tap_exact("Ask them to confirm")
+    check("the change waits for her guardians in office",
+          until_true(lambda: phone_ask({"cmd": "guardians"})["changes"], 30))
+    check("and they stay Sam and Cy meanwhile", phone_ask({"cmd": "guardians"})["names"] == want)
+    check("the page says the change waits", seek("A change of your guardians to"))
+    shot("android-guardians-7-change-waits")
+    seek_tap("It is not me", exact=True)
+    check("It is not me objects to the change",
+          until_true(lambda: phone_ask({"cmd": "guardians"})["changes"][0]["objected"], 20))
+    check("and the page says the guardians wait twice as long",
+          seek("You said it is not you, so your guardians wait twice as long."))
+    shot("android-guardians-8-not-me")
+
+    # Someone recovers the phone's identity: the page warns, with It is not me.
+    newm = Person(root, "NewM")
+    others.append(newm)
+    code = sam.ask({"cmd": "guarding-invite", "who": them})["code"]
+    r = newm.ask({"cmd": "recover-start", "code": code})
+    print("a recovery of the phone's identity:", r, flush=True)
+    seen = until_true(lambda: phone_ask({"cmd": "guardians"})["recoveries"], 90)
+    check("a recovery of the phone's own identity is shown it", seen)
+    if seen:
+        check("as a warning, with It is not me",
+              seek("Someone asked your guardians to recover who you are") and seek("It is not me"))
+        shot("android-guardians-9-recovery-not-me")
+        seek_tap("It is not me", exact=True)
+        check("It is not me objects to the recovery",
+              until_true(lambda: phone_ask({"cmd": "guardians"})["recoveries"][0]["objected"], 20))
+    newm.ask({"cmd": "recover-cancel"})
+
+
+def guarding_change(g, g_words, g_on_phone, phone_on_g, cy):
+    """Someone the phone guards changes their guardians: the phone accepts
+    again on the page, and confirms after the wait and the warning. (Not
+    Sam: a recovery after a change of guardians is never asked, node gap.)"""
+    g.ask({"cmd": "guardians-ask", "who": phone_on_g})
+    until(lambda: g_on_phone in phone_ask({"cmd": "guarding"})["asked"], "the phone is asked", 60)
+    to_devices()
+    seek_tap(f"Accept guarding {g_on_phone}", exact=True)
+    check(f"Accept on the page accepts guarding {g.name} too",
+          until_true(lambda: g_on_phone in phone_ask({"cmd": "guarding"})["accepted"], 30))
+    meet(g, cy)
+    cy_on_g = name_for(g, "Cy")
+    g.ask({"cmd": "guardians-ask", "who": cy_on_g})
+    until(lambda: g.name in cy.ask({"cmd": "guarding"})["asked"], "Cy is asked", 40)
+    cy.ask({"cmd": "guarding-accept", "who": g.name})
+    name_guardians(g, [phone_on_g, cy_on_g], phrase(g_words))
+    check(f"the page lists {g.name} among the people it guards",
+          seek(f"{g_on_phone}: one of 2 guardians, any 2 of them after 4 seconds."))
+
+    def again():
+        if seek(f"Accept guarding {g_on_phone}", 15):
+            tap_exact(f"Accept guarding {g_on_phone}")
+        cy.ask({"cmd": "guarding-accept", "who": g.name})
+        time.sleep(3)
+    r = name_guardians(g, [phone_on_g, cy_on_g], None, delay=5, reaccept=again)
+    check(f"{g.name}'s change waits for their guardians", r.get("pending") is True)
+    check("the phone sees the change", until_true(lambda: phone_guarding(g_on_phone)["changes"], 60))
+    check(f"the page says {g.name} asked to change their guardians",
+          seek(f"{g_on_phone} asked to change their guardians: 2 guardians, any 2 of them after 5 seconds."))
+    shot("android-guarding-13-change")
+    seek_tap("Confirm the change…", secs=60)
+    until(lambda: says(f"Confirm {g_on_phone}'s change of guardians"), "the warning", 15)
+    caution = phone_guarding(g_on_phone)["changes"][0]["caution"]
+    check("the dialog shows the service's warning, word for word", caution and says(caution[:40]))
+    tap_exact("Confirm the change")
+    time.sleep(1)
+    check("Confirm does nothing until I understand is ticked",
+          not phone_guarding(g_on_phone)["changes"][0]["confirmed_by_me"])
+    shot("android-guarding-14-heed")
+    tap_exact("I understand")
+    tap_exact("Confirm the change")
+    check("having understood, the phone confirms the change",
+          until_true(lambda: phone_guarding(g_on_phone)["changes"][0]["confirmed_by_me"], 30))
+    until(lambda: cy.ask({"cmd": "guarding-confirm-change", "who": g.name, "understood": True}).get("ok")
+          is not False, "Cy confirms the change", 30)
+    check(f"{g.name}'s change takes effect", until_true(lambda: g.ask({"cmd": "guardians"})["delay"] == 5
+                                                         and not g.ask({"cmd": "guardians"})["changes"], 60))
+
+
+def guarding_sam(sam, them, sam_words, sam_on_phone, cy, root, others):
+    """People you guard: a request accepted on the page, a change confirmed after
+    the warning, a recovery invitation, Never, Agree and Confirm with the words."""
+    sam.ask({"cmd": "guardians-ask", "who": them})
+    until(lambda: sam_on_phone in phone_ask({"cmd": "guarding"})["asked"], "the phone is asked", 60)
+    to_devices()
+    check("the page says Sam asked the phone to guard him",
+          seek(f"{sam_on_phone} asked you to be their guardian."))
+    shot("android-guarding-1-asked")
+    seek_tap(f"Accept guarding {sam_on_phone}", exact=True)
+    check("Accept on the page accepts",
+          until_true(lambda: sam_on_phone in phone_ask({"cmd": "guarding"})["accepted"], 30))
+    check("and says Sam has not chosen it yet",
+          seek(f"You accepted guarding {sam_on_phone}. They have not chosen you yet."))
+    meet(sam, cy)
+    cy_on_sam = name_for(sam, "Cy")
+    sam.ask({"cmd": "guardians-ask", "who": cy_on_sam})
+    until(lambda: "Sam" in cy.ask({"cmd": "guarding"})["asked"], "Cy is asked", 40)
+    cy.ask({"cmd": "guarding-accept", "who": "Sam"})
+    name_guardians(sam, [them, cy_on_sam], phrase(sam_words))
+    check("the page lists Sam among the people it guards",
+          seek(f"{sam_on_phone}: one of 2 guardians, any 2 of them after 4 seconds."))
+    shot("android-guarding-2-guards-sam")
+
+    # A recovery invitation, as text and QR code.
+    seek_tap(f"A recovery invitation for {sam_on_phone}", exact=True)
+    until(lambda: says(f"For {sam_on_phone}'s new device"), "the invitation", 15)
+    time.sleep(1)
+    shot("android-guarding-5-invitation")
+    codes = read_qr(OUT / "android-guarding-5-invitation.png")
+    shown = [n["text"] for n in screen() if n["text"].startswith("cardinal:")]
+    check("the recovery invitation is shown, and its QR code holds it exactly", codes and shown == codes[:1])
+    tap_exact("Done")
+
+    sam_id = sam.ask({"cmd": "status"})["identity"]
+
+    def take_up(new, whom=True):
+        """The phone takes up a new device's invitation in Add someone, saying
+        whom it is for where the new device does not know yet."""
+        code = invite_phone_here(new)
+        to_people()
+        tap("Add someone")
+        type_in("Paste what they sent you", code)
+        keyboard_away()
+        tap("Connect")
+        if whom:
+            until(lambda: says("Whom is this for?"), "whom it is for", 30)
+        return code
+
+    def cy_too(new):
+        """Cy's invitation as well: Sam's other guardian meets the new device."""
+        code = cy.ask({"cmd": "guarding-invite", "who": "Sam"})["code"]
+        r = new.ask({"cmd": "recover-start", "code": code})
+        print("with Cy's invitation:", r, flush=True)
+
+    # A first new device, lost before anything is done: Never.
+    x = Person(root, "NewX")
+    others.append(x)
+    x.ask({"cmd": "recover-start"})
+    take_up(x)
+    shot("android-guarding-6-whom")
+    tap_exact(sam_on_phone)
+    check("the new device learns whom it recovers from the phone",
+          until_true(lambda: same_identity(x.ask({"cmd": "recover"}).get("identity"), sam_id), 60))
+    fpx = x.ask({"cmd": "recover"})["fingerprint"]
+    alone = until_true(lambda: x.ask({"cmd": "recover"}).get("asked"), 45)
+    print("the phone's persona alone gets the recovery asked:", alone, x.ask({"cmd": "recover"}), flush=True)
+    cy_too(x)
+    seen = until_true(lambda: phone_guarding(sam_on_phone)["recoveries"][0]["fingerprint"] == fpx, 120)
+    if not seen:
+        print("the new device says:", x.ask({"cmd": "recover"}), flush=True)
+        print("the phone says:", phone_ask({"cmd": "guarding"}), flush=True)
+    check("the phone sees that recovery", seen)
+    to_devices()
+    check("the page shows the five words the new device shows", seek(f"The new device shows “{fpx}”."))
+    shot("android-guarding-7-recovery")
+    seek_tap("Never confirm this one…")
+    until(lambda: says(f"Never confirm this recovery of {sam_on_phone}?"), "never", 15)
+    shot("android-guarding-8-never")
+    tap_exact("Never confirm it")
+    check("Never on the page is kept", until_true(lambda: fpx in phone_guarding(sam_on_phone)["never"], 30))
+    # Cy too, as Sam tells both his guardians: else Cy's device shows only that one.
+    cy.ask({"cmd": "guarding-never", "who": "Sam", "fingerprint": fpx})
+    x.ask({"cmd": "recover-cancel"})
+    x.stop()
+
+    # The second: agreed and confirmed on the page, with the five words.
+    new = Person(root, "NewS")
+    others.append(new)
+    cy_too(new)
+    until(lambda: new.ask({"cmd": "recover"}).get("asked"), "Cy's device proposes it", 60)
+    # The new device knows whom it recovers now: no question of whom.
+    take_up(new, whom=False)
+    check("an invitation from a new device that knows whom is taken up without asking",
+          until_true(lambda: new.ask({"cmd": "recover"})["guardians"] == 2, 60))
+    fp = new.ask({"cmd": "recover"})["fingerprint"]
+    print("fingerprint", fp, flush=True)
+    until(lambda: phone_guarding(sam_on_phone)["recoveries"][0]["fingerprint"] == fp, "the phone sees it", 60)
+    to_devices()
+    check("the page shows the second recovery's words", seek(f"The new device shows “{fp}”."))
+    shot("android-guarding-9-second")
+    seek_tap("Agree…", exact=True)
+    until(lambda: says(f"Agree to {sam_on_phone}'s recovery"), "the warning", 15)
+    caution = phone_guarding(sam_on_phone)["recoveries"][0]["caution"]
+    check("Agree shows the service's warning", caution and says(caution[:40]))
+    tap_exact("I understand")
+    type_in("The five words they read you", "abandon ability able about above")
+    keyboard_away()
+    tap_exact("Agree")
+    time.sleep(2)
+    shot("android-guarding-10-wrong-words")
+    check("words not the ones shown are refused",
+          not phone_guarding(sam_on_phone)["recoveries"][0]["endorsed_by_me"])
+    clear_field("The five words they read you")
+    type_in("The five words they read you", fp)
+    keyboard_away()
+    tap_exact("Agree")
+    check("the right words, read out, agree",
+          until_true(lambda: phone_guarding(sam_on_phone)["recoveries"][0]["endorsed_by_me"], 30))
+    until(lambda: cy.ask({"cmd": "guarding-endorse", "who": "Sam", "fingerprint": fp,
+                          "understood": True}).get("ok") is not False, "Cy agrees", 60)
+    seek_tap("Confirm…", exact=True, secs=60)
+    until(lambda: says(f"Confirm {sam_on_phone}'s recovery"), "the warning again", 15)
+    tap_exact("I understand")
+    type_in("The five words they read you", fp)
+    keyboard_away()
+    tap_exact("Confirm")
+    check("after the wait, the phone confirms",
+          until_true(lambda: phone_guarding(sam_on_phone)["recoveries"][0]["confirmed_by_me"], 30))
+    until(lambda: cy.ask({"cmd": "guarding-confirm", "who": "Sam", "fingerprint": fp,
+                          "understood": True}).get("ok") is not False, "Cy confirms", 30)
+    check("the recovery is in effect", until_true(lambda: new.ask({"cmd": "recover"}).get("in_effect"), 60))
+    check("the page says Sam is back", seek(f"{sam_on_phone} is back, on their new device."))
+    shot("android-guarding-11-back")
+    held = until_true(lambda: new.ask({"cmd": "recover"}).get("held"), 60)
+    r = new.ask({"cmd": "recover-finish", "without_account": not held})
+    check("Sam's new device finishes", "words" in r)
+    sam.stop()
+    others.append(sam)
+    check("the phone's service says Sam was recovered",
+          until_true(lambda: any(c["name"] == sam_on_phone and c.get("recovered")
+                                 for c in phone_ask({"cmd": "contacts"})["contacts"]), 90))
+    to_people()
+    tap(sam_on_phone)
+    check("and his conversation says so, under his name",
+          until_true(lambda: says(f"{sam_on_phone} was recovered by guardians they chose"), 20))
+    shot("android-guarding-12-recovered")
+
+
+def recovering_on_phone(root):
+    """The phone, new, brings Ana back from its welcome page: two guardians
+    who are strangers to each other, no host."""
+    everyone = []
+    try:
+        (ana, ana_words), (bo, _), (eve, _) = fresh(root, "Ana"), fresh(root, "Bo"), fresh(root, "Eve")
+        everyone = [ana, bo, eve]
+        meet(ana, bo)
+        meet(ana, eve)
+        for g in (bo, eve):
+            ana.ask({"cmd": "guardians-ask", "who": name_for(ana, g.name)})
+            until(lambda: "Ana" in g.ask({"cmd": "guarding"})["asked"], f"{g.name} is asked", 40)
+            g.ask({"cmd": "guarding-accept", "who": "Ana"})
+        name_guardians(ana, [name_for(ana, "Bo"), name_for(ana, "Eve")], phrase(ana_words))
+        for g in (bo, eve):
+            ana.cli("say", name_for(ana, g.name), "you guard me now")
+            until(lambda: next(x for x in g.ask({"cmd": "guarding"})["guarding"] if x["name"] == "Ana")["account_copy"],
+                  f"{g.name} holds her account", 120)
+        check("Bo and Eve are strangers to each other",
+              not any(c["name"].lower() == "eve" for c in bo.ask({"cmd": "contacts"})["contacts"])
+              and not any(c["name"].lower() == "bo" for c in eve.ask({"cmd": "contacts"})["contacts"]))
+        ana_id = ana.ask({"cmd": "status"})["identity"]
+        ana_device = next(d["name"] for d in ana.ask({"cmd": "status"})["devices"] if d.get("this"))
+        ana.stop()
+
+        # The phone is new: Cardinal installed afresh.
+        adb("uninstall", PACKAGE, timeout=30)
+        adb("install", "-g", "-r", APK, timeout=120)
+        adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+        until(lambda: says("Welcome to Cardinal"), "the welcome page", 60)
+        tap(LOST)
+        until(lambda: says("Back with your guardians' help"), "the way back", 15)
+        shot("android-recovering-1-asking")
+        code = bo.ask({"cmd": "guarding-invite", "who": "Ana", "at": f"10.0.2.2:{persona_port(bo, 'Ana')}"})["code"]
+        type_in("A guardian's recovery invitation", code)
+        keyboard_away()
+        tap_exact("Start")
+        check("the welcome page starts a recovery with Bo's invitation",
+              until_true(lambda: phone_ask({"cmd": "recover"}).get("under_way"), 60))
+        fp = phone_ask({"cmd": "recover"})["fingerprint"]
+        print("fingerprint", fp, flush=True)
+        check("the fingerprint is five words", len(fp.split()) == 5)
+        until(lambda: says("Read these words to each guardian"), "the words to read", 20)
+        check("the page shows them to read out", says(fp))
+        until(lambda: phone_ask({"cmd": "recover"}).get("asked"), "Bo's device proposes it", 90)
+        time.sleep(2)
+        check("and how far it has come", says("Asked: a guardian's device proposed your recovery."))
+        shot("android-recovering-2-read-these-words")
+
+        seek_tap("Make an invitation for a guardian here…")
+        until(lambda: says("For a guardian here with you"), "the invitation for a guardian here", 20)
+        time.sleep(1)
+        shot("android-recovering-3-for-a-guardian-here")
+        here = read_qr(OUT / "android-recovering-3-for-a-guardian-here.png")
+        check("the phone makes an invitation for a guardian there, as a QR code",
+              len(here) == 1 and here[0].startswith("cardinal:"))
+        tap_exact("Done")
+
+        code = eve.ask({"cmd": "guarding-invite", "who": "Ana", "at": f"10.0.2.2:{persona_port(eve, 'Ana')}"})["code"]
+        seek("Another guardian's recovery invitation")
+        type_in("Another guardian's recovery invitation", code)
+        keyboard_away()
+        tap_exact("Add")
+        check("another guardian's invitation brings Eve in",
+              until_true(lambda: phone_ask({"cmd": "recover"})["guardians"] == 2, 60))
+        for g in (bo, eve):
+            until(lambda: g.ask({"cmd": "guarding-endorse", "who": "Ana", "fingerprint": fp,
+                                 "understood": True}).get("ok") is not False, f"{g.name} agrees", 60)
+        time.sleep(2)
+        seek("Agreed: 2 of the 2 needed.")
+        shot("android-recovering-4-agreed")
+        for g in (bo, eve):
+            until(lambda: g.ask({"cmd": "guarding-confirm", "who": "Ana", "fingerprint": fp,
+                                 "understood": True}).get("ok") is not False, f"{g.name} confirms", 60)
+        check("the phone sees it in effect, the account given back",
+              until_true(lambda: (lambda v: v.get("in_effect") and v.get("held"))(phone_ask({"cmd": "recover"})), 90))
+        check("the page asks when the devices were lost", seek("When did you lose your devices?"))
+        shot("android-recovering-5-in-effect")
+        seek_tap("Within the last hour", exact=True)
+        seek_tap("Finish", exact=True)
+        check("Finish makes the phone Ana's",
+              until_true(lambda: phone_ask({"cmd": "status"}).get("identity") == ana_id, 90))
+        until(lambda: says("You are back. Write down your new words"), "the new words", 30)
+        new_words = {int(m[1]): m[2] for n in screen() for m in [re.match(r"(\d+)\. (\w+)$", n["text"])] if m}
+        check("the new words are shown", len(new_words) >= 20)
+        shot("android-recovering-6-new-words")
+        r = phone_ask({"cmd": "recovery-check", "words": phrase(ana_words)})
+        check("her old words no longer work", r.get("ok") is False)
+        check("her contacts are back, from what her guardians held",
+              until_true(lambda: {c["name"].lower() for c in phone_ask({"cmd": "contacts"})["contacts"]}
+                         >= {"bo", "eve"}, 90))
+        seek_tap("I have written them down", exact=True)
+        until(lambda: says("Pair your other devices again"), "the devices to pair again", 15)
+        check("the device she lost is to pair again, by its name", seek(ana_device))
+        shot("android-recovering-7-pair-again")
+        seek_tap("Done", exact=True)
+        check("Done opens the app as Ana", until_true(lambda: says("New group") or says("Add someone"), 30))
+        shot("android-recovering-8-back")
+        check("Bo's service says Ana was recovered by guardians she chose",
+              until_true(lambda: any(x["name"] == "Ana" and x.get("recovered")
+                                     for x in bo.ask({"cmd": "contacts"})["contacts"]), 90))
+    finally:
+        for p in everyone:
+            p.stop()
 
 
 TEST_ROUTER = "02:00:5e:00:00:01"
