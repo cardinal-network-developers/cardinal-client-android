@@ -984,3 +984,38 @@ const val THIS_DEVICE_ASKS_WHY = "Off, this device never asks a router, wherever
 const val READ_MARKERS = "Let others see when I've read their messages"
 const val READ_MARKERS_OFF = "When this is off, others won't see what you've read. You still see " +
     "what they've read, where they let you."
+
+/** Bluetooth on this phone, as the service says it (`bluetooth`, `carriers/ble.md`). */
+data class BluetoothState(
+    /** `off`, `open` (while a window is) or `always`. */
+    val mode: String = "off",
+    val on: Boolean = false,
+    /** Why it cannot be used, where it cannot. */
+    val whyNot: String? = null,
+) {
+    /** What to say under the switches. */
+    val line: String?
+        get() = when {
+            mode == "off" -> null
+            whyNot != null -> "Not working: $whyNot."
+            on -> "On now: your devices and the people you trust are found when in range."
+            else -> null
+        }
+}
+
+fun bluetoothFrom(b: JSONObject?): BluetoothState =
+    if (b == null) {
+        BluetoothState()
+    } else {
+        BluetoothState(
+            mode = b.optString("mode", "off"),
+            on = b.optBoolean("on"),
+            whyNot = if (b.isNull("why_not")) null else b.optString("why_not"),
+        )
+    }
+
+const val BLUETOOTH = "Bluetooth"
+const val BLUETOOTH_WHY = "Find your own devices, and the people you trust, when they are in range, " +
+    "with no network at all. On while Cardinal is open."
+const val BLUETOOTH_CLOSED = "Also while Cardinal is closed"
+const val BLUETOOTH_CLOSED_WHY = "Keeps looking in the background, as far as the phone lets it. Costs some battery."

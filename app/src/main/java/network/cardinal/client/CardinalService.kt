@@ -44,6 +44,7 @@ class CardinalService : Service() {
     private var process: Process? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var watching = false
+    private var bluetooth: BluetoothBridge? = null
     private var ringing: String? = null
 
     /** The call ringing here, until it is answered or ends: one that ends unanswered was missed. */
@@ -82,6 +83,7 @@ class CardinalService : Service() {
             scope.launch { watchMessages() }
             watchNetwork()
             watchPower()
+            bluetooth = BluetoothBridge(this, bridgePath(this), scope).also { it.start() }
             nowAndThen()
         }
         return START_STICKY
@@ -195,13 +197,22 @@ class CardinalService : Service() {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
         }
         if (calling && Build.VERSION.SDK_INT >= 30) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        // On Android 10 and 11 a Bluetooth scan goes on in the background
+        // only for a service of the location type, with location allowed.
+        val location = Build.VERSION.SDK_INT <= 30 &&
+            checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (location) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
         try {
             startForeground(1, note, types)
         } catch (e: RuntimeException) {
-            // Android lets a service start hearing only while the person is
-            // using the app. Without it the call still carries their voice
-            // while the window is open.
-            if (calling) startForeground(1, note, types and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE.inv())
+            // Android lets a service start hearing, or locating, only while
+            // the person is using the app. Without it the call still carries
+            // their voice while the window is open, and Bluetooth scans while
+            // it is.
+            val without = types and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE.inv() and
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION.inv()
+            if (calling || location) startForeground(1, note, without)
         }
     }
 
@@ -339,6 +350,7 @@ class CardinalService : Service() {
         networks?.let { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) }
         power?.let { unregisterReceiver(it) }
         if (awake.isHeld) awake.release()
+        bluetooth?.stop()
         scope.cancel()
         stopRinging()
         process?.destroy()
@@ -366,6 +378,9 @@ class CardinalService : Service() {
 
         fun socketPath(context: Context): String = File(context.filesDir, "s").path
 
+        /** Where the service listens for this app's Bluetooth (`BluetoothBridge`). */
+        fun bridgePath(context: Context): String = File(context.filesDir, "b").path
+
         /** The service's program, with where its data is, and what it is asked. */
         private fun program(context: Context, vararg asked: String): ProcessBuilder {
             val program = File(context.applicationInfo.nativeLibraryDir, "libcardinald.so").path
@@ -374,6 +389,7 @@ class CardinalService : Service() {
             val builder = ProcessBuilder(program, *asked)
             builder.environment()["CARDINAL_HOME"] = home.path
             builder.environment()["CARDINAL_SOCKET"] = socketPath(context)
+            builder.environment()["CARDINAL_BLE_BRIDGE"] = bridgePath(context)
             builder.environment()["HOME"] = context.filesDir.path
             builder.environment()["CARDINAL_LOG"] = "info,cardinald=debug"
             // For tests: a `test-router` file names the router the service
