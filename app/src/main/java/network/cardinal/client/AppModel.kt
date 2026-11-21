@@ -1132,6 +1132,13 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Bluetooth on this phone: `off`, `open` or `always` (`bluetooth`). */
     fun setBluetooth(mode: String) = act {
         bluetooth = bluetoothFrom(service.ask(request("bluetooth", "mode" to mode)))
+        // The radio takes a moment to come on, or to say why it cannot.
+        for (i in 0 until 10) {
+            val b = bluetooth
+            if (b.mode == "off" || b.on || b.whyNot != null || b.error != null) break
+            delay(1000)
+            bluetooth = bluetoothFrom(service.ask(request("bluetooth")))
+        }
     }
 
     /** Whether others see what this person has read, on every device of theirs (`read-markers`). */

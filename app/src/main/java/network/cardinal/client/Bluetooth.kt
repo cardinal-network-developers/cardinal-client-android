@@ -83,6 +83,7 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
     private var stateReceiver: BroadcastReceiver? = null
 
     fun start() {
+        running = this
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) = tellState()
         }
@@ -101,6 +102,7 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
     }
 
     fun stop() {
+        if (running === this) running = null
         stateReceiver?.let { runCatching { context.unregisterReceiver(it) } }
         stopAll()
     }
@@ -117,6 +119,14 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
     }
 
     private fun tellState() = say(state())
+
+    /** Permissions were asked for, or may have changed: Android says nothing of it. */
+    fun permissionsChanged() = scope.launch(Dispatchers.IO) { tellState() }
+
+    companion object {
+        /** The bridge the service in this process runs, for the window to tell of permissions. */
+        @Volatile var running: BluetoothBridge? = null
+    }
 
     @Synchronized
     private fun say(v: JSONObject) {
@@ -385,7 +395,13 @@ class WindowOpen(private val path: String) {
 
     fun closed() {
         open = false
-        runCatching { socket?.close() }
+        // Closing alone neither wakes the read under way nor lets the
+        // connection go: shut it down first, so the service sees it end.
+        socket?.let { s ->
+            runCatching { s.shutdownOutput() }
+            runCatching { s.shutdownInput() }
+            runCatching { s.close() }
+        }
         socket = null
     }
 }

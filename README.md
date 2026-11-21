@@ -150,9 +150,16 @@ reader sees, in place of the field, that they can read the group and not
 write in it. The words are the Linux window's, and plain functions
 (Succession.kt), tested in SuccessionTest.
 
-Bluetooth (`carriers/ble.md`) is in Settings: Bluetooth, on while Cardinal
-is open, and Also while Cardinal is closed; turning it on asks for the
-phone's Bluetooth permissions (on Android 11 and earlier, location). The
+Bluetooth (`carriers/ble.md`, D74) is optional, in Settings: two switches,
+"Bluetooth: find people nearby with no network" and "Also while Cardinal is
+closed", for the service's three modes, `off`, `open` (on while Cardinal is
+open) and `always`. Turning either on asks for the phone's Bluetooth
+permissions first (on Android 11 and earlier, location); refused, it stays
+off and says so. Why it cannot be used (`why_not`) is said under them, as
+the service says it, even while off (Model.kt, tested in BluetoothTest);
+after a switch the page asks again for a few seconds, until the radio is
+on or says why not. Permissions given meanwhile are told to the radio's
+driver when the window opens, since Android tells nobody. The
 service cannot reach Android's Bluetooth, so the app drives the radio for
 it (`Bluetooth.kt`): the service listens on `files/b`
 (`CARDINAL_BLE_BRIDGE`), and the foreground service keeps one connection

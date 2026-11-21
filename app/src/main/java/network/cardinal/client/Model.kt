@@ -985,37 +985,65 @@ const val READ_MARKERS = "Let others see when I've read their messages"
 const val READ_MARKERS_OFF = "When this is off, others won't see what you've read. You still see " +
     "what they've read, where they let you."
 
-/** Bluetooth on this phone, as the service says it (`bluetooth`, `carriers/ble.md`). */
+/**
+ * Bluetooth on this phone, as the service says it (`bluetooth`,
+ * `carriers/ble.md`, D74). Two switches and three states: off; on while
+ * Cardinal is open (`open`); on while it is closed too (`always`).
+ */
 data class BluetoothState(
     /** `off`, `open` (while a window is) or `always`. */
     val mode: String = "off",
     val on: Boolean = false,
-    /** Why it cannot be used, where it cannot. */
+    /** Whether the radio can be used; null where the service has not asked it. */
+    val available: Boolean? = null,
+    /** Why it cannot be used, where it cannot, in the service's words. */
     val whyNot: String? = null,
+    /** What stopped it last, where something did. */
+    val error: String? = null,
 ) {
-    /** What to say under the switches. */
+    /** The first switch: on while Cardinal is open, or always. */
+    val nearby: Boolean get() = mode != "off"
+
+    /** The second: also while Cardinal is closed. */
+    val closedToo: Boolean get() = mode == "always"
+
+    /** What to say under the switches, plainly; null where there is nothing to say. */
     val line: String?
         get() = when {
-            mode == "off" -> null
-            whyNot != null -> "Not working: $whyNot."
-            on -> "On now: your devices and the people you trust are found when in range."
+            whyNot != null -> "Bluetooth can't be used now. ${sentence(whyNot)}"
+            !nearby -> null
+            error != null -> "Bluetooth stopped. ${sentence(error)} It is tried again by itself."
+            on -> "On now: your devices and the people you trust are found when they are in range."
             else -> null
         }
 }
 
-fun bluetoothFrom(b: JSONObject?): BluetoothState =
-    if (b == null) {
-        BluetoothState()
-    } else {
-        BluetoothState(
-            mode = b.optString("mode", "off"),
-            on = b.optBoolean("on"),
-            whyNot = if (b.isNull("why_not")) null else b.optString("why_not"),
-        )
-    }
+/** A message from the service as a sentence of its own. */
+private fun sentence(s: String): String =
+    s.trim().replaceFirstChar { it.uppercaseChar() }.let { if (it.endsWith(".")) it else "$it." }
 
-const val BLUETOOTH = "Bluetooth"
-const val BLUETOOTH_WHY = "Find your own devices, and the people you trust, when they are in range, " +
+/** The mode the two switches make: the second means nothing with the first off. */
+fun bluetoothMode(nearby: Boolean, closedToo: Boolean): String = when {
+    !nearby -> "off"
+    closedToo -> "always"
+    else -> "open"
+}
+
+fun bluetoothFrom(b: JSONObject?): BluetoothState {
+    if (b == null) return BluetoothState()
+    val text = { k: String -> if (b.isNull(k)) null else b.optString(k).ifBlank { null } }
+    return BluetoothState(
+        mode = b.optString("mode", "off"),
+        on = b.optBoolean("on"),
+        available = if (b.isNull("available")) null else b.optBoolean("available"),
+        whyNot = text("why_not"),
+        error = text("error"),
+    )
+}
+
+const val BLUETOOTH = "Bluetooth: find people nearby with no network"
+const val BLUETOOTH_WHY = "Your own devices, and the people you trust, are found when they are in range, " +
     "with no network at all. On while Cardinal is open."
 const val BLUETOOTH_CLOSED = "Also while Cardinal is closed"
 const val BLUETOOTH_CLOSED_WHY = "Keeps looking in the background, as far as the phone lets it. Costs some battery."
+const val BLUETOOTH_REFUSED = "Without the phone's permission, Cardinal cannot use Bluetooth."

@@ -158,7 +158,8 @@ import kotlin.math.floor
 
 class MainActivity : ComponentActivity() {
     private val model: AppModel by viewModels()
-    private val window by lazy { WindowOpen(CardinalService.socketPath(this)) }
+    /** "On while Cardinal is open" is on while this is shown (`"window": true`). */
+    private val shown by lazy { WindowOpen(CardinalService.socketPath(this)) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -189,11 +190,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        window.opened()
+        shown.opened()
+        // Permissions given in the phone's settings meanwhile.
+        BluetoothBridge.running?.permissionsChanged()
     }
 
     override fun onStop() {
-        window.closed()
+        shown.closed()
         if (model.callName == null) overLock(false)
         super.onStop()
     }
@@ -653,17 +656,26 @@ fun SettingsPage(app: AppModel, notes: SnackbarHostState) {
             Text("Routers", fontWeight = FontWeight.Bold)
             SwitchRow(ASK_ROUTERS, ASK_ROUTERS_WHY, r.everywhere) { app.setRouters(it, thisDevice = false) }
             SwitchRow(THIS_DEVICE_ASKS, THIS_DEVICE_ASKS_WHY, r.thisDevice) { app.setRouters(it, thisDevice = true) }
+            app.readMarkers?.let { on ->
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                Text("Messages", fontWeight = FontWeight.Bold)
+                SwitchRow(READ_MARKERS, READ_MARKERS_OFF, on) { app.setReadMarkers(it) }
+            }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Text("Bluetooth", fontWeight = FontWeight.Bold)
+            // Two switches, three states: off; on while Cardinal is open; on
+            // while it is closed too (D74). Turning either on asks for the
+            // phone's permissions first, where they are not given.
             val b = app.bluetooth
-            val context = androidx.compose.ui.platform.LocalContext.current
+            val context = LocalContext.current
             var asked by remember { mutableStateOf<String?>(null) }
-            val ask = androidx.activity.compose.rememberLauncherForActivityResult(
-                androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
-            ) { granted ->
+            val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
                 val mode = asked
                 asked = null
-                if (mode != null && granted.values.all { it }) app.setBluetooth(mode)
+                // The radio's driver says again where it stands, now that it may.
+                BluetoothBridge.running?.permissionsChanged()
+                if (mode == null) return@rememberLauncherForActivityResult
+                if (granted.values.all { it }) app.setBluetooth(mode) else app.say(BLUETOOTH_REFUSED)
             }
             val choose = { mode: String ->
                 if (mode != "off" && !hasBluetoothPermissions(context)) {
@@ -673,19 +685,12 @@ fun SettingsPage(app: AppModel, notes: SnackbarHostState) {
                     app.setBluetooth(mode)
                 }
             }
-            SwitchRow(BLUETOOTH, BLUETOOTH_WHY, b.mode != "off") { choose(if (it) "open" else "off") }
-            if (b.mode != "off") {
-                SwitchRow(BLUETOOTH_CLOSED, BLUETOOTH_CLOSED_WHY, b.mode == "always") {
-                    choose(if (it) "always" else "open")
-                }
+            SwitchRow(BLUETOOTH, BLUETOOTH_WHY, b.nearby) { choose(bluetoothMode(it, b.closedToo)) }
+            if (b.nearby) {
+                SwitchRow(BLUETOOTH_CLOSED, BLUETOOTH_CLOSED_WHY, b.closedToo) { choose(bluetoothMode(true, it)) }
             }
             b.line?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            app.readMarkers?.let { on ->
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                Text("Messages", fontWeight = FontWeight.Bold)
-                SwitchRow(READ_MARKERS, READ_MARKERS_OFF, on) { app.setReadMarkers(it) }
             }
         }
     }

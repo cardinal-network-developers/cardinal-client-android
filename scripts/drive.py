@@ -31,8 +31,10 @@ DRIVE_SETTINGS=1 goes straight to "Is this your network?" and Settings: the
 phone's service is told its router is one hardware address (a `test-router`
 file), and a router asked is on loopback, so no real router is asked; the
 notice answered No, the network marked and unmarked, routers off and on for
-all devices and this one, and read markers off (Sam does not see the phone
-read) and on. DRIVE_NO_DESKTOP=1 leaves out the call from the desktop window,
+all devices and this one, Bluetooth's two switches (the permission asked
+for by its dialog, on while the window is shown, also while it is closed,
+and off, judged by the service's `bluetooth`), and read markers off (Sam
+does not see the phone read) and on. DRIVE_NO_DESKTOP=1 leaves out the call from the desktop window,
 for a computer without ../client-gtk built or a display.
 """
 import base64
@@ -1179,6 +1181,11 @@ def main():
             adb("exec-out", f"echo {TEST_ROUTER} | run-as {PACKAGE} sh -c 'cat > files/test-router'")
             told = adb("exec-out", "run-as", PACKAGE, "cat", "files/test-router").strip()
             print("the router the phone's service is to see:", repr(told), flush=True)
+            # Bluetooth's permissions are to be asked for by Settings, as on
+            # a phone the app was just put on: the emulator's radio is netsim's.
+            for perm in BLUETOOTH_PERMISSIONS:
+                adb("shell", "pm", "revoke", PACKAGE, perm)
+            adb("shell", "cmd", "bluetooth_manager", "enable")
         adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
         until(lambda: says("Welcome to Cardinal"), "the welcome page", 40)
         check("the service starts inside the app, and asks for setup", True)
@@ -2231,6 +2238,10 @@ def recovering_on_phone(root):
 
 TEST_ROUTER = "02:00:5e:00:00:01"
 READ_MARKERS = "Let others see when I've read their messages"
+BLUETOOTH = "Bluetooth: find people nearby with no network"
+BLUETOOTH_CLOSED = "Also while Cardinal is closed"
+BLUETOOTH_PERMISSIONS = ["android.permission.BLUETOOTH_SCAN", "android.permission.BLUETOOTH_ADVERTISE",
+                         "android.permission.BLUETOOTH_CONNECT"]
 
 
 def to_settings():
@@ -2354,6 +2365,8 @@ def phone_settings(sam, them):
     until(lambda: router()["this_device"] is True, "routers on here", 10)
     check("and asks again", router()["on"] is True)
 
+    phone_bluetooth()
+
     if markers_on() is None:
         check("no read-marker switch where the service has none", not says(READ_MARKERS))
         return
@@ -2392,6 +2405,82 @@ def phone_settings(sam, them):
     until(lambda: state("and this?") == "read", "Sam sees it read", 20)
     check("on again, Sam sees what the phone read", True)
     shot("android-settings-5-read")
+
+
+def phone_bluetooth():
+    """Bluetooth's two switches, judged by the phone's service: off, why it
+    cannot be used said plainly; the first asks for the phone's permission,
+    by its own dialog, and turns it on while the window is shown (`open`),
+    off while it is not; the second keeps it on with the window closed
+    (`always`); and off again."""
+    bt = lambda: phone_ask({"cmd": "bluetooth"})
+    to_bluetooth()
+    b = bt()
+    print("the phone's Bluetooth:", b, flush=True)
+    check("Bluetooth is off until the person turns it on", b.get("mode") == "off")
+    check("with it off, only the first switch is there", says(BLUETOOTH) and not says(BLUETOOTH_CLOSED))
+    if b.get("why_not"):
+        check("why it cannot be used is said plainly",
+              bool(says("Bluetooth can't be used now.")) and bool(says(b["why_not"][1:])))
+    shot("android-settings-bt-1-off")
+    tap(BLUETOOTH)
+    # The phone's own dialog: "Allow Cardinal to find, connect to ... nearby devices?"
+    asked = until(lambda: says("Allow") and says("Don"), "the phone asks for its permission", 15)
+    check("turning it on asks for the phone's permission", bool(asked))
+    shot("android-settings-bt-2-permission")
+    tap_exact("Allow")
+    until(lambda: bt().get("mode") == "open", "on while open", 15)
+    check("the first switch is on while Cardinal is open", bt().get("mode") == "open")
+    on = until_true(lambda: bt().get("on"), 30)
+    check("and the radio is on while the window is shown", bool(on))
+    print("the phone's Bluetooth:", bt(), flush=True)
+    # The line is under the second switch, at the end of the page.
+    adb("shell", "input", "swipe", "540", "1800", "540", "700", "300")
+    time.sleep(0.8)
+    check("the page says it is on", bool(until_true(lambda: says("On now:"), 10)))
+    shot("android-settings-bt-3-open")
+    adb("shell", "input", "keyevent", "3")
+    off = until_true(lambda: bt().get("on") is False, 20)
+    check("closed, the radio is off", bool(off))
+    print("the phone's Bluetooth:", bt(), flush=True)
+    back_to_settings()
+    check("open again, it is on again", bool(until_true(lambda: bt().get("on"), 30)))
+    tap(BLUETOOTH_CLOSED)
+    until(lambda: bt().get("mode") == "always", "always", 15)
+    check("the second switch keeps it on while Cardinal is closed", bt().get("mode") == "always")
+    shot("android-settings-bt-4-always")
+    adb("shell", "input", "keyevent", "3")
+    time.sleep(6)
+    check("closed, the radio stays on", bt().get("on") is True)
+    print("the phone's Bluetooth:", bt(), flush=True)
+    back_to_settings()
+    tap(BLUETOOTH_CLOSED)
+    until(lambda: bt().get("mode") == "open", "open again", 15)
+    check("the second switch off: on while open again", bt().get("mode") == "open")
+    tap(BLUETOOTH)
+    until(lambda: bt().get("mode") == "off", "off", 15)
+    b = bt()
+    check("the first switch turns it off", b.get("mode") == "off" and b.get("on") is False)
+    check("and the second goes with it", not says(BLUETOOTH_CLOSED))
+    shot("android-settings-bt-5-off")
+
+
+def back_to_settings():
+    """The app brought back, on Settings."""
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+    time.sleep(1.5)
+    if not until_true(lambda: says("This network") or says(BLUETOOTH), 5):
+        to_settings()
+    to_bluetooth()
+
+
+def to_bluetooth():
+    """Settings scrolled to Bluetooth, at the end of the page."""
+    for _ in range(3):
+        if says(BLUETOOTH):
+            break
+        adb("shell", "input", "swipe", "540", "1800", "540", "700", "300")
+        time.sleep(0.8)
 
 
 def phone_busy(sam, root):
