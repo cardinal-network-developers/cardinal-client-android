@@ -17,6 +17,13 @@ phone's, a contact's name cleared to their own, and a picture from the
 conversation used as theirs. DRIVE_NOTIFY=1 goes straight to notifications:
 new messages told of with the app in the background, Reply and Mark as read
 on them, and a missed call. DRIVE_VIDEO=1 goes straight to a video call. DRIVE_GUARDIANS=1 goes straight to guardians.
+DRIVE_SETTINGS=1 goes straight to "Is this your network?" and Settings: the
+phone's service is told its router is one hardware address (a `test-router`
+file), and a router asked is on loopback, so no real router is asked; the
+notice answered No, the network marked and unmarked, routers off and on for
+all devices and this one, and read markers off (Sam does not see the phone
+read) and on. DRIVE_NO_DESKTOP=1 leaves out the call from the desktop window,
+for a computer without ../client-gtk built or a display.
 """
 import base64
 import json
@@ -172,7 +179,10 @@ class Person:
         (self.home / "files").mkdir(parents=True)
         self.sock = self.home / "s"
         self.env = {**os.environ, "CARDINAL_HOME": str(self.home), "CARDINAL_SOCKET": str(self.sock),
-                    "HOME": str(self.home), "CARDINAL_LOG": "info,cardinald=debug"}
+                    "HOME": str(self.home), "CARDINAL_LOG": "info,cardinald=debug",
+                    # No real router is looked at or asked: none is seen, and
+                    # a router asked is on loopback, where nothing answers.
+                    "CARDINAL_TEST_ROUTER_MAC": "none", "CARDINAL_TEST_GATEWAY": "127.0.0.1:9"}
         self.proc = subprocess.Popen(
             [BIN, "daemon", "--no-discovery", "--listen", f"127.0.0.1:{self.port}",
              "--mount", str(self.home / "files")],
@@ -1141,6 +1151,9 @@ def main():
         adb("shell", "settings", "put", "global", "heads_up_notifications_enabled", "0")
         adb("uninstall", PACKAGE, timeout=30)
         adb("install", "-g", "-r", APK, timeout=120)
+        if os.environ.get("DRIVE_SETTINGS"):
+            # Before the service first starts: the router it is to see.
+            adb("exec-out", "run-as", PACKAGE, "sh", "-c", f"'mkdir -p files && echo {TEST_ROUTER} > files/test-router'")
         adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
         until(lambda: says("Welcome to Cardinal"), "the welcome page", 40)
         check("the service starts inside the app, and asks for setup", True)
@@ -1231,6 +1244,9 @@ def main():
             return finish()
         if os.environ.get("DRIVE_GUARDIANS"):
             phone_guardians(sam, them, words, sam_words, root)
+            return finish()
+        if os.environ.get("DRIVE_SETTINGS"):
+            phone_settings(sam, them)
             return finish()
         if os.environ.get("DRIVE_VIDEO"):
             phone_video(sam, Path(root))
@@ -1369,9 +1385,22 @@ def main():
         check("hanging up on one side ends it on the other", True)
 
         phone_video(sam, Path(root))
-        desktop_call(sam, root)
+        if os.environ.get("DRIVE_NO_DESKTOP"):
+            print("the call from the desktop window is left out (DRIVE_NO_DESKTOP)", flush=True)
+        else:
+            desktop_call(sam, root)
         ring_asleep(sam, them)
         moves_asleep(sam)
+
+        # The end of About Sam, as the service says of him, and Settings;
+        # then back to the conversation.
+        nearby_said()
+        tap("About Sam")
+        until(lambda: says("How your devices reach them"), "about", 10)
+        about_hosts()
+        phone_settings_seen()
+        tap("Sam")
+        until(lambda: says("Message Sam"), "the conversation", 10)
 
         tap("About Sam")
         until(lambda: says("How your devices reach them"), "about", 10)
@@ -1704,6 +1733,166 @@ def phone_guardians(sam, them, words, sam_words, root):
         cy.stop()
         if new:
             new.stop()
+
+
+TEST_ROUTER = "02:00:5e:00:00:01"
+READ_MARKERS = "Let others see when I've read their messages"
+
+
+def to_settings():
+    """Settings, from the gear at the top of People."""
+    to_people()
+    tap("Settings")
+    until(lambda: says("This network"), "settings", 10)
+
+
+def nearby_said():
+    """Under Sam's name, "Connected nearby" where the service says `nearby`, and only there."""
+    c = next(c for c in phone_ask({"cmd": "conversations"})["conversations"] if c["name"] == "Sam")
+    check("the conversation says Connected nearby only where the service says nearby",
+          bool(says("Connected nearby, on this network")) == bool(c.get("nearby")))
+
+
+def markers_on():
+    return phone_ask({"cmd": "read-markers"}).get("on")
+
+
+def about_hosts():
+    """About Sam, as the service says of him: "Your always-on devices" only
+    where it says what he is told of them (a person's `reach`) and there is
+    something to tell. The conversation above said "Connected nearby" only
+    where the service says `nearby`."""
+    c = next(c for c in phone_ask({"cmd": "conversations"})["conversations"] if c["name"] == "Sam")
+    reach = c.get("reach")
+    told = isinstance(reach, dict) and (reach.get("shared") or reach.get("waiting") or reach.get("said_no")
+                                        or reach.get("named"))
+    print("the service says of Sam: nearby", c.get("nearby"), "reach", reach, flush=True)
+    for _ in range(3):
+        if says("Only you see the name and picture"):
+            break
+        adb("shell", "input", "swipe", "540", "1800", "540", "700", "400")
+        time.sleep(0.8)
+    shown = bool(says("Your always-on devices"))
+    if told:
+        check("About Sam tells of the always-on devices the service says he is told of", shown)
+    elif not isinstance(reach, dict):
+        check("About Sam has no always-on devices where the service says nothing of them", not shown)
+    else:
+        print("always-on devices shown:", shown, "(the phone has one only if listed)", flush=True)
+    shot("android-9b-about-end")
+
+
+def phone_settings_seen():
+    """Settings from People: the network as the service says it, plainly
+    where the phone cannot tell, and read markers off and on."""
+    n = phone_ask({"cmd": "network"})
+    print("the phone's network:", n, flush=True)
+    to_settings()
+    shot("android-settings")
+    if not n.get("known"):
+        check("where the phone cannot tell its network, Settings says so",
+              says("This phone cannot tell which network it is on, so it never asks a router.")
+              and not says("This is my network"))
+    else:
+        check("Settings says the network the service sees", says("Its router: " + n["router"]))
+    check("both router switches are there", says("Ask routers on my networks") and says("This device asks too"))
+    if markers_on() is None:
+        check("no read-marker switch where the service has none", not says(READ_MARKERS))
+    else:
+        tap(READ_MARKERS)
+        until(lambda: markers_on() is False, "read markers off", 10)
+        check("Settings turns read markers off", True)
+        tap(READ_MARKERS)
+        until(lambda: markers_on() is True, "read markers on", 10)
+        check("and on", True)
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(0.5)
+
+
+def phone_settings(sam, them):
+    """"Is this your network?" and Settings, judged by the phone's service.
+    It sees the router the `test-router` file names, so it asks: No from the
+    notice is kept. Settings marks the network and unmarks it, turns asking
+    routers off and on for all devices and for this one, and read markers off,
+    when Sam does not see that the phone read him, and on, when he does."""
+    network = lambda: phone_ask({"cmd": "network"})
+    router = lambda: phone_ask({"cmd": "router"})
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(0.5)
+    to_people()
+    n = network()
+    print("the phone's network:", n, flush=True)
+    check("the phone's service sees the router it is told of, and asks", n.get("known") and n.get("ask"))
+    check("the notice asks, quietly, above the page",
+          until(lambda: says("Is this your network?"), "the notice", 15))
+    shot("android-settings-1-notice")
+    tap_exact("No")
+    until(lambda: network().get("answered"), "the answer is kept", 10)
+    n = network()
+    check("No from the notice is kept: not the person's, and not asked again",
+          n["mine"] is False and n["ask"] is False)
+    time.sleep(1)
+    check("and the notice goes", not says("Is this your network?"))
+    shot("android-settings-2-said-no")
+
+    to_settings()
+    shot("android-settings-3-page")
+    check("Settings says which network this is",
+          says("The network this phone is on is not yours.") and says("Its router: " + TEST_ROUTER))
+    tap("This is my network")
+    until(lambda: network()["mine"] is True, "marked the person's", 10)
+    check("Settings marks the network the person's", says("The network this phone is on is yours."))
+    tap("This is my network")
+    until(lambda: network()["mine"] is False, "marked not theirs", 10)
+    check("and not theirs again", network()["answered"] is True)
+
+    tap("Ask routers on my networks")
+    until(lambda: router()["everywhere"] is False, "routers off everywhere", 10)
+    check("asking routers is turned off for all the person's devices", router()["on"] is False)
+    tap("Ask routers on my networks")
+    until(lambda: router()["everywhere"] is True, "routers on everywhere", 10)
+    check("and on again", True)
+    tap("This device asks too")
+    until(lambda: router()["this_device"] is False, "routers off here", 10)
+    r = router()
+    check("this phone alone stops asking", r["everywhere"] is True and r["on"] is False)
+    tap("This device asks too")
+    until(lambda: router()["this_device"] is True, "routers on here", 10)
+    check("and asks again", router()["on"] is True)
+
+    if markers_on() is None:
+        check("no read-marker switch where the service has none", not says(READ_MARKERS))
+        return
+    check("read markers are on unless turned off", markers_on() is True)
+    tap(READ_MARKERS)
+    until(lambda: markers_on() is False, "read markers off", 10)
+    check("the switch turns read markers off", True)
+    shot("android-settings-4-read-markers-off")
+    state = lambda text: next((m.get("state") for m in sam.ask({"cmd": "messages", "who": them})["messages"]
+                               if m["text"] == text), None)
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(0.5)
+    sam.cli("say", them, "did you read this?")
+    until(lambda: says("did you read this?"), "Sam's message on the phone", 20)
+    tap("Sam")
+    until(lambda: says("Message Sam"), "the conversation", 10)
+    nearby_said()
+    time.sleep(3)
+    check("with them off, Sam does not see that the phone read it", state("did you read this?") != "read")
+    check("and the phone has nothing unread from him",
+          until(lambda: phone_ask({"cmd": "conversations"})["conversations"][0]["unread"] == 0 or None,
+                "read here", 10))
+    to_settings()
+    tap(READ_MARKERS)
+    until(lambda: markers_on() is True, "read markers on", 10)
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(0.5)
+    sam.cli("say", them, "and this?")
+    until(lambda: says("and this?"), "the second on the phone", 20)
+    tap("Sam")
+    until(lambda: state("and this?") == "read", "Sam sees it read", 20)
+    check("on again, Sam sees what the phone read", True)
+    shot("android-settings-5-read")
 
 
 def phone_busy(sam, root):
