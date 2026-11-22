@@ -117,6 +117,12 @@ whether to tell them, each one named to them with Take out, and the no the
 person gave (D75); the service answers what became of it (`named`), which
 the window says in words.
 
+Add a device, on Your devices, types the code a new device shows, and
+chooses the power it joins at: "It can add and remove my devices too"
+sends `pair-type` with `admin`. The new device, while its code is on show,
+asks `pair-status` each second and says that power before it joins ("This
+device will join as an admin"), or why the pairing stopped.
+
 Guardians are on Your devices, as the service has them (D77-D80). A person
 asks contacts they trust to be guardians (`guardians-ask`); each accepts on
 their own device, under People you guard (`guarding-accept`), and the page
