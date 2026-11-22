@@ -86,6 +86,26 @@ class SuccessionTest {
         // Whoever moved it needs no note of that.
         val mine = group("""{"group":"bb","name":"Choir","was":"aa","moved":{"by":"You","taken_out":["Bo"],"roles":[]}}""")
         assertNull(movedLine(mine.name, mine.moves))
+        // Unless another of their devices moved it, and nothing of theirs keeps it yet: their OK keeps it.
+        val other = group(
+            """{"group":"bb","name":"Garden club","was":"aa","confirm":["aa"],
+            "moved":{"by":"You","device":"phone","taken_out":["Cy"],"roles":[]}}""",
+        )
+        assertEquals(listOf("aa"), other.moves.confirm)
+        assertEquals("Your phone removed Cy from Garden club. OK?", movedLine(other.name, other.moves))
+        val roleOnly = group(
+            """{"group":"bb","name":"Garden club","confirm":["aa"],
+            "moved":{"by":"You","device":"Ana's laptop","taken_out":[],"roles":[{"name":"Cy","from":"member","to":"reader"}]}}""",
+        )
+        assertEquals("Your laptop made Cy a reader in Garden club. OK?", movedLine(roleOnly.name, roleOnly.moves))
+        val both = group(
+            """{"group":"bb","name":"Garden club","confirm":["aa","cc"],
+            "moved":{"by":"You","taken_out":["Cy","Di"],"roles":[{"name":"Bo","from":"member","to":"admin"}]}}""",
+        )
+        assertEquals(
+            "Another of your devices removed Cy and Di from Garden club and made Bo an admin. OK?",
+            movedLine(both.name, both.moves),
+        )
         // A record that says nothing of what changed says what moving on is.
         val bare = group("""{"group":"bb","name":"Choir","was":"aa","moved":{"by":"Ana","taken_out":[],"roles":[]}}""")
         assertEquals(

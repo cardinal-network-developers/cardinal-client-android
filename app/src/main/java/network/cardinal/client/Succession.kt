@@ -20,8 +20,11 @@ data class GroupChange(
     val isEmpty: Boolean get() = takenOut.isEmpty() && roles.isEmpty()
 }
 
-/** Who moved a group here, when by their clock, and what that changed. */
-data class Moved(val by: String, val at: Long?, val change: GroupChange)
+/**
+ * Who moved a group here, when by their clock, and what that changed; where
+ * it was another of this person's own devices, which (`device`).
+ */
+data class Moved(val by: String, val at: Long?, val change: GroupChange, val device: String? = null)
 
 /** What the service says of a group that moved on, or ended here. */
 data class Moves(
@@ -39,6 +42,12 @@ data class Moves(
     val didNotStand: List<String> = emptyList(),
     /** What each of those would have changed, where the service says it. */
     val didNotStandChanges: List<GroupChange> = emptyList(),
+    /**
+     * Where another of this person's devices moved the group on and nothing
+     * of theirs keeps that yet, the earlier groups each such move left
+     * (`confirm`): the person's OK keeps the move (`group-confirm-move`).
+     */
+    val confirm: List<String> = emptyList(),
 ) {
     /** Whether this person can still write here: not in a group that ended for them. */
     val open: Boolean get() = ended == null
@@ -63,10 +72,16 @@ fun movesFrom(g: Rec) = Moves(
     heldBack = g.optLong("held_back"),
     notPosted = g.optLong("not_posted"),
     moved = g.optRec("moved")?.let {
-        Moved(it.optString("by").ifEmpty { "Its owner" }, if (it.isNull("at")) null else it.optLong("at"), changeFrom(it))
+        Moved(
+            it.optString("by").ifEmpty { "Its owner" },
+            if (it.isNull("at")) null else it.optLong("at"),
+            changeFrom(it),
+            it.textOrNull("device"),
+        )
     },
     didNotStand = strings(g.optList("did_not_stand")),
     didNotStandChanges = objects(g.optList("did_not_stand_changes")).map(::changeFrom),
+    confirm = strings(g.optList("confirm")),
 )
 
 /** "1 thing" or "3 things". */
@@ -103,14 +118,37 @@ private fun doings(c: GroupChange): List<String> =
  */
 fun movedLine(group: String, m: Moves): String? {
     val moved = m.moved ?: return null
-    if (!m.open || moved.by == "You") return null
+    if (!m.open) return null
+    if (m.confirm.isNotEmpty()) return confirmMoveLine(group, moved)
+    if (moved.by == "You") return null
     val what = clauses(moved.change).takeIf { it.isNotEmpty() }?.let { andList(it) }
         ?: "its owner took someone out of it, or changed what someone may do there"
     val by = if (moved.by == "Its owner") "Its owner" else moved.by
     return "$by moved $group on: $what. It carries on here with what it had."
 }
 
-/** Clears [movedLine]: the person has seen it. */
+/**
+ * What another of this person's devices did in moving a group on, asked of
+ * them: "Your phone removed Cy from Garden club. OK?". Their OK keeps it.
+ */
+fun confirmMoveLine(group: String, moved: Moved): String {
+    val who = moved.device?.let { d ->
+        // "Ana's phone" is "Your phone" to Ana.
+        "Your " + (Regex("^\\S+'s (.+)$").find(d)?.groupValues?.get(1) ?: d)
+    } ?: "Another of your devices"
+    val c = moved.change
+    val them = { n: String -> if (n == "You") "you" else n }
+    val out = c.takenOut.takeIf { it.isNotEmpty() }?.let { listOf("removed ${andList(it.map(them))} from $group") }.orEmpty()
+    val roles = c.roles.map { "made ${them(it.name)} ${aRole(it.to)}" }
+    val did = when {
+        out.isEmpty() && roles.isEmpty() -> "moved $group on"
+        out.isEmpty() -> andList(roles) + " in $group"
+        else -> andList(out + roles)
+    }
+    return "$who $did. OK?"
+}
+
+/** Clears [movedLine]: the person has seen it, or, where it asks, keeps the move. */
 const val MOVED_SEEN = "OK"
 
 /** Why a group ended here, and that it stays to read. */

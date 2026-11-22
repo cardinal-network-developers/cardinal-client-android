@@ -810,6 +810,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         service.ask(request("group-moved-seen", target(id)))
     }
 
+    /**
+     * The person's OK to how another of their devices moved a group on
+     * (`group-confirm-move`): the move is kept whatever becomes of that
+     * device, and the note of it goes. Sent only on their word.
+     */
+    fun confirmMove(id: String) = act {
+        service.ask(request("group-confirm-move", target(id)))
+    }
+
     fun leaveGroup(id: String) = act {
         service.ask(request("group-leave", target(id)))
         show(Screen.People)

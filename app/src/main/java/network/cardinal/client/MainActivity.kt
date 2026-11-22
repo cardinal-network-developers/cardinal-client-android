@@ -1247,7 +1247,10 @@ fun GroupMoves(app: AppModel, group: Person) {
         Row(Modifier.padding(horizontal = 18.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(line, Modifier.weight(1f), style = quiet, color = dim)
             if (line == moved) {
-                TextButton(onClick = { app.movedSeen(group.id) }) { Text(MOVED_SEEN) }
+                // A move another of the person's devices made is kept by their OK; any other is only seen.
+                TextButton(onClick = {
+                    if (group.moves.confirm.isNotEmpty()) app.confirmMove(group.id) else app.movedSeen(group.id)
+                }) { Text(MOVED_SEEN) }
             }
         }
     }

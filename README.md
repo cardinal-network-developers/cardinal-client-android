@@ -162,7 +162,10 @@ taken out are named beneath its members (`taken_out`).
 
 Under a group's name, quietly: who moved it on and what that changed, from
 the service's `moved`, with OK, which clears it (`group-moved-seen`); not to
-whoever moved it. That it has ended here, with the service's reason
+whoever moved it. Where another of the person's own devices moved it and
+nothing of theirs keeps that yet (`confirm`), it asks, naming that device
+(`device`): "Your phone removed Cy from Garden club. OK?", and OK keeps the
+move whatever becomes of that device (`group-confirm-move`). That it has ended here, with the service's reason
 (`ended`), when the person was taken out: it is then kept to read, with no
 field to write in and no call, and the list says Ended. What this device
 held back from it (`held_back`), with Post again (`group-post-again`); what
