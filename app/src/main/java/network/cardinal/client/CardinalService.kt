@@ -402,19 +402,25 @@ class CardinalService : Service() {
         }
 
         /**
-         * What the program answers to `--store` or `--clear`: one line of
-         * JSON, and nothing is started. A phone has no `cardinal` command, so
-         * the program itself says what data it would start on, and clears it.
-         * Not to be called on the main thread: it counts what is there.
+         * What the program answers to `--store` or `--clear`: one record in
+         * the base encoding, numbered as a reply is ([Api.said]), and nothing
+         * is started. A phone has no `cardinal` command, so the program
+         * itself says what data it would start on, and clears it. Its no is
+         * a [ServiceError], with why. Nothing where it could not be asked,
+         * or said something else. Not to be called on the main thread: it
+         * counts what is there.
          */
-        private fun says(context: Context, option: String): org.json.JSONObject? = try {
+        private fun says(context: Context, option: String): Result<Rec>? = try {
             val asked = program(context, option).redirectError(ProcessBuilder.Redirect.to(File("/dev/null"))).start()
-            val said = asked.inputStream.bufferedReader().use { it.readText() }
+            val said = asked.inputStream.use { it.readBytes() }
             asked.waitFor()
-            org.json.JSONObject(said.trim())
+            try {
+                Result.success(Api.said(option, said))
+            } catch (e: ServiceError) {
+                Result.failure(e)
+            }
         } catch (_: java.io.IOException) {
-            null
-        } catch (_: org.json.JSONException) {
+            // Malformed too: what it said was not one record.
             null
         }
 
@@ -433,16 +439,16 @@ class CardinalService : Service() {
         }
 
         /** What data the service would start on, or nothing if its program cannot say. */
-        fun store(context: Context): Store? = says(context, "--store")?.let(::storeFrom)
+        fun store(context: Context): Store? = says(context, "--store")?.getOrNull()?.let(::storeFrom)
 
         /**
          * Removes what the service wrote, so that the phone can be set up
          * again. Nothing when done, or why it was not, in the program's words.
          */
         fun clear(context: Context): String? {
-            val said = says(context, "--clear")
-            return if (said?.optBoolean("ok") == true) null
-            else said?.optString("error")?.takeIf { it.isNotEmpty() } ?: "Cardinal's data could not be removed."
+            val said = says(context, "--clear") ?: return "Cardinal's data could not be removed."
+            return if (said.isSuccess) null
+            else said.exceptionOrNull()?.message?.takeIf { it.isNotEmpty() } ?: "Cardinal's data could not be removed."
         }
     }
 }

@@ -402,8 +402,9 @@ data class Store(
     val earlier: Boolean get() = kind == "other" && writtenBy == "earlier"
 }
 
-fun storeFrom(s: org.json.JSONObject): Store {
-    val holds = s.optJSONObject("holds") ?: org.json.JSONObject()
+/** What `cardinald --store` said ([Api.said]): its `store`, `written_by`, `refusal`, and what it `holds`. */
+fun storeFrom(s: Rec): Store {
+    val holds = s.optRec("holds") ?: Rec()
     return Store(
         kind = s.optString("store"),
         writtenBy = s.optString("written_by"),

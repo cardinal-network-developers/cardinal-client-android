@@ -99,6 +99,17 @@ object Api {
         }
     }
 
+    /**
+     * What the service's program writes when asked with an option
+     * (`--store`, `--clear`): its reply's fields, numbered as a reply's are.
+     */
+    val program: Map<String, List<Field>> by lazy {
+        PROGRAM_ROWS.lines().filter { it.startsWith("|") }.associate { row ->
+            val c = cells(row)
+            tick.find(c[0])!!.groupValues[1] to fields(c[1])
+        }
+    }
+
     /** The messages of a stream: `watch`'s events and `call-media`'s frames, by what key 0 says. */
     val streams: Map<String, List<Spec>> by lazy {
         STREAM_ROWS.lines().filter { it.startsWith("|") }.map { row ->
@@ -210,14 +221,26 @@ object Api {
     }
 
     /** A reply to `req` off the wire: its fields by name, or the service's no. */
-    fun reply(req: Ask, msg: ByteArray): Rec {
-        val r = Base.decodeRecord(msg)
+    fun reply(req: Ask, msg: ByteArray): Rec = done(Base.decodeRecord(msg), spec(req.name).reply)
+
+    /**
+     * What the service's program wrote when asked with `option` (`--store`,
+     * `--clear`): one record, numbered as a reply is, read as [reply] reads
+     * one.
+     */
+    fun said(option: String, msg: ByteArray): Rec {
+        val fields = program[option] ?: throw IllegalArgumentException("the program says nothing for $option")
+        return done(Base.decodeRecord(msg), fields)
+    }
+
+    /** A reply's fields, from key 2, or its error and why. */
+    private fun done(r: Record, reply: List<Field>): Rec {
         val status = r[0] as? Long ?: throw Malformed("a reply's key 0 is its status")
         if (status != OK) {
             val why = (r[1] as? String).orEmpty().ifEmpty { errorName(status) }
             throw ServiceError(why, status)
         }
-        return named(spec(req.name).reply, r, 2)
+        return named(reply, r, 2)
     }
 
     /** A message of a stream (`watch`, `call-media`): what key 0 names it, and its fields; null for one unknown. */

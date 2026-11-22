@@ -148,6 +148,8 @@ for _r in _rows("REQUEST_ROWS"):
     REQUESTS[re.search(r"`([^`]+)`", _c[1]).group(1)] = {
         "n": int(_c[0]), "args": _fields(_c[2]), "reply": _fields(_c[3]), "gone": "no longer answered" in _c[1]}
 RECORDS = {_cells(_r)[0].strip("*"): _fields(_cells(_r)[1]) for _r in _rows("RECORD_ROWS")}
+# What the service's program writes when asked `--store` or `--clear`.
+PROGRAM = {_cells(_r)[0].strip("`"): _fields(_cells(_r)[1]) for _r in _rows("PROGRAM_ROWS")}
 STREAMS = {}
 for _r in _rows("STREAM_ROWS"):
     _c = _cells(_r)
@@ -238,15 +240,24 @@ def encode_request(req):
     return encode(r)
 
 
-def decode_reply(name, msg):
-    r = decode(msg)
+def _done(r, fields):
     status = r.get(0)
     if status != 0:
         why = r.get(1) or ERRORS.get(status, f"error {status}")
-        return Reply(ok=False, error=why, status=status, needs_words=status == 5, needs_for=status == 6)
-    out = _named(REQUESTS[name]["reply"], r, 2)
+        out = Reply(ok=False, error=why, status=status, needs_words=status == 5, needs_for=status == 6)
+        return out
+    out = _named(fields, r, 2)
     out["ok"] = True
     return out
+
+
+def decode_reply(name, msg):
+    return _done(decode(msg), REQUESTS[name]["reply"])
+
+
+def decode_program(option, msg):
+    """What `cardinald --store` or `--clear` wrote: one record, by name, as a reply."""
+    return _done(decode(msg), PROGRAM[option])
 
 
 def stream_message(stream, kind, **fields):

@@ -114,6 +114,27 @@ class BaseTest {
     }
 
     @Test
+    fun the_programs_report_is_one_record_numbered_as_a_reply() {
+        val holds = Record().with(1, 2_400_000L).with(2, 1L).with(5, 12L).with(7, 3L).with(9, 100L)
+        val said = Record().with(0, 0L).with(2, holds).with(3, "The Cardinal data in /x was written by an earlier version.")
+            .with(4, "other").with(5, "earlier")
+        val store = storeFrom(Api.said("--store", Base.encode(said)))
+        assertTrue(store.refused)
+        assertTrue(store.earlier)
+        assertTrue(store.identity)
+        assertEquals(3L, store.spaces)
+        assertEquals(2_400_100L, store.bytes)
+        assertEquals(0L, Api.said("--clear", Base.encode(Record().with(0, 0L))).map.size.toLong())
+        val no = Base.encode(Record().with(0, Api.FAILED).with(1, "Cardinal is running on this data. Stop it first."))
+        assertEquals(
+            "Cardinal is running on this data. Stop it first.",
+            assertThrows(ServiceError::class.java) { Api.said("--clear", no) }.message,
+        )
+        // A line of JSON, as an older program wrote, is not a record.
+        assertThrows(Malformed::class.java) { Api.said("--store", "{\"store\": \"current\"}\n".toByteArray()) }
+    }
+
+    @Test
     fun pages_are_put_together_list_by_list() {
         val spec = Api.spec("groups")
         val one = rec("groups" to listOf(rec("name" to "A")), "offers" to emptyList<Rec>(), "more" to true, "next" to 1)

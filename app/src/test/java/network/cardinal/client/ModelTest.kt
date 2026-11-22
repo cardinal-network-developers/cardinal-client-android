@@ -334,13 +334,14 @@ class ModelTest {
     @Test
     fun dataFromAnotherVersionIsRefusedInWords() {
         val earlier = storeFrom(
-            JSONObject().put("store", "other").put("written_by", "earlier")
-                .put("refusal", "The Cardinal data in /x was written by an earlier version of Cardinal.")
-                .put(
-                    "holds",
-                    JSONObject().put("identity", true).put("spaces", 3).put("objects", 12).put("bytes", 2_400_000)
-                        .put("unsaved", 0).put("unsaved_bytes", 0).put("local", 0).put("local_bytes", 0),
+            rec(
+                "store" to "other", "written_by" to "earlier",
+                "refusal" to "The Cardinal data in /x was written by an earlier version of Cardinal.",
+                "holds" to rec(
+                    "identity" to true, "spaces" to 3, "objects" to 12, "bytes" to 2_400_000,
+                    "unsaved" to 0, "unsaved_bytes" to 0, "local" to 0, "local_bytes" to 0,
                 ),
+            ),
         )
         assertEquals(true, earlier.refused)
         assertEquals(
@@ -386,9 +387,7 @@ class ModelTest {
         assertFalse(later.copy(writtenBy = "another").earlier)
         assertFalse(Store("current", "earlier").earlier)
         // A marker that is there and cannot be read: refused in its own words, and never cleared from here.
-        val unreadable = storeFrom(
-            JSONObject().put("store", "unreadable").put("refusal", "Cardinal cannot tell which version …"),
-        )
+        val unreadable = storeFrom(rec("store" to "unreadable", "refusal" to "Cardinal cannot tell which version …"))
         assertEquals(true, unreadable.refused)
         assertFalse(unreadable.earlier)
         assertFalse(unreadable.copy(writtenBy = "earlier").earlier)
@@ -402,8 +401,8 @@ class ModelTest {
         assertFalse(saysAlreadyRunning(""))
         assertFalse(saysAlreadyRunning("listening on 0.0.0.0:7171"))
         assertEquals("Cardinal is already running.", ALREADY_RUNNING)
-        assertFalse(storeFrom(JSONObject().put("store", "current")).refused)
-        assertFalse(storeFrom(JSONObject().put("store", "empty").put("holds", JSONObject())).refused)
+        assertFalse(storeFrom(rec("store" to "current")).refused)
+        assertFalse(storeFrom(rec("store" to "empty", "holds" to rec())).refused)
     }
 
     @Test
