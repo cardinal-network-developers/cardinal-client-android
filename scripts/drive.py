@@ -1039,13 +1039,12 @@ def phone_reach(sam, them, root, family, lea):
             to_people()
             tap_exact("Family")
             tap("About Family")
-            until(lambda: says("Remove from group"), "the members", 20)
-            tap("Remove from group")
-            until(lambda: says("cannot be taken out of Family yet"), "the service's words on the phone", 20)
-            check("Remove from group shows what the service says", True)
-            shot("android-27-remove")
+            # Taking someone out moves a group on, by its menu beside them:
+            # DRIVE_SUCCESSION has it, and Family stays as it is here.
+            until(lambda: says("What to do about"), "the members, with what may be done", 20)
+            shot("android-27-members")
             members = phone_ask({"cmd": "group-members", "group": family})["members"]
-            check("and nobody is taken out", len(members) == 3 and not any(m.get("left") for m in members))
+            check("Family's members are listed, nobody left", len(members) == 3 and not any(m.get("left") for m in members))
             # Lea leaves it. The service goes on listing her, as having left.
             lea.ask({"cmd": "group-leave", "group": family})
             until(lambda: says("Left the group: Lea"), "who left, beneath the members", 40)

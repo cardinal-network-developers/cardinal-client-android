@@ -102,6 +102,8 @@ def main():
     try:
         for p in (ana, bo):
             until(lambda: p.adb("shell", "getprop", "sys.boot_completed").strip() == "1", f"{p.name} boots", 400)
+            # Whatever the emulator's saved phone holds of Cardinal goes first.
+            p.adb("uninstall", PACKAGE, timeout=60)
             p.adb("install", "-r", "-g", APK, timeout=300)
             cardinal_api.phone_asker(p.adb, ROOT)
             for perm in PERMISSIONS:
