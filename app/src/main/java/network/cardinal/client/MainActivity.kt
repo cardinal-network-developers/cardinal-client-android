@@ -147,6 +147,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.journeyapps.barcodescanner.ScanContract
@@ -693,8 +694,61 @@ fun SettingsPage(app: AppModel, notes: SnackbarHostState) {
             b.line?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            app.usage?.let { used ->
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                Storage(app, used)
+            }
         }
     }
+}
+
+/**
+ * What each space costs on this phone, and how long its history is kept
+ * (D85). Emptying reaches this phone's service alone, and says so: the app
+ * cannot reach the person's other devices' services.
+ */
+@Composable
+fun Storage(app: AppModel, used: List<SpaceUsage>) {
+    val quiet = MaterialTheme.typography.bodySmall
+    val dim = MaterialTheme.colorScheme.onSurfaceVariant
+    Text("Storage", fontWeight = FontWeight.Bold)
+    for (u in used) {
+        Column {
+            Text(u.name)
+            Text(usageLine(u), style = quiet, color = dim)
+        }
+    }
+    Text(keepLine(app.keepOld), style = quiet)
+    var days by remember { mutableStateOf(KEEP_DAYS_SUGGESTED) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = days,
+            onValueChange = { days = it.filter(Char::isDigit).take(5) },
+            modifier = Modifier.weight(1f),
+            label = { Text("$KEEP_HISTORY (days)") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        )
+        Button(onClick = { keepDays(days)?.let(app::keepHistory) }, enabled = keepDays(days) != null) { Text("Keep") }
+    }
+    Text(KEEP_HISTORY_WHY, style = quiet, color = dim)
+    OutlinedButton(onClick = { app.keepHistory("forever") }) { Text(KEEP_ALL) }
+    var asking by remember { mutableStateOf(false) }
+    if (asking) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text("$EMPTY_NOW?") },
+            text = { Text(EMPTY_NOW_WHY) },
+            confirmButton = {
+                TextButton(onClick = {
+                    asking = false
+                    app.emptyHistory(null)
+                }) { Text("Empty") }
+            },
+            dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
+        )
+    }
+    OutlinedButton(onClick = { asking = true }) { Text(EMPTY_NOW) }
 }
 
 @Composable
@@ -765,6 +819,7 @@ fun PeoplePage(app: AppModel, notes: SnackbarHostState) {
                     )
                 }
             }
+            if (app.keptChanges.isNotEmpty()) item(key = "kept changes") { KeptChangesCard(app, app.keptChanges) }
             items(app.newDevices, key = { "new " + it.key }) { d -> NewDeviceCard(app, d) }
             items(app.waiting, key = { it.line }) { w ->
                 Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
@@ -805,6 +860,42 @@ fun PeoplePage(app: AppModel, notes: SnackbarHostState) {
                     },
                 )
             }
+        }
+    }
+}
+
+/**
+ * After a recovery, the group changes the person's old devices confirmed
+ * before they lost them, which stand (D84): each with what undo does, and an
+ * Undo where it can; Dismiss clears exactly those shown.
+ */
+@Composable
+fun KeptChangesCard(app: AppModel, kept: List<KeptChange>) {
+    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(KEPT_CHANGES_HEADING, fontWeight = FontWeight.Bold)
+            for (k in kept) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(keptChangeLine(k))
+                    if (k.undone) {
+                        Text(KEPT_UNDONE, style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        Text(
+                            k.undo,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (k.canUndo) {
+                            var undoing by remember(k.to) { mutableStateOf(false) }
+                            OutlinedButton(enabled = !undoing, onClick = {
+                                undoing = true
+                                app.undoKept(k)
+                            }) { Text(KEPT_UNDO) }
+                        }
+                    }
+                }
+            }
+            TextButton(onClick = { app.keptSeen(kept) }) { Text(KEPT_DISMISS) }
         }
     }
 }

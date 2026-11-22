@@ -110,6 +110,15 @@ plainly, and offers nothing to mark. A `test-router` file in the app's
 folder names the router the service is to see, for tests, and then a router
 asked is on loopback, where nothing answers.
 
+Settings ends with Storage (D85): for each space this phone holds, "Files X,
+history Y, log Z" as `space-usage` counts them for what the phone holds;
+"Keep history for N days" (`keep-old`; 30 offered, this app's suggestion,
+and the service keeps one period for every space on the phone, so
+conversations follow it too) and "Keep all history"; and "Empty now on this
+phone" (`history-empty`, every space), asked first. The app reaches only
+this phone's service, so it says "on this phone" and never offers the
+person's other devices.
+
 How a person is reached, under their name, says "Connected nearby, on this
 network" where the service says `nearby`. Where it says what they are told
 of the person's always-on devices (a person's `reach`), About them ends with
@@ -156,7 +165,13 @@ here. Once it is in effect, it asks when the devices were lost where the
 recovery removes any (`lost_devices`, `lost_at`) and finishes; with no
 account given back yet, it asks plainly before going on without it. The new
 24 words come next, then "Pair your other devices again". A recovery under
-way is taken up again when the app opens.
+way is taken up again when the app opens. After it, People shows, until
+dismissed, the group changes the old devices confirmed before they were
+lost (`recover`'s `kept_changes`, D84) under "These changes were confirmed
+by your old devices before you lost them. Undo any you don't recognise.":
+each with what it did and the service's `undo` sentence, an Undo
+(`recover-undo`) where `can_undo`, and one Dismiss for those shown
+(`recover-kept-seen`).
 
 Nobody is taken out of a group in place: its owner moves it on, to one that
 carries on without them, and everyone else's devices follow by themselves.

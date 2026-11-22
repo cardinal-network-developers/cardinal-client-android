@@ -338,3 +338,48 @@ fun takenOutMembersLine(all: List<Member>): String? =
 /** This person's own role in a group, from its members; nothing where it ended for them. */
 fun roleIn(all: List<Member>, m: Moves): String =
     if (!m.open) "" else all.firstOrNull { it.you && !it.takenOut }?.role.orEmpty()
+
+/**
+ * A group change another of this person's old devices confirmed before they
+ * lost them, which stands after the recovery (D84), as `recover` lists it in
+ * `kept_changes`: the group it moved to (`to`), what it did, and what undo
+ * does, in the service's words (`undo`). A group handed on cannot be undone
+ * here (`can_undo`); one undone already says so (`undone`).
+ */
+data class KeptChange(
+    val to: String,
+    val group: String,
+    val moved: Moved,
+    val undo: String,
+    val canUndo: Boolean,
+    val undone: Boolean,
+)
+
+fun keptChangesFrom(r: Rec): List<KeptChange> = objects(r.optList("kept_changes")).mapNotNull { c ->
+    val to = c.textOrNull("to") ?: return@mapNotNull null
+    KeptChange(
+        to = to,
+        group = c.optString("name").ifEmpty { "A group" },
+        moved = movedFrom(c),
+        undo = c.optString("undo"),
+        canUndo = c.optBoolean("can_undo") && c.isNull("undone"),
+        undone = !c.isNull("undone"),
+    )
+}
+
+/** Above the kept changes, as D84 says it. */
+const val KEPT_CHANGES_HEADING = "These changes were confirmed by your old devices before you lost them. " +
+    "Undo any you don't recognise."
+
+/** What a kept change did, and when by the clock of the device that made it: "Your laptop removed Bo from Family." */
+fun keptChangeLine(k: KeptChange, now: java.util.Date = java.util.Date()): String {
+    val did = moveDone(k.group, k.moved)
+    return k.moved.at?.let { "$did ${whenSaid(it, now)}." } ?: did
+}
+
+/** Under one undone. */
+const val KEPT_UNDONE = "Undone."
+
+/** The answers. */
+const val KEPT_UNDO = "Undo"
+const val KEPT_DISMISS = "Dismiss"

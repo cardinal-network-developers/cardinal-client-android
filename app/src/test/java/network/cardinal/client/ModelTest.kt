@@ -582,4 +582,22 @@ class ModelTest {
         assertEquals("This device joined as an admin.", joinedLine(fixture("""{"state":"joined","power":"admin"}""")))
         assertEquals(null, joinedLine(fixture("""{"state":"joining","power":"admin"}""")))
     }
+
+    @Test
+    fun whatHistoryCostsAndHowLongItIsKept() {
+        val u = usageFrom(
+            fixture("""{"space":"ab","name":"","live_bytes":1200000,"history_bytes":300000,"log_bytes":40000,
+                "full":false,"retention":"on-demand","history_days":null}"""),
+        )
+        assertEquals("A space", u.name)
+        assertEquals("Files 1.2 MB, history 300.0 kB, log 40.0 kB", usageLine(u))
+        assertEquals("This phone keeps history for 30 days.", keepLine("30 days"))
+        assertEquals("This phone keeps history for 1 day.", keepLine("1 day"))
+        assertEquals("This phone keeps all history.", keepLine("forever"))
+        assertEquals("This phone keeps no history.", keepLine("0 days"))
+        assertEquals("30 days", keepDays(" 30 "))
+        assertEquals(null, keepDays("thirty"))
+        assertEquals("There was no history to empty on this phone.", emptiedLine(0, 0))
+        assertEquals("2.0 MB of history let go on this phone.", emptiedLine(2_000_000, 3))
+    }
 }

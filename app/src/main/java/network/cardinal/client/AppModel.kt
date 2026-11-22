@@ -170,6 +170,18 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Whether others see what this person has read; null where the service cannot say. */
     var readMarkers by mutableStateOf<Boolean?>(null)
         private set
+    /** What each space costs on this phone (`space-usage`); null where the service cannot say. */
+    var usage by mutableStateOf<List<SpaceUsage>?>(null)
+        private set
+    /** How long this phone keeps history, as the service says it (`status`'s `old.keep`). */
+    var keepOld by mutableStateOf("")
+        private set
+    /**
+     * Group changes the person's old devices confirmed before they lost
+     * them, which stand after the recovery (D84): listed until dismissed.
+     */
+    var keptChanges by mutableStateOf(emptyList<KeptChange>())
+        private set
 
     /**
      * Data another version of Cardinal wrote, which the service will not
@@ -459,7 +471,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             when (val s = screen) {
                 is Screen.Chat -> loadChat(s.id)
                 is Screen.About -> if (s.id.startsWith(GROUP_ID)) loadMembers(s.id)
-                Screen.People, Screen.Add -> {}
+                Screen.People -> loadKept()
+                Screen.Add -> {}
                 Screen.Files -> {
                     val reply = service.ask(request("files", "path" to path))
                     files = list(reply, "files", ::fileFrom)
@@ -481,6 +494,13 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     // A service that cannot turn them off shows nothing to turn off.
                     readMarkers = try {
                         readMarkersFrom(service.ask(request("read-markers")))
+                    } catch (_: ServiceError) {
+                        null
+                    }
+                    keepOld = status.optRec("old")?.optString("keep").orEmpty()
+                    // A service that cannot count them shows no figures.
+                    usage = try {
+                        list(service.ask(request("space-usage")), "spaces", ::usageFrom)
                     } catch (_: ServiceError) {
                         null
                     }
@@ -993,6 +1013,52 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private var following: Job? = null
     /** Whether a recovery under way was looked for since the app opened. */
     private var resumed = false
+
+    /**
+     * The group changes kept after a recovery here (D84), as `recover` lists
+     * them; a finish the service had not got to the end of shows its words
+     * first, as on the welcome page. An older service lists none.
+     */
+    private suspend fun loadKept() {
+        val now = try {
+            service.ask(request("recover"))
+        } catch (_: ServiceError) {
+            keptChanges = emptyList()
+            return
+        }
+        if (now.optBoolean("finished")) {
+            setup = SetupStep.NewWords(backFrom(now))
+            needsSetup = true
+            return
+        }
+        keptChanges = keptChangesFrom(now)
+    }
+
+    /** Undoes a kept change, as the group's owner (`recover-undo`): it stays listed, undone, until dismissed. */
+    fun undoKept(k: KeptChange) = act {
+        val r = service.ask(request("recover-undo", "to" to Id(k.to)))
+        keptChanges = keptChangesFrom(r)
+        note = "${k.group} moved on again."
+    }
+
+    /** Dismisses the kept changes shown (`recover-kept-seen`): one that came after stays. */
+    fun keptSeen(shown: List<KeptChange>) = act {
+        val r = service.ask(request("recover-kept-seen", "to" to shown.map { Id(it.to) }))
+        keptChanges = keptChangesFrom(r)
+    }
+
+    /** Keeps history on this phone for so many days, or forever (`keep-old`). */
+    fun keepHistory(keep: String) = act {
+        keepOld = service.ask(request("keep-old", "keep" to keep)).optString("keep")
+    }
+
+    /** Lets history go on this phone now (`history-empty`), from one space, or every one. */
+    fun emptyHistory(space: String?) = act {
+        val req = request("history-empty")
+        if (space != null) req.put("space", Id(space))
+        val r = service.ask(req)
+        note = emptiedLine(r.optLong("bytes"), r.optLong("objects"))
+    }
 
     /** "I lost my devices": one already under way on this phone goes on from where it was. */
     fun lostDevices() {

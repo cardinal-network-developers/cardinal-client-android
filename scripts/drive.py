@@ -33,7 +33,9 @@ file), and a router asked is on loopback, so no real router is asked; the
 notice answered No, the network marked and unmarked, routers off and on for
 all devices and this one, Bluetooth's two switches (the permission asked
 for by its dialog, on while the window is shown, also while it is closed,
-and off, judged by the service's `bluetooth`), and read markers off (Sam
+and off, judged by the service's `bluetooth`), Storage (each space's
+files, history and log, history kept for days typed and for ever, and
+Empty now on this phone), and read markers off (Sam
 does not see the phone read) and on. DRIVE_NO_DESKTOP=1 leaves out the call from the desktop window,
 for a computer without ../client-gtk built or a display.
 """
@@ -2374,6 +2376,7 @@ def phone_settings(sam, them):
     check("and asks again", router()["on"] is True)
 
     phone_bluetooth()
+    phone_storage()
 
     if markers_on() is None:
         check("no read-marker switch where the service has none", not says(READ_MARKERS))
@@ -2471,6 +2474,67 @@ def phone_bluetooth():
     check("the first switch turns it off", b.get("mode") == "off" and b.get("on") is False)
     check("and the second goes with it", not says(BLUETOOTH_CLOSED))
     shot("android-settings-bt-5-off")
+
+
+def to_storage():
+    """Settings scrolled to Storage, at the end of the page."""
+    for _ in range(4):
+        if says("Empty now on this phone"):
+            break
+        adb("shell", "input", "swipe", "540", "1800", "540", "700", "300")
+        time.sleep(0.8)
+
+
+def phone_storage():
+    """Storage on Settings (D85), judged by the phone's service: each space's
+    files, history and log as `space-usage` counts them; history kept for a
+    number of days typed, then all of it, then 30 days again; and Empty now,
+    which says it reaches this phone alone, asked first."""
+    keep = lambda: (phone_ask({"cmd": "status"}).get("old") or {}).get("keep")
+    used = phone_ask({"cmd": "space-usage"})["spaces"]
+    print("the phone's spaces cost:", used, flush=True)
+    to_storage()
+    check("Settings has Storage", bool(says("Storage")))
+    check("each space's files, history and log are said",
+          len([n for n in screen() if n["text"].startswith("Files ") and ", history " in n["text"]
+               and ", log " in n["text"]]) >= min(1, len(used)))
+    check("how long history is kept, as the service says it",
+          bool(says("This phone keeps history for " + keep() + ".")))
+    shot("android-settings-storage-1")
+    tap("Keep history for")
+    # The field holds the suggestion: cleared, and 7 typed.
+    adb("shell", "input", "keyevent", "123")
+    for _ in range(4):
+        adb("shell", "input", "keyevent", "67")
+    adb("shell", "input", "text", "7")
+    time.sleep(0.5)
+    keyboard_away()
+    tap_exact("Keep")
+    until(lambda: keep() == "7 days", "7 days", 10)
+    check("history is kept for the days typed", until_true(lambda: says("This phone keeps history for 7 days."), 10))
+    to_storage()
+    tap_exact("Keep all history")
+    until(lambda: keep() == "forever", "forever", 10)
+    check("and all of it", bool(until_true(lambda: says("This phone keeps all history."), 10)))
+    tap("Keep history for")
+    adb("shell", "input", "keyevent", "123")
+    for _ in range(4):
+        adb("shell", "input", "keyevent", "67")
+    adb("shell", "input", "text", "30")
+    time.sleep(0.5)
+    keyboard_away()
+    tap_exact("Keep")
+    until(lambda: keep() == "30 days", "30 days again", 10)
+    to_storage()
+    tap_exact("Empty now on this phone")
+    check("Empty now asks first, and says it reaches this phone alone",
+          bool(until_true(lambda: says("Your other devices keep theirs"), 10)))
+    shot("android-settings-storage-2-empty")
+    tap_exact("Empty")
+    check("and says what it let go",
+          bool(until_true(lambda: says("on this phone.") and (says("let go on this phone") or
+                                                                 says("no history to empty")), 15)))
+    shot("android-settings-storage-3-emptied")
 
 
 def back_to_settings():

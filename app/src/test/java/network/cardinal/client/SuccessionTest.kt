@@ -204,4 +204,35 @@ class SuccessionTest {
         // Nothing may be done in a group that ended for this person.
         assertEquals("", roleIn(all, Moves(ended = "you were left out")))
     }
+
+    @Test
+    fun a_change_kept_after_a_recovery_says_what_it_did_and_what_undo_does() {
+        val kept = keptChangesFrom(
+            fixture(JSONObject(
+                """{"under_way":false,"kept_changes":[
+                {"to":"bb","group":"aa","name":"Choir","by":"You","at":null,"device":"Ana's laptop","taken_out":["Bo"],
+                 "roles":[],"handed_to":null,"can_undo":true,"undone":null,"undo":"Undo moves Choir on again: it adds back Bo."},
+                {"to":"dd","group":"cc","name":"Club","by":"You","at":null,"device":null,"taken_out":[],
+                 "roles":[{"name":"Cy","from":"member","to":"owner"}],"handed_to":"Cy","can_undo":false,"undone":null,
+                 "undo":"Undo cannot take Club back: it was handed on to Cy, who holds it now. Only they can hand it back."},
+                {"to":"ff","group":"ee","name":"Garden","by":"You","device":"Ana's phone","taken_out":["Di"],"roles":[],
+                 "can_undo":true,"undone":"99","undo":"Undo moves Garden on again: it adds back Di."},
+                {"group":"gg","name":"No id"}]}""",
+            )),
+        )
+        assertEquals(listOf("bb", "dd", "ff"), kept.map { it.to })
+        assertEquals("Your laptop removed Bo from Choir.", keptChangeLine(kept[0]))
+        assertTrue(kept[0].canUndo)
+        assertEquals("Undo moves Choir on again: it adds back Bo.", kept[0].undo)
+        assertEquals("Another of your devices made Cy the owner in Club.", keptChangeLine(kept[1]))
+        assertFalse(kept[1].canUndo)
+        // One undone is not offered again.
+        assertTrue(kept[2].undone)
+        assertFalse(kept[2].canUndo)
+        assertEquals(
+            "These changes were confirmed by your old devices before you lost them. Undo any you don't recognise.",
+            KEPT_CHANGES_HEADING,
+        )
+        assertEquals(emptyList<KeptChange>(), keptChangesFrom(fixture("""{"under_way":false}""")))
+    }
 }

@@ -1118,3 +1118,60 @@ const val BLUETOOTH_CLOSED_WHY = "Keeps looking in the background, as far as the
 const val BLUETOOTH_TOO_OLD = "This phone's Bluetooth is too old for Cardinal to find people nearby. " +
     "Wi-Fi and the internet still work."
 const val BLUETOOTH_REFUSED = "Without the phone's permission, Cardinal cannot use Bluetooth."
+
+/**
+ * What one space costs on this phone (`space-usage`, D85): the bytes of
+ * files current state refers to, of history only older versions and
+ * deleted files refer to, and of its log, for what this phone holds.
+ */
+data class SpaceUsage(val space: String, val name: String, val live: Long, val history: Long, val log: Long)
+
+fun usageFrom(u: Rec) = SpaceUsage(
+    space = u.optString("space"),
+    name = u.optString("name").ifEmpty { "A space" },
+    live = u.optLong("live_bytes"),
+    history = u.optLong("history_bytes"),
+    log = u.optLong("log_bytes"),
+)
+
+/** "Files 1.2 MB, history 300.0 kB, log 40.0 kB". */
+fun usageLine(u: SpaceUsage) = "Files ${sizeWord(u.live)}, history ${sizeWord(u.history)}, log ${sizeWord(u.log)}"
+
+/**
+ * How long this phone keeps history, from what the service says of old
+ * versions (`status`'s `old.keep`: "30 days", "forever" or "0 days").
+ */
+fun keepLine(keep: String): String {
+    val k = keep.trim().lowercase()
+    return when {
+        k.isEmpty() -> "This phone keeps history as Cardinal's default says."
+        k == "forever" -> "This phone keeps all history."
+        k.trimEnd('s').removeSuffix("day").trim() == "0" -> "This phone keeps no history."
+        else -> "This phone keeps history for $k."
+    }
+}
+
+/**
+ * The days typed for keeping history, as the service takes them
+ * (`keep-old`), or nothing where they are not a number of days.
+ */
+fun keepDays(typed: String): String? = typed.trim().toLongOrNull()?.takeIf { it >= 0 }?.let { "$it days" }
+
+/**
+ * This app's suggestion only (D85): 30 days of history. The service holds
+ * one period for every space on this phone, so conversations, which this
+ * app would keep in full, keep it as long as files do; all history is one
+ * tap away.
+ */
+const val KEEP_DAYS_SUGGESTED = "30"
+const val KEEP_HISTORY = "Keep history for"
+const val KEEP_HISTORY_WHY = "Older versions of files and deleted files are let go after this many days, on this phone. " +
+    "What is current is never let go."
+const val KEEP_ALL = "Keep all history"
+const val EMPTY_NOW = "Empty now on this phone"
+const val EMPTY_NOW_WHY = "Lets every older version and deleted file go from this phone at once. Your other devices " +
+    "keep theirs; empty them from each."
+
+/** Said once history is emptied (`history-empty`). */
+fun emptiedLine(bytes: Long, objects: Long) =
+    if (objects == 0L) "There was no history to empty on this phone." else "${sizeWord(bytes)} of history let go on this phone."
