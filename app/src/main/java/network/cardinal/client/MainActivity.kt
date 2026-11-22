@@ -154,6 +154,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.offset
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import java.io.File
@@ -345,6 +346,9 @@ fun Root(app: AppModel) {
 @Composable
 fun CallPage(app: AppModel) {
     val name = app.callName ?: return
+    // A group call with video: its faces (`basics/video.md#groups`).
+    val groupVideo = app.callVideo?.takeIf { it.group && app.callState == "live" }
+    if (groupVideo != null) return GroupCallPage(app, groupVideo, name)
     val ringing = app.callState == "ringing"
     // Held to the ear, the screen goes dark, so that a cheek presses nothing.
     val context = LocalContext.current
@@ -439,46 +443,85 @@ fun CallPage(app: AppModel) {
                     }
                 }
             }
-            // This person's camera, small in a corner and over the page, so that
-            // turning it on moves nothing: what any receiver sees of it, and in
-            // a group a reticle around what every one of them does.
+            // This person's camera, small on the corner of their picture as it
+            // is drawn and over the page, so that turning it on moves nothing:
+            // what any receiver sees of it, and in a group a reticle around
+            // what every one of them does. Filling the screen, the picture's
+            // corner is the screen's; shown whole, the corner of the band it
+            // takes.
             mine?.let {
-                val shape = RoundedCornerShape(14.dp)
-                val ret = reticle
-                val yellow = Color(0xFFFFD54F)
-                Image(
-                    it,
-                    "Your camera",
-                    Modifier.align(Alignment.TopEnd).padding(inner).padding(16.dp)
-                        .width(if (it.width > it.height) 128.dp else 96.dp)
-                        .aspectRatio(it.width.toFloat() / it.height)
-                        .shadow(10.dp, shape)
-                        .clip(shape)
-                        .drawWithContent {
-                            drawContent()
-                            if (ret != null) {
-                                val w = size.width * ret.width.toFloat()
-                                val h = size.height * ret.height.toFloat()
-                                drawRoundRect(
-                                    yellow.copy(alpha = 0.75f),
-                                    topLeft = Offset((size.width - w) / 2, (size.height - h) / 2),
-                                    size = Size(w, h),
-                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()),
-                                    style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()),
-                                )
-                            }
-                        }
-                        .semantics { if (ret != null) stateDescription = "everyone sees the middle" },
-                    contentScale = ContentScale.Crop,
-                )
+                val shown = theirs
+                val at = if (whole && shown != null && area.width > 0 && area.height > 0) {
+                    contained(shown.width, shown.height, area.width, area.height)
+                } else {
+                    null
+                }
+                if (at == null) {
+                    SelfView(it, reticle, Modifier.align(Alignment.TopEnd).padding(inner).padding(16.dp))
+                } else {
+                    val density = androidx.compose.ui.platform.LocalDensity.current
+                    val top = WindowInsets.statusBars.getTop(density)
+                    val (w, _) = selfViewSize(it.width, it.height, at.w, at.h, with(density) { 128.dp.toPx() }.toDouble())
+                    val inset = with(density) { 12.dp.toPx() }
+                    SelfView(
+                        it,
+                        reticle,
+                        Modifier.offset {
+                            androidx.compose.ui.unit.IntOffset(
+                                (at.right - w - inset).toInt(),
+                                maxOf(at.y + inset, top + inset.toDouble()).toInt(),
+                            )
+                        },
+                        widthPx = w,
+                    )
+                }
             }
         }
     }
 }
 
+/**
+ * This person's camera, a rounded card with a shadow, `widthPx` wide or the
+ * usual 128 (96 upright) dp, and in a group the yellow reticle around what
+ * every receiver sees.
+ */
+@Composable
+internal fun SelfView(picture: ImageBitmap, ret: Crop?, modifier: Modifier, widthPx: Double? = null) {
+    val shape = RoundedCornerShape(14.dp)
+    val yellow = Color(0xFFFFD54F)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val width = widthPx?.let { with(density) { it.toFloat().toDp() } }
+        ?: if (picture.width > picture.height) 128.dp else 96.dp
+    Image(
+        picture,
+        "Your camera",
+        modifier
+            .width(width)
+            .aspectRatio(picture.width.toFloat() / picture.height)
+            .shadow(10.dp, shape)
+            .clip(shape)
+            .drawWithContent {
+                drawContent()
+                if (ret != null) {
+                    val w = size.width * ret.width.toFloat()
+                    val h = size.height * ret.height.toFloat()
+                    drawRoundRect(
+                        yellow.copy(alpha = 0.75f),
+                        topLeft = Offset((size.width - w) / 2, (size.height - h) / 2),
+                        size = Size(w, h),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()),
+                    )
+                }
+            }
+            .semantics { if (ret != null) stateDescription = "everyone sees the middle" },
+        contentScale = ContentScale.Crop,
+    )
+}
+
 /** Who the call is with, and how it stands. */
 @Composable
-private fun CallTitle(app: AppModel, name: String, big: Boolean) {
+internal fun CallTitle(app: AppModel, name: String, big: Boolean) {
     Text(name, style = if (big) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge)
     Text(
         callLine(app.callState, app.callSeconds) +
@@ -488,15 +531,31 @@ private fun CallTitle(app: AppModel, name: String, big: Boolean) {
     app.cameraTrouble?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 }
 
+/** Turns the camera on, asking for it first where it is not yet allowed, or off. */
+@Composable
+internal fun cameraToggle(app: AppModel): () -> Unit {
+    val context = LocalContext.current
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) app.setCamera(true) else app.cameraFailed("Cardinal may not use the camera, so they cannot see you.")
+    }
+    return {
+        app.cameraTrouble = null
+        val allowed = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+        when {
+            app.cameraOn -> app.setCamera(false)
+            allowed -> app.setCamera(true)
+            else -> camera.launch(Manifest.permission.CAMERA)
+        }
+    }
+}
+
 /** Shared files and the camera, then answer, mute, the speaker and the end. */
 @Composable
 private fun CallButtons(app: AppModel, video: CallVideo?) {
     val ringing = app.callState == "ringing"
     val live = app.callState == "live"
-    val context = LocalContext.current
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) app.setCamera(true) else app.cameraFailed("Cardinal may not use the camera, so they cannot see you.")
-    }
+    val toggleCamera = cameraToggle(app)
     val who = app.callWho
     if (live && who != null) {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -506,16 +565,7 @@ private fun CallButtons(app: AppModel, video: CallVideo?) {
                 Text("Shared files")
             }
             if (video != null) {
-                OutlinedButton(onClick = {
-                    app.cameraTrouble = null
-                    val allowed = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-                        PackageManager.PERMISSION_GRANTED
-                    when {
-                        app.cameraOn -> app.setCamera(false)
-                        allowed -> app.setCamera(true)
-                        else -> camera.launch(Manifest.permission.CAMERA)
-                    }
-                }) {
+                OutlinedButton(onClick = toggleCamera) {
                     Icon(if (app.cameraOn) Icons.Filled.VideocamOff else Icons.Filled.Videocam, null)
                     Spacer(Modifier.size(8.dp))
                     Text(if (app.cameraOn) "Camera off" else "Camera")

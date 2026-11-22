@@ -600,4 +600,23 @@ class ModelTest {
         assertEquals("There was no history to empty on this phone.", emptiedLine(0, 0))
         assertEquals("2.0 MB of history let go on this phone.", emptiedLine(2_000_000, 3))
     }
+
+    @Test
+    fun eachVoiceOfAGroupCallIsNamedFromTheCallsVoices() {
+        val call = rec(
+            "voices" to listOf(
+                rec("voice" to "0101010101010101", "name" to "Ana", "picture" to "/p/ana.jpg", "contact" to true),
+                rec("voice" to "0202020202020202", "name" to "Bo"),
+                rec("voice" to "0303030303030303", "name" to "", "you" to true),
+                rec("name" to "no voice"),
+            ),
+        )
+        val v = voicesFrom(call)
+        assertEquals(setOf("0101010101010101", "0202020202020202", "0303030303030303"), v.keys)
+        assertEquals(CallVoice("Ana", "/p/ana.jpg", contact = true, you = false), v["0101010101010101"])
+        assertEquals("Bo", v["0202020202020202"]!!.shown)
+        assertEquals(null, v["0202020202020202"]!!.picture)
+        assertEquals("You, on another device", v["0303030303030303"]!!.shown)
+        assertEquals(emptyMap<String, CallVoice>(), voicesFrom(rec()))
+    }
 }

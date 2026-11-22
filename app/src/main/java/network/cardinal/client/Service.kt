@@ -152,21 +152,34 @@ class ServiceLink(private val path: String) {
 
 /** A call's frames (`call-media`), numbered as the tables number them. */
 object Frames {
-    private val audio = Api.streams.getValue("call-media").first { it.name == "audio" }
-    private val other = Api.streams.getValue("call-media").first { it.name == "frame" }
+    private fun spec(name: String) = Api.streams.getValue("call-media").first { it.name == name }
+    private val audio = spec("audio")
+    private val other = spec("frame")
     private val audioBytes = audio.arg("audio")!!.n
     private val audioFrom = audio.arg("from")!!.n
     private val otherBytes = other.arg("frame")!!.n
     private val otherFormat = other.arg("format")!!.n
     private val otherFrom = other.arg("from")!!.n
-    private val view = Api.streams.getValue("call-media").first { it.name == "viewport" }
+    private val otherSize = other.arg("size")!!.n
+    private val view = spec("viewport")
     private val viewWidth = view.arg("width")!!.n
     private val viewHeight = view.arg("height")!!.n
     private val viewFrom = view.arg("from")!!.n
+    private val level = spec("level")
+    private val levelLevel = level.arg("level")!!.n
+    private val levelFrom = level.arg("from")!!.n
+    private val asked = spec("asked")
+    private val askedSmall = asked.arg("small")!!.n
+    private val askedLarge = asked.arg("large")!!.n
+    private val key = spec("key")
+    private val keyFrom = key.arg("from")!!.n
+    private val keySize = key.arg("size")!!.n
 
     /**
      * A frame that came: audio, of another format, or a receiver's viewport
-     * (`basics/video.md`), from whom in a group.
+     * (`basics/video.md`), from whom in a group. In a group a picture has its
+     * `size` (1 small, 2 large); the service says which sizes are `asked` of
+     * this person's camera, and asks for a `key` picture of a size.
      */
     class Frame(
         val audio: Boolean,
@@ -174,16 +187,33 @@ object Frames {
         val format: ByteArray?,
         val from: ByteArray?,
         val viewport: Pair<Int, Int>? = null,
+        val size: Int = 0,
+        val asked: Pair<Boolean, Boolean>? = null,
+        val key: Int = 0,
     )
 
     fun audio(packet: ByteArray): ByteArray = Base.encode(Record().with(0, audio.n).with(audioBytes, packet))
 
-    fun other(packet: ByteArray, format: ByteArray): ByteArray =
-        Base.encode(Record().with(0, other.n).with(otherBytes, packet).with(otherFormat, format))
+    /** A picture's packet; in a group, of its size. */
+    fun other(packet: ByteArray, format: ByteArray, size: Int = 0): ByteArray {
+        val r = Record().with(0, other.n).with(otherBytes, packet).with(otherFormat, format)
+        if (size > 0) r.with(otherSize, size.toLong())
+        return Base.encode(r)
+    }
 
     /** The shape of the area this window shows their video in. */
     fun viewport(width: Int, height: Int): ByteArray =
         Base.encode(Record().with(0, view.n).with(viewWidth, width.toLong()).with(viewHeight, height.toLong()))
+
+    /** The level this window asks of a sender in a group: 0 none, 1 small, 2 large. */
+    fun level(from: ByteArray, level: Int): ByteArray =
+        Base.encode(Record().with(0, this.level.n).with(levelLevel, level.toLong()).with(levelFrom, from))
+
+    /** A key picture of `size` asked of a sender. */
+    fun key(from: ByteArray, size: Int): ByteArray =
+        Base.encode(Record().with(0, key.n).with(keyFrom, from).with(keySize, size.toLong()))
+
+    private fun bool(v: Any?) = v == true || v == 1L
 
     /** A frame off the wire; null for one this client does not know. */
     fun read(message: ByteArray): Frame? {
@@ -191,7 +221,8 @@ object Frames {
         return when (r[0]) {
             audio.n -> (r[audioBytes] as? ByteArray)?.let { Frame(true, it, null, r[audioFrom] as? ByteArray) }
             other.n -> (r[otherBytes] as? ByteArray)?.let {
-                Frame(false, it, r[otherFormat] as? ByteArray, r[otherFrom] as? ByteArray)
+                val size = (r[otherSize] as? Long)?.takeIf { s -> s in 1..2 }?.toInt() ?: 0
+                Frame(false, it, r[otherFormat] as? ByteArray, r[otherFrom] as? ByteArray, size = size)
             }
             view.n -> {
                 val w = (r[viewWidth] as? Long)?.takeIf { it in 1..65535 }
@@ -201,6 +232,10 @@ object Frames {
                 } else {
                     null
                 }
+            }
+            asked.n -> Frame(false, ByteArray(0), null, null, asked = bool(r[askedSmall]) to bool(r[askedLarge]))
+            key.n -> (r[keySize] as? Long)?.takeIf { it in 1..2 }?.let {
+                Frame(false, ByteArray(0), null, r[keyFrom] as? ByteArray, key = it.toInt())
             }
             else -> null
         }

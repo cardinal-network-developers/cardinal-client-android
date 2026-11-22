@@ -157,4 +157,79 @@ class ViewportTest {
         assertNull(Frames.read(Base.encode(Record().with(0, 3L).with(1, 0L).with(2, 10L))))
         assertNull(Frames.read(Base.encode(Record().with(0, 3L).with(1, 70000L).with(2, 10L))))
     }
+
+    /**
+     * A household's group call: four receivers of one sender's picture, each
+     * by its voice. The self-view shows the widest and tallest any of them
+     * keeps, the reticle what every one keeps; one gone, both follow.
+     */
+    @Test
+    fun with_four_receivers_the_union_and_intersection_follow_each() {
+        var now = 0L
+        val v = Viewports { now }
+        v.put("01".repeat(8), 9, 19) // a phone upright
+        v.put("02".repeat(8), 16, 10) // a laptop
+        v.put("03".repeat(8), 1, 1) // a square face in a grid
+        v.put("04".repeat(8), 21, 9) // a wide monitor
+        val crops = v.crops(640, 360)
+        assertEquals(4, crops.size)
+        val s = 16.0 / 9
+        val u = union(crops)
+        // All the width (the monitor), all the height (the others).
+        near(1.0, u.width)
+        near(1.0, u.height)
+        val i = intersection(crops)
+        near((9.0 / 19) / s, i.width)
+        near(s / (21.0 / 9), i.height)
+        val r = reticle(crops)!!
+        near(i.width, r.width)
+        near(i.height, r.height)
+        // The monitor and the phone gone: the laptop and the square remain.
+        now = 6_000
+        v.put("02".repeat(8), 16, 10)
+        v.put("03".repeat(8), 1, 1)
+        now = Viewports.FORGET_MS + 1
+        val left = v.crops(640, 360)
+        assertEquals(2, left.size)
+        near(0.9, union(left).width)
+        near(1.0, union(left).height)
+        val r2 = reticle(left)!!
+        near((9.0 / 16) / 0.9, r2.width)
+        near(1.0, r2.height)
+        // A receiver saying the same shape again is still one receiver.
+        v.put("03".repeat(8), 1, 1)
+        assertEquals(2, v.crops(640, 360).size)
+    }
+
+    @Test
+    fun a_groups_frames_go_and_come_by_the_table() {
+        val voice = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8)
+        // A level asked of a sender: {0: 4, 1: level, 3: from}.
+        val level = Base.decodeRecord(Frames.level(voice, 2))
+        assertEquals(4L, level[0])
+        assertEquals(2L, level[1])
+        assertArrayEquals(voice, level[3] as ByteArray)
+        // A key picture asked of a sender: {0: 6, 3: from, 4: size}.
+        val key = Base.decodeRecord(Frames.key(voice, 1))
+        assertEquals(listOf(6L, 1L), listOf(key[0], key[4]))
+        assertArrayEquals(voice, key[3] as ByteArray)
+        // A picture sent of a size: {0: 2, 1: packet, 2: format, 4: size}; between two, no size.
+        val sent = Base.decodeRecord(Frames.other(byteArrayOf(9), VIDEO_FORMAT_BYTES, 2))
+        assertEquals(2L, sent[4])
+        assertNull(Base.decodeRecord(Frames.other(byteArrayOf(9), VIDEO_FORMAT_BYTES))[4])
+        // One that came, whose and of which size.
+        val came = Frames.read(
+            Base.encode(Record().with(0, 2L).with(1, byteArrayOf(7)).with(2, VIDEO_FORMAT_BYTES).with(3, voice).with(4, 1L)),
+        )!!
+        assertEquals(1, came.size)
+        assertArrayEquals(voice, came.from)
+        // The sizes asked of this person: {0: 5, 1: small, 2: large}, with no from.
+        assertEquals(true to false, Frames.read(Base.encode(Record().with(0, 5L).with(1, 1L).with(2, 0L)))!!.asked)
+        assertEquals(false to true, Frames.read(Base.encode(Record().with(0, 5L).with(2, 1L)))!!.asked)
+        // A key picture asked of this person: {0: 6, 4: size}; a size out of range is none.
+        val asked = Frames.read(Base.encode(Record().with(0, 6L).with(4, 2L)))!!
+        assertEquals(2, asked.key)
+        assertNull(asked.from)
+        assertNull(Frames.read(Base.encode(Record().with(0, 6L).with(4, 3L))))
+    }
 }

@@ -80,6 +80,33 @@ class Yuv(val width: Int, val height: Int, val data: ByteArray = ByteArray(width
         }
         return out
     }
+
+    /** The picture made `w`×`h` (both even), each place taken from the nearest. */
+    fun scale(w: Int, h: Int): Yuv {
+        if (w == width && h == height) return this
+        val out = Yuv(w, h)
+        val xs = IntArray(w) { it * width / w }
+        val ys = IntArray(h) { it * height / h }
+        for (row in 0 until h) {
+            val from = ys[row] * width
+            val to = row * w
+            for (col in 0 until w) out.data[to + col] = data[from + xs[col]]
+        }
+        val q = width * height / 4
+        val oq = w * h / 4
+        val cw = w / 2
+        val sw = width / 2
+        for (plane in 0 until 2) {
+            val from = width * height + plane * q
+            val to = w * h + plane * oq
+            for (row in 0 until h / 2) {
+                val src = from + (ys[row * 2] / 2) * sw
+                val dst = to + row * cw
+                for (col in 0 until cw) out.data[dst + col] = data[src + xs[col * 2] / 2]
+            }
+        }
+        return out
+    }
 }
 
 /** Where pictures to send come from: a camera, or a test picture. */
@@ -298,7 +325,7 @@ private class CameraSource(context: Context) : Source {
 }
 
 /** A VP8 encoder taking I420 pictures and giving VP8 pictures with their time. */
-private class Encoder(val width: Int, val height: Int) {
+private class Encoder(val width: Int, val height: Int, private val rate: Int = BIT_RATE) {
     private val codec: MediaCodec = MediaCodec.createByCodecName(vp8Codec(true)!!)
     private val info = MediaCodec.BufferInfo()
     private val began = System.nanoTime()
@@ -306,7 +333,7 @@ private class Encoder(val width: Int, val height: Int) {
     init {
         fun format(cbr: Boolean) = MediaFormat.createVideoFormat(VP8, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
-            setInteger(MediaFormat.KEY_BIT_RATE, BIT_RATE)
+            setInteger(MediaFormat.KEY_BIT_RATE, rate)
             setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
             if (cbr) setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
@@ -354,6 +381,11 @@ private class Encoder(val width: Int, val height: Int) {
         }
         return out
     }
+
+    /** The next picture is a key picture, which a receiver can start from. */
+    fun key(): Boolean = runCatching {
+        codec.setParameters(android.os.Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+    }.isSuccess
 
     private fun write(p: Yuv, image: Image) {
         val w = p.width
@@ -496,11 +528,22 @@ private fun preview(p: Yuv): Bitmap {
  * in RTP packets of the video format; what comes in is put together, decoded,
  * and kept as the newest picture for the call page.
  *
+ * In a group (`basics/video.md#groups`) each size asked of this person's
+ * camera, small and large, is cut to the union of the receivers' viewports and
+ * encoded apart, each its own RTP stream; each sender's size coming in has a
+ * decoder of its own, and the page says the level it asks of each sender.
+ *
  * With a file `camera` beside the service's, a moving test picture stands in
  * for the camera, and `video.json` says how many packets went and pictures
  * were shown, so tests never open a camera.
  */
-class CallVideo(private val context: Context, private val files: File, private val write: (ByteArray) -> Unit) {
+class CallVideo(
+    private val context: Context,
+    private val files: File,
+    private val write: (ByteArray) -> Unit,
+    /** Whether it is a group call's. */
+    val group: Boolean = false,
+) {
     @Volatile private var stopping = false
     /** Whether this person's camera is on. */
     @Volatile var camera = false
@@ -523,20 +566,45 @@ class CallVideo(private val context: Context, private val files: File, private v
     /** The viewport last told, so that the same one is not told again and again. */
     private var told: Pair<Int, Int>? = null
     private val testing = File(files, "camera").exists()
-    private val incoming = LinkedBlockingQueue<ByteArray>(256)
+    private val incoming = LinkedBlockingQueue<Packet>(512)
     /** Pictures given up on, by assemblers before this one. */
     @Volatile private var droppedBefore = 0
     @Volatile private var assembler = RtpAssembler()
+
+    /** In a group: those on the call as heard, who speaks, who is pinned. */
+    val faces = Faces()
+    /** In a group: the newest picture of each sender, by voice, for the page to take. */
+    val pictures = java.util.concurrent.ConcurrentHashMap<String, Bitmap>()
+    /** In a group: the level the page asks of each, as last laid out. */
+    val levels = AtomicReference<List<Pair<String, Int>>>(emptyList())
+    /** In a group: whether small and large of this person's are asked for. */
+    @Volatile private var asked = false to false
+    private val keyWanted = arrayOf(java.util.concurrent.atomic.AtomicBoolean(), java.util.concurrent.atomic.AtomicBoolean())
+    /** This phone's link is metered: small at most. */
+    @Volatile var metered = false
+    /** How the page drew the faces, for a test's report. */
+    val drawn = AtomicReference<JSONObject?>(null)
+    // For tests: pictures shown of each voice, small and large; the levels
+    // said; key pictures asked of others and made of this person's; packets
+    // sent of each size.
+    private val shownOf = java.util.concurrent.ConcurrentHashMap<String, LongArray>()
+    private val levelsSaid = java.util.Collections.synchronizedList(ArrayList<String>())
+    private val keysAsked = AtomicLong(0)
+    private val keysMade = AtomicLong(0)
+    private val sentOf = arrayOf(AtomicLong(0), AtomicLong(0))
+
+    /** A packet of a picture that came: in a group, whose and of which size. */
+    private class Packet(val bytes: ByteArray, val from: String, val size: Int)
 
     fun start() {
         // Sound comes first: pictures wait for it, never the other way.
         thread(name = "call-video-out") {
             android.os.Process.setThreadPriority(LESS_THAN_SOUND)
-            send()
+            if (group) sendGroup() else send()
         }
         thread(name = "call-video-in") {
             android.os.Process.setThreadPriority(LESS_THAN_SOUND)
-            show()
+            if (group) showGroup() else show()
         }
         if (testing) {
             thread(name = "call-video-report") {
@@ -555,7 +623,8 @@ class CallVideo(private val context: Context, private val files: File, private v
 
     /**
      * The shape of the area their video fills here, told to the service when
-     * it is first shown and whenever it changes (`basics/video.md`).
+     * it is first shown and whenever it changes (`basics/video.md`); in a
+     * group, the shape of the largest face.
      */
     fun viewport(width: Int, height: Int) {
         if (width <= 0 || height <= 0 || stopping) return
@@ -571,9 +640,38 @@ class CallVideo(private val context: Context, private val files: File, private v
     }
 
     /** A packet from the call; dropped when pictures are already behind. */
-    fun take(packet: ByteArray) {
-        incoming.offer(packet)
+    fun take(packet: ByteArray, from: ByteArray? = null, size: Int = 0) {
+        val voice = from?.toHex().orEmpty()
+        if (group) {
+            if (from == null || size !in 1..2) return
+            faces.heard(voice, now())
+        }
+        incoming.offer(Packet(packet, voice, size))
     }
+
+    /** A receiver's viewport, by voice: in a group they are on the call. */
+    fun viewportOf(from: ByteArray?, w: Int, h: Int) {
+        val voice = from?.toHex().orEmpty()
+        viewports.put(voice, w, h)
+        if (group && from != null) faces.heard(voice, now())
+    }
+
+    /** Twenty milliseconds of someone's sound: in a group, sound comes only while they speak. */
+    fun spoke(from: ByteArray?) {
+        if (group && from != null) faces.spoke(from.toHex(), 0.02, now())
+    }
+
+    /** Which sizes of this person's camera are asked for, as the service says. */
+    fun asked(small: Boolean, large: Boolean) {
+        asked = small to large
+    }
+
+    /** Someone asked for a key picture of this size of this person's. */
+    fun keyWanted(size: Int) {
+        if (size in 1..2) keyWanted[size - 1].set(true)
+    }
+
+    private fun now() = System.nanoTime() / 1_000_000
 
     private fun report() {
         val r = JSONObject().put("sent", sent.get()).put("shown", shown.get())
@@ -582,6 +680,17 @@ class CallVideo(private val context: Context, private val files: File, private v
             .put("told", told?.let { "${it.first}:${it.second}" } ?: JSONObject.NULL)
             .put("width", sentSize.first).put("height", sentSize.second)
             .put("reticle", reticle.get()?.let { "%.3f:%.3f".format(it.width, it.height) } ?: JSONObject.NULL)
+        if (group) {
+            val of = JSONObject()
+            for ((v, n) in shownOf) of.put(v, org.json.JSONArray(listOf(n[0], n[1])))
+            r.put("group", true).put("shown_of", of)
+                .put("levels_said", org.json.JSONArray(synchronized(levelsSaid) { levelsSaid.toList() }))
+                .put("keys_asked", keysAsked.get()).put("keys_made", keysMade.get())
+                .put("asked", org.json.JSONArray(listOf(asked.first, asked.second)))
+                .put("sent_small", sentOf[0].get()).put("sent_large", sentOf[1].get())
+                .put("metered", metered)
+                .put("drawn", drawn.get() ?: JSONObject.NULL)
+        }
         runCatching {
             val tmp = File(files, "video.json.tmp")
             tmp.writeText(r.toString())
@@ -635,6 +744,85 @@ class CallVideo(private val context: Context, private val files: File, private v
         close()
     }
 
+    /** The levels asked of each sender, said as they change; none to one asked before and no longer shown. */
+    private fun sayLevels(said: MutableMap<String, Int>) {
+        for ((voice, level) in toSay(said, levels.get())) {
+            val from = voice.hexBytes() ?: continue
+            write(Frames.level(from, level))
+            levelsSaid.add("$voice:$level")
+        }
+    }
+
+    /**
+     * Sends this person's camera on a group call: each size asked of it, cut
+     * to the union of what its receivers keep and encoded apart, a key picture
+     * when one is asked for; and the level this phone asks of each sender.
+     */
+    private fun sendGroup() {
+        var source: Source? = null
+        val encoders = arrayOfNulls<Encoder>(2)
+        val packers = arrayOf(RtpPacker(), RtpPacker())
+        val said = HashMap<String, Int>()
+        fun closeEncoder(i: Int) {
+            runCatching { encoders[i]?.close() }
+            encoders[i] = null
+        }
+        val close = {
+            runCatching { source?.close() }
+            source = null
+            closeEncoder(0)
+            closeEncoder(1)
+            mine.set(null)
+        }
+        try {
+            while (!stopping) {
+                sayLevels(said)
+                if (!camera) {
+                    if (source != null) close()
+                    Thread.sleep(50)
+                    continue
+                }
+                try {
+                    val s = source ?: (if (testing) TestSource() else CameraSource(context)).also { source = it }
+                    val picture = s.next(100)?.let(::toSend)
+                    if (picture != null) mine.set(preview(picture))
+                    val (small, large) = asked
+                    for (i in 0..1) {
+                        val size = i + 1
+                        if (!(if (i == 0) small else large)) {
+                            closeEncoder(i)
+                            continue
+                        }
+                        val p = picture ?: continue
+                        val (w, h) = encodedSize(size, p.width, p.height).let { (w, h) -> aligned(w) to aligned(h) }
+                        if (encoders[i]?.let { it.width != w || it.height != h } == true) closeEncoder(i)
+                        // A new stream, or a new shape, begins with a key picture of its own.
+                        val e = encoders[i] ?: Encoder(w, h, if (size == Level.LARGE) LARGE_RATE else SMALL_RATE)
+                            .also { encoders[i] = it; keyWanted[i].set(false) }
+                        if (keyWanted[i].getAndSet(false) && e.key()) keysMade.incrementAndGet()
+                        for ((bytes, time) in e.encode(p.scale(w, h))) {
+                            for (packet in packers[i].pack(bytes, time)) {
+                                write(Frames.other(packet, VIDEO_FORMAT_BYTES, size))
+                                sent.incrementAndGet()
+                                sentOf[i].incrementAndGet()
+                            }
+                        }
+                    }
+                } catch (e: java.io.IOException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "camera: $e")
+                    trouble.set(NO_CAMERA)
+                    camera = false
+                    close()
+                }
+            }
+        } catch (_: java.io.IOException) {
+        } finally {
+            close()
+        }
+    }
+
     /**
      * The camera's picture cut to the union of what its receivers keep, which
      * is all anyone sees, so that only that is encoded and the self-view shows
@@ -652,7 +840,7 @@ class CallVideo(private val context: Context, private val files: File, private v
         var decoder: Decoder? = null
         try {
             while (!stopping) {
-                val packet = incoming.poll(100, TimeUnit.MILLISECONDS) ?: continue
+                val packet = incoming.poll(100, TimeUnit.MILLISECONDS)?.bytes ?: continue
                 for (picture in assembler.push(packet, System.nanoTime() / 1_000_000)) {
                     try {
                         val d = decoder ?: Decoder().also { decoder = it }
@@ -673,6 +861,87 @@ class CallVideo(private val context: Context, private val files: File, private v
         } finally {
             decoder?.close()
         }
+    }
+
+    /** One size of one sender's pictures coming in on a group call. */
+    private class Stream {
+        var assembler = RtpAssembler()
+        var decoder: Decoder? = null
+        /** The RTP sequence number of the last packet, to see one lost. */
+        var seq: Int? = null
+        var keyAsked = 0L
+        var came = 0L
+    }
+
+    /**
+     * Pictures of a group call: each sender's size put together and decoded
+     * apart; a key picture asked for when a size starts or a packet of it was
+     * lost, at most once a second; a smaller size shown in place of a larger
+     * only once the larger stopped.
+     */
+    private fun showGroup() {
+        val streams = HashMap<Pair<String, Int>, Stream>()
+        val showing = HashMap<String, Pair<Int, Long>>()
+        try {
+            while (!stopping) {
+                val p = incoming.poll(100, TimeUnit.MILLISECONDS)
+                val now = now()
+                streams.entries.removeAll { (_, s) ->
+                    (now - s.came > STREAM_GONE_MS).also { gone -> if (gone) s.decoder?.close() }
+                }
+                if (p == null) continue
+                val s = streams.getOrPut(p.from to p.size) { Stream() }
+                s.came = now
+                val seq = if (p.bytes.size >= 12) ((p.bytes[2].toInt() and 0xff) shl 8) or (p.bytes[3].toInt() and 0xff) else null
+                val lost = when (val last = s.seq) {
+                    null -> true
+                    else -> seq != null && lostBetween(last, seq)
+                }
+                if (seq != null) s.seq = seq
+                if (lost && now - s.keyAsked >= KEY_EVERY_MS) {
+                    s.keyAsked = now
+                    val from = p.from.hexBytes()
+                    if (from != null && runCatching { write(Frames.key(from, p.size)) }.isSuccess) keysAsked.incrementAndGet()
+                }
+                for (picture in s.assembler.push(p.bytes, now)) {
+                    try {
+                        val d = s.decoder ?: Decoder().also { s.decoder = it }
+                        for (b in d.decode(picture)) {
+                            val had = showing[p.from]
+                            // A smaller size takes over from a larger one only once that stopped.
+                            if (had != null && p.size < had.first && now - had.second < LARGER_FIRST_MS) continue
+                            showing[p.from] = p.size to now
+                            pictures[p.from] = b
+                            shownOf.getOrPut(p.from) { LongArray(2) }[p.size - 1]++
+                            shown.incrementAndGet()
+                        }
+                    } catch (e: Exception) {
+                        Log.w(TAG, "decoder: $e")
+                        s.decoder?.close()
+                        s.decoder = null
+                        droppedBefore += s.assembler.dropped
+                        s.assembler = RtpAssembler()
+                    }
+                }
+            }
+        } finally {
+            for (s in streams.values) s.decoder?.close()
+        }
+    }
+
+    private companion object {
+        /** The rate each size is sent at, in bits a second. */
+        const val SMALL_RATE = 150_000
+        const val LARGE_RATE = 700_000
+        /** A key picture is asked of a sender at most this often for each size. */
+        const val KEY_EVERY_MS = 1000L
+        /** A size of someone's not come for this long is let go. */
+        const val STREAM_GONE_MS = 5000L
+        /** A smaller size shows in place of a larger only once the larger has stopped this long. */
+        const val LARGER_FIRST_MS = 500L
+
+        /** A side as encoders like it: a multiple of 16, at least 16. */
+        fun aligned(side: Int) = maxOf(16, side / 16 * 16)
     }
 }
 

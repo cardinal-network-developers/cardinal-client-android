@@ -255,6 +255,17 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Who a call with one person is with, by id. */
     var callWho by mutableStateOf<String?>(null)
 
+    /**
+     * In a group call, whose each voice heard on it is, by the voice a
+     * frame's `from` says (as hex): only those the service could name from a
+     * member's device key, so a face shows a name only when it is theirs.
+     */
+    var callVoices by mutableStateOf<Map<String, CallVoice>>(emptyMap())
+        private set
+
+    /** This phone's link is metered, as the service was told: a group call asks for small pictures at most. */
+    private var metered = false
+
     /** The call page steps aside, for the rest of the app, while the call goes on. */
     var callAside by mutableStateOf(false)
         private set
@@ -445,6 +456,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             needsSetup = false
             away = null
             phoneKeeps(status)
+            metered = status.optRec("conditions")?.optBoolean("metered") == true
             retention = status.optString("retention")
             sync = syncLine(status)
             notSaved = notSavedLine(status)
@@ -542,6 +554,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             callName = null
             callPicture = null
             callWho = null
+            callVoices = emptyMap()
             callAside = false
             callState = ""
             muted = false
@@ -562,17 +575,23 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         callInGroup = !call.isNull("group")
         callWho = if (callInGroup) null else call.optString("who")
         callPeople = if (call.isNull("people")) null else call.optInt("people")
+        callVoices = voicesFrom(call).takeIf { it != callVoices } ?: callVoices
         if (callState == "live") {
             if (sound == null) {
                 val app = getApplication<Application>()
                 val path = CardinalService.socketPath(app)
-                // Video in a call between two, where the call took it.
+                // Video in a call between two, where the call took it; in a
+                // group, wherever this phone can show it (`basics/video.md#groups`).
                 val taken = call.optList("taken")
-                val video = !callInGroup && taken != null &&
-                    (0 until taken.length()).any { taken.optString(it) == VIDEO_FORMAT_ID }
+                val video = if (callInGroup) {
+                    videoHere
+                } else {
+                    taken != null && (0 until taken.length()).any { taken.optString(it) == VIDEO_FORMAT_ID }
+                }
                 sound = CallSound(path, app.filesDir, callInGroup, if (video) app else null).also { it.start() }
                 callVideo = sound?.video
             }
+            callVideo?.metered = metered
             if (clock == null) {
                 clock = viewModelScope.launch {
                     while (true) {

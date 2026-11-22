@@ -1175,3 +1175,24 @@ const val EMPTY_NOW_WHY = "Lets every older version and deleted file go from thi
 /** Said once history is emptied (`history-empty`). */
 fun emptiedLine(bytes: Long, objects: Long) =
     if (objects == 0L) "There was no history to empty on this phone." else "${sizeWord(bytes)} of history let go on this phone."
+
+/**
+ * Whose a voice on a group call is, as the `call` reply's `voices` names it:
+ * the name this person gives them (a contact's, or the group's), their
+ * picture, and whether it is another device of this person's own.
+ */
+data class CallVoice(val name: String, val picture: String?, val contact: Boolean, val you: Boolean) {
+    /** What a face says under it. */
+    val shown: String get() = name.ifEmpty { if (you) "You, on another device" else "" }
+}
+
+/** The voices of a call, by the voice a frame's `from` says, as hex. */
+fun voicesFrom(call: Rec): Map<String, CallVoice> = call.recs("voices").mapNotNull { v ->
+    val voice = v.optString("voice").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+    voice to CallVoice(
+        v.optString("name"),
+        if (v.isNull("picture")) null else v.optString("picture").takeIf { it.isNotEmpty() },
+        v.optBoolean("contact"),
+        v.optBoolean("you"),
+    )
+}.toMap()

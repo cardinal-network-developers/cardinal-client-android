@@ -167,7 +167,7 @@ class CallSound(
     private val writing = Object()
 
     /** The call's video, where it took some (`context` given). */
-    val video: CallVideo? = context?.let { CallVideo(it, files, ::send) }
+    val video: CallVideo? = context?.let { CallVideo(it, files, ::send, group) }
 
     /** Sound and video both write on the link, one whole frame to a message. */
     private fun send(frame: ByteArray) {
@@ -410,13 +410,24 @@ class CallSound(
                 } ?: continue
                 val shape = said.viewport
                 if (shape != null) {
-                    video?.viewports?.put(said.from?.toHex().orEmpty(), shape.first, shape.second)
+                    video?.viewportOf(said.from, shape.first, shape.second)
+                    continue
+                }
+                val sizes = said.asked
+                if (sizes != null) {
+                    video?.asked(sizes.first, sizes.second)
+                    continue
+                }
+                if (said.key != 0) {
+                    // Asked of this person's camera; one this window asks goes the other way.
+                    if (said.from == null) video?.keyWanted(said.key)
                     continue
                 }
                 if (!said.audio) {
-                    if (said.format?.contentEquals(VIDEO_FORMAT_BYTES) == true) video?.take(said.bytes)
+                    if (said.format?.contentEquals(VIDEO_FORMAT_BYTES) == true) video?.take(said.bytes, said.from, said.size)
                     continue
                 }
+                video?.spoke(said.from)
                 val frame = said.bytes
                 if (frame.size < 4) continue
                 val name = said.from?.toHex().orEmpty()
