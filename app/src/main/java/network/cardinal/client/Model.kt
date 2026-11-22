@@ -1081,6 +1081,13 @@ fun pairingLine(p: Rec?): String? {
     }
 }
 
+/** Once a new device has joined (`pair-status` `joined`), what it joined as. */
+fun joinedLine(p: Rec?): String? = when (p?.takeIf { it.optString("state") == "joined" }?.optString("power")) {
+    "admin" -> "This device joined as an admin."
+    "device" -> "This device joined as one of your devices."
+    else -> null
+}
+
 const val ADD_AS_ADMIN = "It can add and remove my devices too"
 const val ADD_AS_ADMIN_WHY = "An admin device manages your others, as this one does. Otherwise it is only " +
     "one of your devices."

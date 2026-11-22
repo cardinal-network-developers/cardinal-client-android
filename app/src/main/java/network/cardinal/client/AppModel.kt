@@ -1517,9 +1517,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * While the code is on show, asks the service each second how the
-     * pairing goes, since it says nothing of it otherwise: once the device
+     * pairing goes, four times a second, since it says nothing of it otherwise
+     * and joining takes a moment only: once the device
      * that typed the code has chosen the power this one joins at, that is
-     * said before it joins. It stops when the phone is the person's.
+     * said before it joins, and once it has. It stops when the phone is the
+     * person's.
      */
     private fun followPairing() {
         if (pairingFollowed?.isActive == true) return
@@ -1528,6 +1530,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 try {
                     val now = service.ask(request("pair-status"))
                     if (now.optString("state") == "joined") {
+                        // Joining takes a moment only: what it joined as is said once it has.
+                        joinedLine(now)?.let { note = it }
                         load()
                         if (!needsSetup) break
                     }
@@ -1538,7 +1542,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 } catch (_: ServiceError) {
                 } catch (_: java.io.IOException) {
                 }
-                delay(1000)
+                delay(250)
             }
         }
     }

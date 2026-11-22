@@ -151,9 +151,12 @@ def pair_over_bluetooth(ana, bo):
     # The power is said before the phone joins: by the service, then in the window.
     power = until(lambda: bo.ask({"cmd": "pair-status"}).get("power"), "the power chosen", 240)
     check("the new phone's service says it joins as an admin (pair-status power)", power == "admin", str(power))
-    shown = until(lambda: bo.says("This device will join as an admin") or (not t.is_alive() and "gone"),
-                  "the power on screen", 60)
-    check("its window says so before it joins", shown is True, str(shown))
+    # Joining takes a fraction of a second over Bluetooth, which a look at
+    # the window may miss: then the window says what it joined as.
+    shown = until(lambda: bo.says("This device will join as an admin") and "before"
+                  or bo.says("This device joined as an admin") and "after", "the power on screen", 60)
+    check("its window says it joins as an admin", bool(shown), str(shown))
+    print(f"     (said {shown} it joined)", flush=True)
     t.join(300)
     check("Ana adds Bo's phone over Bluetooth, as an admin", bool(typed.get("name")), str(typed))
     ana_id = ana.ask({"cmd": "status"}).get("identity")
