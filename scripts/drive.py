@@ -1139,7 +1139,9 @@ def phone_refused():
     until(lambda: says("Start again on this device?"), "asked again", 15)
     tap_exact("Start again")
     until(lambda: says("Welcome to Cardinal"), "setup, again", 60)
-    check("started again, the phone opens on setup", phone_ask({"cmd": "status"}).get("identity", 0) is None)
+    # A service that answers, and holds nobody: no identity in what it says.
+    fresh = phone_ask({"cmd": "status"})
+    check("started again, the phone opens on setup", fresh.get("ok") is True and fresh["identity"] is None)
     # The settings stay, as `cardinal clear` leaves them.
     was = {l for l in before.splitlines() if not l.startswith("./config.toml ")}
     check("and what was there is gone", not was & set(everything().splitlines()))
