@@ -110,6 +110,9 @@ object Api {
         }
     }
 
+    /** The fields an error's reply may carry after key 1 (`apps.md`, What an error says). */
+    val errorFields: List<Field> by lazy { fields(ERROR_FIELDS.trim()) }
+
     /** The messages of a stream: `watch`'s events and `call-media`'s frames, by what key 0 says. */
     val streams: Map<String, List<Spec>> by lazy {
         STREAM_ROWS.lines().filter { it.startsWith("|") }.map { row ->
@@ -233,12 +236,16 @@ object Api {
         return done(Base.decodeRecord(msg), fields)
     }
 
-    /** A reply's fields, from key 2, or its error and why. */
+    /**
+     * A reply's fields, from key 2, or its error: why, and of error 4 to a
+     * paged request, which item was too large ([ServiceError.at], [ServiceError.id]).
+     */
     private fun done(r: Record, reply: List<Field>): Rec {
         val status = r[0] as? Long ?: throw Malformed("a reply's key 0 is its status")
         if (status != OK) {
             val why = (r[1] as? String).orEmpty().ifEmpty { errorName(status) }
-            throw ServiceError(why, status)
+            val said = named(errorFields, r, 2)
+            throw ServiceError(why, status, said.map["at"] as? Long, said.map["id"] as? String)
         }
         return named(reply, r, 2)
     }

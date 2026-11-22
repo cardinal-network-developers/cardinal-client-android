@@ -114,6 +114,50 @@ class BaseTest {
     }
 
     @Test
+    fun too_large_says_which_item_and_the_rest_is_still_asked_for() {
+        val no = Base.encode(Record().with(0, Api.TOO_LARGE).with(1, "too large").with(2, 3L).with(3, "0a0b".hexBytes()!!))
+        val e = assertThrows(ServiceError::class.java) { Api.reply(request("conversations"), no) }
+        assertEquals(Api.TOO_LARGE, e.status)
+        assertEquals(3L, e.at)
+        assertEquals("0a0b", e.id)
+        // Another error says no more than why.
+        val other = assertThrows(ServiceError::class.java) {
+            Api.reply(request("conversations"), Base.encode(Record().with(0, Api.FAILED).with(1, "no")))
+        }
+        assertNull(other.at)
+        assertNull(other.id)
+
+        // Page by page, past the one item too large on its own.
+        val asked = mutableListOf<Long?>()
+        val all = ServiceLink.paged(request("conversations")) { r ->
+            val after = r.args["after"] as Long?
+            asked += after
+            when (after) {
+                null -> rec("conversations" to listOf(rec("name" to "A")), "more" to true, "next" to 1)
+                1L -> throw ServiceError("too large", Api.TOO_LARGE, at = 1)
+                else -> rec("conversations" to listOf(rec("name" to "C")), "more" to false)
+            }
+        }
+        assertEquals(listOf(null, 1L, 2L), asked)
+        assertEquals(listOf("A", "C"), all.recs("conversations").map { it.optString("name") })
+        assertFalse(all.optBoolean("more"))
+        // The first item too large: the rest still comes.
+        val rest = ServiceLink.paged(request("conversations")) { r ->
+            if (r.args["after"] == null) throw ServiceError("too large", Api.TOO_LARGE, at = 0)
+            rec("conversations" to listOf(rec("name" to "B")), "more" to false)
+        }
+        assertEquals(listOf("B"), rest.recs("conversations").map { it.optString("name") })
+        // Without saying which, it is the answer.
+        assertThrows(ServiceError::class.java) {
+            ServiceLink.paged(request("conversations")) { throw ServiceError("too large", Api.TOO_LARGE) }
+        }
+        // And a page of its own is asked for once.
+        var once = 0
+        ServiceLink.paged(request("conversations", "after" to 5L)) { once += 1; rec("more" to true, "next" to 9) }
+        assertEquals(1, once)
+    }
+
+    @Test
     fun the_programs_report_is_one_record_numbered_as_a_reply() {
         val holds = Record().with(1, 2_400_000L).with(2, 1L).with(5, 12L).with(7, 3L).with(9, 100L)
         val said = Record().with(0, 0L).with(2, holds).with(3, "The Cardinal data in /x was written by an earlier version.")

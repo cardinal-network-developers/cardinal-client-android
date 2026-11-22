@@ -12,8 +12,18 @@ import kotlinx.coroutines.withContext
 /** The interface this client was written for (`hello`'s `api`). */
 const val API = 2
 
-/** The service said no: its words, and its error's number ([Api.FAILED] and the rest). */
-class ServiceError(message: String, val status: Long = Api.FAILED) : Exception(message)
+/**
+ * The service said no: its words, and its error's number ([Api.FAILED] and
+ * the rest). Of error 4 ([Api.TOO_LARGE]) to a paged request, which item was
+ * too large for a message on its own: its place, as `after` counts ([at]),
+ * and its id where its records have one ([id], as hex).
+ */
+class ServiceError(
+    message: String,
+    val status: Long = Api.FAILED,
+    val at: Long? = null,
+    val id: String? = null,
+) : Exception(message)
 
 /**
  * The Cardinal service, as this client reaches it: one record of the base
@@ -25,24 +35,10 @@ class ServiceLink(private val path: String) {
     suspend fun ask(request: Ask): Rec = withContext(Dispatchers.IO) { askNow(request) }
 
     /**
-     * Asks and waits, on this thread. An answer that comes in pages by
-     * position is asked for page by page, on one connection, and put
-     * together, unless the request asks for a page of its own (`after`);
-     * `messages` gives one page, back from the newest or from `before`.
+     * Asks and waits, on this thread, as [paged] asks: an answer that comes
+     * in pages by position page by page, on one connection.
      */
-    fun askNow(request: Ask): Rec = connect(path).use { socket ->
-        val first = once(socket, request)
-        val spec = Api.spec(request.name)
-        if (spec.page != Api.Page.After || request.args.containsKey("after")) return first
-        val pages = mutableListOf(first)
-        var page = first
-        while (page.optBoolean("more") && page.has("next") && pages.size < MAX_PAGES) {
-            val next = Ask(request.name).also { it.args.putAll(request.args) }
-            page = once(socket, next.put("after", page.optLong("next")))
-            pages += page
-        }
-        if (pages.size == 1) first else Api.joined(spec, pages)
-    }
+    fun askNow(request: Ask): Rec = connect(path).use { socket -> paged(request) { once(socket, it) } }
 
     private fun once(socket: LocalSocket, request: Ask): Rec {
         val message = try {
@@ -78,6 +74,43 @@ class ServiceLink(private val path: String) {
     }.flowOn(Dispatchers.IO)
 
     companion object {
+        /**
+         * Asks with [once], and where the answer comes in pages by position,
+         * page by page, put together; unless the request asks for a page of
+         * its own (`after`). `messages` gives one page, back from the newest
+         * or from `before`. An item too large for a message on its own
+         * (error 4, saying where) is left out, and what comes after it is
+         * still asked for (`apps.md`, Pages); with nothing else to show, the
+         * error is the answer.
+         */
+        fun paged(request: Ask, once: (Ask) -> Rec): Rec {
+            val spec = Api.spec(request.name)
+            if (spec.page != Api.Page.After || request.args.containsKey("after")) return once(request)
+            val pages = mutableListOf<Rec>()
+            var after: Long? = null
+            var tooLarge: ServiceError? = null
+            for (asked in 0 until MAX_PAGES) {
+                val next = Ask(request.name).also { it.args.putAll(request.args) }.put("after", after)
+                val page = try {
+                    once(next)
+                } catch (e: ServiceError) {
+                    val at = e.at
+                    if (e.status != Api.TOO_LARGE || at == null || at < (after ?: 0L)) throw e
+                    tooLarge = e
+                    after = at + 1
+                    continue
+                }
+                pages += page
+                if (!page.optBoolean("more") || !page.has("next")) break
+                after = page.optLong("next")
+            }
+            return when {
+                pages.isEmpty() -> throw tooLarge ?: ServiceError("${request.name}: no answer", Api.MALFORMED)
+                pages.size == 1 && tooLarge == null -> pages[0]
+                else -> Api.joined(spec, pages)
+            }
+        }
+
         /** What a message is read into. */
         const val BUFFER = Api.MAX_MESSAGE + 1
 

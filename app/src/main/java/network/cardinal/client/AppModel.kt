@@ -352,6 +352,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
         /** The most messages a page of a conversation holds. */
         const val MESSAGES_PAGE = 200
+
+        /** The most messages too large to show passed over for one page. */
+        const val MOST_PASSED_OVER = 20
     }
 
     fun clearNote() {
@@ -622,14 +625,33 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         refresh()
     }
 
+    /**
+     * A page of a conversation, back from the message `before` names, or
+     * from the newest. A message too large for a reply on its own (error 4,
+     * saying which) is passed over, and the page before it is shown.
+     */
+    private suspend fun messagesPage(id: String, before: Id?): Rec {
+        var from = before
+        var skipped = 0
+        while (true) {
+            try {
+                return service.ask(request("messages", target(id), "before" to from, "limit" to MESSAGES_PAGE))
+            } catch (e: ServiceError) {
+                val past = e.id
+                if (e.status != Api.TOO_LARGE || past == null || skipped >= MOST_PASSED_OVER) throw e
+                from = Id(past)
+                skipped += 1
+            }
+        }
+    }
+
     private suspend fun loadChat(id: String) {
         // A page at a time back from the newest, as many as the person went back.
-        var page = service.ask(request("messages", target(id), "limit" to MESSAGES_PAGE))
+        var page = messagesPage(id, null)
         var all = list(page, "messages", ::messageFrom)
         var pages = 1
         while (pages < pagesBack && page.optBoolean("more") && page.has("next")) {
-            val before = Id(page.getString("next"))
-            page = service.ask(request("messages", target(id), "before" to before, "limit" to MESSAGES_PAGE))
+            page = messagesPage(id, Id(page.getString("next")))
             all = list(page, "messages", ::messageFrom) + all
             pages += 1
         }

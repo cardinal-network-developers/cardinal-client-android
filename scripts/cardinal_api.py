@@ -148,8 +148,10 @@ for _r in _rows("REQUEST_ROWS"):
     REQUESTS[re.search(r"`([^`]+)`", _c[1]).group(1)] = {
         "n": int(_c[0]), "args": _fields(_c[2]), "reply": _fields(_c[3]), "gone": "no longer answered" in _c[1]}
 RECORDS = {_cells(_r)[0].strip("*"): _fields(_cells(_r)[1]) for _r in _rows("RECORD_ROWS")}
-# What the service's program writes when asked `--store` or `--clear`.
+# What the service's program writes when asked `--store` or `--clear`, and
+# the fields an error may carry after key 1 (of error 4, which item: `at`, `id`).
 PROGRAM = {_cells(_r)[0].strip("`"): _fields(_cells(_r)[1]) for _r in _rows("PROGRAM_ROWS")}
+ERROR_FIELDS = _fields(re.search(r'ERROR_FIELDS = """\n(.*?)\n"""', TABLE.read_text(), re.S).group(1))
 STREAMS = {}
 for _r in _rows("STREAM_ROWS"):
     _c = _cells(_r)
@@ -245,6 +247,7 @@ def _done(r, fields):
     if status != 0:
         why = r.get(1) or ERRORS.get(status, f"error {status}")
         out = Reply(ok=False, error=why, status=status, needs_words=status == 5, needs_for=status == 6)
+        out.update(_named(ERROR_FIELDS, r, 2))
         return out
     out = _named(fields, r, 2)
     out["ok"] = True
