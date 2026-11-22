@@ -20,8 +20,8 @@ internal const val REQUEST_ROWS = """
 | 11 | `devices` | 1 `after` uint, 2 `limit` uint | 2 `devices` [*device*], 3 `more` bool, 4 `next` uint |
 | 12 | `device-rename` | 1 `device` ref, 2 `name` text | 2 `key` bytes, 3 `name` text |
 | 13 | `remove-device` † | 1 `who` ref, 2 `lost` bool, 3 `words` text | 2 `dropped` uint, 3 `name` text |
-| 14 | `pair-show` | 1 `admin` bool, 2 `device` text | 2 `addrs` [text], 3 `code` text |
-| 15 | `pair-status` |  | 2 `admin` text, 3 `code` text, 4 `error` text, 5 `files` bool, 6 `state` text |
+| 14 | `pair-show` | 1 `admin` bool (no longer used), 2 `device` text | 2 `addrs` [text], 3 `code` text |
+| 15 | `pair-status` |  | 2 `admin` text, 3 `code` text, 4 `error` text, 5 `files` bool, 6 `state` text, 7 `power` text |
 | 16 | `pair-type` | 1 `code` text, 2 `at` text, 3 `admin` bool, 4 `words` text, 5 `device` text | 2 `name` text |
 | 30 | `contacts` † | 1 `all` bool, 2 `after` uint, 3 `limit` uint | 2 `contacts` [*contact*], 3 `more` bool, 4 `next` uint |
 | 31 | `contact` | 1 `who` ref, 2 `setting` text, 3 `name` text, 4 `picture` text, 5 `category` text, 6 `host` text | 2 `category` text, 3 `name` text, 4 `own` bool, 5 `picture` text, 6 `reach` [*group shown*], 7 `suggested` text, 8 `named` text |
@@ -58,6 +58,7 @@ internal const val REQUEST_ROWS = """
 | 82 | `group-role` † | 1 `group` ref, 2 `who` ref, 3 `role` text | 2 `group` bytes, 3 `was` bytes |
 | 83 | `group-post-again` † | 1 `group` ref | 2 `posted` uint |
 | 84 | `group-moved-seen` † | 1 `group` ref |  |
+| 85 | `group-confirm-move` | 1 `group` ref | 2 `kept` uint |
 | 100 | `call` |  | 2 `call` *call*, 3 `ended` *call ended* |
 | 101 | `call-start` | 1 `who` ref, 2 `group` ref, 3 `formats` [bytes], 4 `format_names` [text] |  |
 | 102 | `call-answer` | 1 `formats` [bytes], 2 `format_names` [text] |  |
@@ -109,7 +110,7 @@ internal const val REQUEST_ROWS = """
 | 171 | `recovery-sheet` † |  | 2 `hosts` [*host*] |
 | 172 | `restore-from-host` † | 1 `words` text, 2 `at` text, 3 `key` text (no longer used), 4 `key` bytes | 2 `at` text |
 | 180 | `router` † | 1 `on` bool, 2 `this_device` bool | 2 `error` text, 3 `everywhere` bool, 4 `external` text, 5 `named` [text], 6 `network` *network*, 7 `on` bool, 8 `protocol` text, 9 `seconds_left` uint, 10 `this_device` bool |
-| 181 | `bluetooth` † | 1 `mode` text | 2 `available` bool, 3 `channels_in` uint, 4 `error` text, 5 `mode` text, 6 `on` bool, 7 `psm` uint, 8 `radio` text, 9 `recognized` uint, 10 `seen` uint, 11 `why_not` text, 12 `windows` uint |
+| 181 | `bluetooth` † | 1 `mode` text | 2 `available` bool, 3 `channels_in` uint, 4 `error` text, 5 `mode` text, 6 `on` bool, 7 `psm` uint, 8 `radio` text, 9 `recognized` uint, 10 `seen` uint, 11 `why_not` text, 12 `windows` uint, 13 `too_old` bool |
 | 182 | `network` † | 1 `mine` bool, 2 `name` text | 2 `answered` bool, 3 `ask` bool, 4 `known` bool, 5 `mine` bool, 6 `name` text, 7 `router` text, 8 `routers` bool |
 | 183 | `host` † | 1 `addresses` [text] | 2 `hosts` [*host*], 3 `warnings` [text] |
 | 184 | `host-off` † |  | 2 `hosts` [*host*] |
@@ -144,12 +145,12 @@ internal const val ERROR_FIELDS = """
 internal const val RECORD_ROWS = """
 | *attached log* | 1 `bytes` uint, 2 `entries` uint, 3 `id` bytes |
 | *attachment* | 1 `name` text, 2 `size` uint, 3 `type` text |
-| *bluetooth* | 1 `available` bool, 2 `channels_in` uint, 3 `error` text, 4 `mode` text, 5 `on` bool, 6 `psm` uint, 7 `radio` text, 8 `recognized` uint, 9 `seen` uint, 10 `why_not` text, 11 `windows` uint |
+| *bluetooth* | 1 `available` bool, 2 `channels_in` uint, 3 `error` text, 4 `mode` text, 5 `on` bool, 6 `psm` uint, 7 `radio` text, 8 `recognized` uint, 9 `seen` uint, 10 `why_not` text, 11 `windows` uint, 12 `too_old` bool |
 | *call* | 1 `frames` *frames*, 2 `group` bytes, 3 `id` bytes, 4 `linked` uint, 5 `name` text, 6 `offered` [bytes], 7 `people` uint, 8 `picture` text, 9 `seconds` uint, 10 `state` text, 11 `taken` [bytes], 12 `who` bytes |
 | *call ended* | 1 `group` bytes, 2 `how` text, 3 `id` bytes, 4 `name` text, 5 `who` bytes |
 | *conditions* | 1 `helps` bool, 2 `metered` bool, 3 `plugged_in` bool |
 | *conflict* | 1 `copies` [text], 2 `delete_conflict` bool, 3 `path` text, 4 `versions` [*version*] |
-| *contact* | 1 `category` text, 2 `connected` bool, 3 `identity` bytes, 4 `introductions` bool, 5 `met` *met*, 6 `name` text, 7 `nearby` bool, 8 `own` bool, 9 `picture` text, 10 `recovered` text, 11 `refused` bool, 12 `relayed` bool, 13 `suggested` text, 14 `trusted` bool |
+| *contact* | 1 `category` text, 2 `connected` bool, 3 `identity` bytes, 4 `introductions` bool, 5 `met` *met*, 6 `name` text, 7 `nearby` bool, 8 `own` bool, 9 `picture` text, 10 `recovered` text, 11 `refused` bool, 12 `relayed` bool, 13 `suggested` text, 14 `trusted` bool, 15 `recovered_seen` uint, 16 `recovered_new_guardians` bool |
 | *contact reach* | 1 `named` [text], 2 `said_no` bool, 3 `shared` bool, 4 `waiting` bool |
 | *contact's device* | 1 `addr` text, 2 `bytes_received` uint, 3 `bytes_sent` uint, 4 `carrier` text, 5 `heard_ms_ago` uint, 6 `kept_in_touch` bool, 7 `key` bytes, 8 `online` bool, 9 `open_for_s` uint, 10 `opened_by` text, 11 `packets_dropped` uint, 12 `packets_lost` uint, 13 `route` text, 14 `rtt_ms` uint, 15 `they_see_you_at` text, 16 `through` text |
 | *conversation* | 1 `connected` bool, 2 `id` bytes, 3 `introductions` bool, 4 `last` *last message*, 5 `name` text, 6 `nearby` bool, 7 `own` bool, 8 `picture` text, 9 `reach` *contact reach*, 10 `relayed` bool, 11 `suggested` text, 12 `trusted` bool, 13 `unread` uint |
@@ -163,8 +164,8 @@ internal const val RECORD_ROWS = """
 | *fetch* | 1 `latency_ms` uint, 2 `rate` uint, 3 `received` uint, 4 `replies` uint |
 | *file* | 1 `added_by` text, 2 `category` bool, 3 `folder` bool, 4 `mine` bool, 5 `name` text, 6 `size` uint, 7 `time` uint, 8 `versions` uint, 9 `who` bytes |
 | *frames* | 1 `in` uint, 2 `new` uint |
-| *group* | 1 `admin` bool, 2 `did_not_stand` [bytes], 3 `did_not_stand_changes` [*group change*], 4 `ended` text, 5 `group` bytes, 6 `held_back` uint, 7 `introductions` bool, 8 `last` *last message*, 9 `members` uint, 10 `moved` *group change*, 11 `name` text, 12 `not_posted` uint, 13 `public` bool, 14 `reach` *group reach*, 15 `role` text, 16 `unread` uint, 17 `was` bytes |
-| *group change* | 1 `at` uint, 2 `by` text, 3 `group` bytes, 4 `roles` [*role change*], 5 `seen` uint, 6 `taken_out` [text] |
+| *group* | 1 `admin` bool, 2 `did_not_stand` [bytes], 3 `did_not_stand_changes` [*group change*], 4 `ended` text, 5 `group` bytes, 6 `held_back` uint, 7 `introductions` bool, 8 `last` *last message*, 9 `members` uint, 10 `moved` *group change*, 11 `name` text, 12 `not_posted` uint, 13 `public` bool, 14 `reach` *group reach*, 15 `role` text, 16 `unread` uint, 17 `was` bytes, 18 `confirm` [bytes] |
+| *group change* | 1 `at` uint, 2 `by` text, 3 `group` bytes, 4 `roles` [*role change*], 5 `seen` uint, 6 `taken_out` [text], 7 `device` text |
 | *group reach* | 1 `added` [text], 2 `ask` bool, 3 `public` bool, 4 `said_no` bool, 5 `set` bool, 6 `shared` bool, 7 `waiting` bool, 8 `what` [text], 9 `who` [text], 10 `named` [text] |
 | *group shown* | 1 `group` bytes, 2 `name` text, 3 `what` [text] |
 | *guarded* | 1 `account_copy` bool, 2 `changes` [*guardian change*], 3 `delay` uint, 4 `delay_text` text, 5 `guardians` uint, 6 `helpers` uint, 7 `id` bytes, 8 `name` text, 9 `never` [text], 10 `persona` bytes, 11 `persona_at` text, 12 `recoveries` [*recovery*], 13 `threshold` uint, 14 `waiting` uint, 15 `warning` text |
@@ -197,7 +198,7 @@ internal const val RECORD_ROWS = """
 | *op* | 1 `bytes` uint, 2 `creates` bytes, 3 `index` uint, 4 `kind` kind, 5 `op` *value*, 6 `reach` bool |
 | *other log* | 1 `bytes` uint, 2 `entries` uint, 3 `id` bytes, 4 `name` text |
 | *pair again* | 1 `key` bytes, 2 `name` text |
-| *pairing* | 1 `admin` text, 2 `code` text, 3 `error` text, 4 `state` text |
+| *pairing* | 1 `admin` text, 2 `code` text, 3 `error` text, 4 `state` text, 5 `power` text |
 | *peer* | 1 `addr` text, 2 `device` text |
 | *place* | 1 `kind` text, 2 `name` text, 3 `who` bytes |
 | *policy* | 1 `history_shared` bool, 2 `public` bool, 3 `rotate_after` uint |
