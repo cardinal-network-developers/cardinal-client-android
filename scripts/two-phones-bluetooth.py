@@ -281,7 +281,11 @@ def main():
             try:
                 (ROOT / f"service-{p.name}.log").write_text(p.log())
                 (ROOT / f"bluetooth-{p.name}.json").write_text(json.dumps(p.ask({"cmd": "bluetooth"})))
-                (ROOT / f"logcat-{p.name}.txt").write_text(p.adb("logcat", "-d", "-t", "3000", timeout=60))
+                # All of it (the emulator keeps 2 MB): a failure's start is
+                # minutes before the end, and the Bluetooth stack's own lines,
+                # HCI timeouts and connections that never complete among them,
+                # tell the emulator's faults from Cardinal's.
+                (ROOT / f"logcat-{p.name}.txt").write_text(p.adb("logcat", "-d", "-b", "all", "-v", "threadtime", timeout=120))
             except Exception as e:
                 print(f"no logs from {p.name}: {e}", flush=True)
             p.stop()
