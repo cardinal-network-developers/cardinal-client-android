@@ -54,6 +54,15 @@ class CardinalService : Service() {
     @Volatile private var plugged = false
     @Volatile private var metered = true
     @Volatile private var told = false
+    /**
+     * Held while the service runs on Wi-Fi: without it Android drops the
+     * multicast that finds devices on the same network (`hosts.md#local-discovery`).
+     */
+    private val multicast by lazy {
+        applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
+            ?.createMulticastLock("cardinal:discovery")
+            ?.apply { setReferenceCounted(false) }
+    }
     private val awake by lazy {
         getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "cardinal:looking")
@@ -98,10 +107,14 @@ class CardinalService : Service() {
     private fun watchNetwork() {
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) = lookAgain("a network came")
-            override fun onLost(network: Network) = lookAgain("a network went")
+            override fun onLost(network: Network) {
+                onWifi(false)
+                lookAgain("a network went")
+            }
             override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) =
                 lookAgain("the network changed")
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                onWifi(capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))
                 val now = !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
                 if (now != metered) {
                     metered = now
@@ -113,6 +126,12 @@ class CardinalService : Service() {
         metered = connectivity.isActiveNetworkMetered
         connectivity.registerDefaultNetworkCallback(callback)
         networks = callback
+    }
+
+    /** Takes the multicast lock on Wi-Fi, and lets it go off it. */
+    private fun onWifi(wifi: Boolean) {
+        val lock = multicast ?: return
+        runCatching { if (wifi && !lock.isHeld) lock.acquire() else if (!wifi && lock.isHeld) lock.release() }
     }
 
     /**
@@ -338,7 +357,7 @@ class CardinalService : Service() {
      * having changed nothing, and the window asks its program why.
      */
     private fun launch(): Process {
-        val builder = program(this, "--no-discovery")
+        val builder = program(this)
         builder.redirectErrorStream(true)
         builder.redirectOutput(ProcessBuilder.Redirect.appendTo(File(filesDir, "service.log")))
         return builder.start()
@@ -348,6 +367,7 @@ class CardinalService : Service() {
         networks?.let { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) }
         power?.let { unregisterReceiver(it) }
         if (awake.isHeld) awake.release()
+        onWifi(false)
         bluetooth?.stop()
         scope.cancel()
         stopRinging()
