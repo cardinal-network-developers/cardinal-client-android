@@ -64,13 +64,21 @@ fun hasBluetoothPermissions(context: Context): Boolean =
  *
  * Channels are insecure: no Bluetooth pairing. The link session over them
  * is what proves who is at the other end and what encrypts.
+ *
+ * When the phone's Bluetooth goes away under it (turned off, or its stack
+ * restarted after a crash, which takes the listening channel, the scan and
+ * the advertisement with it), the control connection ends, and the service
+ * starts the radio again on the next one: otherwise it would go on
+ * advertising a PSM nothing listens on, and see nobody.
  */
 @SuppressLint("MissingPermission")
 class BluetoothBridge(private val context: Context, private val path: String, private val scope: CoroutineScope) {
     private val adapter: BluetoothAdapter? =
         context.getSystemService(BluetoothManager::class.java)?.adapter
     @Volatile private var out: OutputStream? = null
-    private var server: BluetoothServerSocket? = null
+    /** The control connection now, for [restart]. */
+    @Volatile private var controlSocket: LocalSocket? = null
+    @Volatile private var server: BluetoothServerSocket? = null
     private val advertising = mutableListOf<AdvertisingSetCallback>()
     private var scanning: ScanCallback? = null
     /**
@@ -85,7 +93,11 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
     fun start() {
         running = this
         val receiver = object : BroadcastReceiver() {
-            override fun onReceive(c: Context, i: Intent) = tellState()
+            override fun onReceive(c: Context, i: Intent) {
+                tellState()
+                val now = i.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+                if (now == BluetoothAdapter.STATE_TURNING_OFF || now == BluetoothAdapter.STATE_OFF) restart()
+            }
         }
         context.registerReceiver(receiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
         stateReceiver = receiver
@@ -124,6 +136,17 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
 
     private fun tellState() = say(state())
 
+    /**
+     * Ends the control connection, so that the service starts over on the
+     * next: what it set up went with the phone's Bluetooth.
+     */
+    private fun restart() {
+        val s = controlSocket ?: return
+        runCatching { s.shutdownInput() }
+        runCatching { s.shutdownOutput() }
+        runCatching { s.close() }
+    }
+
     /** Permissions were asked for, or may have changed: Android says nothing of it. */
     fun permissionsChanged() = scope.launch(Dispatchers.IO) { tellState() }
 
@@ -150,6 +173,7 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
     /** The control connection: the service asks, this does. */
     private fun control() {
         connectSocket().use { socket ->
+            controlSocket = socket
             out = socket.outputStream
             // The first line says this is the connection that drives the radio.
             say(JSONObject().put("control", true))
@@ -165,6 +189,7 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
                 }
             }
             out = null
+            controlSocket = null
         }
     }
 
@@ -172,7 +197,7 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
         val a = adapter ?: throw IllegalStateException("no Bluetooth")
         when (v.optString("op")) {
             "listen" -> listen(a)
-            "unlisten" -> { runCatching { server?.close() }; server = null }
+            "unlisten" -> closeServer()
             "advertise" -> advertise(a, unhex(v.getString("data")))
             "unadvertise" -> unadvertise(a)
             "scan" -> scan(a)
@@ -181,8 +206,15 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
         }
     }
 
+    /** Closes the listening channel: forgotten first, so its accept knows it was this. */
+    private fun closeServer() {
+        val s = server
+        server = null
+        runCatching { s?.close() }
+    }
+
     private fun listen(a: BluetoothAdapter) {
-        runCatching { server?.close() }
+        closeServer()
         val s = try {
             a.listenUsingInsecureL2capChannel()
         } catch (e: Exception) {
@@ -196,6 +228,8 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
                 val ch = try {
                     s.accept()
                 } catch (_: java.io.IOException) {
+                    // Not closed here: the phone's Bluetooth closed it.
+                    if (server === s) restart()
                     break
                 }
                 val head = JSONObject().put("incoming", true).put("addr", ch.remoteDevice.address).put("random", true)
@@ -326,8 +360,7 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
 
     private fun stopAll() {
         out = null
-        runCatching { server?.close() }
-        server = null
+        closeServer()
         adapter?.let {
             unadvertise(it)
             unscan(it)

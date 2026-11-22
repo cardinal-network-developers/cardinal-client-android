@@ -4,7 +4,8 @@ with its own network behind its own NAT, so neither can reach the other
 over IP. The emulator's netsim gives them one Bluetooth air. Ana invites Bo
 with an address that leads nowhere; Bo finds her by the invitation's tag;
 they write; both services restart, and they find each other by their
-trusted contacts' tags. Then Bo's phone starts again on nothing and is
+trusted contacts' tags; Bo's Bluetooth restarts, and they find each other
+again. Then Bo's phone starts again on nothing and is
 added to Ana's devices over Bluetooth alone (CPace on an L2CAP channel):
 its window shows the code, Ana types it as an admin's, and before it
 joins the new phone says it will join as an admin.
@@ -125,6 +126,22 @@ def setup(p, name):
     answers = [words["words"][i] for i in words["ask"]]
     r = p.ask({"cmd": "setup-finish", "answers": answers, "name": name, "device": f"{name}'s phone"}, wait=10)
     check(f"{name} is set up", r.get("ok") is True, str(r))
+
+
+def bluetooth_restarts(ana, bo):
+    """Bo's Bluetooth goes off and on again, as when the phone's stack
+    restarts after a crash (which the emulator's does now and then): the
+    listening channel and the scan go with it, the app starts the radio
+    again, and the two find each other once more."""
+    bo.adb("shell", "cmd", "bluetooth_manager", "disable")
+    gone = until(lambda: bo.ask({"cmd": "bluetooth"}).get("on") is False, "bo's radio off", 30)
+    check("Bo's service sees its Bluetooth go", bool(gone), str(bo.ask({"cmd": "bluetooth"})))
+    bo.adb("shell", "cmd", "bluetooth_manager", "enable")
+    again = until(lambda: bo.ask({"cmd": "bluetooth"}).get("on"), "bo's radio on again", 60)
+    check("Bo's radio starts again after its Bluetooth restarts", bool(again), str(bo.ask({"cmd": "bluetooth"})))
+    ana.ask({"cmd": "say", "who": "Bo", "text": "still there?"})
+    got = until(lambda: "still there?" in json.dumps(bo.ask({"cmd": "messages", "who": "Ana"})), "still there", 120)
+    check("after its Bluetooth restarts, Bo reads Ana again", bool(got))
 
 
 def pair_over_bluetooth(ana, bo):
@@ -257,6 +274,7 @@ def main():
         ana.ask({"cmd": "say", "who": "Bo", "text": "the view!"})
         got = until(lambda: "the view!" in json.dumps(bo.ask({"cmd": "messages", "who": "Ana"})), "the reply", 90)
         check("Bo reads Ana's reply", bool(got))
+        bluetooth_restarts(ana, bo)
         pair_over_bluetooth(ana, bo)
     finally:
         for p in (ana, bo):
