@@ -714,7 +714,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * that has never looked notes what is there and asks about none of it.
      */
     private suspend fun lookForNewDevices(status: Rec) {
-        whose = "always-on:" + status.optString("identity")
+        // Noted by the hosts' static keys in hex: those noted under "always-on:"
+        // were the recovery sheet's text, which no key now matches, so that a
+        // window that had looked looks afresh, as for the first time.
+        whose = "always-on-key:" + status.optString("identity")
         // Whatever the service says against listing them, the rest is still drawn.
         val now = try {
             alwaysOnFrom(service.ask(request("recovery-sheet")))

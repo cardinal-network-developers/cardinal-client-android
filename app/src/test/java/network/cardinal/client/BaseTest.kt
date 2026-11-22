@@ -114,6 +114,44 @@ class BaseTest {
     }
 
     @Test
+    fun ids_go_as_bytes_and_what_is_typed_as_text() {
+        // An id the service gave, whole or as short as it gave it, goes as its bytes.
+        val full = "ab".repeat(32)
+        assertEquals(
+            "{0: 34, 1: h'$full'}",
+            Base.render(Base.decode(Api.encode(request("messages", "who" to Id(full))))),
+        )
+        assertEquals(
+            "{0: 34, 1: h'0011223344556677'}",
+            Base.render(Base.decode(Api.encode(request("messages", "who" to Id("0011223344556677"))))),
+        )
+        // Hex a person typed, or a name that looks like hex, is text: as bytes it would name no id.
+        assertEquals(
+            "{0: 34, 1: \"cafe\"}",
+            Base.render(Base.decode(Api.encode(request("messages", "who" to "cafe")))),
+        )
+    }
+
+    @Test
+    fun a_hosts_key_is_bytes_and_the_old_text_is_never_sent() {
+        val key = "5a".repeat(32)
+        val restore = request("restore-from-host", "words" to "w", "at" to "10.0.0.2:7171", "key" to key)
+        assertEquals(
+            "{0: 172, 1: \"w\", 2: \"10.0.0.2:7171\", 4: h'$key'}",
+            Base.render(Base.decode(Api.encode(restore))),
+        )
+        // The sheet lists each host's key as bytes, in field 4; field 2, the old text, is read no more.
+        val sheet = Record().with(0, 0L).with(
+            2,
+            listOf(Record().with(1, listOf("10.0.0.2:7171")).with(2, "an old sheet key").with(3, "nuc").with(4, key.hexBytes()!!)),
+        )
+        val hosts = alwaysOnFrom(Api.reply(request("recovery-sheet"), Base.encode(sheet)))
+        assertEquals(listOf(AlwaysOn("nuc", key)), hosts)
+        val old = Record().with(0, 0L).with(2, listOf(Record().with(2, "an old sheet key").with(3, "nuc")))
+        assertEquals(listOf(AlwaysOn("nuc", "")), alwaysOnFrom(Api.reply(request("host-off"), Base.encode(old))))
+    }
+
+    @Test
     fun too_large_says_which_item_and_the_rest_is_still_asked_for() {
         val no = Base.encode(Record().with(0, Api.TOO_LARGE).with(1, "too large").with(2, 3L).with(3, "0a0b".hexBytes()!!))
         val e = assertThrows(ServiceError::class.java) { Api.reply(request("conversations"), no) }

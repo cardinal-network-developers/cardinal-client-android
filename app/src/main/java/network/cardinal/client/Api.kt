@@ -292,7 +292,12 @@ object Api {
     }
 }
 
-/** An id the app holds as hex, sent as its bytes. */
+/**
+ * An id the app holds as hex, sent as its bytes: one the service gave,
+ * whole or as short as a reply gave it, for bytes name that id and nothing
+ * else (`apps.md`, Numbers). A name, or the start of an id a person typed,
+ * is sent as text instead, a [String].
+ */
 data class Id(val hex: String) {
     fun bytes(): ByteArray = hex.hexBytes() ?: throw IllegalArgumentException("$hex is not an id")
     override fun toString() = hex

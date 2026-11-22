@@ -215,7 +215,7 @@ const val NEW_DEVICE_SEEN = "People in a group can see its address."
 const val SHARE = "Share"
 const val NOT_NOW = "Not now"
 
-/** One always-on device, as the service lists them (`recovery-sheet`). */
+/** One always-on device, as the service lists them (`recovery-sheet`): its name, and its static key in hex. */
 data class AlwaysOn(val name: String, val key: String)
 
 fun alwaysOnFrom(sheet: Rec): List<AlwaysOn> {
