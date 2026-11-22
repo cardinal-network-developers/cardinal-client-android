@@ -107,7 +107,7 @@ internal const val REQUEST_ROWS = """
 | 169 | `keep-work` † | 1 `name` text, 2 `up_to` text | 2 `kept` uint, 3 `set_aside` [*set aside*] |
 | 170 | `recovery-check` † | 1 `words` text |  |
 | 171 | `recovery-sheet` † |  | 2 `hosts` [*host*] |
-| 172 | `restore-from-host` † | 1 `words` text, 2 `at` text, 3 `key` text | 2 `at` text |
+| 172 | `restore-from-host` † | 1 `words` text, 2 `at` text, 3 `key` text (no longer used), 4 `key` bytes | 2 `at` text |
 | 180 | `router` † | 1 `on` bool, 2 `this_device` bool | 2 `error` text, 3 `everywhere` bool, 4 `external` text, 5 `named` [text], 6 `network` *network*, 7 `on` bool, 8 `protocol` text, 9 `seconds_left` uint, 10 `this_device` bool |
 | 181 | `bluetooth` † | 1 `mode` text | 2 `available` bool, 3 `channels_in` uint, 4 `error` text, 5 `mode` text, 6 `on` bool, 7 `psm` uint, 8 `radio` text, 9 `recognized` uint, 10 `seen` uint, 11 `why_not` text, 12 `windows` uint |
 | 182 | `network` † | 1 `mine` bool, 2 `name` text | 2 `answered` bool, 3 `ask` bool, 4 `known` bool, 5 `mine` bool, 6 `name` text, 7 `router` text, 8 `routers` bool |
@@ -129,6 +129,17 @@ internal const val REQUEST_ROWS = """
 | 210 | `speedtest` † | 1 `device` ref | 2 `device` text, 3 `ms` uint, 4 `receive` uint, 5 `received_bytes` uint, 6 `rtt_median_us` uint, 7 `rtt_min_us` uint, 8 `send` uint, 9 `sent_bytes` uint |
 """
 
+/** What the service's program writes when asked with an option: its reply's fields. */
+internal const val PROGRAM_ROWS = """
+| `--store` | 2 `holds` *data held*, 3 `refusal` text, 4 `store` text, 5 `written_by` text |
+| `--clear` |  |
+"""
+
+/** The fields an error's reply may carry after key 1. */
+internal const val ERROR_FIELDS = """
+2 `at` uint, 3 `id` bytes
+"""
+
 /** The records that replies hold, with their fields. */
 internal const val RECORD_ROWS = """
 | *attached log* | 1 `bytes` uint, 2 `entries` uint, 3 `id` bytes |
@@ -143,6 +154,7 @@ internal const val RECORD_ROWS = """
 | *contact's device* | 1 `addr` text, 2 `bytes_received` uint, 3 `bytes_sent` uint, 4 `carrier` text, 5 `heard_ms_ago` uint, 6 `kept_in_touch` bool, 7 `key` bytes, 8 `online` bool, 9 `open_for_s` uint, 10 `opened_by` text, 11 `packets_dropped` uint, 12 `packets_lost` uint, 13 `route` text, 14 `rtt_ms` uint, 15 `they_see_you_at` text, 16 `through` text |
 | *conversation* | 1 `connected` bool, 2 `id` bytes, 3 `introductions` bool, 4 `last` *last message*, 5 `name` text, 6 `nearby` bool, 7 `own` bool, 8 `picture` text, 9 `reach` *contact reach*, 10 `relayed` bool, 11 `suggested` text, 12 `trusted` bool, 13 `unread` uint |
 | *copies* | 1 `blobs` uint, 2 `count` uint, 3 `eligible` uint, 4 `holders` [*holder*], 5 `interval_ms` uint, 6 `now` uint, 7 `older_than_ms` uint |
+| *data held* | 1 `bytes` uint, 2 `identity` bool, 3 `local` uint, 4 `local_bytes` uint, 5 `objects` uint, 6 `other` bool, 7 `spaces` uint, 8 `unsaved` uint, 9 `unsaved_bytes` uint |
 | *device* | 1 `addr` text, 2 `carrier` text, 3 `fetch` *fetch*, 4 `key` bytes, 5 `name` text, 6 `online` bool, 7 `power` text, 8 `this` bool, 9 `through` text |
 | *encryption key* | 1 `entry` bytes, 2 `len` uint, 3 `x25519` bytes |
 | *endpoint* | 1 `endpoint` text, 2 `local` bool, 3 `tried` bool, 4 `why_not` text |
@@ -158,7 +170,7 @@ internal const val RECORD_ROWS = """
 | *guarded* | 1 `account_copy` bool, 2 `changes` [*guardian change*], 3 `delay` uint, 4 `delay_text` text, 5 `guardians` uint, 6 `helpers` uint, 7 `id` bytes, 8 `name` text, 9 `never` [text], 10 `persona` bytes, 11 `persona_at` text, 12 `recoveries` [*recovery*], 13 `threshold` uint, 14 `waiting` uint, 15 `warning` text |
 | *guardian change* | 1 `caution` text, 2 `confirm_delay` uint, 3 `confirm_delay_text` text, 4 `confirm_from_ms` uint, 5 `confirmed` uint, 6 `confirmed_by_me` bool, 7 `delay` uint, 8 `delay_text` text, 9 `fingerprint` text, 10 `guardians` uint, 11 `id` bytes, 12 `in_effect` bool, 13 `names` [text], 14 `needed` uint, 15 `never` bool, 16 `objected` bool, 17 `threshold` uint, 18 `waits_until_ms` uint |
 | *holder* | 1 `checking` bool, 2 `counted` bool, 3 `key` bytes, 4 `last_check` uint, 5 `last_fail` uint, 6 `last_pass` uint, 7 `missed` uint, 8 `name` text, 9 `online` bool, 10 `reason` text, 11 `state` text, 12 `this` bool |
-| *host* | 1 `addresses` [text], 2 `key` text, 3 `name` text |
+| *host* | 1 `addresses` [text], 2 `key` text (no longer used), 3 `name` text, 4 `key` bytes |
 | *identity* | 1 `bytes` uint, 2 `contested` bool, 3 `encryption_key` *encryption key*, 4 `encryption_keys_held` uint, 5 `entries` uint, 6 `frozen` bool, 7 `heads` [bytes], 8 `id` bytes, 9 `keys` [*key*], 10 `recovery_policies` uint, 11 `removed` [bytes] |
 | *identity entry* | 1 `body` uint, 2 `bytes` uint, 3 `header` *value*, 4 `id` bytes, 5 `in_effect` bool, 6 `ops` [*op*], 7 `parents` [bytes], 8 `signatures` uint, 9 `signer` bytes, 10 `signer_power` text, 11 `valid` bool |
 | *inspection* | 1 `on` bool, 2 `until` uint |
@@ -199,7 +211,7 @@ internal const val RECORD_ROWS = """
 | *router* | 1 `error` text, 2 `everywhere` bool, 3 `external` text, 4 `named` [text], 5 `network` *network*, 6 `on` bool, 7 `protocol` text, 8 `seconds_left` uint, 9 `this_device` bool |
 | *set aside* | 1 `entry` bytes, 2 `space` bytes, 3 `time_ms` uint |
 | *shape* | 1 `here` bool, 2 `id` bytes, 3 `is` text, 4 `levels` uint, 5 `size` uint |
-| *signature* | 1 `key` bytes, 2 `signature` uint |
+| *signature* | 1 `key` bytes, 2 `signature` uint (no longer used), 3 `signature` bytes |
 | *space* | 1 `entries` uint, 2 `id` bytes, 3 `kind` text, 4 `set_aside` uint, 5 `valid` uint |
 | *space held* | 1 `account` bool, 2 `bytes` uint, 3 `entries` uint, 4 `epochs` uint, 5 `files` bool, 6 `id` bytes, 7 `label` text, 8 `members` uint, 9 `my_role` uint, 10 `nodes` uint, 11 `opened` bool, 12 `pending` uint, 13 `profile` kind, 14 `sealed` uint, 15 `successor` bytes, 16 `valid` uint |
 | *space member* | 1 `added_by` bytes, 2 `identity` bytes, 3 `left` bool, 4 `log_held` bool, 5 `name` text, 6 `reach_node` bytes, 7 `role` uint |
