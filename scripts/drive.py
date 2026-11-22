@@ -2126,8 +2126,15 @@ def guarding_sam(sam, them, sam_words, sam_on_phone, cy, root, others):
                                  for c in phone_ask({"cmd": "contacts"})["contacts"]), 90))
     to_people()
     tap(sam_on_phone)
+    sam_c = next(c for c in phone_ask({"cmd": "contacts"})["contacts"] if c["name"] == sam_on_phone)
     check("and his conversation says so, under his name",
-          until_true(lambda: says(f"{sam_on_phone} was recovered by guardians they chose"), 20))
+          until_true(lambda: says(f"{sam_on_phone} was recovered by guardians"), 20))
+    if sam_c.get("recovered_new_guardians"):
+        check("with the warning, since his guardians were new to the phone",
+              says("These guardians were new to this device when the recovery came"))
+    else:
+        check("with the day the phone first saw his guardians (recovered_seen)",
+              sam_c.get("recovered_seen", 0) > 0 and says("had chosen by"))
     shot("android-guarding-12-recovered")
 
 

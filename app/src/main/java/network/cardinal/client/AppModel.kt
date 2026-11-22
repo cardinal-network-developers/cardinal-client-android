@@ -96,7 +96,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var met by mutableStateOf("")
         private set
     /** Under their name, where their guardians recovered them: said quietly, in the service's words. */
-    var recovered by mutableStateOf<String?>(null)
+    var recovered by mutableStateOf<Recovered?>(null)
         private set
     var messages by mutableStateOf(emptyList<Message>())
         private set

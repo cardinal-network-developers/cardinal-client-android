@@ -525,6 +525,34 @@ fun backFrom(v: Rec): Back = Back(
     },
 )
 
-/** Under the name of someone their guardians recovered, in the service's words. */
-fun recoveredLine(name: String, contact: Rec?): String? =
-    contact?.textOrNull("recovered")?.let { "$name $it" }
+/** What is said under the name of someone their guardians recovered; a [warning] is not said quietly. */
+data class Recovered(val text: String, val warning: Boolean)
+
+/**
+ * Under the name of someone their guardians recovered, in the service's
+ * words: guardians they "had chosen by" the day this device first saw them
+ * (`recovered_seen`, shown here as the phone's own day rather than the
+ * service's UTC one), or, where those guardians were new to this device when
+ * the recovery came (`recovered_new_guardians`), the warning to check with
+ * them another way.
+ */
+fun recoveredLine(name: String, contact: Rec?, locale: java.util.Locale = java.util.Locale.getDefault()): Recovered? {
+    val said = contact?.textOrNull("recovered") ?: return null
+    val newGuardians = contact.optBoolean("recovered_new_guardians")
+    val seen = contact.msOrNull("recovered_seen")?.takeIf { it > 0 && !newGuardians }
+    val text = when {
+        newGuardians && "were new to this device" !in said ->
+            "$name $said These guardians were new to this device when the recovery came. " +
+                "Check with $name another way."
+        seen != null -> "$name " + said.replace(utcDay(seen), localDay(seen, locale))
+        else -> "$name $said"
+    }
+    return Recovered(text, newGuardians)
+}
+
+private fun utcDay(ms: Long): String =
+    java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT)
+        .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date(ms))
+
+private fun localDay(ms: Long, locale: java.util.Locale): String =
+    java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG, locale).format(java.util.Date(ms))

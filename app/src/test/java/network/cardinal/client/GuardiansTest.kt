@@ -212,8 +212,33 @@ class GuardiansTest {
     @Test
     fun a_contact_recovered_is_said_under_their_name() {
         assertEquals(
-            "Ana was recovered by guardians they chose, after 7 days.",
+            Recovered("Ana was recovered by guardians they chose, after 7 days.", false),
             recoveredLine("Ana", fixture("""{"recovered":"was recovered by guardians they chose, after 7 days."}""")),
+        )
+        // Guardians chosen by the day this device first saw them: the phone's own day, said quietly.
+        val seen = 1_793_000_000_000L // 2026-10-26 UTC
+        val day = java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG, java.util.Locale.UK)
+            .format(java.util.Date(seen))
+        assertEquals(
+            Recovered("Ana was recovered by guardians they had chosen by $day, after 7 days. If in doubt, check " +
+                "with them in person.", false),
+            recoveredLine("Ana", fixture("""{"recovered":"was recovered by guardians they had chosen by 2026-10-26, """ +
+                """after 7 days. If in doubt, check with them in person.","recovered_seen":$seen,""" +
+                """"recovered_new_guardians":false}"""), java.util.Locale.UK),
+        )
+        // Guardians new to this device when the recovery came: a warning, in the service's words.
+        val fresh = "was recovered by guardians, after 7 days. These guardians were new to this device when the " +
+            "recovery came. Check with Ana another way."
+        assertEquals(
+            Recovered("Ana $fresh", true),
+            recoveredLine("Ana", fixture("""{"recovered":"$fresh","recovered_new_guardians":true}""")),
+        )
+        // And said, should a service's words leave it out.
+        assertEquals(
+            Recovered("Ana was recovered by guardians, after 7 days. These guardians were new to this device when " +
+                "the recovery came. Check with Ana another way.", true),
+            recoveredLine("Ana", fixture("""{"recovered":"was recovered by guardians, after 7 days.",""" +
+                """"recovered_new_guardians":true}""")),
         )
         assertNull(recoveredLine("Ana", fixture("""{"recovered":null}""")))
         assertNull(recoveredLine("Ana", null))

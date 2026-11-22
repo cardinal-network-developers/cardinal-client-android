@@ -1009,12 +1009,13 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
                     }
                 }
                 // Their guardians gave them back who they are: said quietly, under their name.
+                // Guardians new to this device when the recovery came are a warning, not quiet.
                 app.recovered?.takeIf { !person.isGroup }?.let {
                     Text(
-                        it,
+                        it.text,
                         Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (it.warning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 // A group anyone can read says so, where it is written in.
