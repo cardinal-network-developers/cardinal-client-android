@@ -78,6 +78,9 @@ class ServiceLink(private val path: String) {
     }.flowOn(Dispatchers.IO)
 
     companion object {
+        /** What a message is read into. */
+        const val BUFFER = Api.MAX_MESSAGE + 1
+
         /** Pages of one answer asked for at most, so that a service that always says more cannot hold a client. */
         const val MAX_PAGES = 1000
 
@@ -96,11 +99,16 @@ class ServiceLink(private val path: String) {
             socket.outputStream.write(message)
         }
 
-        /** The next message, or null when the service closed the connection. */
-        fun receive(socket: LocalSocket): ByteArray? {
+        /**
+         * The next message, or null when the service closed the connection.
+         * A connection that receives many (a call's) gives a [buffer] of its
+         * own to read into, of [BUFFER] bytes.
+         */
+        fun receive(socket: LocalSocket, buffer: ByteArray? = null): ByteArray? {
             // One read is one message, cut short where it is longer than
             // the buffer: a byte more than a message may hold tells which.
-            val buf = ByteArray(Api.MAX_MESSAGE + 1)
+            val buf = buffer ?: ByteArray(BUFFER)
+            require(buf.size >= BUFFER)
             val n = socket.inputStream.read(buf)
             if (n < 0) return null
             if (n > Api.MAX_MESSAGE) throw Malformed("a message larger than ${Api.MAX_MESSAGE} bytes")

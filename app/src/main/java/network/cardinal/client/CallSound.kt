@@ -399,8 +399,10 @@ class CallSound(
             }
         }
         try {
+            // Fifty frames of sound a second, and video's: one buffer for them all.
+            val buffer = ByteArray(ServiceLink.BUFFER)
             while (!stopping) {
-                val message = ServiceLink.receive(socket) ?: break
+                val message = ServiceLink.receive(socket, buffer) ?: break
                 val said = try {
                     Frames.read(message)
                 } catch (_: Malformed) {
