@@ -84,7 +84,7 @@ internal const val REQUEST_ROWS = """
 | 135 | `pin` † | 1 `path` text | 2 `on_demand` bool, 3 `path` text |
 | 136 | `unpin` † | 1 `path` text | 2 `on_demand` bool, 3 `path` text |
 | 137 | `retention` † | 1 `mode` text | 2 `retention` text |
-| 138 | `keep-old` † | 1 `keep` text | 2 `keep` text |
+| 138 | `keep-old` † | 1 `keep` text, 2 `space` ref | 2 `keep` text |
 | 139 | `free-space` † | 1 `dry_run` bool, 2 `unnamed` bool, 3 `delete` bool | 2 `bytes` uint, 3 `deleted` bool, 4 `left` uint, 5 `objects` uint, 6 `only_here` *only here*, 7 `unchecked` bool, 8 `unsure` [text] |
 | 140 | `space-usage` † | 1 `after` uint, 2 `limit` uint | 2 `spaces` [*space usage*], 3 `more` bool, 4 `next` uint |
 | 141 | `history-empty` † | 1 `space` ref | 2 `bytes` uint, 3 `left` uint, 4 `objects` uint |
@@ -244,4 +244,5 @@ internal const val STREAM_ROWS = """
 | `watch` | 1 | changed | 1 `seq` uint |
 | `call-media` | 1 | audio | 1 `audio` bytes, 3 `from` bytes |
 | `call-media` | 2 | frame | 1 `frame` bytes, 2 `format` bytes, 3 `from` bytes |
+| `call-media` | 3 | viewport | 1 `width` uint, 2 `height` uint, 3 `from` bytes |
 """
