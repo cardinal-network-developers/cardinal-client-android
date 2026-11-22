@@ -2531,6 +2531,9 @@ def phone_storage():
           bool(until_true(lambda: says("Your other devices keep theirs"), 10)))
     shot("android-settings-storage-2-empty")
     tap_exact("Empty")
+    # Said under the button, at the end of the page, until Settings is left.
+    adb("shell", "input", "swipe", "540", "1800", "540", "700", "300")
+    time.sleep(0.8)
     check("and says what it let go",
           bool(until_true(lambda: says("on this phone.") and (says("let go on this phone") or
                                                                  says("no history to empty")), 15)))

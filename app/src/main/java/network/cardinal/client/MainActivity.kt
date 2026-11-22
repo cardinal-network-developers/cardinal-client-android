@@ -749,6 +749,7 @@ fun Storage(app: AppModel, used: List<SpaceUsage>) {
         )
     }
     OutlinedButton(onClick = { asking = true }) { Text(EMPTY_NOW) }
+    app.emptied?.let { Text(it, style = quiet) }
 }
 
 @Composable

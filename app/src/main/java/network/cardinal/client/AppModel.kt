@@ -176,6 +176,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** How long this phone keeps history, as the service says it (`status`'s `old.keep`). */
     var keepOld by mutableStateOf("")
         private set
+    /** What Empty now let go, said under it until Settings is left. */
+    var emptied by mutableStateOf<String?>(null)
+        private set
     /**
      * Group changes the person's old devices confirmed before they lost
      * them, which stand after the recovery (D84): listed until dismissed.
@@ -383,6 +386,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     fun show(next: Screen) {
         screen = next
+        emptied = null
         if (next is Screen.Files) path = ""
         if (next is Screen.Chat) {
             messages = emptyList()
@@ -1057,7 +1061,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val req = request("history-empty")
         if (space != null) req.put("space", Id(space))
         val r = service.ask(req)
-        note = emptiedLine(r.optLong("bytes"), r.optLong("objects"))
+        emptied = emptiedLine(r.optLong("bytes"), r.optLong("objects"))
     }
 
     /** "I lost my devices": one already under way on this phone goes on from where it was. */
