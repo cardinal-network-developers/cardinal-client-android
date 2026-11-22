@@ -116,7 +116,9 @@ the window says in words.
 Guardians are on Your devices, as the service has them (D77-D80). A person
 asks contacts they trust to be guardians (`guardians-ask`); each accepts on
 their own device, under People you guard (`guarding-accept`), and the page
-says who accepted and who has not answered. The first guardians are chosen
+says who accepted and who has not answered. Someone who changed their guardians and
+no longer names this person is said there too, in the service's words:
+"Ana no longer needs you as a guardian" (`no_longer_needed`). The first guardians are chosen
 with the 24 words; a later change asks none, and waits for the guardians in
 office to confirm it (`pending`), which the page says, from the service's
 `changes`, with "It is not me". A recovery of the person's under way is a

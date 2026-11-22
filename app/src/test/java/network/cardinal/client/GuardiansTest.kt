@@ -220,6 +220,22 @@ class GuardiansTest {
     }
 
     @Test
+    fun those_no_longer_needing_one_are_said_in_the_services_words() {
+        val g = guardingFrom(
+            fixture(
+                """{"now_ms":1,"no_longer_needed":[{"name":"Ana","id":"ab","at_ms":1,"text":"Ana no longer needs you as a guardian"},
+                   {"name":"Bo","id":"cd","at_ms":2}]}""",
+            ),
+        )
+        assertEquals(
+            listOf("Ana no longer needs you as a guardian.", "Bo no longer needs you as a guardian."),
+            g.noLongerNeeded,
+        )
+        assertFalse(g.empty)
+        assertTrue(guardingFrom(fixture("""{"now_ms":1}""")).empty)
+    }
+
+    @Test
     fun an_invitation_for_whomever_asks_whom() {
         assertTrue(asksWhom("that invitation is to help someone recover their identity: say whom, of those you guard"))
         assertFalse(asksWhom("that is not an invitation"))

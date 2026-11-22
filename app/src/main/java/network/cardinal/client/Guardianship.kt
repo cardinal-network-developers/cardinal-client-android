@@ -199,14 +199,24 @@ data class Guarding(
     val asked: List<String> = emptyList(),
     val accepted: List<String> = emptyList(),
     val people: List<Guarded> = emptyList(),
+    /** Those whose guardians changed and no longer name this person: one line each, in the service's words. */
+    val noLongerNeeded: List<String> = emptyList(),
 ) {
-    val empty: Boolean get() = asked.isEmpty() && accepted.isEmpty() && people.isEmpty()
+    val empty: Boolean get() = asked.isEmpty() && accepted.isEmpty() && people.isEmpty() && noLongerNeeded.isEmpty()
 }
 
 fun askedToGuard(name: String) = "$name asked you to be their guardian. If they lose every device and " +
     "their words, you and their other guardians can give them back who they are."
 
 fun accepted(name: String) = "You accepted. $name can now choose you as a guardian."
+
+/** What is said of someone whose guardians no longer name this person. */
+fun noLongerNeeds(name: String) = "$name no longer needs you as a guardian."
+
+/** The service's words for one who no longer needs this person, or the same said here. */
+private fun noLongerLine(n: Rec): String =
+    n.optString("text").trim().ifEmpty { null }?.let { if (it.endsWith(".")) it else "$it." }
+        ?: noLongerNeeds(n.optString("name").ifEmpty { "Someone" })
 
 fun guardingFrom(reply: Rec): Guarding {
     val now = reply.optLong("now_ms")
@@ -223,6 +233,7 @@ fun guardingFrom(reply: Rec): Guarding {
             }
         },
         people = people,
+        noLongerNeeded = objects(reply.optList("no_longer_needed")).map(::noLongerLine),
     )
 }
 

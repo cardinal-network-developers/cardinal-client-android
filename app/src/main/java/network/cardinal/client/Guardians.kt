@@ -122,6 +122,7 @@ fun Guardians(app: AppModel) {
             ) { Text("Accept") }
         }
         for (line in guarding.accepted) Dim(line)
+        for (line in guarding.noLongerNeeded) Dim(line)
         for (g in guarding.people) {
             Text(g.line)
             OutlinedButton(
