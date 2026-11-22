@@ -14,18 +14,22 @@ one place Android lets an app run a program from.
 
 `Base.kt` reads and writes the base encoding, tested against the node's
 vectors (`app/src/test/resources/vectors/encoding.json`, from the node's
-`vectors/`). The tables of requests, records, events and frames are copied
+`vectors/`). The tables of requests, records, events and frames, what the
+service's program writes, and the fields an error may carry, are copied
 row for row from the spec into `ApiTable.kt` by `scripts/api-table.py
 SPEC/apps.md`, and `Api.kt` numbers what the window asks by them and names
 what the service answers: keys, ids and hashes come as bytes and are held
-as hex, and go back as bytes (`Id`). An answer that comes in pages by
-position is asked for page by page and put together; a conversation shows
-its newest 200 messages, with Earlier messages above them where there are
-more (`before`). The same tables serve the drives (`scripts/cardinal_api.py`).
+as hex, and go back as bytes (`Id`) only as the service gave them, since
+bytes name that id alone; what a person types goes as text. An answer that
+comes in pages by position is asked for page by page and put together,
+past an item too large for a message on its own (error 4 says which); a
+conversation shows its newest 200 messages, with Earlier messages above
+them where there are more (`before`). The same tables serve the drives
+(`scripts/cardinal_api.py`).
 The phone's own `nc` speaks only streams, so a drive asks the phone's
 service through `scripts/seqpacket.c`, built with the NDK (`ANDROID_NDK`).
-What `libcardinald.so --store` and `--clear` print is still one line of
-JSON, which is the program's own, not the interface's.
+What `libcardinald.so --store` and `--clear` write is one record in the
+base encoding, numbered as a reply is (`Api.said`).
 
 A phone has no `cardinal` command. Where the service will not start, the
 window asks its program what data it would start on (`libcardinald.so
