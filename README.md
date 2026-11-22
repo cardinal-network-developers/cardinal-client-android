@@ -1,14 +1,31 @@
 # Cardinal for Android
 
 The Cardinal service, in the app as a foreground service, and a Compose window
-on it. The window speaks the same JSON interface as every other client
-(`apps.md#the-local-interface`), over a local socket. The service is the same
+on it. The window speaks the same interface as every other client
+(`apps.md#the-local-interface`): one record of the base encoding
+(`encoding.md`) to a message, over a local socket that keeps messages whole
+(`SOCK_SEQPACKET`). The service is the same
 program every platform runs, packaged as `libcardinald.so` because that is the
 one place Android lets an app run a program from.
 
     scripts/build-daemon.sh     # needs the NDK, and ../node (or CARDINAL_NODE)
     ./gradlew assembleDebug
     scripts/drive.py            # the app in an emulator, against a real daemon here
+
+`Base.kt` reads and writes the base encoding, tested against the node's
+vectors (`app/src/test/resources/vectors/encoding.json`, from the node's
+`vectors/`). The tables of requests, records, events and frames are copied
+row for row from the spec into `ApiTable.kt` by `scripts/api-table.py
+SPEC/apps.md`, and `Api.kt` numbers what the window asks by them and names
+what the service answers: keys, ids and hashes come as bytes and are held
+as hex, and go back as bytes (`Id`). An answer that comes in pages by
+position is asked for page by page and put together; a conversation shows
+its newest 200 messages, with Earlier messages above them where there are
+more (`before`). The same tables serve the drives (`scripts/cardinal_api.py`).
+The phone's own `nc` speaks only streams, so a drive asks the phone's
+service through `scripts/seqpacket.c`, built with the NDK (`ANDROID_NDK`).
+What `libcardinald.so --store` and `--clear` print is still one line of
+JSON, which is the program's own, not the interface's.
 
 A phone has no `cardinal` command. Where the service will not start, the
 window asks its program what data it would start on (`libcardinald.so
@@ -167,14 +184,17 @@ to it, on which the service asks to listen, advertise and scan and to open
 channels, and the app says what it sees; each L2CAP channel, opened with
 the insecure calls since the link session proves and encrypts, is one
 more connection whose bytes are copied both ways. The control connection
-begins `{"control": true}`. An extended advertisement carries every tag
+begins `{"control": true}`; this bridge between the app and the service
+is the service's own, in JSON lines, apart from the interface. The service
+makes the advertisements' bytes, and the app sends them as they are. An
+extended advertisement carries every tag
 where the phone supports one, and a legacy one goes beside it where the
 phone has room: the UUID, and one tag in the scan response. A failed
 scan is told to the service, which shows why and starts again. On
 Android 10 and 11 a scan goes on in the background only with location
 allowed: the service then runs with the location foreground type too
 (Android 12 and later need no location). While the
-window is shown it watches the service with `"window": true`, which is what
+window is shown it watches the service with `window`, which is what
 "while Cardinal is open" means to the service.
 
     APK=app/build/outputs/apk/debug/app-debug.apk scripts/two-phones-bluetooth.py

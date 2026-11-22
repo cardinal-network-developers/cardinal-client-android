@@ -9,8 +9,6 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
-import org.json.JSONArray
-import org.json.JSONObject
 
 /** What the id of a group's conversation starts with, to tell it from a person's. */
 const val GROUP_ID = "g:"
@@ -104,12 +102,15 @@ data class Message(
     val from: String? = null,
 )
 
+/** Above the oldest message shown, where there are earlier ones. */
+const val EARLIER_MESSAGES = "Earlier messages"
+
 /** How many are in a group, as a person says it. */
 fun peopleWord(n: Int) = if (n == 1) "1 person" else "$n people"
 
 /** A request's field for a conversation: `who` for a person, `group` for a group. */
 fun target(id: String): Pair<String, Any?> =
-    if (id.startsWith(GROUP_ID)) "group" to id.removePrefix(GROUP_ID) else "who" to id
+    if (id.startsWith(GROUP_ID)) "group" to Id(id.removePrefix(GROUP_ID)) else "who" to Id(id)
 
 /**
  * What the people in a group are told of where this person's always-on
@@ -147,10 +148,10 @@ data class Reach(
     val canShare: Boolean get() = what.isNotEmpty()
 }
 
-fun reachFrom(r: JSONObject?): Reach {
+fun reachFrom(r: Rec?): Reach {
     if (r == null) return Reach()
     fun names(key: String): List<String> =
-        r.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
+        r.optList(key)?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
     return Reach(
         r.optBoolean("shared"), r.optBoolean("ask"), names("who"), names("what"), names("added"),
         r.optBoolean("public"), r.optBoolean("waiting"), r.optBoolean("said_no"), names("named"),
@@ -188,7 +189,7 @@ fun waitingLine(group: String) =
     "Your always-on device cannot be reached right now. It will be shared with $group when it can."
 
 /** What the service's answer to joining or sharing says to tell the person, or nothing. */
-fun waitsFor(reply: JSONObject, group: String): String? =
+fun waitsFor(reply: Rec, group: String): String? =
     if (reply.optBoolean("waiting")) waitingLine(reply.optString("name").ifEmpty { group }) else null
 
 const val STOP_SHARING_THERE = "Stop sharing it there"
@@ -217,9 +218,9 @@ const val NOT_NOW = "Not now"
 /** One always-on device, as the service lists them (`recovery-sheet`). */
 data class AlwaysOn(val name: String, val key: String)
 
-fun alwaysOnFrom(sheet: JSONObject): List<AlwaysOn> {
-    val hosts = sheet.optJSONArray("hosts") ?: return emptyList()
-    return (0 until hosts.length()).map { hosts.getJSONObject(it) }
+fun alwaysOnFrom(sheet: Rec): List<AlwaysOn> {
+    val hosts = sheet.optList("hosts") ?: return emptyList()
+    return (0 until hosts.length()).map { hosts.getRec(it) }
         .map { AlwaysOn(it.optString("name"), it.optString("key")) }
 }
 
@@ -236,7 +237,7 @@ fun newAlwaysOn(seen: Set<String>?, now: List<AlwaysOn>): List<AlwaysOn> =
  * where every change was. Of them, deletions and choices between two
  * versions are undone, not kept (`not_saved_undone`), and are said apart.
  */
-fun notSavedLine(status: JSONObject): String? {
+fun notSavedLine(status: Rec): String? {
     val all = status.optLong("not_saved")
     val undone = minOf(status.optLong("not_saved_undone"), all)
     val kept = when (val n = all - undone) {
@@ -259,10 +260,10 @@ fun notSavedLine(status: JSONObject): String? {
  * one that passed and now does not is missing pieces, and one that did not
  * answer its last checks is said so.
  */
-fun holderLines(status: JSONObject): List<String> {
-    val holders = status.optJSONObject("copies")?.optJSONArray("holders") ?: return emptyList()
+fun holderLines(status: Rec): List<String> {
+    val holders = status.optRec("copies")?.optList("holders") ?: return emptyList()
     return (0 until holders.length()).mapNotNull { i ->
-        val h = holders.getJSONObject(i)
+        val h = holders.getRec(i)
         val what = when (h.optString("state")) {
             "copying" -> "still copying"
             "missing" -> "missing pieces"
@@ -323,10 +324,10 @@ data class Waiting(val lines: List<String>, val answers: List<Answer>, val refus
  * A group offered. Where the service says the person must be asked first,
  * joining takes their answer: with it, or without it.
  */
-fun offerFrom(o: JSONObject): Waiting {
-    val group = "group" to o.getString("group")
+fun offerFrom(o: Rec): Waiting {
+    val group = "group" to Id(o.getString("group"))
     val name = o.getString("name")
-    val reach = reachFrom(o.optJSONObject("reach"))
+    val reach = reachFrom(o.optRec("reach"))
     val lines = mutableListOf("${o.getString("from")} added you to $name.")
     if (o.optBoolean("public")) lines += publicLine(name)
     val no = Answer("No thanks", "group-decline", listOf(group))
@@ -347,12 +348,12 @@ fun offerFrom(o: JSONObject): Waiting {
  * person's always-on device is shared, from the service's answer to the
  * refusal: once, then, and not again. Nothing where there is no such group.
  */
-fun stillSeesFrom(who: String, reply: JSONObject): Waiting? {
-    val reach = reply.optJSONArray("reach") ?: return null
-    val groups = (0 until reach.length()).map { reach.getJSONObject(it) }
+fun stillSeesFrom(who: String, reply: Rec): Waiting? {
+    val reach = reply.optList("reach") ?: return null
+    val groups = (0 until reach.length()).map { reach.getRec(it) }
     if (groups.isEmpty()) return null
     val names = groups.joinToString(", ") { it.optString("name") }
-    val stop = groups.map { Answer(STOP_SHARING_THERE, "group-reach", listOf("group" to it.getString("group"), "share" to false)) }
+    val stop = groups.map { Answer(STOP_SHARING_THERE, "group-reach", listOf("group" to Id(it.getString("group")), "share" to false)) }
     return Waiting(
         listOf("$who is in $names and can still see your always-on device's address there."),
         listOf(stop.first().copy(then = stop.drop(1)), Answer(KEEP_SHARING, "", emptyList())),
@@ -367,7 +368,7 @@ fun stillSeesFrom(who: String, reply: JSONObject): Waiting? {
  */
 fun addedFrom(g: Person): Waiting? {
     if (g.group == null || g.reach.added.isEmpty()) return null
-    val group = "group" to g.group
+    val group = "group" to Id(g.group)
     return Waiting(
         g.reach.added.map { wasAddedLine(it, g.name) },
         listOf(
@@ -401,8 +402,8 @@ data class Store(
     val earlier: Boolean get() = kind == "other" && writtenBy == "earlier"
 }
 
-fun storeFrom(s: JSONObject): Store {
-    val holds = s.optJSONObject("holds") ?: JSONObject()
+fun storeFrom(s: org.json.JSONObject): Store {
+    val holds = s.optJSONObject("holds") ?: org.json.JSONObject()
     return Store(
         kind = s.optString("store"),
         writtenBy = s.optString("written_by"),
@@ -480,14 +481,14 @@ fun startAgainRemoves(store: Store): String {
     }
 }
 
-fun introductionFrom(i: JSONObject): Waiting {
+fun introductionFrom(i: Rec): Waiting {
     val meet = i.optString("kind") == "meet"
     val from = i.getString("from")
     val name = i.getString("name")
     var line = if (meet) "$from would like you to meet $name." else "$from introduced you to $name, who said yes."
     val note = if (i.isNull("note")) "" else i.optString("note")
     if (note.isNotBlank()) line += " “$note”"
-    val id = "id" to i.getString("id")
+    val id = "id" to Id(i.getString("id"))
     return Waiting(
         listOf(line),
         listOf(
@@ -514,7 +515,7 @@ data class Member(
     val takenOut: Boolean = false,
 )
 
-fun memberFrom(m: JSONObject) = Member(
+fun memberFrom(m: Rec) = Member(
     role = m.optString("role", "member"),
     takenOut = m.optBoolean("taken_out"),
     picture = if (m.isNull("picture")) null else m.optString("picture"),
@@ -533,7 +534,7 @@ fun memberFrom(m: JSONObject) = Member(
 fun membersShown(all: List<Member>) = all.filter { !it.left }
 
 /** How two people met, in the words `clients.md` gives. */
-fun metLine(met: JSONObject?): String {
+fun metLine(met: Rec?): String {
     if (met == null) return ""
     val by = if (met.isNull("by")) null else met.optString("by")
     val group = if (met.isNull("group")) null else met.optString("group")
@@ -545,8 +546,8 @@ fun metLine(met: JSONObject?): String {
     }
 }
 
-fun groupFrom(g: JSONObject): Person {
-    val last = g.optJSONObject("last")
+fun groupFrom(g: Rec): Person {
+    val last = g.optRec("last")
     val preview = when {
         last == null -> "No messages yet"
         last.optBoolean("mine") -> "You: " + last.optString("text")
@@ -564,7 +565,7 @@ fun groupFrom(g: JSONObject): Person {
         admin = g.optBoolean("admin"),
         lastTime = last?.let { if (it.isNull("time")) null else it.getLong("time") },
         public = g.optBoolean("public"),
-        reach = reachFrom(g.optJSONObject("reach")),
+        reach = reachFrom(g.optRec("reach")),
         moves = movesFrom(g),
     )
 }
@@ -659,7 +660,7 @@ data class Place(val kind: String = "", val who: String? = null, val name: Strin
     }
 }
 
-fun placeFrom(p: JSONObject?) = Place(
+fun placeFrom(p: Rec?) = Place(
     kind = p?.optString("kind").orEmpty(),
     who = p?.takeIf { !it.isNull("who") }?.optString("who"),
     name = p?.takeIf { !it.isNull("name") }?.optString("name"),
@@ -670,8 +671,8 @@ fun joined(folder: String, name: String) = if (folder.isEmpty()) name else "$fol
 
 data class Device(val name: String, val note: String, val online: Boolean, val key: String = "")
 
-fun personFrom(c: JSONObject): Person {
-    val last = c.optJSONObject("last")
+fun personFrom(c: Rec): Person {
+    val last = c.optRec("last")
     val preview = when {
         last == null -> "No messages yet"
         last.optBoolean("mine") -> "You: " + last.optString("text")
@@ -686,8 +687,8 @@ fun personFrom(c: JSONObject): Person {
         connected = c.optBoolean("connected"),
         relayed = c.optBoolean("relayed"),
         nearby = c.optBoolean("nearby"),
-        reach = reachFrom(c.optJSONObject("reach")),
-        reachSaid = c.optJSONObject("reach") != null,
+        reach = reachFrom(c.optRec("reach")),
+        reachSaid = c.optRec("reach") != null,
         preview = preview,
         lastTime = last?.let { if (it.isNull("time")) null else it.getLong("time") },
         own = !c.has("own") || c.optBoolean("own", true),
@@ -696,7 +697,7 @@ fun personFrom(c: JSONObject): Person {
     )
 }
 
-fun messageFrom(m: JSONObject) = Message(
+fun messageFrom(m: Rec) = Message(
     id = m.getString("id"),
     mine = m.optBoolean("mine"),
     text = m.optString("text"),
@@ -705,15 +706,15 @@ fun messageFrom(m: JSONObject) = Message(
     replyTo = if (m.isNull("reply_to")) null else m.getString("reply_to"),
     edited = m.optBoolean("edited"),
     from = if (m.isNull("from") || m.optBoolean("mine")) null else m.optString("from"),
-    reactions = m.optJSONArray("reactions")?.let { list ->
+    reactions = m.optList("reactions")?.let { list ->
         (0 until list.length()).map { i ->
-            val r = list.getJSONObject(i)
+            val r = list.getRec(i)
             Reactions(r.getString("text"), r.optInt("count", 1), r.optBoolean("mine"))
         }
     } ?: emptyList(),
-    files = m.optJSONArray("attachments")?.let { list ->
+    files = m.optList("attachments")?.let { list ->
         (0 until list.length()).map { i ->
-            val a = list.getJSONObject(i)
+            val a = list.getRec(i)
             Attached(
                 a.getString("name"),
                 if (a.isNull("size")) null else a.getLong("size"),
@@ -725,7 +726,7 @@ fun messageFrom(m: JSONObject) = Message(
     } ?: emptyList(),
 )
 
-fun fileFrom(f: JSONObject) = FileEntry(
+fun fileFrom(f: Rec) = FileEntry(
     name = f.getString("name"),
     folder = f.optBoolean("folder"),
     size = if (f.isNull("size")) null else f.getLong("size"),
@@ -735,7 +736,7 @@ fun fileFrom(f: JSONObject) = FileEntry(
     addedBy = if (f.has("added_by") && !f.isNull("added_by")) f.getString("added_by") else null,
 )
 
-fun deviceFrom(d: JSONObject): Device {
+fun deviceFrom(d: Rec): Device {
     val note = when {
         d.optBoolean("this") -> "This device"
         d.optString("power") == "admin" || d.optString("power") == "root" -> "Manages your other devices"
@@ -819,8 +820,8 @@ fun callLine(state: String, seconds: Long): String = when (state) {
 fun callsOff(name: String): String =
     "You reach $name through always-on devices only, so calls are off. You can change that in About $name."
 
-fun syncLine(status: JSONObject): String {
-    val files = status.optJSONObject("progress")?.optInt("files_pending") ?: 0
+fun syncLine(status: Rec): String {
+    val files = status.optRec("progress")?.optInt("files_pending") ?: 0
     return when {
         files == 1 -> "Fetching 1 file"
         files > 1 -> "Fetching $files files"
@@ -829,8 +830,8 @@ fun syncLine(status: JSONObject): String {
     }
 }
 
-fun copiesLine(status: JSONObject): String {
-    return when (val n = status.optJSONObject("copies")?.optInt("count") ?: 0) {
+fun copiesLine(status: Rec): String {
+    return when (val n = status.optRec("copies")?.optInt("count") ?: 0) {
         0 -> "No copies of your files have been checked yet"
         1 -> "Your files older than an hour are on one device"
         else -> "Your files older than an hour are on $n devices"
@@ -856,7 +857,7 @@ fun andList(names: List<String>): String = when (names.size) {
     else -> names.dropLast(1).joinToString(", ") + " and " + names.last()
 }
 
-internal fun strings(a: JSONArray?): List<String> =
+internal fun strings(a: Items?): List<String> =
     if (a == null) emptyList() else (0 until a.length()).map { a.optString(it) }
 
 /** In About a person: whether they are told where this person's always-on devices are (D75). */
@@ -931,7 +932,7 @@ data class Network(
         }
 }
 
-fun networkFrom(n: JSONObject?): Network {
+fun networkFrom(n: Rec?): Network {
     if (n == null) return Network()
     return Network(
         known = n.optBoolean("known"),
@@ -955,14 +956,14 @@ data class Routers(
     val everywhere: Boolean = false,
 )
 
-fun routersFrom(r: JSONObject?): Routers =
+fun routersFrom(r: Rec?): Routers =
     if (r == null) Routers() else Routers(r.optBoolean("on"), r.optBoolean("this_device"), r.optBoolean("everywhere"))
 
 /**
  * Whether others see what this person has read, from `read-markers`
  * (`{on}`); null where the service cannot say, and nothing is shown.
  */
-fun readMarkersFrom(reply: JSONObject?): Boolean? =
+fun readMarkersFrom(reply: Rec?): Boolean? =
     if (reply == null || !reply.has("on") || reply.isNull("on")) null else reply.optBoolean("on", true)
 
 /** The quiet question, and what it is for. */
@@ -1029,7 +1030,7 @@ fun bluetoothMode(nearby: Boolean, closedToo: Boolean): String = when {
     else -> "open"
 }
 
-fun bluetoothFrom(b: JSONObject?): BluetoothState {
+fun bluetoothFrom(b: Rec?): BluetoothState {
     if (b == null) return BluetoothState()
     val text = { k: String -> if (b.isNull(k)) null else b.optString(k).ifBlank { null } }
     return BluetoothState(

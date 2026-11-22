@@ -374,17 +374,15 @@ class WindowOpen(private val path: String) {
         Thread {
             while (open) {
                 try {
-                    val s = LocalSocket()
-                    s.connect(LocalSocketAddress(path, LocalSocketAddress.Namespace.FILESYSTEM))
+                    val s = ServiceLink.connect(path)
                     socket = s
                     if (!open) {
                         s.close()
                         break
                     }
-                    s.outputStream.write("{\"cmd\":\"watch\",\"window\":true}\n".toByteArray())
-                    s.outputStream.flush()
+                    ServiceLink.send(s, Api.encode(request("watch", "window" to true)))
                     // News is not needed here: the connection is what counts.
-                    while (s.inputStream.read(ByteArray(512)) >= 0) {
+                    while (ServiceLink.receive(s) != null) {
                     }
                 } catch (_: java.io.IOException) {
                 }

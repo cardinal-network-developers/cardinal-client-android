@@ -12,13 +12,14 @@ AVD named by AVD (Medium_Phone_API_36), on ports 5580 and 5582, apart from the 5
     APK=app/build/outputs/apk/debug/app-debug.apk scripts/two-phones-bluetooth.py
 """
 
-import base64
 import json
 import os
 import subprocess
 import sys
 import time
 from pathlib import Path
+
+import cardinal_api
 
 SDK = Path(os.environ.get("ANDROID_SDK_ROOT", Path.home() / "Android/Sdk"))
 AVD = os.environ.get("AVD", "Medium_Phone_API_36")
@@ -73,15 +74,7 @@ class Phone:
             env={**os.environ, "ANDROID_SDK_ROOT": str(SDK), "ANDROID_HOME": str(SDK)})
 
     def ask(self, req, wait=3):
-        line = base64.b64encode((json.dumps(req) + "\n").encode()).decode()
-        out = self.adb("exec-out", f"run-as {PACKAGE} sh -c 'echo {line} | base64 -d | nc -U -q {wait} files/s'",
-                       timeout=wait + 60)
-        for reply in out.splitlines():
-            try:
-                return json.loads(reply)
-            except ValueError:
-                pass
-        return {}
+        return cardinal_api.ask_phone(self.adb, PACKAGE, req, wait, lambda out: None)
 
     def log(self):
         return self.adb("exec-out", "run-as", PACKAGE, "cat", "files/service.log")
@@ -97,7 +90,7 @@ class Phone:
 def setup(p, name):
     words = p.ask({"cmd": "setup-begin"})
     answers = [words["words"][i] for i in words["ask"]]
-    r = p.ask({"cmd": "setup-finish", "answers": answers, "name": name, "device_name": f"{name}'s phone"}, wait=10)
+    r = p.ask({"cmd": "setup-finish", "answers": answers, "name": name, "device": f"{name}'s phone"}, wait=10)
     check(f"{name} is set up", r.get("ok") is True, str(r))
 
 
@@ -110,6 +103,7 @@ def main():
         for p in (ana, bo):
             until(lambda: p.adb("shell", "getprop", "sys.boot_completed").strip() == "1", f"{p.name} boots", 400)
             p.adb("install", "-r", "-g", APK, timeout=300)
+            cardinal_api.phone_asker(p.adb, ROOT)
             for perm in PERMISSIONS:
                 p.adb("shell", "pm", "grant", PACKAGE, perm)
             p.adb("shell", "cmd", "bluetooth_manager", "enable")

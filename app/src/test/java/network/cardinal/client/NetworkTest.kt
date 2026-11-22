@@ -11,17 +11,17 @@ class NetworkTest {
     @Test
     fun nearby_is_said_where_they_are_reached() {
         val c = personFrom(
-            JSONObject(
+            fixture(JSONObject(
                 """{"name":"Sam","id":"ab","connected":true,"nearby":true,
                 "reach":{"shared":true,"said_no":false,"named":["Saint Joseph"]}}""",
-            ),
+            )),
         )
         assertEquals("Connected nearby, on this network", c.connection)
         assertTrue(c.reachSaid && c.reach.shared)
         assertEquals(listOf("Saint Joseph"), c.reach.named)
         assertEquals("Connected through an always-on device", c.copy(relayed = true).connection)
         assertEquals("Not connected right now", c.copy(connected = false).connection)
-        val old = personFrom(JSONObject("""{"name":"Sam","id":"ab","connected":true}"""))
+        val old = personFrom(fixture("""{"name":"Sam","id":"ab","connected":true}"""))
         assertEquals("Connected directly", old.connection)
         assertFalse(old.nearby || old.reachSaid || old.reach.saidNo)
         assertTrue(old.reach.named.isEmpty())
@@ -29,8 +29,8 @@ class NetworkTest {
 
     @Test
     fun always_on_devices_are_shown_only_where_the_service_says() {
-        val said = personFrom(JSONObject("""{"name":"Sam","id":"ab","reach":{}}"""))
-        val silent = personFrom(JSONObject("""{"name":"Sam","id":"ab"}"""))
+        val said = personFrom(fixture("""{"name":"Sam","id":"ab","reach":{}}"""))
+        val silent = personFrom(fixture("""{"name":"Sam","id":"ab"}"""))
         assertTrue(showsHosts(said, haveAlwaysOn = true))
         // Nothing to tell, and nothing told.
         assertFalse(showsHosts(said, haveAlwaysOn = false))
@@ -63,10 +63,10 @@ class NetworkTest {
     @Test
     fun the_network_is_said_as_the_service_says_it() {
         val n = networkFrom(
-            JSONObject(
+            fixture(JSONObject(
                 """{"known":true,"router":"aa:bb:cc:dd:ee:ff","name":null,"answered":false,
                 "mine":false,"ask":true,"routers":true}""",
-            ),
+            )),
         )
         assertTrue(n.ask)
         assertNull(n.name)
@@ -75,12 +75,12 @@ class NetworkTest {
         assertEquals("Home is yours.", n.copy(answered = true, mine = true, name = "Home").line)
         assertEquals("The network this phone is on is not yours.", n.copy(answered = true).line)
         // A phone usually cannot read its router's address: it says so.
-        val none = networkFrom(JSONObject("""{"known":false,"mine":false,"ask":false,"routers":true}"""))
+        val none = networkFrom(fixture("""{"known":false,"mine":false,"ask":false,"routers":true}"""))
         assertFalse(none.ask)
         assertNull(none.router)
         assertEquals("This phone cannot tell which network it is on, so it never asks a router.", none.line)
         assertEquals(Network(), networkFrom(null))
-        val r = routersFrom(JSONObject("""{"on":false,"this_device":false,"everywhere":true,"named":[]}"""))
+        val r = routersFrom(fixture("""{"on":false,"this_device":false,"everywhere":true,"named":[]}"""))
         assertEquals(Routers(on = false, thisDevice = false, everywhere = true), r)
         for (s in listOf(NETWORK_WHY, READ_MARKERS_OFF, ASK_ROUTERS_WHY, MY_NETWORK_WHY)) {
             for (word in listOf("host", "key", "session", "token", "identity", "marker")) {
@@ -91,9 +91,9 @@ class NetworkTest {
 
     @Test
     fun read_markers_are_shown_only_where_the_service_says() {
-        assertEquals(true, readMarkersFrom(JSONObject("""{"on":true}""")))
-        assertEquals(false, readMarkersFrom(JSONObject("""{"on":false}""")))
-        assertNull(readMarkersFrom(JSONObject("""{}""")))
+        assertEquals(true, readMarkersFrom(fixture("""{"on":true}""")))
+        assertEquals(false, readMarkersFrom(fixture("""{"on":false}""")))
+        assertNull(readMarkersFrom(fixture("""{}""")))
         assertNull(readMarkersFrom(null))
     }
 }

@@ -976,13 +976,17 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
     // chooses what is at the bottom.
     val list = rememberLazyListState()
     var had by remember(id) { mutableStateOf(app.messages.size) }
+    var newest by remember(id) { mutableStateOf(app.messages.lastOrNull()?.id) }
     LaunchedEffect(app.messages.size) {
         val new = app.messages.size - had
         had = app.messages.size
+        // Earlier messages shown above are nothing new.
+        val came = app.messages.lastOrNull()?.id != newest
+        newest = app.messages.lastOrNull()?.id
         // At the end, or one's own: the end is shown. Reading further up,
         // the place is kept.
         val atEnd = list.firstVisibleItemIndex <= maxOf(new, 0)
-        if (new > 0 && (atEnd || app.messages.last().mine)) list.animateScrollToItem(0)
+        if (new > 0 && came && (atEnd || app.messages.last().mine)) list.animateScrollToItem(0)
     }
     Scaffold(
         topBar = {
@@ -1213,6 +1217,14 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
                         }
                     },
                 )
+            }
+            // Laid out from the bottom, so this is above the oldest shown.
+            if (app.earlier) {
+                item(key = "earlier") {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        TextButton(onClick = { app.showEarlier() }) { Text(EARLIER_MESSAGES) }
+                    }
+                }
             }
         }
     }

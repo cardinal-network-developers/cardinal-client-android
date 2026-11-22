@@ -30,7 +30,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 
 /**
  * Keeps the Cardinal service running. It is the same program every platform
@@ -48,7 +47,7 @@ class CardinalService : Service() {
     private var ringing: String? = null
 
     /** The call ringing here, until it is answered or ends: one that ends unanswered was missed. */
-    @Volatile private var rang: JSONObject? = null
+    @Volatile private var rang: Rec? = null
     private var onCall = false
     private var networks: ConnectivityManager.NetworkCallback? = null
     private var power: BroadcastReceiver? = null
@@ -223,10 +222,10 @@ class CardinalService : Service() {
             if (!alive) told = false
             if (alive && !told) tellConditions()
             val reply = if (alive) runCatching { link.ask(request("call")) }.getOrNull() else null
-            val call = reply?.optJSONObject("call")
+            val call = reply?.optRec("call")
             val state = call?.optString("state")
             val who = call?.optString("name")
-            missedOrNot(call, state, reply?.optJSONObject("ended"))
+            missedOrNot(call, state, reply?.optRec("ended"))
             // A copy on another of the person's devices (a service before 0.1.18 has none).
             if (alive) runCatching { Notices.clip(this, link.ask(request("clip"))) }
             if (state == "ringing" && who != null) ring(who) else stopRinging()
@@ -251,7 +250,6 @@ class CardinalService : Service() {
                     Notices.look(this@CardinalService)
                 } catch (_: java.io.IOException) {
                 } catch (_: ServiceError) {
-                } catch (_: org.json.JSONException) {
                 }
                 delay(300)
             }
@@ -267,7 +265,7 @@ class CardinalService : Service() {
      * service says ([ended]) it was answered or declined on another of the
      * person's devices. (A service from before 0.1.18 does not say.)
      */
-    private fun missedOrNot(call: JSONObject?, state: String?, ended: JSONObject?) {
+    private fun missedOrNot(call: Rec?, state: String?, ended: Rec?) {
         if (state == "ringing") {
             rang = call
             return
@@ -409,11 +407,11 @@ class CardinalService : Service() {
          * the program itself says what data it would start on, and clears it.
          * Not to be called on the main thread: it counts what is there.
          */
-        private fun says(context: Context, option: String): JSONObject? = try {
+        private fun says(context: Context, option: String): org.json.JSONObject? = try {
             val asked = program(context, option).redirectError(ProcessBuilder.Redirect.to(File("/dev/null"))).start()
             val said = asked.inputStream.bufferedReader().use { it.readText() }
             asked.waitFor()
-            JSONObject(said.trim())
+            org.json.JSONObject(said.trim())
         } catch (_: java.io.IOException) {
             null
         } catch (_: org.json.JSONException) {

@@ -24,11 +24,11 @@ class BluetoothTest {
     @Test
     fun why_it_cannot_be_used_is_said_plainly_even_while_off() {
         val b = bluetoothFrom(
-            JSONObject(
+            fixture(JSONObject(
                 """{"mode":"off","on":false,"available":false,
                 "why_not":"this computer's Bluetooth would send its fixed address, by which anyone could follow it: set `Privacy = device` under [General] in /etc/bluetooth/main.conf and restart Bluetooth (`systemctl restart bluetooth`)",
                 "error":null}""",
-            ),
+            )),
         )
         assertFalse(b.nearby || b.closedToo || b.on)
         assertEquals(false, b.available)
@@ -39,20 +39,20 @@ class BluetoothTest {
 
     @Test
     fun what_is_said_under_the_switches() {
-        assertNull(bluetoothFrom(JSONObject("""{"mode":"off","on":false,"available":true,"why_not":null}""")).line)
+        assertNull(bluetoothFrom(fixture("""{"mode":"off","on":false,"available":true,"why_not":null}""")).line)
         assertNull(bluetoothFrom(null).line)
-        val on = bluetoothFrom(JSONObject("""{"mode":"open","on":true,"available":true,"why_not":null,"error":null}"""))
+        val on = bluetoothFrom(fixture("""{"mode":"open","on":true,"available":true,"why_not":null,"error":null}"""))
         assertTrue(on.nearby && !on.closedToo)
         assertTrue(on.line!!.startsWith("On now:"))
         val stopped = bluetoothFrom(
-            JSONObject("""{"mode":"always","on":false,"available":true,"why_not":null,"error":"cannot scan: status 2"}"""),
+            fixture("""{"mode":"always","on":false,"available":true,"why_not":null,"error":"cannot scan: status 2"}"""),
         )
         assertTrue(stopped.closedToo)
         assertEquals("Bluetooth stopped. Cannot scan: status 2. It is tried again by itself.", stopped.line)
         // Open, with no window shown: nothing to say.
-        assertNull(bluetoothFrom(JSONObject("""{"mode":"open","on":false,"available":true}""")).line)
+        assertNull(bluetoothFrom(fixture("""{"mode":"open","on":false,"available":true}""")).line)
         // A blank reason is no reason.
-        assertNull(bluetoothFrom(JSONObject("""{"mode":"off","why_not":""}""")).whyNot)
+        assertNull(bluetoothFrom(fixture("""{"mode":"off","why_not":""}""")).whyNot)
         val permission = BluetoothState(whyNot = "Cardinal may not use Bluetooth: allow it in the app's permissions")
         assertEquals(
             "Bluetooth can't be used now. Cardinal may not use Bluetooth: allow it in the app's permissions.",

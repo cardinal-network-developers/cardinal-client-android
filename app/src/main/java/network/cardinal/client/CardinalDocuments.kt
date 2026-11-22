@@ -13,10 +13,6 @@ import android.provider.DocumentsProvider
 import android.webkit.MimeTypeMap
 import java.io.File
 import java.io.FileNotFoundException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
-import org.json.JSONArray
-import org.json.JSONObject
 
 /**
  * The Cardinal folder for every app on the phone: the system's Files app and
@@ -33,8 +29,8 @@ class CardinalDocuments : DocumentsProvider() {
         return true
     }
 
-    private fun ask(cmd: String, vararg fields: Pair<String, Any?>): JSONObject = try {
-        runBlocking(Dispatchers.IO) { service.ask(request(cmd, *fields)) }
+    private fun ask(cmd: String, vararg fields: Pair<String, Any?>): Rec = try {
+        service.askNow(request(cmd, *fields))
     } catch (e: Exception) {
         throw FileNotFoundException(e.message ?: "Cardinal is not running")
     }
@@ -68,7 +64,7 @@ class CardinalDocuments : DocumentsProvider() {
         }
         val parent = at.substringBeforeLast('/', "")
         val listing = ask("files", "path" to parent)
-        val place = listing.optJSONObject("place")
+        val place = listing.optRec("place")
         val entry = entries(listing).firstOrNull { it.optString("name") == at.substringAfterLast('/') }
             ?: throw FileNotFoundException(at)
         row(c, parent, entry, place)
@@ -79,18 +75,17 @@ class CardinalDocuments : DocumentsProvider() {
         val c = MatrixCursor(projection ?: DOCUMENT_COLUMNS)
         val at = path(parentId)
         val listing = ask("files", "path" to at)
-        val place = listing.optJSONObject("place")
+        val place = listing.optRec("place")
         for (e in entries(listing)) row(c, at, e, place)
         c.setNotificationUri(context!!.contentResolver, DocumentsContract.buildChildDocumentsUri(AUTHORITY, parentId))
         return c
     }
 
-    private fun entries(listing: JSONObject): List<JSONObject> {
-        val all = listing.optJSONArray("files") ?: JSONArray()
-        return (0 until all.length()).map { all.getJSONObject(it) }
+    private fun entries(listing: Rec): List<Rec> {
+        return listing.recs("files")
     }
 
-    private fun row(c: MatrixCursor, folder: String, e: JSONObject, place: JSONObject?) {
+    private fun row(c: MatrixCursor, folder: String, e: Rec, place: Rec?) {
         val name = e.getString("name")
         val isFolder = e.optBoolean("folder")
         val ofPeople = e.optBoolean("category")

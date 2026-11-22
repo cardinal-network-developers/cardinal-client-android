@@ -37,7 +37,6 @@ and off, judged by the service's `bluetooth`), and read markers off (Sam
 does not see the phone read) and on. DRIVE_NO_DESKTOP=1 leaves out the call from the desktop window,
 for a computer without ../client-gtk built or a display.
 """
-import base64
 import json
 import os
 import re
@@ -49,6 +48,8 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+import cardinal_api
 
 HERE = Path(__file__).resolve().parent.parent
 SDK = Path(os.environ.get("ANDROID_SDK_ROOT", Path.home() / "Android/Sdk"))
@@ -159,18 +160,15 @@ def keyboard_away():
         time.sleep(0.5)
 
 
+def phone_asker():
+    """Puts on the phone what asks its service ([cardinal_api.phone_asker])."""
+    cardinal_api.phone_asker(adb, TMP)
+
+
 def phone_ask(req, wait=2):
-    """Asks the phone's own service, as its window does, waiting `wait` seconds for the answer."""
-    line = base64.b64encode((json.dumps(req) + "\n").encode()).decode()
-    out = adb("exec-out", f"run-as {PACKAGE} sh -c 'echo {line} | base64 -d | nc -U -q {wait} files/s'",
-              timeout=wait + 30)
-    for reply in out.splitlines():
-        try:
-            return json.loads(reply)
-        except ValueError:
-            pass
-    print("the phone's service said:", out[:300], flush=True)
-    return {}
+    """Asks the phone's own service, as its window does."""
+    return cardinal_api.ask_phone(adb, PACKAGE, req, wait,
+                                  lambda out: print("the phone's service said:", out[:300], flush=True))
 
 
 def read_qr(picture):
@@ -218,11 +216,7 @@ class Person:
         return r.stdout
 
     def ask(self, req):
-        with socket.socket(socket.AF_UNIX) as s:
-            s.settimeout(30)
-            s.connect(str(self.sock))
-            s.sendall((json.dumps(req) + "\n").encode())
-            return json.loads(s.makefile().readline())
+        return cardinal_api.ask(self.sock, req)
 
     def stop(self):
         self.proc.terminate()
@@ -1175,6 +1169,7 @@ def main():
         adb("shell", "settings", "put", "global", "heads_up_notifications_enabled", "0")
         adb("uninstall", PACKAGE, timeout=30)
         adb("install", "-g", "-r", APK, timeout=120)
+        phone_asker()
         if os.environ.get("DRIVE_SETTINGS"):
             # Before the service first starts: the router it is to see.
             adb("exec-out", "run-as", PACKAGE, "mkdir", "-p", "files")
@@ -1400,15 +1395,12 @@ def main():
         until(lambda: says("End call"), "the call goes live", 15)
         time.sleep(1)
         check("an answered call goes live on the phone", True)
-        media = socket.socket(socket.AF_UNIX)
-        media.connect(str(sam.sock))
-        media.sendall(b'{"cmd":"call-media"}\n')
+        media = call_media(sam)
         media.settimeout(8)
-        lines = media.makefile()
         got = 0
         end = time.time() + 5
         while time.time() < end:
-            if json.loads(lines.readline()).get("audio"):
+            if (cardinal_api.read_stream("call-media", cardinal_api.receive(media)) or ("",))[0] == "audio":
                 got += 1
         media.close()
         print("frames from the phone:", got, flush=True)
@@ -1531,6 +1523,16 @@ VOICE_ID = "b3e966f6aa7edff73816f82022426be1f9c77dee4822cb654674bf6c17177c94"
 VIDEO_ID = "5f9a87a001479485126e0c7c2b6dd8f2efbd5ffafb72960cdd48f021f9142df4"
 
 
+def call_media(p):
+    """A connection that carries `p`'s call's frames, once the service said yes to it."""
+    media = cardinal_api.connect(p.sock)
+    media.send(cardinal_api.encode_request({"cmd": "call-media"}))
+    said = cardinal_api.decode_reply("call-media", cardinal_api.receive(media))
+    if not said.get("ok"):
+        raise SystemExit(f"call-media: {said.get('error')}")
+    return media
+
+
 def video_report():
     out = adb("exec-out", "run-as", PACKAGE, "cat", "files/video.json").strip()
     try:
@@ -1555,28 +1557,26 @@ def phone_video(sam, root):
     check("a call that took video has a Camera button", until(lambda: says("Camera"), "Camera", 10))
     check("and the phone has not turned its camera on by itself", not says("Your camera"))
 
-    media = socket.socket(socket.AF_UNIX)
-    media.connect(str(sam.sock))
-    media.sendall(b'{"cmd":"call-media"}\n')
+    media = call_media(sam)
+    media.settimeout(None)
     counts = {"audio": 0, "video": 0}
     kept = Path(root) / "from-phone.rtp"
     stop = [False]
 
     def listen():
-        f = media.makefile()
         with open(kept, "wb") as out:
             while not stop[0]:
                 try:
-                    line = f.readline()
+                    said = cardinal_api.read_stream("call-media", cardinal_api.receive(media))
                 except (OSError, ValueError):
                     return
-                if not line:
-                    return
-                v = json.loads(line)
-                if v.get("audio"):
+                if said is None:
+                    continue
+                kind, v = said
+                if kind == "audio":
                     counts["audio"] += 1
-                elif v.get("frame") and v.get("format") == VIDEO_ID:
-                    packet = bytes.fromhex(v["frame"])
+                elif kind == "frame" and v.get("format", b"").hex() == VIDEO_ID:
+                    packet = v["frame"]
                     counts["video"] += 1
                     if packet[1] & 0x80:
                         counts["pictures"] = counts.get("pictures", 0) + 1
@@ -1602,7 +1602,7 @@ def phone_video(sam, root):
                 return
             packet = gst.stdout.read(int.from_bytes(head, "big"))
             try:
-                media.sendall((json.dumps({"frame": packet.hex(), "format": VIDEO_ID}) + "\n").encode())
+                media.send(cardinal_api.stream_message("call-media", "frame", frame=packet, format=VIDEO_ID))
             except OSError:
                 return
             sent[0] += 1

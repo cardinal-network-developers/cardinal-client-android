@@ -11,10 +11,7 @@ import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaRecorder
 import android.net.LocalSocket
-import android.net.LocalSocketAddress
-import java.io.BufferedReader
 import java.io.File
-import java.io.InputStreamReader
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.TreeMap
@@ -165,23 +162,30 @@ class CallSound(
 ) {
     @Volatile private var stopping = false
     @Volatile var muted = false
-    private val socket = LocalSocket()
+    private lateinit var socket: LocalSocket
     private val testing = File(files, "tone").exists()
     private val writing = Object()
 
     /** The call's video, where it took some (`context` given). */
     val video: CallVideo? = context?.let { CallVideo(it, files, ::send) }
 
-    /** Sound and video both write on the link, one whole line at a time. */
-    private fun send(line: String) {
-        val bytes = line.toByteArray()
-        synchronized(writing) { socket.outputStream.write(bytes) }
+    /** Sound and video both write on the link, one whole frame to a message. */
+    private fun send(frame: ByteArray) {
+        synchronized(writing) { ServiceLink.send(socket, frame) }
     }
 
+    /**
+     * Turns the connection into the call's frames: the service answers
+     * first, and says no where no call is under way.
+     */
     fun start() {
-        socket.connect(LocalSocketAddress(socketPath, LocalSocketAddress.Namespace.FILESYSTEM))
-        socket.outputStream.write("{\"cmd\":\"call-media\"}\n".toByteArray())
-        socket.outputStream.flush()
+        socket = ServiceLink.connect(socketPath)
+        val media = request("call-media")
+        // Asked from the window's thread: the answer comes at once, or not at all.
+        socket.soTimeout = 5000
+        ServiceLink.send(socket, Api.encode(media))
+        Api.reply(media, ServiceLink.receive(socket) ?: throw java.io.IOException("no answer"))
+        socket.soTimeout = 0
         thread(name = "call-send") {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
             speak()
@@ -196,7 +200,7 @@ class CallSound(
     fun stop() {
         stopping = true
         video?.stop()
-        runCatching { socket.close() }
+        if (::socket.isInitialized) runCatching { socket.close() }
     }
 
     private fun opusFormat(): MediaFormat {
@@ -296,7 +300,7 @@ class CallSound(
                         val frame = ByteBuffer.allocate(4 + packet.size)
                             .putInt(seq.toInt()).put(packet).array()
                         seq += 1
-                        send(JSONObject().put("audio", hex(frame)).toString() + "\n")
+                        send(Frames.audio(frame))
                     }
                     encoder.releaseOutputBuffer(output, false)
                 }
@@ -395,20 +399,20 @@ class CallSound(
             }
         }
         try {
-            val lines = BufferedReader(InputStreamReader(socket.inputStream))
             while (!stopping) {
-                val line = lines.readLine() ?: break
-                val said = JSONObject(line)
-                val picture = said.optString("frame")
-                if (picture.isNotEmpty()) {
-                    if (said.optString("format") == VIDEO_FORMAT_ID) video?.take(unhex(picture))
+                val message = ServiceLink.receive(socket) ?: break
+                val said = try {
+                    Frames.read(message)
+                } catch (_: Malformed) {
+                    null
+                } ?: continue
+                if (!said.audio) {
+                    if (said.format?.contentEquals(VIDEO_FORMAT_BYTES) == true) video?.take(said.bytes)
                     continue
                 }
-                val audio = said.optString("audio")
-                if (audio.isEmpty()) continue
-                val frame = unhex(audio)
+                val frame = said.bytes
                 if (frame.size < 4) continue
-                val name = said.optString("from")
+                val name = said.from?.toHex().orEmpty()
                 val v = voices.getOrPut(name) { Voice() }
                 val seq = ByteBuffer.wrap(frame).int.toLong() and 0xffffffffL
                 for (packet in v.jitter.push(seq, frame.copyOfRange(4, frame.size))) {

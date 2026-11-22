@@ -1,8 +1,6 @@
 package network.cardinal.client
 
 import java.util.Calendar
-import org.json.JSONArray
-import org.json.JSONObject
 
 /*
  * Guardians as the service has them (D77-D80), in words: this person's own
@@ -10,15 +8,15 @@ import org.json.JSONObject
  * device (`recover`). Only words and what may be done; the page draws them.
  */
 
-private fun objects(a: JSONArray?): List<JSONObject> =
-    if (a == null) emptyList() else (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+private fun objects(a: Items?): List<Rec> =
+    if (a == null) emptyList() else (0 until a.length()).mapNotNull { a.optRec(it) }
 
-private fun JSONObject.textOrNull(key: String): String? = if (isNull(key)) null else optString(key).ifEmpty { null }
+private fun Rec.textOrNull(key: String): String? = if (isNull(key)) null else optString(key).ifEmpty { null }
 
-private fun JSONObject.msOrNull(key: String): Long? = if (has(key) && !isNull(key)) optLong(key) else null
+private fun Rec.msOrNull(key: String): Long? = if (has(key) && !isNull(key)) optLong(key) else null
 
 /** How long a wait is, from the service's words or its seconds. */
-private fun JSONObject.waitText(): String = textOrNull("delay_text") ?: waitWords(optLong("delay"))
+private fun Rec.waitText(): String = textOrNull("delay_text") ?: waitWords(optLong("delay"))
 
 /** A recovery of this person's own, under way or in effect. */
 data class MyRecovery(
@@ -52,8 +50,8 @@ const val FROZEN = "Your identity is frozen: it was told two things that cannot 
     "of your contacts recognize it in person."
 
 /** `now`: this device's clock, in ms, which a change's wait is told by. */
-fun mineFrom(m: JSONObject, now: Long = System.currentTimeMillis()): Mine {
-    val names = strings(m.optJSONArray("names"))
+fun mineFrom(m: Rec, now: Long = System.currentTimeMillis()): Mine {
+    val names = strings(m.optList("names"))
     val count = m.optLong("guardians")
     val wait = m.waitText()
     val text = if (count == 0L) {
@@ -71,7 +69,7 @@ fun mineFrom(m: JSONObject, now: Long = System.currentTimeMillis()): Mine {
         }
     }
     // A change waits for the guardians in office, as the service says it.
-    val changing = objects(m.optJSONArray("changes")).map { c ->
+    val changing = objects(m.optList("changes")).map { c ->
         val until = c.msOrNull("waits_until_ms")
         val whenSaid = if (until != null && until > now) {
             "They can confirm it in about ${waitWords((until - now + 999) / 1000)}."
@@ -79,20 +77,20 @@ fun mineFrom(m: JSONObject, now: Long = System.currentTimeMillis()): Mine {
             "They can confirm it now."
         }
         MyChange(
-            "A change of your guardians to ${andList(strings(c.optJSONArray("names")))}, any " +
+            "A change of your guardians to ${andList(strings(c.optList("names")))}, any " +
                 "${c.optLong("threshold")} of them, waits for your guardians: ${c.optLong("confirmed")} of " +
                 "the ${c.optLong("needed")} needed confirmed. $whenSaid Until then your guardians stay as they are.",
             c.optString("fingerprint"),
             c.optBoolean("objected"),
         )
     }
-    val asked = strings(m.optJSONArray("asked"))
-    val ready = strings(m.optJSONArray("ready"))
+    val asked = strings(m.optList("asked"))
+    val ready = strings(m.optList("ready"))
     val said = listOfNotNull(
         if (ready.isEmpty()) null else "Accepted, and can be chosen: ${andList(ready)}.",
         if (asked.isEmpty()) null else "Asked, with no answer yet: ${andList(asked)}.",
     )
-    val recoveries = objects(m.optJSONArray("recoveries")).map { r ->
+    val recoveries = objects(m.optList("recoveries")).map { r ->
         val print = r.optString("fingerprint")
         if (r.optBoolean("in_effect")) {
             MyRecovery(
@@ -117,7 +115,7 @@ fun mineFrom(m: JSONObject, now: Long = System.currentTimeMillis()): Mine {
         count = count,
         changing = changing,
         ready = if (said.isEmpty()) null else said.joinToString(" "),
-        full = strings(m.optJSONArray("copy_full")).map {
+        full = strings(m.optList("copy_full")).map {
             "$it holds as much of your account as a guardian takes: their copy no longer updates."
         },
         frozen = m.optBoolean("frozen"),
@@ -210,13 +208,13 @@ fun askedToGuard(name: String) = "$name asked you to be their guardian. If they 
 
 fun accepted(name: String) = "You accepted. $name can now choose you as a guardian."
 
-fun guardingFrom(reply: JSONObject): Guarding {
+fun guardingFrom(reply: Rec): Guarding {
     val now = reply.optLong("now_ms")
-    val people = objects(reply.optJSONArray("guarding")).map { g -> guardedFrom(g, now) }
-    val named = strings(reply.optJSONArray("named_in_change"))
+    val people = objects(reply.optList("guarding")).map { g -> guardedFrom(g, now) }
+    val named = strings(reply.optList("named_in_change"))
     return Guarding(
-        asked = strings(reply.optJSONArray("asked")),
-        accepted = strings(reply.optJSONArray("accepted")).map {
+        asked = strings(reply.optList("asked")),
+        accepted = strings(reply.optList("accepted")).map {
             if (it in named) {
                 "You accepted guarding $it, and they named you in a change of their guardians, which " +
                     "waits for their guardians now to confirm it."
@@ -228,7 +226,7 @@ fun guardingFrom(reply: JSONObject): Guarding {
     )
 }
 
-private fun guardedFrom(g: JSONObject, now: Long): Guarded {
+private fun guardedFrom(g: Rec, now: Long): Guarded {
     val name = g.optString("name", "?")
     val threshold = g.optLong("threshold")
     return Guarded(
@@ -239,15 +237,15 @@ private fun guardedFrom(g: JSONObject, now: Long): Guarded {
         } else {
             null
         },
-        recoveries = objects(g.optJSONArray("recoveries")).map { helping(name, threshold, it, now) },
+        recoveries = objects(g.optList("recoveries")).map { helping(name, threshold, it, now) },
         warning = g.textOrNull("warning"),
-        never = strings(g.optJSONArray("never")).map { "You said never to confirm the recovery “$it”." },
-        changes = objects(g.optJSONArray("changes")).filter { !it.optBoolean("in_effect") }
+        never = strings(g.optList("never")).map { "You said never to confirm the recovery “$it”." },
+        changes = objects(g.optList("changes")).filter { !it.optBoolean("in_effect") }
             .map { changeAsked(name, it, now) },
     )
 }
 
-private fun helping(name: String, threshold: Long, r: JSONObject, now: Long): Helping {
+private fun helping(name: String, threshold: Long, r: Rec, now: Long): Helping {
     val print = r.optString("fingerprint")
     val caution = r.textOrNull("caution")
     if (r.optBoolean("in_effect")) {
@@ -291,7 +289,7 @@ private fun helping(name: String, threshold: Long, r: JSONObject, now: Long): He
     )
 }
 
-private fun changeAsked(name: String, c: JSONObject, now: Long): ChangeAsked {
+private fun changeAsked(name: String, c: Rec, now: Long): ChangeAsked {
     val what = "$name asked to change their guardians: ${c.optLong("guardians")} guardians, any " +
         "${c.optLong("threshold")} of them after ${c.waitText()}."
     val from = c.msOrNull("confirm_from_ms")
@@ -316,10 +314,10 @@ private fun changeAsked(name: String, c: JSONObject, now: Long): ChangeAsked {
 }
 
 /** How long until the next wait a guardian is shown ends, in ms, if one is still to end. */
-fun nextWait(reply: JSONObject): Long? {
+fun nextWait(reply: Rec): Long? {
     val now = reply.optLong("now_ms")
-    return objects(reply.optJSONArray("guarding")).flatMap { g ->
-        (objects(g.optJSONArray("recoveries")) + objects(g.optJSONArray("changes")))
+    return objects(reply.optList("guarding")).flatMap { g ->
+        (objects(g.optList("recoveries")) + objects(g.optList("changes")))
             .mapNotNull { it.msOrNull("confirm_from_ms") }
     }.filter { it > now }.minOrNull()?.let { it - now }
 }
@@ -355,8 +353,8 @@ const val RECOVERY_TAKEN_UP = "That is the new device of someone you guard. Thei
  * Whether an `accept` failed only for want of saying whom a recovery
  * invitation is for: `needs_for`, or, from a service before it, its words.
  */
-fun asksWhom(error: String?, reply: JSONObject? = null) =
-    reply?.optBoolean("needs_for") == true || error?.contains("say whom", ignoreCase = true) == true
+fun asksWhom(error: String?, status: Long? = null) =
+    status == Api.NEEDS_FOR || error?.contains("say whom", ignoreCase = true) == true
 
 // The new device's side: the welcome page's way back.
 
@@ -453,7 +451,7 @@ data class Recovering(
     val lostDevices: Boolean,
 )
 
-fun recoveringFrom(v: JSONObject): Recovering {
+fun recoveringFrom(v: Rec): Recovering {
     val n = { k: String -> v.optLong(k) }
     val met = n("guardians")
     val threshold = n("threshold")
@@ -488,7 +486,7 @@ fun recoveringFrom(v: JSONObject): Recovering {
             else "Your account comes back once a guardian who holds it and this device are in touch.",
         ),
     )
-    val lost = v.optJSONArray("lost_devices")
+    val lost = v.optList("lost_devices")
     return Recovering(
         fingerprint = v.optString("fingerprint"),
         steps = steps,
@@ -504,12 +502,12 @@ data class PairAgain(val name: String, val key: String)
 /** The new words, and the devices to pair again, once a recovery is finished. */
 data class Back(val words: List<String>, val pairAgain: List<PairAgain>, val setAside: List<String>)
 
-fun backFrom(v: JSONObject): Back = Back(
+fun backFrom(v: Rec): Back = Back(
     words = v.optString("words").split(Regex("\\s+")).filter { it.isNotEmpty() },
-    pairAgain = objects(v.optJSONArray("pair_again")).map {
+    pairAgain = objects(v.optList("pair_again")).map {
         PairAgain(it.textOrNull("name") ?: "A device whose name is not remembered", it.optString("key"))
     },
-    setAside = objects(v.optJSONArray("lost_devices")).filter { it.optLong("set_aside") > 0 }.map {
+    setAside = objects(v.optList("lost_devices")).filter { it.optLong("set_aside") > 0 }.map {
         val name = it.textOrNull("name") ?: "the device ${it.optString("key")}"
         "${it.optLong("set_aside")} things written with $name are set aside, not kept, since they may " +
             "not be yours."
@@ -517,5 +515,5 @@ fun backFrom(v: JSONObject): Back = Back(
 )
 
 /** Under the name of someone their guardians recovered, in the service's words. */
-fun recoveredLine(name: String, contact: JSONObject?): String? =
+fun recoveredLine(name: String, contact: Rec?): String? =
     contact?.textOrNull("recovered")?.let { "$name $it" }

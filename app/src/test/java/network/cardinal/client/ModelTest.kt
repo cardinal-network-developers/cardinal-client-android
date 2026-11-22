@@ -41,8 +41,8 @@ class ModelTest {
         assertEquals("Replying to Ben: " + "x".repeat(60) + "…", replyingTo(long, "Ben"))
         assertEquals("Replying to a message that was deleted", replyingTo(null, "Ben"))
         val r = messageFrom(
-            JSONObject().put("id", "3").put("text", "hi").put("reply_to", "1").put("edited", true)
-                .put("reactions", org.json.JSONArray().put(JSONObject().put("text", "👍").put("count", 2).put("mine", true))),
+            fixture(JSONObject().put("id", "3").put("text", "hi").put("reply_to", "1").put("edited", true)
+                .put("reactions", org.json.JSONArray().put(JSONObject().put("text", "👍").put("count", 2).put("mine", true)))),
         )
         assertEquals("1", r.replyTo)
         assertEquals(listOf(Reactions("👍", 2, true)), r.reactions)
@@ -74,20 +74,20 @@ class ModelTest {
 
     @Test
     fun syncSaysWhatIsGoingOn() {
-        assertEquals("Up to date", syncLine(JSONObject()))
-        assertEquals("Saving your changes", syncLine(JSONObject().put("pending_changes", true)))
-        val fetching = JSONObject().put("progress", JSONObject().put("files_pending", 3))
+        assertEquals("Up to date", syncLine(fixture(JSONObject())))
+        assertEquals("Saving your changes", syncLine(fixture(JSONObject().put("pending_changes", true))))
+        val fetching = fixture(JSONObject().put("progress", JSONObject().put("files_pending", 3)))
         assertEquals("Fetching 3 files", syncLine(fetching))
     }
 
     @Test
     fun aPersonFromTheService() {
-        val c = JSONObject()
+        val c = fixture(JSONObject()
             .put("name", "ana")
             .put("id", "1")
             .put("trusted", true)
             .put("unread", 2)
-            .put("last", JSONObject().put("mine", true).put("text", "hello"))
+            .put("last", JSONObject().put("mine", true).put("text", "hello")))
         val p = personFrom(c)
         assertEquals("A", p.initial)
         assertEquals("You: hello", p.preview)
@@ -97,19 +97,19 @@ class ModelTest {
     @Test
     fun aGroupFromTheService() {
         val g = groupFrom(
-            JSONObject().put("group", "ab12").put("name", "Family").put("members", 3).put("admin", true)
+            fixture(JSONObject().put("group", "ab12").put("name", "Family").put("members", 3).put("admin", true)
                 .put("unread", 1)
-                .put("last", JSONObject().put("mine", false).put("from", "Bo").put("text", "hi").put("time", 5)),
+                .put("last", JSONObject().put("mine", false).put("from", "Bo").put("text", "hi").put("time", 5))),
         )
         assertEquals("g:ab12", g.id)
         assertEquals("3 people", g.standing)
         assertEquals("Bo: hi", g.preview)
-        assertEquals("group" to "ab12", target(g.id))
-        assertEquals("who" to "1234", target("1234"))
+        assertEquals("group" to Id("ab12"), target(g.id))
+        assertEquals("who" to Id("1234"), target("1234"))
         // Someone who has left is still listed by the service, and not shown.
         val members = listOf(
-            memberFrom(JSONObject().put("name", "Bo").put("contact", true).put("role", "member").put("left", true)),
-            memberFrom(JSONObject().put("name", "You").put("you", true).put("role", "owner")),
+            memberFrom(fixture(JSONObject().put("name", "Bo").put("contact", true).put("role", "member").put("left", true))),
+            memberFrom(fixture(JSONObject().put("name", "You").put("you", true).put("role", "owner"))),
         )
         assertEquals(listOf("You"), membersShown(members).map { it.name })
         assertEquals("Left the group: Bo", leftLine(members))
@@ -118,22 +118,22 @@ class ModelTest {
 
     @Test
     fun whatWaitsSaysWhatItIs() {
-        val offer = offerFrom(JSONObject().put("group", "ab").put("name", "Family").put("from", "Ana"))
+        val offer = offerFrom(fixture(JSONObject().put("group", "ab").put("name", "Family").put("from", "Ana")))
         assertEquals("Ana added you to Family.", offer.line)
         assertEquals("Join", offer.yes)
         val meet = introductionFrom(
-            JSONObject().put("id", "1").put("from", "Carol").put("name", "Ben").put("kind", "meet").put("note", JSONObject.NULL),
+            fixture(JSONObject().put("id", "1").put("from", "Carol").put("name", "Ben").put("kind", "meet").put("note", JSONObject.NULL)),
         )
         assertEquals("Carol would like you to meet Ben.", meet.line)
         assertEquals("Meet", meet.yes)
         val done = introductionFrom(
-            JSONObject().put("id", "1").put("from", "Carol").put("name", "Ben").put("kind", "introduced"),
+            fixture(JSONObject().put("id", "1").put("from", "Carol").put("name", "Ben").put("kind", "introduced")),
         )
         assertEquals("Carol introduced you to Ben, who said yes.", done.line)
         assertEquals("Connect", done.yes)
-        val met = JSONObject().put("how", "introduced").put("by", "Carol").put("group", "Garden")
+        val met = fixture(JSONObject().put("how", "introduced").put("by", "Carol").put("group", "Garden"))
         assertEquals("Carol introduced you in Garden", metLine(met))
-        assertEquals("You used their invitation", metLine(JSONObject().put("how", "their invitation")))
+        assertEquals("You used their invitation", metLine(fixture(JSONObject().put("how", "their invitation"))))
         for (word in listOf("host", "key", "session", "token", "identity")) {
             for (s in listOf(offer.line, meet.line, done.line, metLine(met))) {
                 assertFalse(s.lowercase().contains(word))
@@ -143,13 +143,13 @@ class ModelTest {
 
     @Test
     fun aGroupAsksBeforeItIsShownWhereTheAlwaysOnDeviceIs() {
-        val reach = JSONObject().put("shared", false).put("ask", true)
+        val reach = fixture(JSONObject().put("shared", false).put("ask", true)
             .put("who", org.json.JSONArray().put("Bo").put("Dee"))
             .put("what", org.json.JSONArray().put("203.0.113.9:7171"))
-            .put("added", org.json.JSONArray())
+            .put("added", org.json.JSONArray()))
         val asks = offerFrom(
-            JSONObject().put("group", "ab12").put("name", "Club").put("from", "Ana").put("public", true)
-                .put("reach", reach),
+            fixture(JSONObject().put("group", "ab12").put("name", "Club").put("from", "Ana").put("public", true)
+                .put("reach", reach)),
         )
         assertEquals(
             listOf(
@@ -162,27 +162,27 @@ class ModelTest {
         )
         assertEquals(listOf("Join and share it", "Join without sharing it", "No thanks"), asks.answers.map { it.words })
         assertEquals(listOf("group-join", "group-join", "group-decline"), asks.answers.map { it.cmd })
-        assertEquals(listOf("group" to "ab12", "reach" to true), asks.answers[0].fields)
-        assertEquals(listOf("group" to "ab12", "reach" to false), asks.answers[1].fields)
+        assertEquals(listOf("group" to Id("ab12"), "reach" to true), asks.answers[0].fields)
+        assertEquals(listOf("group" to Id("ab12"), "reach" to false), asks.answers[1].fields)
 
         // Where the service does not say to ask, nothing is asked, and joining says nothing of it.
         val plain = offerFrom(
-            JSONObject().put("group", "ab12").put("name", "Club").put("from", "Ana").put("public", false)
-                .put("reach", JSONObject().put("ask", false).put("who", org.json.JSONArray().put("Bo"))),
+            fixture(JSONObject().put("group", "ab12").put("name", "Club").put("from", "Ana").put("public", false)
+                .put("reach", JSONObject().put("ask", false).put("who", org.json.JSONArray().put("Bo")))),
         )
         assertEquals(listOf("Ana added you to Club."), plain.lines)
         assertEquals(listOf("Join", "No thanks"), plain.answers.map { it.words })
-        assertEquals(listOf("group" to "ab12"), plain.answers[0].fields)
+        assertEquals(listOf("group" to Id("ab12")), plain.answers[0].fields)
         // An older service says nothing of any of it.
-        assertEquals(plain, offerFrom(JSONObject().put("group", "ab12").put("name", "Club").put("from", "Ana")))
+        assertEquals(plain, offerFrom(fixture(JSONObject().put("group", "ab12").put("name", "Club").put("from", "Ana"))))
 
         val choir = groupFrom(
-            JSONObject().put("group", "cd34").put("name", "Choir").put("members", 3).put("public", true)
+            fixture(JSONObject().put("group", "cd34").put("name", "Choir").put("members", 3).put("public", true)
                 .put(
                     "reach",
                     JSONObject().put("shared", true).put("what", org.json.JSONArray().put("203.0.113.9:7171"))
                         .put("added", org.json.JSONArray().put("Cy")),
-                ),
+                )),
         )
         assertEquals(true, choir.reach.shared)
         assertEquals(true, choir.public)
@@ -204,8 +204,8 @@ class ModelTest {
         assertFalse(choir.reach.copy(what = emptyList()).canShare)
         assertFalse(Reach().canShare)
         assertEquals(listOf("Keep sharing it", "Stop sharing it"), told.answers.map { it.words })
-        assertEquals(listOf("group" to "cd34", "share" to true), told.answers[0].fields)
-        assertEquals(listOf("group" to "cd34", "share" to false), told.answers[1].fields)
+        assertEquals(listOf("group" to Id("cd34"), "share" to true), told.answers[0].fields)
+        assertEquals(listOf("group" to Id("cd34"), "share" to false), told.answers[1].fields)
         assertEquals("group-reach", told.answers[1].cmd)
         assertEquals("Share my always-on device with this group", SHARE_HERE)
         // Nobody new, nobody to be told of; and a person is no group.
@@ -219,28 +219,28 @@ class ModelTest {
             notConnected(emptyList(), listOf("203.0.113.9:7171")),
         )
         // A yes that waits for the always-on device says so, from the group and from the answer.
-        val waits = reachFrom(JSONObject().put("shared", false).put("waiting", true))
+        val waits = reachFrom(fixture(JSONObject().put("shared", false).put("waiting", true)))
         assertEquals(true, waits.waiting)
         assertFalse(choir.reach.waiting)
         val waitingWords = "Your always-on device cannot be reached right now. It will be shared with Choir " +
             "when it can."
         assertEquals(waitingWords, waitingLine("Choir"))
-        assertEquals(waitingWords, waitsFor(JSONObject().put("shared", false).put("waiting", true), "Choir"))
+        assertEquals(waitingWords, waitsFor(fixture(JSONObject().put("shared", false).put("waiting", true)), "Choir"))
         assertEquals(
             waitingWords,
-            waitsFor(JSONObject().put("name", "Choir").put("waiting", true), "this group"),
+            waitsFor(fixture(JSONObject().put("name", "Choir").put("waiting", true)), "this group"),
         )
-        assertEquals(null, waitsFor(JSONObject().put("shared", true).put("waiting", false), "Choir"))
+        assertEquals(null, waitsFor(fixture(JSONObject().put("shared", true).put("waiting", false)), "Choir"))
 
         // Refusing someone answers with the groups where they still see it: asked once, then.
         val still = stillSeesFrom(
             "Cy",
-            JSONObject().put(
+            fixture(JSONObject().put(
                 "reach",
                 org.json.JSONArray()
                     .put(JSONObject().put("group", "cd34").put("name", "Choir"))
                     .put(JSONObject().put("group", "ef56").put("name", "Club")),
-            ),
+            )),
         )!!
         assertEquals(
             listOf("Cy is in Choir, Club and can still see your always-on device's address there."),
@@ -248,27 +248,27 @@ class ModelTest {
         )
         assertEquals(listOf("Stop sharing it there", "Keep sharing it"), still.answers.map { it.words })
         assertEquals(
-            listOf(listOf("group" to "cd34", "share" to false), listOf("group" to "ef56", "share" to false)),
+            listOf(listOf("group" to Id("cd34"), "share" to false), listOf("group" to Id("ef56"), "share" to false)),
             still.answers[0].requests.map { it.fields },
         )
         assertEquals(listOf("group-reach", "group-reach"), still.answers[0].requests.map { it.cmd })
         // Keep sharing it sends nothing.
         assertEquals(emptyList<Answer>(), still.answers[1].requests)
         assertEquals(true, still.refusing)
-        assertEquals(null, stillSeesFrom("Cy", JSONObject()))
-        assertEquals(null, stillSeesFrom("Cy", JSONObject().put("reach", org.json.JSONArray())))
+        assertEquals(null, stillSeesFrom("Cy", fixture(JSONObject())))
+        assertEquals(null, stillSeesFrom("Cy", fixture(JSONObject().put("reach", org.json.JSONArray()))))
 
         // An always-on device that is new is asked about once.
-        val sheet = JSONObject().put(
+        val sheet = fixture(JSONObject().put(
             "hosts",
             org.json.JSONArray().put(JSONObject().put("name", "nuc").put("key", "k1").put("addresses", org.json.JSONArray())),
-        )
+        ))
         val now = alwaysOnFrom(sheet)
         assertEquals(listOf(AlwaysOn("nuc", "k1")), now)
         assertEquals(emptyList<AlwaysOn>(), newAlwaysOn(null, now))
         assertEquals(now, newAlwaysOn(emptySet(), now))
         assertEquals(emptyList<AlwaysOn>(), newAlwaysOn(setOf("k1"), now))
-        assertEquals(emptyList<AlwaysOn>(), alwaysOnFrom(JSONObject()))
+        assertEquals(emptyList<AlwaysOn>(), alwaysOnFrom(fixture(JSONObject())))
         assertEquals("Share nuc with your groups?", newDeviceQuestion("nuc"))
         // A group already shared with comes ticked, and Share leaves it be.
         val shared = Reach(shared = true)
@@ -285,11 +285,11 @@ class ModelTest {
         assertEquals(
             "1 change in your Cardinal folder could not be saved. It is still on this device. 2 deletions or " +
                 "choices between two versions could not be saved, and are undone: those files are as they were.",
-            notSavedLine(JSONObject().put("not_saved", 3).put("not_saved_undone", 2)),
+            notSavedLine(fixture(JSONObject().put("not_saved", 3).put("not_saved_undone", 2))),
         )
         assertEquals(
             "1 deletion or choice between two versions could not be saved, and is undone: that file is as it was.",
-            notSavedLine(JSONObject().put("not_saved", 1).put("not_saved_undone", 1)),
+            notSavedLine(fixture(JSONObject().put("not_saved", 1).put("not_saved_undone", 1))),
         )
         // What each device that does not count as a copy is doing.
         val holders = org.json.JSONArray()
@@ -297,9 +297,9 @@ class ModelTest {
             "away" to "stale", "new" to "unchecked")) {
             holders.put(JSONObject().put("name", n).put("state", st))
         }
-        val held = holderLines(JSONObject().put("copies", JSONObject().put("holders", holders)))
+        val held = holderLines(fixture(JSONObject().put("copies", JSONObject().put("holders", holders))))
         assertEquals(listOf("nuc: still copying", "phone: missing pieces", "old: did not answer its last checks"), held)
-        assertEquals(emptyList<String>(), holderLines(JSONObject()))
+        assertEquals(emptyList<String>(), holderLines(fixture(JSONObject())))
         // Data that cannot be locked is said in the service's words; anything else is not.
         val lock = "Error: Cardinal cannot lock its data directory /data/x (Permission denied), which is how it " +
             "keeps two services off the same data. Some file systems do not allow it, network ones among them: " +
@@ -309,21 +309,21 @@ class ModelTest {
         assertEquals(null, cannotLock(""))
 
         // Changes that could not be saved.
-        assertEquals(null, notSavedLine(JSONObject()))
-        assertEquals(null, notSavedLine(JSONObject().put("not_saved", 0)))
+        assertEquals(null, notSavedLine(fixture(JSONObject())))
+        assertEquals(null, notSavedLine(fixture(JSONObject().put("not_saved", 0))))
         assertEquals(
             "3 changes in your Cardinal folder could not be saved. They are still on this device.",
-            notSavedLine(JSONObject().put("not_saved", 3)),
+            notSavedLine(fixture(JSONObject().put("not_saved", 3))),
         )
         assertEquals(
             "1 change in your Cardinal folder could not be saved. It is still on this device.",
-            notSavedLine(JSONObject().put("not_saved", 1)),
+            notSavedLine(fixture(JSONObject().put("not_saved", 1))),
         )
 
         val said = asks.lines + told.lines + asks.answers.map { it.words } + told.answers.map { it.words } +
             still.lines + still.answers.map { it.words } +
             held + listOf(waitingWords, newDeviceQuestion("nuc"), NEW_DEVICE_SEEN, SHARE, NOT_NOW, UNREADABLE_DATA,
-                ALREADY_RUNNING, notSavedLine(JSONObject().put("not_saved", 3))!!) +
+                ALREADY_RUNNING, notSavedLine(fixture(JSONObject().put("not_saved", 3)))!!) +
             listOf(SHARE_HERE, OLD_DATA, LATER_DATA, OTHER_DATA, START_AGAIN, START_AGAIN_ASKS, START_AGAIN_YES) +
             startAgainRemoves(Store("other", "earlier", "", true, 3, 2_400_000, 2))
         for (word in listOf("host", "key", "session", "token", "identity", "space", "object")) {
@@ -517,16 +517,16 @@ class ModelTest {
 
     @Test
     fun whoAddedAFileAndADevicesKeyAreRead() {
-        val f = fileFrom(JSONObject("""{"name":"p.jpg","folder":false,"size":3,"time":4,"added_by":"Bo"}"""))
+        val f = fileFrom(fixture("""{"name":"p.jpg","folder":false,"size":3,"time":4,"added_by":"Bo"}"""))
         assertEquals("Bo", f.addedBy)
-        assertEquals(null, fileFrom(JSONObject("""{"name":"q","folder":true}""")).addedBy)
-        val d = deviceFrom(JSONObject("""{"name":"Laptop","key":"00aa11bb22cc33dd","this":true}"""))
+        assertEquals(null, fileFrom(fixture("""{"name":"q","folder":true}""")).addedBy)
+        val d = deviceFrom(fixture("""{"name":"Laptop","key":"00aa11bb22cc33dd","this":true}"""))
         assertEquals("00aa11bb22cc33dd", d.key)
     }
 
     @Test
     fun theirOwnNameIsSaidWhereItDiffers() {
-        val p = { json: String -> personFrom(JSONObject("""{"id":"00aa","unread":0,$json}""")) }
+        val p = { json: String -> personFrom(fixture("""{"id":"00aa","unread":0,$json}""")) }
         val sis = p(""""name":"Sis","own":true,"suggested":"Ana","picture":"/data/p.png"""")
         assertEquals("Their name: Ana", sis.theirNameLine)
         assertEquals("/data/p.png", sis.picture)

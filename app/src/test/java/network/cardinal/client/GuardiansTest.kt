@@ -29,27 +29,27 @@ class GuardiansTest {
 
     @Test
     fun guardians_are_described() {
-        val none = mineFrom(JSONObject("""{"guardians":0}"""))
+        val none = mineFrom(fixture("""{"guardians":0}"""))
         assertTrue(none.text.startsWith("If you lose every device"))
         assertEquals("Choose guardians…", none.choose)
-        val two = mineFrom(JSONObject("""{"guardians":2,"threshold":2,"delay":86400,"delay_text":"1 day","names":["Bo","Cy"]}"""))
+        val two = mineFrom(fixture("""{"guardians":2,"threshold":2,"delay":86400,"delay_text":"1 day","names":["Bo","Cy"]}"""))
         assertEquals("Bo and Cy, all of them, can give you back who you are, after 1 day.", two.text)
         assertEquals("Change guardians…", two.choose)
         assertEquals(
             "Bo, Cy and Di: any 2 of them can give you back who you are, after 7 days.",
-            mineFrom(JSONObject("""{"guardians":3,"threshold":2,"delay":604800,"names":["Bo","Cy","Di"]}""")).text,
+            mineFrom(fixture("""{"guardians":3,"threshold":2,"delay":604800,"names":["Bo","Cy","Di"]}""")).text,
         )
         assertEquals(
             "3 guardians: any 2 of them can give you back who you are, after 3 days.",
-            mineFrom(JSONObject("""{"guardians":3,"threshold":2,"delay_text":"3 days","names":[]}""")).text,
+            mineFrom(fixture("""{"guardians":3,"threshold":2,"delay_text":"3 days","names":[]}""")).text,
         )
     }
 
     @Test
     fun those_asked_and_ready_are_said() {
-        val m = mineFrom(JSONObject("""{"guardians":0,"asked":["Bo","Cy"],"ready":["Di"]}"""))
+        val m = mineFrom(fixture("""{"guardians":0,"asked":["Bo","Cy"],"ready":["Di"]}"""))
         assertEquals("Accepted, and can be chosen: Di. Asked, with no answer yet: Bo and Cy.", m.ready)
-        assertNull(mineFrom(JSONObject("""{"guardians":0}""")).ready)
+        assertNull(mineFrom(fixture("""{"guardians":0}""")).ready)
         assertEquals("accepted", standing("Di", listOf("Di"), listOf("Bo"), listOf("Di")))
         assertEquals("asked, no answer yet", standing("Bo", listOf("Di"), listOf("Bo"), emptyList()))
         assertEquals("your guardian now: kept, they accept again", standing("Ed", emptyList(), emptyList(), listOf("Ed")))
@@ -58,11 +58,11 @@ class GuardiansTest {
 
     @Test
     fun a_change_of_ones_own_waits_for_the_guardians_in_office() {
-        val reply = JSONObject(
+        val reply = fixture(JSONObject(
             """{"guardians":2,"threshold":2,"delay_text":"4 seconds","names":["Bo","Cy"],
                "changes":[{"fingerprint":"p q r s t","names":["Bo","Di"],"threshold":2,"confirmed":1,"needed":2,
                "waits_until_ms":4000,"objected":false}]}""",
-        )
+        ))
         val c = mineFrom(reply, now = 1000).changing.single()
         assertEquals(
             "A change of your guardians to Bo and Di, any 2 of them, waits for your guardians: 1 of the 2 " +
@@ -77,10 +77,10 @@ class GuardiansTest {
     @Test
     fun a_recovery_of_ones_own_is_a_warning_until_in_effect() {
         val m = mineFrom(
-            JSONObject(
+            fixture(JSONObject(
                 """{"guardians":2,"recoveries":[{"fingerprint":"wealth above drive initial couple","endorsed":1,"confirmed":0,"in_effect":false,"objected":false},
                    {"fingerprint":"one two three four five","in_effect":true}]}""",
-            ),
+            )),
         )
         val (open, back) = m.recoveries
         assertTrue(open.warning)
@@ -91,10 +91,10 @@ class GuardiansTest {
     }
 
     private fun guarded(recovery: String, now: Long = 1000) = guardingFrom(
-        JSONObject(
+        fixture(JSONObject(
             """{"now_ms":$now,"guarding":[{"name":"Ana","guardians":2,"threshold":2,"delay_text":"1 day",
                "account_copy":true,"recoveries":[$recovery],"never":["a b c d e"],"warning":null,"changes":[]}]}""",
-        ),
+        )),
     ).people.single()
 
     @Test
@@ -130,16 +130,15 @@ class GuardiansTest {
 
     @Test
     fun a_change_is_confirmed_after_its_wait() {
-        val reply = JSONObject(
-            """{"now_ms":1000,"asked":["Bo"],"accepted":["Cy"],"named_in_change":["Di"],
+        val said = """{"now_ms":1000,"asked":["Bo"],"accepted":["Cy"],"named_in_change":["Di"],
                "guarding":[{"name":"Ana","guardians":2,"threshold":2,"delay_text":"4 seconds","recoveries":[],
                "changes":[{"guardians":2,"threshold":2,"delay_text":"4 seconds","confirmed":0,"confirmed_by_me":false,
-               "in_effect":false,"objected":true,"confirm_from_ms":4000,"caution":"Check.","fingerprint":"x"}]}]}""",
-        )
+               "in_effect":false,"objected":true,"confirm_from_ms":4000,"caution":"Check.","fingerprint":"x"}]}]}"""
+        val reply = fixture(said)
         val g = guardingFrom(reply)
         assertEquals(listOf("Bo"), g.asked)
         assertEquals(listOf("You accepted guarding Cy. They have not chosen you yet."), g.accepted)
-        val named = guardingFrom(JSONObject(reply.toString().replace("\"Di\"", "\"Cy\"")))
+        val named = guardingFrom(fixture(said.replace("\"Di\"", "\"Cy\"")))
         assertTrue(named.accepted.single().startsWith("You accepted guarding Cy, and they named you in a change"))
         val c = g.people.single().changes.single()
         assertFalse(c.canConfirm)
@@ -150,9 +149,9 @@ class GuardiansTest {
         )
         assertTrue(c.objected!!.startsWith("One of Ana's own devices objected"))
         assertEquals(3000L, nextWait(reply))
-        val due = guardingFrom(JSONObject(reply.toString().replace("\"now_ms\":1000", "\"now_ms\":5000")))
+        val due = guardingFrom(fixture(said.replace("\"now_ms\":1000", "\"now_ms\":5000")))
         assertTrue(due.people.single().changes.single().canConfirm)
-        assertNull(nextWait(JSONObject(reply.toString().replace("\"now_ms\":1000", "\"now_ms\":5000"))))
+        assertNull(nextWait(fixture(said.replace("\"now_ms\":1000", "\"now_ms\":5000"))))
     }
 
     @Test
@@ -166,17 +165,17 @@ class GuardiansTest {
     @Test
     fun a_recovery_comes_along_a_step_at_a_time() {
         val first = recoveringFrom(
-            JSONObject("""{"under_way":true,"fingerprint":"a b c d e","guardians":0,"threshold":0,"asked":false,"held":0,"lost_devices":[]}"""),
+            fixture("""{"under_way":true,"fingerprint":"a b c d e","guardians":0,"threshold":0,"asked":false,"held":0,"lost_devices":[]}"""),
         )
         assertEquals("a b c d e", first.fingerprint)
         assertEquals(6, first.steps.size)
         assertTrue(first.steps.none { it.done })
         assertFalse(first.lostDevices)
         val later = recoveringFrom(
-            JSONObject(
+            fixture(JSONObject(
                 """{"under_way":true,"fingerprint":"a b c d e","guardians":2,"threshold":2,"asked":true,"endorsed":2,
                    "confirmed":2,"in_effect":true,"held":1,"lost_devices":[{"key":"0123456789abcdef","name":null}]}""",
-            ),
+            )),
         )
         assertTrue(later.steps.all { it.done })
         assertEquals("Agreed: 2 of the 2 needed.", later.steps[2].words)
@@ -186,10 +185,10 @@ class GuardiansTest {
     @Test
     fun the_new_words_and_devices_to_pair_again() {
         val back = backFrom(
-            JSONObject(
+            fixture(JSONObject(
                 """{"words":"one two three","pair_again":[{"key":"0123456789abcdef","name":"Laptop"},{"key":"fedcba9876543210","name":null}],
                    "lost_devices":[{"key":"0123456789abcdef","name":"Laptop","set_aside":3},{"key":"x","name":null,"set_aside":0}]}""",
-            ),
+            )),
         )
         assertEquals(listOf("one", "two", "three"), back.words)
         assertEquals(listOf("Laptop", "A device whose name is not remembered"), back.pairAgain.map { it.name })
@@ -214,9 +213,9 @@ class GuardiansTest {
     fun a_contact_recovered_is_said_under_their_name() {
         assertEquals(
             "Ana was recovered by guardians they chose, after 7 days.",
-            recoveredLine("Ana", JSONObject("""{"recovered":"was recovered by guardians they chose, after 7 days."}""")),
+            recoveredLine("Ana", fixture("""{"recovered":"was recovered by guardians they chose, after 7 days."}""")),
         )
-        assertNull(recoveredLine("Ana", JSONObject("""{"recovered":null}""")))
+        assertNull(recoveredLine("Ana", fixture("""{"recovered":null}""")))
         assertNull(recoveredLine("Ana", null))
     }
 
@@ -225,7 +224,7 @@ class GuardiansTest {
         assertTrue(asksWhom("that invitation is to help someone recover their identity: say whom, of those you guard"))
         assertFalse(asksWhom("that is not an invitation"))
         assertFalse(asksWhom(null))
-        assertTrue(asksWhom("Say whom this is for", JSONObject("""{"ok":false,"needs_for":true}""")))
-        assertTrue(asksWhom("anything", JSONObject("""{"ok":false,"needs_for":true}""")))
+        assertTrue(asksWhom("Say whom this is for", Api.NEEDS_FOR))
+        assertTrue(asksWhom("anything", Api.NEEDS_FOR))
     }
 }

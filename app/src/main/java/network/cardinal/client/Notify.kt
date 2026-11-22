@@ -1,7 +1,5 @@
 package network.cardinal.client
 
-import org.json.JSONObject
-
 /*
  * What the phone says of new messages, decided apart from Android so that it
  * can be tested: which conversations to notify of, with which lines, and
@@ -19,11 +17,11 @@ data class Said(
 )
 
 /** A message with no words says what came with it instead. */
-fun saidFrom(m: JSONObject): Said {
+fun saidFrom(m: Rec): Said {
     var text = m.optString("text")
     if (text.isBlank()) {
-        val files = m.optJSONArray("attachments")
-        val first = files?.optJSONObject(0)
+        val files = m.optList("attachments")
+        val first = files?.optRec(0)
         text = when {
             first == null -> ""
             first.optString("type").startsWith("image/") -> "Photo"
@@ -54,22 +52,22 @@ data class Talk(
     val seen: String,
 )
 
-fun talkFrom(c: JSONObject) = Talk(
+fun talkFrom(c: Rec) = Talk(
     id = c.getString("id"),
     name = c.getString("name"),
     group = false,
     unread = c.optInt("unread"),
     picture = if (c.isNull("picture")) null else c.optString("picture"),
-    seen = "${c.optInt("unread")}|${c.optJSONObject("last")}",
+    seen = "${c.optInt("unread")}|${c.optRec("last")}",
 )
 
-fun groupTalkFrom(g: JSONObject) = Talk(
+fun groupTalkFrom(g: Rec) = Talk(
     id = GROUP_ID + g.getString("group"),
     name = g.getString("name"),
     group = true,
     unread = g.optInt("unread"),
     picture = null,
-    seen = "${g.optInt("unread")}|${g.optJSONObject("last")}",
+    seen = "${g.optInt("unread")}|${g.optRec("last")}",
 )
 
 /** The most lines one notification shows: the newest. */
@@ -162,7 +160,7 @@ fun clipTold(from: String, text: String): Pair<String, String> {
  * Whether a copy is to be told of: one made on another device, as the
  * service says (`clip`, from 0.1.18), and not told of already.
  */
-fun clipIsNews(clip: org.json.JSONObject?, told: Pair<String, String>?): Pair<String, String>? {
+fun clipIsNews(clip: Rec?, told: Pair<String, String>?): Pair<String, String>? {
     if (clip == null || clip.isNull("text") || !clip.has("here") || clip.optBoolean("here", true)) return null
     val now = clip.optString("from") to clip.optString("text")
     return if (now == told) null else now

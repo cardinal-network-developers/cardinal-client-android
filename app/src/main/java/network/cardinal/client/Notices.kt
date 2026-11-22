@@ -28,7 +28,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-import org.json.JSONObject
 
 /**
  * New messages, told of as any messaging app does: one notification for
@@ -64,7 +63,7 @@ object Notices {
      * the phone's clipboard. An app may write the clipboard from behind;
      * only reading is kept from it.
      */
-    fun clip(context: Context, reply: org.json.JSONObject?) {
+    fun clip(context: Context, reply: Rec?) {
         val news = clipIsNews(reply, clipTold) ?: return
         clipTold = news
         val app = context.applicationContext
@@ -141,11 +140,11 @@ object Notices {
         } ?: return@withLock
         identity = me
         val talks = mutableListOf<Talk>()
-        link.ask(request("conversations")).optJSONArray("conversations")?.let { a ->
-            for (i in 0 until a.length()) talks += talkFrom(a.getJSONObject(i))
+        link.ask(request("conversations")).optList("conversations")?.let { a ->
+            for (i in 0 until a.length()) talks += talkFrom(a.getRec(i))
         }
-        link.ask(request("groups")).optJSONArray("groups")?.let { a ->
-            for (i in 0 until a.length()) talks += groupTalkFrom(a.getJSONObject(i))
+        link.ask(request("groups")).optList("groups")?.let { a ->
+            for (i in 0 until a.length()) talks += groupTalkFrom(a.getRec(i))
         }
         val prefs = app.getSharedPreferences("notices", 0)
         // On first start, and after setup, what is there is noted and not told of.
@@ -163,8 +162,8 @@ object Notices {
                 emptyList()
             } else {
                 val asked = request("messages", target(t.id))
-                val all = link.ask(asked).optJSONArray("messages")
-                all?.let { a -> (0 until a.length()).map { saidFrom(a.getJSONObject(it)) } }.orEmpty()
+                val all = link.ask(asked).optList("messages")
+                all?.let { a -> (0 until a.length()).map { saidFrom(a.getRec(it)) } }.orEmpty()
             }
             val there = active.any { it.tag == t.id && it.id == MESSAGES }
             val d = decide(
@@ -221,9 +220,9 @@ object Notices {
         // In a group, each writer with their picture, where this person has one for them.
         val pictures = if (t.group) {
             runCatching {
-                val all = link.ask(request("group-members", target(t.id))).optJSONArray("members")
+                val all = link.ask(request("group-members", target(t.id))).optList("members")
                 all?.let { a ->
-                    (0 until a.length()).map { a.getJSONObject(it) }
+                    (0 until a.length()).map { a.getRec(it) }
                         .filter { !it.isNull("picture") }
                         .associate { it.optString("name") to it.optString("picture") }
                 }
@@ -301,7 +300,7 @@ object Notices {
      * A call that rang here and was not answered or declined here: said on
      * the Messages channel, opening the conversation, with Call back.
      */
-    fun missed(context: Context, call: JSONObject) {
+    fun missed(context: Context, call: Rec) {
         val app = context.applicationContext
         val conversation = if (call.isNull("group")) call.optString("who") else GROUP_ID + call.optString("group")
         if (conversation.isEmpty() || conversation == open) return

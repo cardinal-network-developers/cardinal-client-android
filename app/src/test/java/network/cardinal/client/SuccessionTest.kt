@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SuccessionTest {
-    private fun group(json: String) = groupFrom(JSONObject(json))
+    private fun group(json: String) = groupFrom(fixture(JSONObject(json)))
 
     @Test
     fun a_group_says_how_it_moved_on_ended_or_holds_back() {
@@ -150,10 +150,10 @@ class SuccessionTest {
     @Test
     fun members_taken_out_are_shown_as_such_and_roles_beside_names() {
         val all = listOf(
-            memberFrom(JSONObject("""{"name":"You","you":true,"role":"reader"}""")),
-            memberFrom(JSONObject("""{"name":"Ana","role":"owner"}""")),
-            memberFrom(JSONObject("""{"name":"Cy","role":"member","left":true}""")),
-            memberFrom(JSONObject("""{"name":"Bo","role":"taken out","taken_out":true,"left":true}""")),
+            memberFrom(fixture("""{"name":"You","you":true,"role":"reader"}""")),
+            memberFrom(fixture("""{"name":"Ana","role":"owner"}""")),
+            memberFrom(fixture("""{"name":"Cy","role":"member","left":true}""")),
+            memberFrom(fixture("""{"name":"Bo","role":"taken out","taken_out":true,"left":true}""")),
         )
         assertEquals(listOf("You", "Ana"), membersShown(all).map { it.name })
         assertEquals("Taken out of the group: Bo", takenOutMembersLine(all))

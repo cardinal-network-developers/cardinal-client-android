@@ -36,6 +36,7 @@ const val VIDEO_FORMAT = "video vp8 1"
 
 /** `BLAKE3("cardinal draft format: video vp8 1")`, as the service shows it in `taken`. */
 const val VIDEO_FORMAT_ID = "5f9a87a001479485126e0c7c2b6dd8f2efbd5ffafb72960cdd48f021f9142df4"
+val VIDEO_FORMAT_BYTES: ByteArray = VIDEO_FORMAT_ID.hexBytes()!!
 
 private const val VP8 = MediaFormat.MIMETYPE_VIDEO_VP8
 private const val WIDTH = 640
@@ -482,7 +483,7 @@ private fun preview(p: Yuv): Bitmap {
  * for the camera, and `video.json` says how many packets went and pictures
  * were shown, so tests never open a camera.
  */
-class CallVideo(private val context: Context, private val files: File, private val write: (String) -> Unit) {
+class CallVideo(private val context: Context, private val files: File, private val write: (ByteArray) -> Unit) {
     @Volatile private var stopping = false
     /** Whether this person's camera is on. */
     @Volatile var camera = false
@@ -569,7 +570,7 @@ class CallVideo(private val context: Context, private val files: File, private v
                 val e = encoder ?: picture?.let { Encoder(it.width, it.height).also { n -> encoder = n } } ?: continue
                 for ((bytes, time) in e.encode(picture)) {
                     for (packet in packer.pack(bytes, time)) {
-                        write(JSONObject().put("frame", hex(packet)).put("format", VIDEO_FORMAT_ID).toString() + "\n")
+                        write(Frames.other(packet, VIDEO_FORMAT_BYTES))
                         sent.incrementAndGet()
                     }
                 }

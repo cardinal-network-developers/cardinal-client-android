@@ -106,15 +106,15 @@ class NotifyTest {
 
     @Test
     fun messagesAndConversationsAreReadAsTheServiceSaysThem() {
-        val photo = JSONObject(
+        val photo = fixture(JSONObject(
             """{"id":"x","mine":false,"text":"","time":5,"from":"Sam",
                "attachments":[{"name":"a.jpg","type":"image/jpeg"},{"name":"b.txt","type":"text/plain"}]}""",
-        )
+        ))
         assertEquals(Said("x", false, "Photo and 1 more", 5, "Sam"), saidFrom(photo))
-        val c = JSONObject("""{"id":"ab","name":"Sam","unread":2,"picture":null,"last":{"mine":false,"text":"hi","time":1}}""")
+        val c = fixture("""{"id":"ab","name":"Sam","unread":2,"picture":null,"last":{"mine":false,"text":"hi","time":1}}""")
         val t = talkFrom(c)
         assertEquals(Talk("ab", "Sam", false, 2, null, t.seen), t)
-        val g = groupTalkFrom(JSONObject("""{"group":"cd","name":"Walk","unread":0,"last":null}"""))
+        val g = groupTalkFrom(fixture("""{"group":"cd","name":"Walk","unread":0,"last":null}"""))
         assertEquals(GROUP_ID + "cd", g.id)
         assertTrue(g.group)
         assertEquals("Missed call from Sam", missedCallLine("Sam"))
@@ -122,13 +122,13 @@ class NotifyTest {
 
     @Test
     fun aCopyFromAnotherDeviceIsToldOfOnceByWhereAndItsStart() {
-        val clip = JSONObject().put("text", "first line\nsecond").put("from", "Saint Joseph").put("here", false)
+        val clip = fixture(JSONObject().put("text", "first line\nsecond").put("from", "Saint Joseph").put("here", false))
         val news = clipIsNews(clip, null)
         assertEquals("Saint Joseph" to "first line\nsecond", news)
         assertEquals("Copied on Saint Joseph" to "first line…", clipTold(news!!.first, news.second))
         assertEquals(null, clipIsNews(clip, news))
-        assertEquals(null, clipIsNews(JSONObject().put("text", "x").put("from", "desk").put("here", true), null))
-        assertEquals(null, clipIsNews(JSONObject().put("text", JSONObject.NULL), null))
+        assertEquals(null, clipIsNews(fixture(JSONObject().put("text", "x").put("from", "desk").put("here", true)), null))
+        assertEquals(null, clipIsNews(fixture(JSONObject().put("text", JSONObject.NULL)), null))
         assertEquals(81, clipTold("a", "x".repeat(100)).second.length)
     }
 

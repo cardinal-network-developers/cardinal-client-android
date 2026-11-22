@@ -1,8 +1,5 @@
 package network.cardinal.client
 
-import org.json.JSONArray
-import org.json.JSONObject
-
 /*
  * Groups that move on, in words: nobody is taken out of a group in place;
  * its owner moves it on, to one that carries on without them, and everyone
@@ -47,29 +44,29 @@ data class Moves(
     val open: Boolean get() = ended == null
 }
 
-private fun objects(a: JSONArray?): List<JSONObject> =
-    if (a == null) emptyList() else (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+private fun objects(a: Items?): List<Rec> =
+    if (a == null) emptyList() else (0 until a.length()).mapNotNull { a.optRec(it) }
 
-private fun JSONObject.textOrNull(key: String): String? = if (isNull(key)) null else optString(key).ifEmpty { null }
+private fun Rec.textOrNull(key: String): String? = if (isNull(key)) null else optString(key).ifEmpty { null }
 
-fun changeFrom(c: JSONObject) = GroupChange(
-    takenOut = strings(c.optJSONArray("taken_out")),
-    roles = objects(c.optJSONArray("roles")).map {
+fun changeFrom(c: Rec) = GroupChange(
+    takenOut = strings(c.optList("taken_out")),
+    roles = objects(c.optList("roles")).map {
         RoleChange(it.optString("name"), it.optString("from"), it.optString("to"))
     },
 )
 
 /** What a group in `groups` says of how it moved on, or ended. */
-fun movesFrom(g: JSONObject) = Moves(
+fun movesFrom(g: Rec) = Moves(
     was = g.textOrNull("was"),
     ended = g.textOrNull("ended"),
     heldBack = g.optLong("held_back"),
     notPosted = g.optLong("not_posted"),
-    moved = g.optJSONObject("moved")?.let {
+    moved = g.optRec("moved")?.let {
         Moved(it.optString("by").ifEmpty { "Its owner" }, if (it.isNull("at")) null else it.optLong("at"), changeFrom(it))
     },
-    didNotStand = strings(g.optJSONArray("did_not_stand")),
-    didNotStandChanges = objects(g.optJSONArray("did_not_stand_changes")).map(::changeFrom),
+    didNotStand = strings(g.optList("did_not_stand")),
+    didNotStandChanges = objects(g.optList("did_not_stand_changes")).map(::changeFrom),
 )
 
 /** "1 thing" or "3 things". */

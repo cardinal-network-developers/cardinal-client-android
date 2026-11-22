@@ -46,7 +46,6 @@ import androidx.compose.ui.unit.dp
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 
 @Composable
 private fun Dim(text: String, small: Boolean = false) {
@@ -282,8 +281,8 @@ private fun AskGuardiansDialog(app: AppModel, dismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
         val now = app.guardiansNow()
-        asked = strings(now.optJSONArray("asked")).toSet()
-        ready = strings(now.optJSONArray("ready")).toSet()
+        asked = strings(now.optList("asked")).toSet()
+        ready = strings(now.optList("ready")).toSet()
         people = app.trustedContacts()
     }
     AlertDialog(
@@ -333,17 +332,17 @@ private fun ChooseGuardiansDialog(app: AppModel, dismiss: () -> Unit) {
     var days by remember { mutableStateOf(7) }
     var words by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    var said by remember { mutableStateOf(JSONObject()) }
+    var said by remember { mutableStateOf(Rec()) }
     LaunchedEffect(Unit) {
         val now = app.guardiansNow()
         if (now.optLong("guardians") > 0) change = now.optString("delay_text").ifEmpty { waitWords(now.optLong("delay")) }
-        chosen = strings(now.optJSONArray("names")).toSet()
+        chosen = strings(now.optList("names")).toSet()
         said = now
         people = app.trustedContacts()
     }
-    val ready = strings(said.optJSONArray("ready"))
-    val askedNow = strings(said.optJSONArray("asked"))
-    val namesNow = strings(said.optJSONArray("names"))
+    val ready = strings(said.optList("ready"))
+    val askedNow = strings(said.optList("asked"))
+    val namesNow = strings(said.optList("names"))
     val listed = people.orEmpty()
     val n = chosen.count { it in listed }
     val least = minOf(n / 2 + 1, maxOf(n, 1))

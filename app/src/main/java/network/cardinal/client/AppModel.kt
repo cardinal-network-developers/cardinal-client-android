@@ -19,8 +19,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
 
 sealed interface Screen {
     data object People : Screen
@@ -337,6 +335,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private companion object {
         /** How often the program is asked again, counted in looks for the service, a second apart. */
         const val ASK_WHY_EVERY = 15
+
+        /** The most messages a page of a conversation holds. */
+        const val MESSAGES_PAGE = 200
     }
 
     fun clearNote() {
@@ -348,6 +349,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         if (next is Screen.Files) path = ""
         if (next is Screen.Chat) {
             messages = emptyList()
+            earlier = false
+            pagesBack = 1
             recovered = null
             if ((shownScreen as? Screen.About)?.id != next.id) {
                 members = emptyList()
@@ -397,7 +400,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             retention = status.optString("retention")
             sync = syncLine(status)
             notSaved = notSavedLine(status)
-            network = networkFrom(status.optJSONObject("network"))
+            network = networkFrom(status.optRec("network"))
             lookForNewDevices(status)
             loadCall()
             val them = list(service.ask(request("conversations")), "conversations", ::personFrom)
@@ -428,7 +431,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 Screen.Files -> {
                     val reply = service.ask(request("files", "path" to path))
                     files = list(reply, "files", ::fileFrom)
-                    place = placeFrom(reply.optJSONObject("place"))
+                    place = placeFrom(reply.optRec("place"))
                 }
                 Screen.Devices -> {
                     myName = service.ask(request("me")).optString("name")
@@ -437,11 +440,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     loadGuardians()
                 }
                 Screen.Settings -> {
-                    routers = routersFrom(status.optJSONObject("router"))
+                    routers = routersFrom(status.optRec("router"))
                     bluetooth = try {
                         bluetoothFrom(service.ask(request("bluetooth")))
                     } catch (_: ServiceError) {
-                        bluetoothFrom(status.optJSONObject("bluetooth"))
+                        bluetoothFrom(status.optRec("bluetooth"))
                     }
                     // A service that cannot turn them off shows nothing to turn off.
                     readMarkers = try {
@@ -463,10 +466,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun loadCall() {
         val reply = service.ask(request("call"))
-        val call = reply.optJSONObject("call")
+        val call = reply.optRec("call")
         // A call this person made that met someone busy says so; any other
         // ending is plain to see. Not one that ended before the app looked.
-        val ended = reply.optJSONObject("ended")
+        val ended = reply.optRec("ended")
         val endedId = ended?.optString("id").orEmpty()
         val before = endedSeen
         endedSeen = endedId
@@ -508,7 +511,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 val app = getApplication<Application>()
                 val path = CardinalService.socketPath(app)
                 // Video in a call between two, where the call took it.
-                val taken = call.optJSONArray("taken")
+                val taken = call.optList("taken")
                 val video = !callInGroup && taken != null &&
                     (0 until taken.length()).any { taken.optString(it) == VIDEO_FORMAT_ID }
                 sound = CallSound(path, app.filesDir, callInGroup, if (video) app else null).also { it.start() }
@@ -539,8 +542,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * What a call is started or answered with: voice, and video where this
      * phone can do it, in a call between two.
      */
-    private fun withFormats(req: JSONObject, group: Boolean): JSONObject {
-        if (!group && videoHere) req.put("format_names", JSONArray(listOf(VOICE_FORMAT, VIDEO_FORMAT)))
+    private fun withFormats(req: Ask, group: Boolean): Ask {
+        if (!group && videoHere) req.put("format_names", listOf(VOICE_FORMAT, VIDEO_FORMAT))
         return req
     }
 
@@ -592,15 +595,39 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         sound?.muted = muted
     }
 
+    /** Whether the conversation on show has messages before those shown. */
+    var earlier by mutableStateOf(false)
+        private set
+
+    /** How many pages of the conversation on show are shown, back from the newest. */
+    private var pagesBack = 1
+
+    /** Shows the page of messages before those shown. */
+    fun showEarlier() {
+        pagesBack += 1
+        refresh()
+    }
+
     private suspend fun loadChat(id: String) {
-        messages = list(service.ask(request("messages", target(id))), "messages", ::messageFrom)
+        // A page at a time back from the newest, as many as the person went back.
+        var page = service.ask(request("messages", target(id), "limit" to MESSAGES_PAGE))
+        var all = list(page, "messages", ::messageFrom)
+        var pages = 1
+        while (pages < pagesBack && page.optBoolean("more") && page.has("next")) {
+            val before = Id(page.getString("next"))
+            page = service.ask(request("messages", target(id), "before" to before, "limit" to MESSAGES_PAGE))
+            all = list(page, "messages", ::messageFrom) + all
+            pages += 1
+        }
+        messages = all.distinctBy { it.id }
+        earlier = page.optBoolean("more")
         if (id.startsWith(GROUP_ID)) {
             loadMembers(id)
         } else {
-            val all = service.ask(request("contacts")).optJSONArray("contacts")
-            val theirs = all?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+            val all = service.ask(request("contacts")).optList("contacts")
+            val theirs = all?.let { a -> (0 until a.length()).map { a.getRec(it) } }
                 ?.firstOrNull { it.optString("identity") == id }
-            met = metLine(theirs?.optJSONObject("met"))
+            met = metLine(theirs?.optRec("met"))
             recovered = recoveredLine(people.firstOrNull { it.id == id }?.name ?: theirs?.optString("name") ?: "", theirs)
         }
         val unread = people.firstOrNull { it.id == id }?.unread ?: 0
@@ -631,7 +658,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         for (r in answer.requests) {
             try {
                 val reply = service.ask(request(r.cmd, *r.fields.toTypedArray()))
-                tellIfWaiting(reply, r.fields.firstOrNull { it.first == "group" }?.second as? String)
+                tellIfWaiting(reply, r.fields.firstOrNull { it.first == "group" }?.second.let { (it as? Id)?.hex ?: it as? String })
             } catch (e: ServiceError) {
                 note = e.message
             }
@@ -639,7 +666,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Says, where the service answered that a yes waits for the always-on device, that it does. */
-    private fun tellIfWaiting(reply: JSONObject, group: String?) {
+    private fun tellIfWaiting(reply: Rec, group: String?) {
         val name = people.firstOrNull { it.group == group }?.name ?: "this group"
         waitsFor(reply, name)?.let { note = it }
     }
@@ -650,7 +677,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * itself only where everyone else is the person's contact (D75): the window asks once, when it is set up. A window
      * that has never looked notes what is there and asks about none of it.
      */
-    private suspend fun lookForNewDevices(status: JSONObject) {
+    private suspend fun lookForNewDevices(status: Rec) {
         whose = "always-on:" + status.optString("identity")
         // Whatever the service says against listing them, the rest is still drawn.
         val now = try {
@@ -677,7 +704,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         newDevices = newDevices.filter { it.key != device.key }
         for ((g, share) in changes) {
             try {
-                val reply = service.ask(request("group-reach", "group" to g.group, "share" to share))
+                val reply = service.ask(request("group-reach", "group" to g.group?.let(::Id), "share" to share))
                 waitsFor(reply, g.name)?.let { note = it }
             } catch (e: ServiceError) {
                 note = e.message
@@ -699,13 +726,13 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         people.filter { !it.isGroup && it.trusted && it.name !in but }
 
     fun newGroup(name: String, who: List<String>) = act {
-        val made = service.ask(request("group-create", "name" to name.trim(), "people" to JSONArray(who)))
+        val made = service.ask(request("group-create", "name" to name.trim(), "people" to who))
         refresh()
         show(Screen.Chat(GROUP_ID + made.getString("group")))
     }
 
     fun addPeople(id: String, who: List<String>) = act {
-        service.ask(request("group-add", target(id), "people" to JSONArray(who)))
+        service.ask(request("group-add", target(id), "people" to who))
     }
 
     /**
@@ -748,9 +775,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         note = "Asked $to whether to meet $who"
     }
 
-    private fun <T> list(reply: JSONObject, key: String, make: (JSONObject) -> T): List<T> {
-        val items: JSONArray = reply.optJSONArray(key) ?: return emptyList()
-        return (0 until items.length()).map { make(items.getJSONObject(it)) }
+    private fun <T> list(reply: Rec, key: String, make: (Rec) -> T): List<T> {
+        val items: Items = reply.optList(key) ?: return emptyList()
+        return (0 until items.length()).map { make(items.getRec(it)) }
     }
 
     /** This person's own guardians, as the service says; null for a service without them. */
@@ -786,8 +813,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** Trusted contacts this person could ask to be a guardian. */
     suspend fun trustedContacts(): List<String> = try {
-        val all = service.ask(request("contacts")).optJSONArray("contacts") ?: JSONArray()
-        (0 until all.length()).map { all.getJSONObject(it) }
+        val all = service.ask(request("contacts")).optList("contacts") ?: Items(emptyList())
+        (0 until all.length()).map { all.getRec(it) }
             .filter { it.optBoolean("trusted") && !it.optBoolean("refused") }
             .map { it.optString("name") }
     } catch (_: Exception) {
@@ -795,10 +822,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Whom this person asked to be a guardian, not yet answered, and whom they have now. */
-    suspend fun guardiansNow(): JSONObject = try {
+    suspend fun guardiansNow(): Rec = try {
         service.ask(request("guardians"))
     } catch (_: Exception) {
-        JSONObject()
+        Rec()
     }
 
     /** Asks someone to be a guardian: they accept on their own device. Null, or what went wrong. */
@@ -817,7 +844,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      */
     fun setGuardians(who: List<String>, threshold: Int, delay: Long, words: String?, done: (String?) -> Unit) {
         viewModelScope.launch {
-            val req = request("guardians-set", "who" to JSONArray(who), "threshold" to threshold, "delay" to delay)
+            val req = request("guardians-set", "who" to who, "threshold" to threshold, "delay" to delay)
             if (words != null) req.put("words", words.trim())
             try {
                 val r = service.ask(req)
@@ -923,7 +950,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         return true
     }
 
-    private fun reading(now: JSONObject) {
+    private fun reading(now: Rec) {
         setup = SetupStep.Reading(recoveringFrom(now))
         follow()
     }
@@ -1076,7 +1103,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val here = File(dir, if (keep) File(file.name).name else java.util.UUID.randomUUID().toString())
         service.ask(
             request(
-                "save-attachment", target(id), "id" to file.messageId, "index" to file.index, "to" to here.path,
+                "save-attachment", target(id), "id" to Id(file.messageId), "index" to file.index, "to" to here.path,
             ),
         )
         if (!keep && to != null) {
@@ -1093,21 +1120,20 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val files = attaching
         attaching = emptyList()
         if (editing != null) {
-            service.ask(request("edit-message", target(id), "id" to editing, "text" to text))
+            service.ask(request("edit-message", target(id), "id" to Id(editing), "text" to text))
         } else {
-            val attach = JSONArray(files)
-            service.ask(request("say", target(id), "text" to text, "reply_to" to replyTo, "attach" to attach))
+            service.ask(request("say", target(id), "text" to text, "reply_to" to replyTo?.let(::Id), "attach" to files))
             files.filter { it.contains("/outgoing/") }.forEach { File(it).delete() }
         }
     }
 
     /** Sets this person's reaction to a message, or takes it away with nothing. */
     fun react(id: String, message: String, text: String) = act {
-        service.ask(request("react", target(id), "id" to message, "text" to text))
+        service.ask(request("react", target(id), "id" to Id(message), "text" to text))
     }
 
     fun takeBack(id: String, message: String) = act {
-        service.ask(request("delete-message", target(id), "id" to message))
+        service.ask(request("delete-message", target(id), "id" to Id(message)))
     }
 
     /**
@@ -1148,26 +1174,26 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** The person says yes or no to telling someone where their always-on devices are (D75). */
     fun tellWhere(id: String, name: String, yes: Boolean) = act {
-        val reply = service.ask(request("contact", "who" to id, "setting" to if (yes) "name-hosts" else "no-hosts"))
+        val reply = service.ask(request("contact", "who" to Id(id), "setting" to if (yes) "name-hosts" else "no-hosts"))
         namedLine(reply.optString("named"), name)?.let { note = it }
     }
 
     /** Takes one always-on device out, for someone. */
     fun takeOut(id: String, name: String, device: String) = act {
-        val reply = service.ask(request("contact", "who" to id, "setting" to "no-host", "host" to device))
+        val reply = service.ask(request("contact", "who" to Id(id), "setting" to "no-host", "host" to device))
         namedLine(reply.optString("named"), name, device)?.let { note = it }
     }
 
     fun regard(id: String, setting: String) = act {
-        service.ask(request("contact", "who" to id, "setting" to setting))
+        service.ask(request("contact", "who" to Id(id), "setting" to setting))
     }
 
     fun rename(id: String, name: String) = act {
-        service.ask(request("contact", "who" to id, "name" to name))
+        service.ask(request("contact", "who" to Id(id), "name" to name))
     }
 
     fun refuse(id: String, name: String) = act {
-        val reply = service.ask(request("contact", "who" to id, "setting" to "refuse"))
+        val reply = service.ask(request("contact", "who" to Id(id), "setting" to "refuse"))
         // The service names the groups where they still see the always-on
         // device's address, now and not again.
         stillSees = stillSeesFrom(name, reply)
@@ -1180,7 +1206,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * come (`profiles.md#shared-folder`). Said once, so a person who chooses
      * otherwise is not overruled.
      */
-    private suspend fun phoneKeeps(status: JSONObject) {
+    private suspend fun phoneKeeps(status: Rec) {
         val prefs = getApplication<Application>().getSharedPreferences("cardinal", 0)
         if (prefs.getBoolean("retention-chosen", false)) return
         if (status.optString("retention") != "on-demand") {
@@ -1252,15 +1278,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** The people a file can be shared with: name, id and category. */
     suspend fun sharable(): List<Triple<String, String, String>> {
-        val all = service.ask(request("contacts")).optJSONArray("contacts") ?: return emptyList()
-        return (0 until all.length()).map { all.getJSONObject(it) }
+        val all = service.ask(request("contacts")).optList("contacts") ?: return emptyList()
+        return (0 until all.length()).map { all.getRec(it) }
             .filter { !it.optBoolean("refused") }
             .map { Triple(it.getString("name"), it.getString("identity"), it.optString("category", "People")) }
             .sortedWith(compareBy({ it.third }, { it.first.lowercase() }))
     }
 
     fun share(at: String, who: String, name: String, text: String) = act {
-        service.ask(request("share", "who" to who, "paths" to JSONArray().put(at), "text" to text))
+        service.ask(request("share", "who" to Id(who), "paths" to listOf(at), "text" to text))
         note = "Shared with $name"
     }
 
@@ -1313,7 +1339,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             viewModelScope.launch {
                 try {
                     service.ask(
-                        request("save-attachment", target(who), "id" to a.messageId, "index" to a.index, "to" to kept.path),
+                        request("save-attachment", target(who), "id" to Id(a.messageId), "index" to a.index, "to" to kept.path),
                     )
                     picturesHere += 1
                 } catch (_: Exception) {
@@ -1365,7 +1391,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 show(Screen.People)
             }
         } catch (e: ServiceError) {
-            if (whom == null && asksWhom(e.message, e.reply)) {
+            if (whom == null && asksWhom(e.message, e.status)) {
                 val guarded = try {
                     guardingFrom(service.ask(request("guarding"))).people.map { it.name }
                 } catch (_: Exception) {
@@ -1389,8 +1415,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     fun beginSetup() = act {
         val begun = service.ask(request("setup-begin"))
-        val words = begun.getJSONArray("words").let { w -> (0 until w.length()).map { w.getString(it) } }
-        val ask = begun.getJSONArray("ask").let { a -> (0 until a.length()).map { a.getInt(it) } }
+        val words = begun.getList("words").let { w -> (0 until w.length()).map { w.getString(it) } }
+        val ask = begun.getList("ask").let { a -> (0 until a.length()).map { a.getInt(it) } }
         setup = SetupStep.Words(words, ask)
     }
 
@@ -1403,7 +1429,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * phone is named as its settings name it, which the service cannot read.
      */
     fun finishSetup(name: String, first: String, second: String) = act {
-        val answers = JSONArray().put(first).put(second)
+        val answers = listOf(first, second)
         service.ask(
             request("setup-finish", "name" to name.trim(), "device" to phoneName(), "answers" to answers),
         )
@@ -1435,7 +1461,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** Calls someone by the name they gave themselves again. */
     fun clearName(id: String) = act {
-        service.ask(request("contact", "who" to id, "name" to ""))
+        service.ask(request("contact", "who" to Id(id), "name" to ""))
     }
 
     /**
@@ -1443,7 +1469,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * folder or on this phone; empty clears it. Only this person sees it.
      */
     fun setPicture(id: String, from: String) = act {
-        service.ask(request("contact", "who" to id, "picture" to from))
+        service.ask(request("contact", "who" to Id(id), "picture" to from))
         if (from.isNotEmpty()) note = "Picture set"
     }
 
@@ -1456,7 +1482,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 copy.outputStream().use { input.copyTo(it) }
             }
         }
-        service.ask(request("contact", "who" to id, "picture" to copy.path))
+        service.ask(request("contact", "who" to Id(id), "picture" to copy.path))
         copy.delete()
         note = "Picture set"
     }
@@ -1466,17 +1492,17 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val kept = File(cache("pictures"), "${who.replace(':', '-')}-${a.messageId}-${a.index}-${File(a.name).name}")
         if (!kept.exists()) {
             service.ask(
-                request("save-attachment", target(who), "id" to a.messageId, "index" to a.index, "to" to kept.path),
+                request("save-attachment", target(who), "id" to Id(a.messageId), "index" to a.index, "to" to kept.path),
             )
         }
-        service.ask(request("contact", "who" to who, "picture" to kept.path))
+        service.ask(request("contact", "who" to Id(who), "picture" to kept.path))
         note = "Picture set"
     }
 
     /** Renames one of the person's devices, this one or another, on all of them. */
     fun renameDevice(key: String, name: String) = act {
         try {
-            service.ask(request("device-rename", "device" to key, "name" to name.trim()))
+            service.ask(request("device-rename", "device" to Id(key), "name" to name.trim()))
         } catch (e: ServiceError) {
             if (e.message?.contains("unknown command") == true) {
                 note = "This version of Cardinal cannot rename devices. Update it to rename one."
@@ -1496,7 +1522,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** A folder's folders, and whether it is a folder of people, for choosing where to move something. */
     suspend fun foldersIn(folder: String): Pair<List<FileEntry>, Boolean> {
         val reply = service.ask(request("files", "path" to folder))
-        return list(reply, "files", ::fileFrom).filter { it.folder } to placeFrom(reply.optJSONObject("place")).category
+        return list(reply, "files", ::fileFrom).filter { it.folder } to placeFrom(reply.optRec("place")).category
     }
 
     /**
@@ -1564,9 +1590,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val categories = list(top, "files", ::fileFrom).filter { it.category }.map { it.name }
         var found: String? = null
         for (c in categories) {
-            val inside = service.ask(request("files", "path" to c)).optJSONArray("files") ?: continue
+            val inside = service.ask(request("files", "path" to c)).optList("files") ?: continue
             for (i in 0 until inside.length()) {
-                val f = inside.getJSONObject(i)
+                val f = inside.getRec(i)
                 if (f.optString("who") == who) found = joined(c, f.getString("name"))
             }
         }
@@ -1625,8 +1651,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 copy.path
             }
             if (text.isNotEmpty()) {
-                val attach = JSONArray().apply { copies.forEach { put(it) } }
-                service.ask(request("say", "who" to who, "text" to text, "attach" to attach))
+                service.ask(request("say", "who" to Id(who), "text" to text, "attach" to copies))
             } else if (copies.isNotEmpty()) {
                 val to = sharedFolder(who)
                 if (to == null) {
