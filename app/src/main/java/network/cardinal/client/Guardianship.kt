@@ -529,22 +529,31 @@ fun backFrom(v: Rec): Back = Back(
 data class Recovered(val text: String, val warning: Boolean)
 
 /**
- * Under the name of someone their guardians recovered, in the service's
- * words: guardians they "had chosen by" the day this device first saw them
- * (`recovered_seen`, shown here as the phone's own day rather than the
- * service's UTC one), or, where those guardians were new to this device when
- * the recovery came (`recovered_new_guardians`), the warning to check with
- * them another way.
+ * Under the name of someone their guardians recovered, in words made here
+ * from the service's fields: the guardians' wait (`recovered_delay`), and
+ * guardians they "had chosen by" the day this device first saw them
+ * (`recovered_seen`, shown as the phone's own day, where the service's text
+ * gives UTC's), or, where those guardians were new to this device when the
+ * recovery came (`recovered_new_guardians`), the warning to check with them
+ * another way. A service that gives no delay is said in its own words.
  */
 fun recoveredLine(name: String, contact: Rec?, locale: java.util.Locale = java.util.Locale.getDefault()): Recovered? {
     val said = contact?.textOrNull("recovered") ?: return null
     val newGuardians = contact.optBoolean("recovered_new_guardians")
     val seen = contact.msOrNull("recovered_seen")?.takeIf { it > 0 && !newGuardians }
+    val delay = if (contact.isNull("recovered_delay")) null else contact.optLong("recovered_delay")
     val text = when {
+        delay != null && newGuardians ->
+            "$name was recovered by guardians, after ${waitWords(delay)}. These guardians were new to this " +
+                "device when the recovery came. Check with $name another way."
+        delay != null && seen != null ->
+            "$name was recovered by guardians they had chosen by ${localDay(seen, locale)}, after " +
+                "${waitWords(delay)}. If in doubt, check with them in person."
         newGuardians && "were new to this device" !in said ->
             "$name $said These guardians were new to this device when the recovery came. " +
                 "Check with $name another way."
-        seen != null -> "$name " + said.replace(utcDay(seen), localDay(seen, locale))
+        seen != null -> "$name " + said.replace(utcDay(seen) + " (UTC)", localDay(seen, locale))
+            .replace(utcDay(seen), localDay(seen, locale))
         else -> "$name $said"
     }
     return Recovered(text, newGuardians)

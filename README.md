@@ -144,7 +144,9 @@ or a new device they lost; a change of their guardians is confirmed the same
 way, without words. In Add someone, a new device's invitation made before
 it knew whom it recovers asks whom it is for, of those guarded (`for`).
 Someone whose guardians recovered them says so, quietly, under their name
-in the conversation (`recovered`).
+in the conversation (`recovered`), in words the app makes from the fields:
+the guardians' wait (`recovered_delay`) and the phone's own day they had
+chosen them by (`recovered_seen`; the service's text gives UTC's).
 
 On a new phone, "I lost my devices, and my guardians can help" takes a
 guardian's invitation, pasted or scanned, or makes one for a guardian who is

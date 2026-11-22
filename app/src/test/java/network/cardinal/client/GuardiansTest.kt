@@ -240,6 +240,20 @@ class GuardiansTest {
             recoveredLine("Ana", fixture("""{"recovered":"was recovered by guardians, after 7 days.",""" +
                 """"recovered_new_guardians":true}""")),
         )
+        // From the fields: the wait from recovered_delay and the phone's own day, whatever the text says.
+        assertEquals(
+            Recovered("Ana was recovered by guardians they had chosen by $day, after 3 days. If in doubt, check " +
+                "with them in person.", false),
+            recoveredLine("Ana", fixture("""{"recovered":"was recovered by guardians they had chosen by 2026-10-27 """ +
+                """(UTC), after 72 hours. If in doubt, check with them in person.","recovered_seen":$seen,""" +
+                """"recovered_new_guardians":false,"recovered_delay":259200}"""), java.util.Locale.UK),
+        )
+        assertEquals(
+            Recovered("Ana was recovered by guardians, after 2 hours. These guardians were new to this device when " +
+                "the recovery came. Check with Ana another way.", true),
+            recoveredLine("Ana", fixture("""{"recovered":"anything","recovered_new_guardians":true,""" +
+                """"recovered_delay":7200}""")),
+        )
         assertNull(recoveredLine("Ana", fixture("""{"recovered":null}""")))
         assertNull(recoveredLine("Ana", null))
     }
