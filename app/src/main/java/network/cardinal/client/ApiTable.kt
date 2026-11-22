@@ -58,7 +58,7 @@ internal const val REQUEST_ROWS = """
 | 82 | `group-role` † | 1 `group` ref, 2 `who` ref, 3 `role` text | 2 `group` bytes, 3 `was` bytes |
 | 83 | `group-post-again` † | 1 `group` ref | 2 `posted` uint |
 | 84 | `group-moved-seen` † | 1 `group` ref |  |
-| 85 | `group-confirm-move` | 1 `group` ref, 2 `moves` [bytes] | 2 `kept` uint |
+| 85 | `group-confirm-move` | 1 `group` ref, 2 `moves` [bytes], 3 `to` [bytes] | 2 `kept` uint |
 | 100 | `call` |  | 2 `call` *call*, 3 `ended` *call ended* |
 | 101 | `call-start` | 1 `who` ref, 2 `group` ref, 3 `formats` [bytes], 4 `format_names` [text] |  |
 | 102 | `call-answer` | 1 `formats` [bytes], 2 `format_names` [text] |  |
@@ -86,6 +86,8 @@ internal const val REQUEST_ROWS = """
 | 137 | `retention` † | 1 `mode` text | 2 `retention` text |
 | 138 | `keep-old` † | 1 `keep` text | 2 `keep` text |
 | 139 | `free-space` † | 1 `dry_run` bool, 2 `unnamed` bool, 3 `delete` bool | 2 `bytes` uint, 3 `deleted` bool, 4 `left` uint, 5 `objects` uint, 6 `only_here` *only here*, 7 `unchecked` bool, 8 `unsure` [text] |
+| 140 | `space-usage` † | 1 `after` uint, 2 `limit` uint | 2 `spaces` [*space usage*], 3 `more` bool, 4 `next` uint |
+| 141 | `history-empty` † | 1 `space` ref | 2 `bytes` uint, 3 `left` uint, 4 `objects` uint |
 | 150 | `guardians` † |  | 2 `asked` [text], 3 `changes` [*guardian change*], 4 `copy_full` [text], 5 `data` bool, 6 `delay` uint, 7 `delay_text` text, 8 `frozen` bool, 9 `guardians` uint, 10 `names` [text], 11 `ready` [text], 12 `recoveries` [*recovery*], 13 `threshold` uint |
 | 151 | `guardians-set` † | 1 `who` [ref], 2 `threshold` uint, 3 `delay` uint, 4 `words` text | 2 `delay` uint, 3 `delay_text` text, 4 `names` [text], 5 `pending` bool, 6 `threshold` uint |
 | 152 | `guardians-object` † | 1 `fingerprint` text |  |
@@ -98,7 +100,7 @@ internal const val REQUEST_ROWS = """
 | 159 | `guarding-caution` † | 1 `who` ref | 2 `caution` text, 3 `name` text |
 | 160 | `guarding-endorse` † | 1 `who` ref, 2 `fingerprint` text, 3 `understood` bool | 2 `accepted` [text], 3 `asked` [text], 4 `guarding` [*guarded*], 5 `named_in_change` [text], 6 `now_ms` uint, 7 `no_longer_needed` [*no longer needed*] |
 | 161 | `guarding-confirm` † | 1 `who` ref, 2 `fingerprint` text, 3 `understood` bool | 2 `accepted` [text], 3 `asked` [text], 4 `guarding` [*guarded*], 5 `named_in_change` [text], 6 `now_ms` uint, 7 `no_longer_needed` [*no longer needed*] |
-| 162 | `recover` † |  | 2 `asked` bool, 3 `confirmed` uint, 4 `endorsed` uint, 5 `fingerprint` text, 6 `guardians` uint, 7 `held` uint, 8 `helper` bool, 9 `identity` bytes, 10 `in_effect` bool, 11 `lost_at` uint, 12 `lost_devices` [*lost device*], 13 `pair_again` [*pair again*], 14 `proposed` uint, 15 `successions` [*succession*] (no longer used), 16 `threshold` uint, 17 `under_way` bool, 18 `finished` bool, 19 `words` text |
+| 162 | `recover` † |  | 2 `asked` bool, 3 `confirmed` uint, 4 `endorsed` uint, 5 `fingerprint` text, 6 `guardians` uint, 7 `held` uint, 8 `helper` bool, 9 `identity` bytes, 10 `in_effect` bool, 11 `lost_at` uint, 12 `lost_devices` [*lost device*], 13 `pair_again` [*pair again*], 14 `proposed` uint, 15 `successions` [*succession*] (no longer used), 16 `threshold` uint, 17 `under_way` bool, 18 `finished` bool, 19 `words` text, 20 `kept_changes` [*kept change*] |
 | 163 | `recover-start` † | 1 `code` text, 2 `identity` ref | 2 `fingerprint` text, 3 `identity` bytes |
 | 164 | `recover-invite` † | 1 `at` text | 2 `code` text, 3 `fingerprint` text |
 | 165 | `recover-keep-succession` † (no longer answered) | 1 `id` text, 2 `keep` bool | 2 `answered` uint, 3 `kept` bool |
@@ -109,6 +111,8 @@ internal const val REQUEST_ROWS = """
 | 170 | `recovery-check` † | 1 `words` text |  |
 | 171 | `recovery-sheet` † |  | 2 `hosts` [*host*] |
 | 172 | `restore-from-host` † | 1 `words` text, 2 `at` text, 3 `key` text (no longer used), 4 `key` bytes | 2 `at` text |
+| 173 | `recover-undo` † | 1 `to` bytes | 2 `group` bytes, 3 `kept_changes` [*kept change*] |
+| 174 | `recover-kept-seen` † | 1 `to` [bytes] | 2 `kept_changes` [*kept change*] |
 | 180 | `router` † | 1 `on` bool, 2 `this_device` bool | 2 `error` text, 3 `everywhere` bool, 4 `external` text, 5 `named` [text], 6 `network` *network*, 7 `on` bool, 8 `protocol` text, 9 `seconds_left` uint, 10 `this_device` bool |
 | 181 | `bluetooth` † | 1 `mode` text | 2 `available` bool, 3 `channels_in` uint, 4 `error` text, 5 `mode` text, 6 `on` bool, 7 `psm` uint, 8 `radio` text, 9 `recognized` uint, 10 `seen` uint, 11 `why_not` text, 12 `windows` uint, 13 `too_old` bool |
 | 182 | `network` † | 1 `mine` bool, 2 `name` text | 2 `answered` bool, 3 `ask` bool, 4 `known` bool, 5 `mine` bool, 6 `name` text, 7 `router` text, 8 `routers` bool |
@@ -177,6 +181,7 @@ internal const val RECORD_ROWS = """
 | *inspection* | 1 `on` bool, 2 `until` uint |
 | *introduction* | 1 `from` text, 2 `group` text, 3 `id` bytes, 4 `kind` text, 5 `name` text, 6 `note` text |
 | *invitation* | 1 `cancelled` bool, 2 `expired` bool, 3 `hosts_only` bool, 4 `id` bytes, 5 `made` uint, 6 `name` text, 7 `outstanding` bool, 8 `used` uint, 9 `uses` uint |
+| *kept change* | 1 `at` uint, 2 `by` text, 3 `can_undo` bool, 4 `device` text, 5 `group` bytes, 6 `handed_to` text, 7 `name` text, 8 `roles` [*role change*], 9 `taken_out` [text], 10 `to` bytes, 11 `undo` text, 12 `undone` bytes |
 | *key* | 1 `added_in` bytes, 2 `key` bytes, 3 `link_key` *link key*, 4 `name` text, 5 `power` text, 6 `recovery_key` uint, 7 `this_device` bool |
 | *kind count* | 1 `bytes` uint, 2 `conflicts` uint, 3 `deleted` uint, 4 `kind` kind, 5 `nodes` uint |
 | *last message* | 1 `from` text, 2 `mine` bool, 3 `text` text, 4 `time` uint |
@@ -216,6 +221,7 @@ internal const val RECORD_ROWS = """
 | *space* | 1 `entries` uint, 2 `id` bytes, 3 `kind` text, 4 `set_aside` uint, 5 `valid` uint |
 | *space held* | 1 `account` bool, 2 `bytes` uint, 3 `entries` uint, 4 `epochs` uint, 5 `files` bool, 6 `id` bytes, 7 `label` text, 8 `members` uint, 9 `my_role` uint, 10 `nodes` uint, 11 `opened` bool, 12 `pending` uint, 13 `profile` kind, 14 `sealed` uint, 15 `successor` bytes, 16 `valid` uint |
 | *space member* | 1 `added_by` bytes, 2 `identity` bytes, 3 `left` bool, 4 `log_held` bool, 5 `name` text, 6 `reach_node` bytes, 7 `role` uint |
+| *space usage* | 1 `full` bool, 2 `history_bytes` uint, 3 `history_days` uint, 4 `live_bytes` uint, 5 `log_bytes` uint, 6 `name` text, 7 `retention` text, 8 `space` bytes |
 | *started by* | 1 `author` bytes, 2 `entry` bytes, 3 `time` uint |
 | *stats* | 1 `appended` uint, 2 `recomputed` uint |
 | *step* | 1 `at` uint, 2 `ok` bool, 3 `text` text |
