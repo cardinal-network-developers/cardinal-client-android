@@ -1158,6 +1158,8 @@ def main():
         emu = None if running else subprocess.Popen(
             [str(SDK / "emulator/emulator"), "-avd", AVD, "-no-window", "-no-audio", "-no-boot-anim",
              "-gpu", "swiftshader_indirect", "-read-only", "-no-snapshot", "-no-metrics",
+             # Never a real camera: the emulator's own test scene, if anything opens one.
+             "-camera-front", "emulated", "-camera-back", "emulated",
              "-memory", os.environ.get("EMULATOR_MEMORY", "4096"), "-cores", "4"],
             stdout=open(Path(root) / "emu.log", "wb"), stderr=subprocess.STDOUT,
             env={**os.environ, "ANDROID_SDK_ROOT": str(SDK), "ANDROID_HOME": str(SDK)})
@@ -1544,11 +1546,64 @@ def video_report():
         return {}
 
 
+def of_the_bars(rgb):
+    """Part of Sam's colour bars: a page's colour is near grey, and black is no colour."""
+    return max(rgb) - min(rgb) > 60 and max(rgb) > 80
+
+
+def filled(fill, name, how, quiet=False):
+    """Whether Sam's picture fills the area it is shown in: colourful near its
+    top and its middle, where shown whole, upright, the top is a bar in the
+    page's colour (light, not black). Checked unless `quiet`."""
+    area = until(lambda: says("Their camera"), "their picture", 10)[0]["box"]
+    picture = OUT / f"{name or 'android-video-check'}.png"
+    if name is None:
+        OUT.mkdir(parents=True, exist_ok=True)
+    shot(picture.stem)
+    x = (area[0] + area[2]) // 2
+    top = pixel(picture, x, area[1] + (area[3] - area[1]) * 8 // 100)
+    # Shown whole and upright, the picture is a band across the middle.
+    mid = pixel(picture, x, area[1] + (area[3] - area[1]) * (35 if fill else 50) // 100)
+    print(f"{how}, {'filled' if fill else 'whole'}: area {area}, near the top {top}, middle {mid}", flush=True)
+    if fill:
+        ok = of_the_bars(top) and of_the_bars(mid)
+        if not quiet:
+            check(f"{how}, Sam's picture fills the screen, no bars", ok)
+    else:
+        ok = not of_the_bars(top) and min(top) > 200 and of_the_bars(mid)
+        if not quiet:
+            check(f"{how}, shown whole, the bars are the page's colour, not black", ok)
+    if name is None:
+        picture.unlink(missing_ok=True)
+    return ok
+
+
+def corner(name):
+    """The self-view's corner is cut round: its corner pixel is not the
+    picture's, which its edge a little further in is."""
+    box = until(lambda: says("Your camera"), "the self-view", 10)[0]["box"]
+    picture = OUT / f"{name}.png"
+    shot(name)
+    c = pixel(picture, box[0] + 1, box[1] + 1)
+    edge = pixel(picture, box[0] + 1, (box[1] + box[3]) // 2)
+    inside = pixel(picture, box[0] + 20, box[1] + 20)
+    far = lambda a, b: sum(abs(p - q) for p, q in zip(a, b))
+    print(f"self-view {box}: corner {c}, edge {edge}, inside the corner {inside}", flush=True)
+    check(f"the self-view has rounded corners ({name})", far(c, edge) > 40 and far(c, inside) > 40)
+
+
 def phone_video(sam, root):
     """A video call between the phone and Sam. Sam has no window: this script
     speaks for Sam, sending GStreamer's test picture as VP8 in RTP and keeping
     what the phone sends. The phone's camera is its test picture (a file
-    `camera` beside its service), so no camera is opened."""
+    `camera` beside its service), so no camera is opened. Sam's picture is
+    GStreamer's colour bars, so a part of the screen that shows it is
+    colourful, and one that shows the page is not.
+
+    Viewports (`basics/video.md`): the phone says the shape of the area Sam's
+    video fills, upright and turned; Sam says his is upright (9:16), and the
+    phone then sends only the middle of its picture, what Sam keeps, and its
+    self-view shows that, in a rounded corner."""
     adb("exec-out", "run-as", PACKAGE, "touch", "files/tone")
     adb("exec-out", "run-as", PACKAGE, "touch", "files/camera")
     adb("exec-out", "run-as", PACKAGE, "rm", "-f", "files/video.json")
@@ -1562,7 +1617,7 @@ def phone_video(sam, root):
 
     media = call_media(sam)
     media.settimeout(None)
-    counts = {"audio": 0, "video": 0}
+    counts = {"audio": 0, "video": 0, "viewports": []}
     kept = Path(root) / "from-phone.rtp"
     stop = [False]
 
@@ -1578,6 +1633,8 @@ def phone_video(sam, root):
                 kind, v = said
                 if kind == "audio":
                     counts["audio"] += 1
+                elif kind == "viewport":
+                    counts["viewports"].append((v.get("width"), v.get("height")))
                 elif kind == "frame" and v.get("format", b"").hex() == VIDEO_ID:
                     packet = v["frame"]
                     counts["video"] += 1
@@ -1591,7 +1648,7 @@ def phone_video(sam, root):
     listener.start()
     # Sam's camera: GStreamer's test picture, as the desktop client sends it.
     gst = subprocess.Popen(
-        ["gst-launch-1.0", "-q", "videotestsrc", "is-live=true", "pattern=ball", "!",
+        ["gst-launch-1.0", "-q", "videotestsrc", "is-live=true", "pattern=smpte", "!",
          "video/x-raw,width=640,height=360,framerate=15/1", "!",
          "vp8enc", "deadline=1", "target-bitrate=500000", "end-usage=cbr", "keyframe-max-dist=30", "!",
          "rtpvp8pay", "mtu=1000", "pt=96", "!", "rtpstreampay", "!", "fdsink", "fd=1"],
@@ -1619,6 +1676,19 @@ def phone_video(sam, root):
         check("in place of Sam's face", until(lambda: says("Their camera"), "their picture", 10))
         check("and sends nothing while its camera is off", counts["video"] == 0 and shown["sent"] == 0)
         shot("android-video-theirs")
+        upright = until(lambda: counts["viewports"], "the phone's viewport", 15)[-1]
+        print("the phone's viewport, upright:", upright, flush=True)
+        check("the phone tells Sam the shape it shows his video in, upright", upright[0] < upright[1])
+        filled(True, "android-video-portrait-fill", "upright")
+        tap("Their camera")
+        time.sleep(1)
+        filled(False, "android-video-portrait-whole", "upright")
+        tap("Their camera")
+        time.sleep(1)
+        check("and tapped again fills it once more", filled(True, None, "upright", quiet=True))
+
+        # Sam's window is a phone held upright: the phone sends what he keeps.
+        media.send(cardinal_api.stream_message("call-media", "viewport", width=9, height=16))
 
         # The phone's sound with its camera off, to compare with it on.
         start = counts["audio"]
@@ -1641,7 +1711,36 @@ def phone_video(sam, root):
         check("and its sound does not suffer", audio >= 0.9 * quiet)
         check("its own picture is in the corner", says("Your camera"))
         check("their picture still shows", video_report().get("shown", 0) > shown["shown"])
+        cut = until(lambda: video_report().get("width", 640) < 640 and video_report(), "a picture cut to Sam's", 15)
+        print("the phone sends, for Sam's 9:16:", cut, flush=True)
+        check("the phone sends only the middle Sam keeps: 208 of 640 by 360",
+              (cut.get("width"), cut.get("height")) == (208, 360) and cut.get("viewports") == 1)
+        check("with one receiver there is no reticle", cut.get("reticle") is None)
         shot("android-video-both")
+        corner("android-video-portrait-pip")
+        # Sam's service says his viewport again every five seconds; one not said
+        # for twelve is forgotten, so still being cut after fifteen means it was.
+        time.sleep(15)
+        check("Sam's viewport, said again, is still kept after 15 s", video_report().get("width") == 208)
+
+        # Turned on its side.
+        before = len(counts["viewports"])
+        adb("shell", "settings", "put", "system", "accelerometer_rotation", "0")
+        adb("shell", "settings", "put", "system", "user_rotation", "1")
+        try:
+            until(lambda: len(counts["viewports"]) > before and counts["viewports"][-1][0] > counts["viewports"][-1][1],
+                  "the phone's viewport, turned", 20)
+            print("the phone's viewport, turned:", counts["viewports"][-1], flush=True)
+            check("turned on its side, the phone tells Sam its new shape", True)
+            until(lambda: says("Your camera"), "the self-view, turned", 10)
+            time.sleep(1.5)
+            filled(True, "android-video-landscape", "turned")
+            corner("android-video-landscape-pip")
+        except TimeoutError as e:
+            check(f"turned on its side, the phone tells Sam its new shape ({e})", False)
+        finally:
+            adb("shell", "settings", "put", "system", "user_rotation", "0")
+            time.sleep(2)
 
         tap("Camera off")
         until(lambda: says("Camera") and not says("Camera off"), "the camera off", 10)

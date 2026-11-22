@@ -74,6 +74,7 @@ class Phone:
         self.proc = subprocess.Popen(
             [str(SDK / "emulator/emulator"), "-avd", AVD, "-port", str(self.port), "-no-window", "-no-audio",
              "-no-boot-anim", "-gpu", "swiftshader_indirect", "-read-only", "-no-snapshot", "-no-metrics",
+             "-camera-front", "emulated", "-camera-back", "emulated",
              "-memory", "3072", "-cores", "3"],
             stdout=log, stderr=subprocess.STDOUT,
             env={**os.environ, "ANDROID_SDK_ROOT": str(SDK), "ANDROID_HOME": str(SDK)})

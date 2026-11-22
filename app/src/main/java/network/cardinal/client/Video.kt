@@ -63,7 +63,24 @@ val videoHere: Boolean by lazy {
 }
 
 /** A picture in I420: all of Y, then U, then V, each a quarter of Y. */
-class Yuv(val width: Int, val height: Int, val data: ByteArray = ByteArray(width * height * 3 / 2))
+class Yuv(val width: Int, val height: Int, val data: ByteArray = ByteArray(width * height * 3 / 2)) {
+    /** The part `w`×`h` from (`x`, `y`), all even. */
+    fun cut(x: Int, y: Int, w: Int, h: Int): Yuv {
+        if (x == 0 && y == 0 && w == width && h == height) return this
+        val out = Yuv(w, h)
+        for (row in 0 until h) System.arraycopy(data, (y + row) * width + x, out.data, row * w, w)
+        val q = width * height / 4
+        val oq = w * h / 4
+        for (plane in 0 until 2) {
+            val from = width * height + plane * q
+            val to = w * h + plane * oq
+            for (row in 0 until h / 2) {
+                System.arraycopy(data, from + (y / 2 + row) * (width / 2) + x / 2, out.data, to + row * (w / 2), w / 2)
+            }
+        }
+        return out
+    }
+}
 
 /** Where pictures to send come from: a camera, or a test picture. */
 private interface Source {
@@ -494,6 +511,17 @@ class CallVideo(private val context: Context, private val files: File, private v
     val trouble = AtomicReference<String?>(null)
     val sent = AtomicLong(0)
     val shown = AtomicLong(0)
+    /** What those receiving this person's video show it in, as their windows said. */
+    val viewports = Viewports()
+    /**
+     * In a group, the part of the self-view that every receiver sees, for
+     * the page to draw a reticle around; null where there is no such part.
+     */
+    val reticle = AtomicReference<Crop?>(null)
+    /** The size of the pictures last sent, cut to what any receiver sees. */
+    @Volatile private var sentSize = 0 to 0
+    /** The viewport last told, so that the same one is not told again and again. */
+    private var told: Pair<Int, Int>? = null
     private val testing = File(files, "camera").exists()
     private val incoming = LinkedBlockingQueue<ByteArray>(256)
     /** Pictures given up on, by assemblers before this one. */
@@ -525,6 +553,23 @@ class CallVideo(private val context: Context, private val files: File, private v
         stopping = true
     }
 
+    /**
+     * The shape of the area their video fills here, told to the service when
+     * it is first shown and whenever it changes (`basics/video.md`).
+     */
+    fun viewport(width: Int, height: Int) {
+        if (width <= 0 || height <= 0 || stopping) return
+        val shape = lowest(width, height)
+        synchronized(this) {
+            if (shape == told) return
+            told = shape
+        }
+        thread(name = "call-viewport") {
+            runCatching { write(Frames.viewport(shape.first, shape.second)) }
+                .onFailure { synchronized(this) { told = null } }
+        }
+    }
+
     /** A packet from the call; dropped when pictures are already behind. */
     fun take(packet: ByteArray) {
         incoming.offer(packet)
@@ -533,6 +578,10 @@ class CallVideo(private val context: Context, private val files: File, private v
     private fun report() {
         val r = JSONObject().put("sent", sent.get()).put("shown", shown.get())
             .put("dropped", droppedBefore + assembler.dropped).put("camera", camera)
+            .put("viewports", viewports.current().size)
+            .put("told", told?.let { "${it.first}:${it.second}" } ?: JSONObject.NULL)
+            .put("width", sentSize.first).put("height", sentSize.second)
+            .put("reticle", reticle.get()?.let { "%.3f:%.3f".format(it.width, it.height) } ?: JSONObject.NULL)
         runCatching {
             val tmp = File(files, "video.json.tmp")
             tmp.writeText(r.toString())
@@ -559,7 +608,7 @@ class CallVideo(private val context: Context, private val files: File, private v
             }
             try {
                 val s = source ?: (if (testing) TestSource() else CameraSource(context)).also { source = it }
-                val picture = s.next(100)
+                val picture = s.next(100)?.let(::toSend)
                 if (picture != null) {
                     mine.set(preview(picture))
                     if (encoder?.let { it.width != picture.width || it.height != picture.height } == true) {
@@ -584,6 +633,19 @@ class CallVideo(private val context: Context, private val files: File, private v
             }
         }
         close()
+    }
+
+    /**
+     * The camera's picture cut to the union of what its receivers keep, which
+     * is all anyone sees, so that only that is encoded and the self-view shows
+     * just that; the whole picture while no receiver has said its viewport.
+     */
+    private fun toSend(p: Yuv): Yuv {
+        val crops = viewports.crops(p.width, p.height)
+        val (x, y, w, h) = cropPixels(p.width, p.height, union(crops)).toList()
+        reticle.set(network.cardinal.client.reticle(crops, Crop(w.toDouble() / p.width, h.toDouble() / p.height)))
+        sentSize = w to h
+        return p.cut(x, y, w, h)
     }
 
     private fun show() {

@@ -408,6 +408,11 @@ class CallSound(
                 } catch (_: Malformed) {
                     null
                 } ?: continue
+                val shape = said.viewport
+                if (shape != null) {
+                    video?.viewports?.put(said.from?.toHex().orEmpty(), shape.first, shape.second)
+                    continue
+                }
                 if (!said.audio) {
                     if (said.format?.contentEquals(VIDEO_FORMAT_BYTES) == true) video?.take(said.bytes)
                     continue

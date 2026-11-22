@@ -159,14 +159,31 @@ object Frames {
     private val otherBytes = other.arg("frame")!!.n
     private val otherFormat = other.arg("format")!!.n
     private val otherFrom = other.arg("from")!!.n
+    private val view = Api.streams.getValue("call-media").first { it.name == "viewport" }
+    private val viewWidth = view.arg("width")!!.n
+    private val viewHeight = view.arg("height")!!.n
+    private val viewFrom = view.arg("from")!!.n
 
-    /** A frame that came: audio, or of another format, from whom in a group. */
-    class Frame(val audio: Boolean, val bytes: ByteArray, val format: ByteArray?, val from: ByteArray?)
+    /**
+     * A frame that came: audio, of another format, or a receiver's viewport
+     * (`basics/video.md`), from whom in a group.
+     */
+    class Frame(
+        val audio: Boolean,
+        val bytes: ByteArray,
+        val format: ByteArray?,
+        val from: ByteArray?,
+        val viewport: Pair<Int, Int>? = null,
+    )
 
     fun audio(packet: ByteArray): ByteArray = Base.encode(Record().with(0, audio.n).with(audioBytes, packet))
 
     fun other(packet: ByteArray, format: ByteArray): ByteArray =
         Base.encode(Record().with(0, other.n).with(otherBytes, packet).with(otherFormat, format))
+
+    /** The shape of the area this window shows their video in. */
+    fun viewport(width: Int, height: Int): ByteArray =
+        Base.encode(Record().with(0, view.n).with(viewWidth, width.toLong()).with(viewHeight, height.toLong()))
 
     /** A frame off the wire; null for one this client does not know. */
     fun read(message: ByteArray): Frame? {
@@ -175,6 +192,15 @@ object Frames {
             audio.n -> (r[audioBytes] as? ByteArray)?.let { Frame(true, it, null, r[audioFrom] as? ByteArray) }
             other.n -> (r[otherBytes] as? ByteArray)?.let {
                 Frame(false, it, r[otherFormat] as? ByteArray, r[otherFrom] as? ByteArray)
+            }
+            view.n -> {
+                val w = (r[viewWidth] as? Long)?.takeIf { it in 1..65535 }
+                val h = (r[viewHeight] as? Long)?.takeIf { it in 1..65535 }
+                if (w != null && h != null) {
+                    Frame(false, ByteArray(0), null, r[viewFrom] as? ByteArray, w.toInt() to h.toInt())
+                } else {
+                    null
+                }
             }
             else -> null
         }
