@@ -132,6 +132,12 @@ internal const val REQUEST_ROWS = """
 | 208 | `inspect-node` † | 1 `token` ref, 2 `space` ref, 3 `node` ref, 4 `path` [int or text], 5 `value_bytes` uint, 6 `items` uint, 7 `after` uint, 8 `limit` uint | 2 `bytes` uint, 3 `children` uint, 4 `created` uint, 5 `created_in` bytes, 6 `creator` bytes, 7 `delete_conflict` bool, 8 `deleted` bool, 9 `fields` [[uint]], 10 `history` [*node history*], 11 `id` bytes, 12 `kind` kind, 13 `name` text, 14 `parent` bytes, 15 `position` uint, 16 `special` text, 17 `values` [*node field*], 18 `value` *value*, 19 `more` bool, 20 `next` uint |
 | 209 | `debug-tree` † | 1 `after` uint, 2 `limit` uint | 2 `deleted` uint, 3 `epoch` bytes, 4 `heads` bytes, 5 `items` [*tree item*], 6 `mounted` bool, 7 `pending` bool, 8 `settle` uint, 9 `state` bytes, 10 `stuck` [*stuck item*], 11 `unshown` [*unshown node*], 12 `more` bool, 13 `next` uint |
 | 210 | `speedtest` † | 1 `device` ref | 2 `device` text, 3 `ms` uint, 4 `receive` uint, 5 `received_bytes` uint, 6 `rtt_median_us` uint, 7 `rtt_min_us` uint, 8 `send` uint, 9 `sent_bytes` uint |
+| 220 | `app-questions` | 1 `after` uint, 2 `limit` uint | 2 `questions` [*app question*], 3 `more` bool, 4 `next` uint |
+| 221 | `app-answer` | 1 `id` uint, 2 `yes` bool, 3 `people` [ref], 4 `role` text |  |
+| 222 | `approvals` | 1 `after` uint, 2 `limit` uint | 2 `approvals` [*approval*], 3 `more` bool, 4 `next` uint |
+| 223 | `approval-revoke` | 1 `id` ref |  |
+| 224 | `app-offers` | 1 `after` uint, 2 `limit` uint | 2 `offers` [*app offer*], 3 `more` bool, 4 `next` uint |
+| 225 | `app-join` | 1 `space` ref | 2 `space` bytes, 3 `name` text |
 """
 
 /** What the service's program writes when asked with an option: its reply's fields. */
@@ -147,10 +153,13 @@ internal const val ERROR_FIELDS = """
 
 /** The records that replies hold, with their fields. */
 internal const val RECORD_ROWS = """
+| *app offer* | 1 `application` text, 2 `from` text, 3 `name` text, 4 `sentence` text, 5 `space` bytes |
+| *app question* | 1 `asks` text, 2 `id` uint, 3 `name` text, 4 `program` text, 5 `role` text, 6 `what` text |
+| *approval* | 1 `change` bool, 2 `covers` text, 3 `device` text, 4 `family` bytes, 5 `id` bytes, 6 `name` text, 7 `program` text, 8 `revoked` bool, 9 `this_device` bool |
 | *attached log* | 1 `bytes` uint, 2 `entries` uint, 3 `id` bytes |
 | *attachment* | 1 `name` text, 2 `size` uint, 3 `type` text |
 | *bluetooth* | 1 `available` bool, 2 `channels_in` uint, 3 `error` text, 4 `mode` text, 5 `on` bool, 6 `psm` uint, 7 `radio` text, 8 `recognized` uint, 9 `seen` uint, 10 `why_not` text, 11 `windows` uint, 12 `too_old` bool |
-| *call* | 1 `frames` *frames*, 2 `group` bytes, 3 `id` bytes, 4 `linked` uint, 5 `name` text, 6 `offered` [bytes], 7 `people` uint, 8 `picture` text, 9 `seconds` uint, 10 `state` text, 11 `taken` [bytes], 12 `who` bytes |
+| *call* | 1 `frames` *frames*, 2 `group` bytes, 3 `id` bytes, 4 `linked` uint, 5 `name` text, 6 `offered` [bytes], 7 `people` uint, 8 `picture` text, 9 `seconds` uint, 10 `state` text, 11 `taken` [bytes], 12 `who` bytes, 13 `voices` [*voice*] |
 | *call ended* | 1 `group` bytes, 2 `how` text, 3 `id` bytes, 4 `name` text, 5 `who` bytes |
 | *conditions* | 1 `helps` bool, 2 `metered` bool, 3 `plugged_in` bool |
 | *conflict* | 1 `copies` [text], 2 `delete_conflict` bool, 3 `path` text, 4 `versions` [*version*] |
@@ -235,6 +244,7 @@ internal const val RECORD_ROWS = """
 | *value* | 1 `cut` bool, 2 `fields` [*value field*], 3 `data` bytes, 4 `inner` *value*, 5 `items` [*value*], 6 `len` uint, 7 `n` uint, 8 `shape` *shape*, 9 `t` text, 10 `v` int or text, 11 `what` text, 12 `withheld` text |
 | *value field* | 1 `k` uint, 2 `v` *value* |
 | *version* | 1 `current` bool, 2 `device` text, 3 `here` bool, 4 `size` uint, 5 `time` uint, 6 `version` uint |
+| *voice* | 1 `contact` bool, 2 `identity` bytes, 3 `name` text, 4 `picture` text, 5 `voice` bytes, 6 `you` bool |
 | *weighed op* | 1 `bytes` uint, 2 `kind` kind, 3 `op` kind, 4 `reach` bool |
 | *weight* | 1 `aead` uint, 2 `ciphertext` uint, 3 `fields` uint, 4 `header` uint, 5 `ops` [*weighed op*], 6 `sealed` uint, 7 `signature` uint, 8 `wraps` uint |
 """
@@ -243,6 +253,9 @@ internal const val RECORD_ROWS = """
 internal const val STREAM_ROWS = """
 | `watch` | 1 | changed | 1 `seq` uint |
 | `call-media` | 1 | audio | 1 `audio` bytes, 3 `from` bytes |
-| `call-media` | 2 | frame | 1 `frame` bytes, 2 `format` bytes, 3 `from` bytes |
+| `call-media` | 2 | frame | 1 `frame` bytes, 2 `format` bytes, 3 `from` bytes, 4 `size` uint |
 | `call-media` | 3 | viewport | 1 `width` uint, 2 `height` uint, 3 `from` bytes |
+| `call-media` | 4 | level | 1 `level` uint, 3 `from` bytes |
+| `call-media` | 5 | asked | 1 `small` bool, 2 `large` bool |
+| `call-media` | 6 | key | 3 `from` bytes, 4 `size` uint |
 """
