@@ -106,6 +106,24 @@ class SuccessionTest {
             "Another of your devices removed Cy and Di from Garden club and made Bo an admin. OK?",
             movedLine(both.name, both.moves),
         )
+        // Every move awaiting the person's word is shown, oldest first, and the OK names exactly those.
+        val pending = group(
+            """{"group":"dd","name":"Garden club","confirm":["cc","aa"],
+            "moved":{"by":"You","device":"Ana's laptop","taken_out":[],"roles":[{"name":"Cy","from":"member","to":"reader"}]},
+            "to_confirm":[
+              {"group":"cc","to":"dd","by":"You","device":"Ana's laptop","taken_out":[],"roles":[{"name":"Cy","from":"member","to":"reader"}]},
+              {"group":"aa","to":"cc","by":"You","device":"Ana's phone","taken_out":["Bo"],"roles":[]}]}""",
+        )
+        assertEquals(listOf("cc", "aa"), pending.moves.toConfirm.map { it.left })
+        assertEquals("dd", pending.moves.toConfirm[0].to)
+        assertEquals(
+            "Your phone removed Bo from Garden club. Your laptop made Cy a reader in Garden club. OK?",
+            movedLine(pending.name, pending.moves),
+        )
+        assertEquals(listOf("cc", "aa"), movesShown(pending.moves))
+        // A service that lists no moves to confirm: the earlier groups it lists.
+        assertEquals(listOf("aa"), movesShown(other.moves))
+        assertEquals(emptyList<String>(), movesShown(group("""{"group":"bb","name":"Choir"}""").moves))
         // A record that says nothing of what changed says what moving on is.
         val bare = group("""{"group":"bb","name":"Choir","was":"aa","moved":{"by":"Ana","taken_out":[],"roles":[]}}""")
         assertEquals(

@@ -1248,8 +1248,10 @@ fun GroupMoves(app: AppModel, group: Person) {
             Text(line, Modifier.weight(1f), style = quiet, color = dim)
             if (line == moved) {
                 // A move another of the person's devices made is kept by their OK; any other is only seen.
+                // The OK names the moves drawn here, and only those.
+                val shown = movesShown(group.moves)
                 TextButton(onClick = {
-                    if (group.moves.confirm.isNotEmpty()) app.confirmMove(group.id) else app.movedSeen(group.id)
+                    if (shown.isNotEmpty()) app.confirmMove(group.id, shown) else app.movedSeen(group.id)
                 }) { Text(MOVED_SEEN) }
             }
         }

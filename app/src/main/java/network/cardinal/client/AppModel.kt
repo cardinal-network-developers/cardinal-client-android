@@ -813,10 +813,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /**
      * The person's OK to how another of their devices moved a group on
      * (`group-confirm-move`): the move is kept whatever becomes of that
-     * device, and the note of it goes. Sent only on their word.
+     * device, and the note of it goes. Sent only on their word, naming
+     * only the moves they were shown ([movesShown]): one that came after is
+     * not kept by it.
      */
-    fun confirmMove(id: String) = act {
-        service.ask(request("group-confirm-move", target(id)))
+    fun confirmMove(id: String, moves: List<String>) = act {
+        service.ask(request("group-confirm-move", target(id), "moves" to moves.map(::Id)))
     }
 
     fun leaveGroup(id: String) = act {

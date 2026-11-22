@@ -170,8 +170,10 @@ Under a group's name, quietly: who moved it on and what that changed, from
 the service's `moved`, with OK, which clears it (`group-moved-seen`); not to
 whoever moved it. Where another of the person's own devices moved it and
 nothing of theirs keeps that yet (`confirm`), it asks, naming that device
-(`device`): "Your phone removed Cy from Garden club. OK?", and OK keeps the
-move whatever becomes of that device (`group-confirm-move`). That it has ended here, with the service's reason
+(`device`): "Your phone removed Cy from Garden club. OK?", each move that
+waits shown, oldest first (`to_confirm`), and OK keeps exactly those shown,
+named by the groups they left (`group-confirm-move`'s `moves`), whatever
+becomes of that device; one that came after the line was drawn is not kept. That it has ended here, with the service's reason
 (`ended`), when the person was taken out: it is then kept to read, with no
 field to write in and no call, and the list says Ended. What this device
 held back from it (`held_back`), with Post again (`group-post-again`); what

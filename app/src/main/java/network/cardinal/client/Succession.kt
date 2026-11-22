@@ -26,6 +26,13 @@ data class GroupChange(
  */
 data class Moved(val by: String, val at: Long?, val change: GroupChange, val device: String? = null)
 
+/**
+ * A move another of this person's devices made that awaits their word
+ * (`to_confirm`): the earlier group it left (`group`), the one it moved to
+ * (`to`), and who moved it, by which device, and what it changed.
+ */
+data class MoveToConfirm(val left: String, val to: String?, val moved: Moved)
+
 /** What the service says of a group that moved on, or ended here. */
 data class Moves(
     /** The id the group had before it moved on, as the service says it. */
@@ -48,6 +55,8 @@ data class Moves(
      * (`confirm`): the person's OK keeps the move (`group-confirm-move`).
      */
     val confirm: List<String> = emptyList(),
+    /** Each of those moves, to be shown before the OK; the OK names exactly these (`moves`). */
+    val toConfirm: List<MoveToConfirm> = emptyList(),
 ) {
     /** Whether this person can still write here: not in a group that ended for them. */
     val open: Boolean get() = ended == null
@@ -66,22 +75,25 @@ fun changeFrom(c: Rec) = GroupChange(
 )
 
 /** What a group in `groups` says of how it moved on, or ended. */
+private fun movedFrom(it: Rec) = Moved(
+    it.optString("by").ifEmpty { "Its owner" },
+    if (it.isNull("at")) null else it.optLong("at"),
+    changeFrom(it),
+    it.textOrNull("device"),
+)
+
 fun movesFrom(g: Rec) = Moves(
     was = g.textOrNull("was"),
     ended = g.textOrNull("ended"),
     heldBack = g.optLong("held_back"),
     notPosted = g.optLong("not_posted"),
-    moved = g.optRec("moved")?.let {
-        Moved(
-            it.optString("by").ifEmpty { "Its owner" },
-            if (it.isNull("at")) null else it.optLong("at"),
-            changeFrom(it),
-            it.textOrNull("device"),
-        )
-    },
+    moved = g.optRec("moved")?.let(::movedFrom),
     didNotStand = strings(g.optList("did_not_stand")),
     didNotStandChanges = objects(g.optList("did_not_stand_changes")).map(::changeFrom),
     confirm = strings(g.optList("confirm")),
+    toConfirm = objects(g.optList("to_confirm")).mapNotNull { c ->
+        c.textOrNull("group")?.let { MoveToConfirm(it, c.textOrNull("to"), movedFrom(c)) }
+    },
 )
 
 /** "1 thing" or "3 things". */
@@ -119,6 +131,7 @@ private fun doings(c: GroupChange): List<String> =
 fun movedLine(group: String, m: Moves): String? {
     val moved = m.moved ?: return null
     if (!m.open) return null
+    if (m.toConfirm.isNotEmpty()) return confirmMovesLine(group, m.toConfirm)
     if (m.confirm.isNotEmpty()) return confirmMoveLine(group, moved)
     if (moved.by == "You") return null
     val what = clauses(moved.change).takeIf { it.isNotEmpty() }?.let { andList(it) }
@@ -131,7 +144,23 @@ fun movedLine(group: String, m: Moves): String? {
  * What another of this person's devices did in moving a group on, asked of
  * them: "Your phone removed Cy from Garden club. OK?". Their OK keeps it.
  */
-fun confirmMoveLine(group: String, moved: Moved): String {
+fun confirmMoveLine(group: String, moved: Moved): String = moveDone(group, moved) + " OK?"
+
+/**
+ * Every move awaiting the person's word, each said as [confirmMoveLine]
+ * says one, oldest first, with one OK for all of them.
+ */
+fun confirmMovesLine(group: String, moves: List<MoveToConfirm>): String =
+    moves.asReversed().joinToString(" ") { moveDone(group, it.moved) } + " OK?"
+
+/**
+ * The moves the OK keeps (`group-confirm-move`'s `moves`): exactly those
+ * [movedLine] shows, by the earlier groups they left. Where a service lists
+ * none of them but asks, the earlier groups it lists.
+ */
+fun movesShown(m: Moves): List<String> = m.toConfirm.map { it.left }.ifEmpty { m.confirm }
+
+private fun moveDone(group: String, moved: Moved): String {
     val who = moved.device?.let { d ->
         // "Ana's phone" is "Your phone" to Ana.
         "Your " + (Regex("^\\S+'s (.+)$").find(d)?.groupValues?.get(1) ?: d)
@@ -145,7 +174,7 @@ fun confirmMoveLine(group: String, moved: Moved): String {
         out.isEmpty() -> andList(roles) + " in $group"
         else -> andList(out + roles)
     }
-    return "$who $did. OK?"
+    return "$who $did."
 }
 
 /** Clears [movedLine]: the person has seen it, or, where it asks, keeps the move. */
