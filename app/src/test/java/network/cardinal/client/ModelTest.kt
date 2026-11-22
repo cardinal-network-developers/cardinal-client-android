@@ -548,4 +548,22 @@ class ModelTest {
         assertEquals(null, old.theirNameLine)
         assertEquals(null, old.picture)
     }
+
+    @Test
+    fun a_new_device_says_the_power_it_joins_at_before_it_joins() {
+        assertEquals(null, pairingLine(null))
+        assertEquals(null, pairingLine(fixture("""{"state":"showing","code":"4-anchor-harbor-quit"}""")))
+        assertEquals(
+            "This device will join as an admin: it can add and remove your devices. Ana's laptop is adding it.",
+            pairingLine(fixture("""{"state":"joining","admin":"Ana's laptop","power":"admin"}""")),
+        )
+        assertEquals(
+            "This device will join as one of your devices. It cannot add or remove others.",
+            pairingLine(fixture("""{"state":"joining","power":"device"}""")),
+        )
+        assertEquals(
+            "Adding this device did not finish: No device typed the code in time; run `cardinal pair` again.",
+            pairingLine(fixture("""{"state":"failed","error":"no device typed the code in time; run `cardinal pair` again"}""")),
+        )
+    }
 }

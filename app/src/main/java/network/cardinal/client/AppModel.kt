@@ -35,7 +35,12 @@ sealed interface SetupStep {
     data object Start : SetupStep
     data class Words(val words: List<String>, val ask: List<Int>) : SetupStep
     data class Check(val ask: List<Int>) : SetupStep
-    data class Pairing(val code: String) : SetupStep
+    /**
+     * The code shown for a device of the person's to type, and what the
+     * service says of the pairing since (`pair-status`): above all, the
+     * power the typing device chose, before this one joins.
+     */
+    data class Pairing(val code: String, val said: String? = null) : SetupStep
     /** Adding this phone to the person's others: what to call it, offered. */
     data class NameDevice(val offered: String) : SetupStep
     /** Lost every device and the words: a guardian's invitation starts the way back. */
@@ -408,6 +413,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 if (setup == SetupStep.Start && !resumed) {
                     resumed = true
                     takeUpRecovery()
+                }
+                // A code already on show (the window opened again) is shown again, and followed.
+                val pairing = status.optRec("pairing")
+                if (setup == SetupStep.Start && pairing != null && pairing.optString("state") in setOf("showing", "joining")) {
+                    setup = SetupStep.Pairing(pairing.optString("code"), pairingLine(pairing))
+                    followPairing()
                 }
                 return
             }
@@ -1447,9 +1458,16 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         load()
     }
 
-    fun addDevice(code: String) = act {
-        val name = service.ask(request("pair-type", "code" to code.trim())).optString("name")
-        note = "$name is added."
+    /**
+     * Adds the device showing [code], at the power this person chose for it
+     * (`pair-type` `admin`): an admin manages their other devices too. The
+     * new device shows which before it joins.
+     */
+    fun addDevice(code: String, admin: Boolean = false) = act {
+        val req = request("pair-type", "code" to code.trim())
+        if (admin) req.put("admin", true)
+        val name = service.ask(req).optString("name")
+        note = if (admin) "$name is added, as an admin." else "$name is added."
     }
 
     fun beginSetup() = act {
@@ -1483,6 +1501,37 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val code = service.ask(request("pair-show", "device" to device.trim().ifEmpty { phoneName() }))
             .optString("code")
         setup = SetupStep.Pairing(code)
+        followPairing()
+    }
+
+    private var pairingFollowed: Job? = null
+
+    /**
+     * While the code is on show, asks the service each second how the
+     * pairing goes, since it says nothing of it otherwise: once the device
+     * that typed the code has chosen the power this one joins at, that is
+     * said before it joins. It stops when the phone is the person's.
+     */
+    private fun followPairing() {
+        if (pairingFollowed?.isActive == true) return
+        pairingFollowed = viewModelScope.launch {
+            while (setup is SetupStep.Pairing) {
+                try {
+                    val now = service.ask(request("pair-status"))
+                    if (now.optString("state") == "joined") {
+                        load()
+                        if (!needsSetup) break
+                    }
+                    val step = setup
+                    if (step is SetupStep.Pairing) {
+                        setup = step.copy(code = (if (now.isNull("code")) "" else now.optString("code")).ifEmpty { step.code }, said = pairingLine(now))
+                    }
+                } catch (_: ServiceError) {
+                } catch (_: java.io.IOException) {
+                }
+                delay(1000)
+            }
+        }
     }
 
     /** What the phone's settings call it, or its maker and model. */

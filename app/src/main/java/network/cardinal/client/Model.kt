@@ -1059,6 +1059,32 @@ fun bluetoothFrom(b: Rec?): BluetoothState {
     )
 }
 
+/**
+ * What a new device says of its pairing, from `pair-status` or `status`'s
+ * `pairing`: the power the device that typed its code chose for it
+ * (`power`), before it joins; or why the pairing stopped. Nothing while the
+ * code waits to be typed.
+ */
+fun pairingLine(p: Rec?): String? {
+    if (p == null) return null
+    val text = { k: String -> if (p.isNull(k)) null else p.optString(k).ifBlank { null } }
+    val by = text("admin")?.let { " $it is adding it." } ?: ""
+    return when (p.optString("state")) {
+        "joining", "joined" -> when (text("power")) {
+            "admin" -> "This device will join as an admin: it can add and remove your devices.$by"
+            "device" -> "This device will join as one of your devices. It cannot add or remove others.$by"
+            else -> by.trim().ifEmpty { null }
+        }
+        "failed" -> text("error")?.let { "Adding this device did not finish: ${sentence(it)}" }
+            ?: "Adding this device did not finish."
+        else -> null
+    }
+}
+
+const val ADD_AS_ADMIN = "It can add and remove my devices too"
+const val ADD_AS_ADMIN_WHY = "An admin device manages your others, as this one does. Otherwise it is only " +
+    "one of your devices."
+
 const val BLUETOOTH = "Bluetooth: find people nearby with no network"
 const val BLUETOOTH_WHY = "Your own devices, and the people you trust, are found when they are in range, " +
     "with no network at all. On while Cardinal is open."

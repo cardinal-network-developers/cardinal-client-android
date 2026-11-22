@@ -2262,6 +2262,7 @@ fun TitleBar(title: String, actions: @Composable () -> Unit = {}) {
 fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
     app.shownInvitation?.let { InvitationDialog(it) { app.shownInvitation = null } }
     var code by remember { mutableStateOf("") }
+    var admin by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Device?>(null) }
     var changingMe by remember { mutableStateOf(false) }
     if (changingMe) {
@@ -2331,11 +2332,14 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("Code shown on the new device") },
                     )
+                    // The power it joins at is chosen here, by the device that types the code.
+                    SwitchRow(ADD_AS_ADMIN, ADD_AS_ADMIN_WHY, admin) { admin = it }
                     Button(
                         onClick = {
                             if (code.isNotBlank()) {
-                                app.addDevice(code)
+                                app.addDevice(code, admin)
                                 code = ""
+                                admin = false
                             }
                         },
                     ) { Text("Add") }
@@ -2557,12 +2561,16 @@ fun Setup(app: AppModel) {
                 }
                 is SetupStep.Pairing -> {
                     Text("Add this device", style = MaterialTheme.typography.headlineMedium)
-                    Text("On a device you already use, go to Your devices and type this code.")
-                    Text(
-                        step.code,
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.titleLarge,
-                    )
+                    if (step.code.isNotEmpty()) {
+                        Text("On a device you already use, go to Your devices and type this code.")
+                        Text(
+                            step.code,
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                    }
+                    // The power the typing device chose, before this one joins.
+                    step.said?.let { Text(it, fontWeight = FontWeight.Bold) }
                 }
             }
         }
