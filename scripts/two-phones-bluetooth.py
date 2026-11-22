@@ -11,13 +11,19 @@ joins the new phone says it will join as an admin.
 
 Touches nothing of a person's own: the emulators run read-only, from the
 AVD named by AVD (Medium_Phone_API_36), on ports 5580 and 5582, apart from the 5554 other drives use.
+One run at a time: a second refuses while one goes, or while emulators on
+those ports are left from another, since adb would give it the other's
+phones (it then reinstalled the app under the first run, which saw "They
+stopped answering"). Stopped by a signal, a run still stops its emulators.
 
     APK=app/build/outputs/apk/debug/app-debug.apk scripts/two-phones-bluetooth.py
 """
 
+import fcntl
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -170,14 +176,38 @@ def pair_over_bluetooth(ana, bo):
           bool(until(lambda: bo.says("Add someone") or bo.says("New group"), "the app as Ana", 60)))
 
 
+def ours(phones):
+    """None when this run may have the ports, else why not: another run
+    holds the lock, or emulators answer on them already."""
+    lock = open(Path(os.environ.get("TMPDIR", "/tmp")) / f"cardinal-two-phones-{os.getuid()}.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return None, "another two-phone run is going"
+    listed = subprocess.run(["adb", "devices"], capture_output=True, timeout=60).stdout.decode(errors="replace")
+    there = [p.serial for p in phones if re.search(rf"^{p.serial}\s", listed, re.M)]
+    if there:
+        return None, f"{', '.join(there)} already running, left from another run: stop it first"
+    return lock, None
+
+
 def main():
     ROOT.mkdir(parents=True, exist_ok=True)
     ana, bo = Phone("ana", 5580), Phone("bo", 5582)
+    lock, why = ours((ana, bo))
+    if why:
+        print(f"not run: {why}", flush=True)
+        return 2
+    # timeout(1) ends a run with SIGTERM: the emulators go with it.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     for p in (ana, bo):
         p.start()
     try:
         for p in (ana, bo):
             until(lambda: p.adb("shell", "getprop", "sys.boot_completed").strip() == "1", f"{p.name} boots", 400)
+            if p.proc.poll() is not None:
+                check(f"{p.name}'s emulator runs", False, f"it ended at once: see emu-{p.name}.log")
+                return 1
             # Whatever the emulator's saved phone holds of Cardinal goes first.
             p.adb("uninstall", PACKAGE, timeout=60)
             p.adb("install", "-r", "-g", APK, timeout=300)
