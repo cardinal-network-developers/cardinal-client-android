@@ -59,4 +59,21 @@ class BluetoothTest {
             permission.line,
         )
     }
+
+    @Test
+    fun a_radio_too_old_says_so_and_the_switch_stays_off() {
+        val old = bluetoothFrom(
+            fixture(JSONObject(
+                """{"mode":"always","on":false,"available":false,"too_old":true,
+                "why_not":"this device's Bluetooth cannot send the long (extended) advertisements Cardinal needs to find people nearby; Wi-Fi and the internet still work"}""",
+            )),
+        )
+        assertTrue(old.tooOld)
+        assertFalse(old.nearby || old.closedToo)
+        assertEquals(
+            "This phone's Bluetooth is too old for Cardinal to find people nearby. Wi-Fi and the internet still work.",
+            old.line,
+        )
+        assertFalse(bluetoothFrom(fixture("""{"mode":"open","on":true,"available":true}""")).tooOld)
+    }
 }

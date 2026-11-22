@@ -608,9 +608,9 @@ fun NetworkNotice(app: AppModel) {
 
 /** A setting that is on or off: its words, what it means, and the switch. */
 @Composable
-fun SwitchRow(words: String, why: String, on: Boolean, onChange: (Boolean) -> Unit) {
+fun SwitchRow(words: String, why: String, on: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange)
+        Modifier.fillMaxWidth().toggleable(on, enabled = enabled, role = Role.Switch, onValueChange = onChange)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -619,7 +619,7 @@ fun SwitchRow(words: String, why: String, on: Boolean, onChange: (Boolean) -> Un
             Text(why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.size(12.dp))
-        Switch(checked = on, onCheckedChange = null)
+        Switch(checked = on, onCheckedChange = null, enabled = enabled)
     }
 }
 
@@ -685,7 +685,8 @@ fun SettingsPage(app: AppModel, notes: SnackbarHostState) {
                     app.setBluetooth(mode)
                 }
             }
-            SwitchRow(BLUETOOTH, BLUETOOTH_WHY, b.nearby) { choose(bluetoothMode(it, b.closedToo)) }
+            // A radio too old for Cardinal leaves the switch off, and it cannot be turned on.
+            SwitchRow(BLUETOOTH, BLUETOOTH_WHY, b.nearby, enabled = !b.tooOld) { choose(bluetoothMode(it, b.closedToo)) }
             if (b.nearby) {
                 SwitchRow(BLUETOOTH_CLOSED, BLUETOOTH_CLOSED_WHY, b.closedToo) { choose(bluetoothMode(true, it)) }
             }

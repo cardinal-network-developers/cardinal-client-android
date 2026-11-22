@@ -1010,16 +1010,23 @@ data class BluetoothState(
     val whyNot: String? = null,
     /** What stopped it last, where something did. */
     val error: String? = null,
+    /**
+     * Whether the phone's Bluetooth is too old for Cardinal (`too_old`): it
+     * cannot send the extended advertisements Cardinal needs. The switches
+     * then stay off and cannot be turned on.
+     */
+    val tooOld: Boolean = false,
 ) {
-    /** The first switch: on while Cardinal is open, or always. */
-    val nearby: Boolean get() = mode != "off"
+    /** The first switch: on while Cardinal is open, or always; never on a radio too old. */
+    val nearby: Boolean get() = mode != "off" && !tooOld
 
     /** The second: also while Cardinal is closed. */
-    val closedToo: Boolean get() = mode == "always"
+    val closedToo: Boolean get() = mode == "always" && !tooOld
 
     /** What to say under the switches, plainly; null where there is nothing to say. */
     val line: String?
         get() = when {
+            tooOld -> BLUETOOTH_TOO_OLD
             whyNot != null -> "Bluetooth can't be used now. ${sentence(whyNot)}"
             !nearby -> null
             error != null -> "Bluetooth stopped. ${sentence(error)} It is tried again by itself."
@@ -1048,6 +1055,7 @@ fun bluetoothFrom(b: Rec?): BluetoothState {
         available = if (b.isNull("available")) null else b.optBoolean("available"),
         whyNot = text("why_not"),
         error = text("error"),
+        tooOld = b.optBoolean("too_old"),
     )
 }
 
@@ -1056,4 +1064,6 @@ const val BLUETOOTH_WHY = "Your own devices, and the people you trust, are found
     "with no network at all. On while Cardinal is open."
 const val BLUETOOTH_CLOSED = "Also while Cardinal is closed"
 const val BLUETOOTH_CLOSED_WHY = "Keeps looking in the background, as far as the phone lets it. Costs some battery."
+const val BLUETOOTH_TOO_OLD = "This phone's Bluetooth is too old for Cardinal to find people nearby. " +
+    "Wi-Fi and the internet still work."
 const val BLUETOOTH_REFUSED = "Without the phone's permission, Cardinal cannot use Bluetooth."
