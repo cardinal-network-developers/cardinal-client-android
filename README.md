@@ -177,7 +177,9 @@ permissions first (on Android 11 and earlier, location); refused, it stays
 off and says so. Why it cannot be used (`why_not`) is said under them, as
 the service says it, even while off (Model.kt, tested in BluetoothTest);
 after a switch the page asks again for a few seconds, until the radio is
-on or says why not. Permissions given meanwhile are told to the radio's
+on or says why not, and while it shows Bluetooth switched on it asks every
+two seconds, since the service says nothing when the radio comes on or
+stops. Permissions given meanwhile are told to the radio's
 driver when the window opens, since Android tells nobody. The
 service cannot reach Android's Bluetooth, so the app drives the radio for
 it (`Bluetooth.kt`): the service listens on `files/b`

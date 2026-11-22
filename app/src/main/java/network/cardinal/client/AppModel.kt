@@ -263,6 +263,20 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 if (screen == Screen.Devices && away == null) load()
             }
         }
+        // Nor when the radio comes on, or stops, or comes back by itself: the
+        // Bluetooth line is asked for again while Settings shows it switched on.
+        viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(2_000)
+                if (screen == Screen.Settings && away == null && bluetooth.nearby) {
+                    try {
+                        bluetooth = bluetoothFrom(service.ask(request("bluetooth")))
+                    } catch (_: ServiceError) {
+                    } catch (_: java.io.IOException) {
+                    }
+                }
+            }
+        }
         val app = getApplication<Application>()
         app.startForegroundService(Intent(app, CardinalService::class.java))
         viewModelScope.launch {
