@@ -221,7 +221,10 @@ window is shown it watches the service with `window`, which is what
 runs two read-only emulators, which share Bluetooth through the emulator's
 netsim and nothing else: Ana invites with an address that leads nowhere,
 Bo takes the invitation up over Bluetooth, they write, the app stops and
-opens again on both, and they find each other by their tags.
+opens again on both, and they find each other by their tags. Then Bo's
+phone starts again on nothing and is paired to Ana's over Bluetooth alone:
+its window shows the code, Ana types it as an admin's, and the new phone
+says it will join as an admin before it does.
 
 `drive.py` starts the emulator read-only, so it changes no saved phone. It reads the
 phone's QR code off a screenshot with `read_qr` from `../client-gtk`

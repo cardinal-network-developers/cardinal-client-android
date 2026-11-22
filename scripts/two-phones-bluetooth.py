@@ -4,7 +4,10 @@ with its own network behind its own NAT, so neither can reach the other
 over IP. The emulator's netsim gives them one Bluetooth air. Ana invites Bo
 with an address that leads nowhere; Bo finds her by the invitation's tag;
 they write; both services restart, and they find each other by their
-trusted contacts' tags.
+trusted contacts' tags. Then Bo's phone starts again on nothing and is
+added to Ana's devices over Bluetooth alone (CPace on an L2CAP channel):
+its window shows the code, Ana types it as an admin's, and before it
+joins the new phone says it will join as an admin.
 
 Touches nothing of a person's own: the emulators run read-only, from the
 AVD named by AVD (Medium_Phone_API_36), on ports 5580 and 5582, apart from the 5554 other drives use.
@@ -14,8 +17,10 @@ AVD named by AVD (Medium_Phone_API_36), on ports 5580 and 5582, apart from the 5
 
 import json
 import os
+import re
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -79,6 +84,27 @@ class Phone:
     def log(self):
         return self.adb("exec-out", "run-as", PACKAGE, "cat", "files/service.log")
 
+    def screen(self):
+        """The window's texts and where they are, from uiautomator."""
+        self.adb("shell", "uiautomator", "dump", "/sdcard/window.xml")
+        xml = self.adb("exec-out", "cat", "/sdcard/window.xml")
+        found = []
+        for m in re.finditer(r'<node [^>]*?text="([^"]*)"[^>]*?content-desc="([^"]*)"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml):
+            t, d, x1, y1, x2, y2 = m.groups()
+            found.append((t.replace("&apos;", "'").replace("&amp;", "&"), d, (int(x1) + int(x2)) // 2, (int(y1) + int(y2)) // 2))
+        return found
+
+    def says(self, words):
+        return any(words in t or words in d for t, d, _, _ in self.screen())
+
+    def tap(self, words, secs=30):
+        def at():
+            return next(((x, y) for t, d, x, y in self.screen() if words in (t, d)), None)
+        xy = until(at, f"{self.name}: {words}", secs)
+        if xy:
+            self.adb("shell", "input", "tap", *xy)
+        return bool(xy)
+
     def stop(self):
         self.adb("emu", "kill")
         try:
@@ -92,6 +118,52 @@ def setup(p, name):
     answers = [words["words"][i] for i in words["ask"]]
     r = p.ask({"cmd": "setup-finish", "answers": answers, "name": name, "device": f"{name}'s phone"}, wait=10)
     check(f"{name} is set up", r.get("ok") is True, str(r))
+
+
+def pair_over_bluetooth(ana, bo):
+    """Bo's phone, on nothing again, becomes one of Ana's devices with no
+    network between them: Ana's admin types the code its window shows, as
+    an admin's, and the new phone says so before it joins."""
+    (ROOT / "service-bo-before-pairing.log").write_text(bo.log())
+    bo.adb("shell", "pm", "clear", PACKAGE, timeout=60)
+    for perm in PERMISSIONS:
+        bo.adb("shell", "pm", "grant", PACKAGE, perm)
+    bo.adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+    check("Bo's phone starts on nothing", until(lambda: bo.ask({"cmd": "hello"}).get("ok"), "hello", 120) is True
+          and not bo.ask({"cmd": "status"}).get("identity"))
+    r = bo.ask({"cmd": "bluetooth", "mode": "always"})
+    check("the new phone turns Bluetooth on", r.get("mode") == "always", str(r))
+    on = until(lambda: bo.ask({"cmd": "bluetooth"}).get("on"), "the new phone's radio on", 60)
+    check("the new phone's radio is on, and not too old", on is True and not bo.ask({"cmd": "bluetooth"}).get("too_old"),
+          str(bo.ask({"cmd": "bluetooth"})))
+    bo.tap("I already use Cardinal on another device")
+    bo.tap("Show the code")
+    code = until(lambda: bo.ask({"cmd": "pair-status"}).get("code"), "the code", 30)
+    check("the new phone shows its code", bool(code) and until(lambda: bo.says(code), "the code on screen", 20),
+          str(code))
+    typed = {}
+
+    def type_it():
+        typed.update(ana.ask({"cmd": "pair-type", "code": code, "admin": True}, wait=240))
+
+    t = threading.Thread(target=type_it)
+    t.start()
+    # The power is said before the phone joins: by the service, then in the window.
+    power = until(lambda: bo.ask({"cmd": "pair-status"}).get("power"), "the power chosen", 240)
+    check("the new phone's service says it joins as an admin (pair-status power)", power == "admin", str(power))
+    shown = until(lambda: bo.says("This device will join as an admin") or (not t.is_alive() and "gone"),
+                  "the power on screen", 60)
+    check("its window says so before it joins", shown is True, str(shown))
+    t.join(300)
+    check("Ana adds Bo's phone over Bluetooth, as an admin", bool(typed.get("name")), str(typed))
+    ana_id = ana.ask({"cmd": "status"}).get("identity")
+    joined = until(lambda: bo.ask({"cmd": "status"}).get("identity") == ana_id, "the new phone is Ana's", 120)
+    check("the new phone is Ana's now", bool(joined))
+    devices = until(lambda: [d for d in ana.ask({"cmd": "devices"}).get("devices", []) if not d.get("this")],
+                    "Ana's devices", 60) or []
+    check("Ana's devices list it as an admin", any(d.get("power") in ("admin", "root") for d in devices), str(devices))
+    check("the new phone's window opens as Ana",
+          bool(until(lambda: bo.says("Add someone") or bo.says("New group"), "the app as Ana", 60)))
 
 
 def main():
@@ -151,6 +223,7 @@ def main():
         ana.ask({"cmd": "say", "who": "Bo", "text": "the view!"})
         got = until(lambda: "the view!" in json.dumps(bo.ask({"cmd": "messages", "who": "Ana"})), "the reply", 90)
         check("Bo reads Ana's reply", bool(got))
+        pair_over_bluetooth(ana, bo)
     finally:
         for p in (ana, bo):
             try:
