@@ -1019,6 +1019,15 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
                         color = if (it.warning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                // Their device speaks a Cardinal this one cannot read: the service's sentence, plainly.
+                app.unreadable?.takeIf { !person.isGroup }?.let {
+                    Text(
+                        it,
+                        Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 // A group anyone can read says so, where it is written in.
                 if (person.public) {
                     Text(
@@ -2316,7 +2325,13 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
                 ListItem(
                     leadingContent = { Icon(Icons.Filled.Computer, null) },
                     headlineContent = { Text(d.name) },
-                    supportingContent = { Text(d.note) },
+                    supportingContent = {
+                        Column {
+                            Text(d.note)
+                            // It speaks a Cardinal this one cannot read; said plainly, gone once they sync.
+                            d.unreadable?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        }
+                    },
                     trailingContent = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(if (d.online) "Online" else "Offline")

@@ -530,6 +530,20 @@ class ModelTest {
         assertEquals(null, fileFrom(fixture("""{"name":"q","folder":true}""")).addedBy)
         val d = deviceFrom(fixture("""{"name":"Laptop","key":"00aa11bb22cc33dd","this":true}"""))
         assertEquals("00aa11bb22cc33dd", d.key)
+        assertEquals(null, d.unreadable)
+    }
+
+    @Test
+    fun aDeviceThatCannotBeReadIsSaidPlainly() {
+        val says = "alpha speaks a Cardinal this one (0.1.19) cannot read: it runs another release. Update the older of the two to sync."
+        val d = deviceFrom(fixture("""{"name":"alpha","key":"00aa","online":false,
+            "unreadable":{"reason":"version","retry_in_s":600,"says":"$says","since":1700000000,"theirs":true,"version":"0.1.18"}}"""))
+        assertEquals(says, d.unreadable)
+        // A contact's is the sentence itself; empty or missing, nothing is said.
+        assertEquals(says, unreadableLine(fixture("""{"name":"Bo","unreadable":"$says"}""")))
+        assertEquals(null, unreadableLine(fixture("""{"name":"Bo","unreadable":""}""")))
+        assertEquals(null, unreadableLine(fixture("""{"name":"Bo"}""")))
+        assertEquals(null, unreadableLine(null))
     }
 
     @Test

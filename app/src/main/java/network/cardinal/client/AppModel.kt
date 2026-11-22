@@ -103,6 +103,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Under their name, where their guardians recovered them: said quietly, in the service's words. */
     var recovered by mutableStateOf<Recovered?>(null)
         private set
+    /** Under their name, where their device speaks a Cardinal this one cannot read: the service's sentence. */
+    var unreadable by mutableStateOf<String?>(null)
+        private set
     var messages by mutableStateOf(emptyList<Message>())
         private set
     var files by mutableStateOf(emptyList<FileEntry>())
@@ -374,6 +377,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             earlier = false
             pagesBack = 1
             recovered = null
+            unreadable = null
             if ((shownScreen as? Screen.About)?.id != next.id) {
                 members = emptyList()
                 myRole = ""
@@ -676,6 +680,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 ?.firstOrNull { it.optString("identity") == id }
             met = metLine(theirs?.optRec("met"))
             recovered = recoveredLine(people.firstOrNull { it.id == id }?.name ?: theirs?.optString("name") ?: "", theirs)
+            unreadable = unreadableLine(theirs)
         }
         val unread = people.firstOrNull { it.id == id }?.unread ?: 0
         if (unread > 0 && looking) {

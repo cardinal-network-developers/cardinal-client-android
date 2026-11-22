@@ -678,7 +678,25 @@ fun placeFrom(p: Rec?) = Place(
 /** A path in a folder. */
 fun joined(folder: String, name: String) = if (folder.isEmpty()) name else "$folder/$name"
 
-data class Device(val name: String, val note: String, val online: Boolean, val key: String = "")
+data class Device(
+    val name: String,
+    val note: String,
+    val online: Boolean,
+    val key: String = "",
+    /** The service's sentence where this device speaks a Cardinal this one cannot read; it clears once they sync. */
+    val unreadable: String? = null,
+)
+
+/**
+ * The service's sentence for a device it cannot read, most often one on
+ * another release: a device's or a contact's device's `unreadable` record
+ * (its `says`), or a contact's `unreadable` text. Null where all is well.
+ */
+fun unreadableLine(r: Rec?): String? {
+    if (r == null || !r.has("unreadable") || r.isNull("unreadable")) return null
+    val said = r.optRec("unreadable")?.let { if (it.isNull("says")) "" else it.optString("says") } ?: r.optString("unreadable")
+    return said.trim().ifEmpty { null }
+}
 
 fun personFrom(c: Rec): Person {
     val last = c.optRec("last")
@@ -751,7 +769,7 @@ fun deviceFrom(d: Rec): Device {
         d.optString("power") == "admin" || d.optString("power") == "root" -> "Manages your other devices"
         else -> "One of your devices"
     }
-    return Device(d.optString("name", "?"), note, d.optBoolean("this") || d.optBoolean("online"), d.optString("key"))
+    return Device(d.optString("name", "?"), note, d.optBoolean("this") || d.optBoolean("online"), d.optString("key"), unreadableLine(d))
 }
 
 /** What a message's state is called. The same words on every client. */
