@@ -293,12 +293,21 @@ class ModelTest {
         )
         // What each device that does not count as a copy is doing.
         val holders = org.json.JSONArray()
-        for ((n, st) in listOf("laptop" to "passed", "nuc" to "copying", "phone" to "missing", "old" to "failed",
-            "away" to "stale", "new" to "unchecked")) {
-            holders.put(JSONObject().put("name", n).put("state", st))
+        for ((n, st) in listOf("laptop" to "passed", "nuc" to "copying", "phone" to "missing", "old" to "unconfirmed",
+            "away" to "stale", "new" to "unchecked", "gone" to "failed")) {
+            holders.put(JSONObject().put("name", n).put("state", st).put("counted", st == "passed").put("missed", 3))
         }
+        // A holder that passed within the week counts, though its last checks went unanswered.
+        holders.put(JSONObject().put("name", "quiet").put("state", "passed").put("counted", true).put("missed", 2))
+        holders.put(JSONObject().put("name", "once").put("state", "unconfirmed").put("missed", 1))
         val held = holderLines(fixture(JSONObject().put("copies", JSONObject().put("holders", holders))))
-        assertEquals(listOf("nuc: still copying", "phone: missing pieces", "old: did not answer its last checks"), held)
+        assertEquals(
+            listOf("nuc: still copying", "phone: missing pieces", "old: has not answered its last 3 checks",
+                "once: has not answered its last check"),
+            held,
+        )
+        // Silence is never said to lose a copy.
+        assert(held.none { "lost" in it || "fail" in it })
         assertEquals(emptyList<String>(), holderLines(fixture(JSONObject())))
         // Data that cannot be locked is said in the service's words; anything else is not.
         val lock = "Error: Cardinal cannot lock its data directory /data/x (Permission denied), which is how it " +

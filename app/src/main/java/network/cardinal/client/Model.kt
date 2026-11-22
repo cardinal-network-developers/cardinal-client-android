@@ -257,17 +257,25 @@ fun notSavedLine(status: Rec): String? {
 /**
  * What is said of each device meant to keep a copy of everything that does
  * not count as one now: one that has never passed a check is still copying,
- * one that passed and now does not is missing pieces, and one that did not
- * answer its last checks is said so.
+ * one that passed and now does not is missing pieces, and one that has not
+ * answered (`unconfirmed`) is only that: silence loses nothing, so it is
+ * never said to have lost its copy. How many checks went unanswered is the
+ * service's `missed`. One that passed within the week counts, unanswered
+ * checks or not, and is not listed.
  */
 fun holderLines(status: Rec): List<String> {
     val holders = status.optRec("copies")?.optList("holders") ?: return emptyList()
     return (0 until holders.length()).mapNotNull { i ->
         val h = holders.getRec(i)
+        if (h.optBoolean("counted")) return@mapNotNull null
         val what = when (h.optString("state")) {
             "copying" -> "still copying"
             "missing" -> "missing pieces"
-            "failed" -> "did not answer its last checks"
+            "unconfirmed" -> when (val n = h.optLong("missed")) {
+                0L -> "has not answered yet"
+                1L -> "has not answered its last check"
+                else -> "has not answered its last $n checks"
+            }
             else -> return@mapNotNull null
         }
         "${h.optString("name").ifEmpty { "A device" }}: $what"
