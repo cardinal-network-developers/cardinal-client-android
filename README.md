@@ -197,10 +197,12 @@ the insecure calls since the link session proves and encrypts, is one
 more connection whose bytes are copied both ways. The control connection
 begins `{"control": true}`; this bridge between the app and the service
 is the service's own, in JSON lines, apart from the interface. The service
-makes the advertisements' bytes, and the app sends them as they are. An
-extended advertisement carries every tag
-where the phone supports one, and a legacy one goes beside it where the
-phone has room: the UUID, and one tag in the scan response. A failed
+makes the advertisement's bytes, and the app sends them as they are: one
+extended advertisement that carries every tag, and no legacy one. The
+app's `state` says whether the phone sends extended advertisements
+(`extended`, Android's `isLeExtendedAdvertisingSupported`); one that does
+not is too old for Cardinal, and Settings says so, with the switch off
+(`too_old`). A failed
 scan is told to the service, which shows why and starts again. On
 Android 10 and 11 a scan goes on in the background only with location
 allowed: the service then runs with the location foreground type too

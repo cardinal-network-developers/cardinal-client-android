@@ -115,7 +115,11 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
             adapter.bluetoothLeAdvertiser == null -> "this phone cannot advertise over Bluetooth Low Energy"
             else -> null
         }
+        // Whether the radio sends LE extended advertisements: one that does
+        // not is too old for Cardinal, which the service says (`too_old`).
+        val extended = why == null && runCatching { adapter!!.isLeExtendedAdvertisingSupported }.getOrDefault(false)
         return JSONObject().put("op", "state").put("available", why == null).put("why", why ?: "")
+            .put("extended", extended)
     }
 
     private fun tellState() = say(state())
@@ -169,7 +173,7 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
         when (v.optString("op")) {
             "listen" -> listen(a)
             "unlisten" -> { runCatching { server?.close() }; server = null }
-            "advertise" -> advertise(a, unhex(v.getString("data")), unhex(v.optString("legacy")))
+            "advertise" -> advertise(a, unhex(v.getString("data")))
             "unadvertise" -> unadvertise(a)
             "scan" -> scan(a)
             "unscan" -> unscan(a)
@@ -245,7 +249,8 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
         pump(s.inputStream, ch.outputStream)
     }
 
-    private fun advertise(a: BluetoothAdapter, data: ByteArray, legacy: ByteArray) {
+    /** One extended advertisement with every tag in it: there is no legacy form. */
+    private fun advertise(a: BluetoothAdapter, data: ByteArray) {
         unadvertise(a)
         val advertiser = a.bluetoothLeAdvertiser ?: return
         val uuid = ParcelUuid(CARDINAL_UUID)
@@ -256,37 +261,21 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
                 }
             }
         }
-        if (a.isLeExtendedAdvertisingSupported) {
-            // One extended advertisement with every tag in it.
-            val params = AdvertisingSetParameters.Builder()
-                .setLegacyMode(false)
-                .setConnectable(true)
-                .setScannable(false)
-                .setInterval(AdvertisingSetParameters.INTERVAL_LOW)
-                .setTxPowerLevel(AdvertisingSetParameters.TX_POWER_MEDIUM)
-                .build()
-            val ad = AdvertiseData.Builder().addServiceUuid(uuid).addServiceData(uuid, data).build()
-            val cb = callback()
-            advertiser.startAdvertisingSet(params, ad, null, null, null, cb)
-            advertising += cb
+        if (!a.isLeExtendedAdvertisingSupported) {
+            say(JSONObject().put("op", "advertise-failed").put("error", "this phone's Bluetooth sends no extended advertisements"))
+            return
         }
-        // A legacy one too, where the phone has room for a second set, for
-        // phones that see no extended advertisement: the UUID, and one short
-        // tag in the scan response.
-        if (legacy.isNotEmpty()) {
-            val params = AdvertisingSetParameters.Builder()
-                .setLegacyMode(true)
-                .setConnectable(true)
-                .setScannable(true)
-                .setInterval(AdvertisingSetParameters.INTERVAL_LOW)
-                .setTxPowerLevel(AdvertisingSetParameters.TX_POWER_MEDIUM)
-                .build()
-            val ad = AdvertiseData.Builder().addServiceUuid(uuid).build()
-            val response = AdvertiseData.Builder().addServiceData(uuid, legacy).build()
-            val cb = callback()
-            runCatching { advertiser.startAdvertisingSet(params, ad, response, null, null, cb) }
-                .onSuccess { advertising += cb }
-        }
+        val params = AdvertisingSetParameters.Builder()
+            .setLegacyMode(false)
+            .setConnectable(true)
+            .setScannable(false)
+            .setInterval(AdvertisingSetParameters.INTERVAL_LOW)
+            .setTxPowerLevel(AdvertisingSetParameters.TX_POWER_MEDIUM)
+            .build()
+        val ad = AdvertiseData.Builder().addServiceUuid(uuid).addServiceData(uuid, data).build()
+        val cb = callback()
+        advertiser.startAdvertisingSet(params, ad, null, null, null, cb)
+        advertising += cb
     }
 
     private fun unadvertise(a: BluetoothAdapter) {
