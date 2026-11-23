@@ -875,6 +875,11 @@ fun SettingsPage(app: AppModel, notes: SnackbarHostState) {
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 Storage(app, used)
             }
+            // Whom this person hosts and who hosts them (D87).
+            if (app.hostings != null) {
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                HostingList(app)
+            }
             // Whether a call rings while the phone sleeps (D86), and asking the phone to let it.
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Text("Calls", fontWeight = FontWeight.Bold)
@@ -1805,6 +1810,9 @@ fun AboutPage(app: AppModel, id: String, notes: SnackbarHostState) {
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Text("How your devices reach them", fontWeight = FontWeight.Bold)
             app.reachNow?.let { Text(it) }
+            app.neighbour?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Choice("Directly, if they trust you too", person.trusted) {
                 if (!person.trusted) app.regard(id, "trust")
             }
@@ -1918,6 +1926,13 @@ fun AboutPage(app: AppModel, id: String, notes: SnackbarHostState) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+            }
+            // Hosting them, or being hosted by them (D87): last, as it is asked for apart.
+            app.hostings?.let { all ->
+                if (person.trusted || all.mineOf(person.id) != null || all.theirsOf(person.id) != null) {
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    HostSection(app, person)
                 }
             }
         }

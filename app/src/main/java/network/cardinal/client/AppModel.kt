@@ -103,6 +103,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** In About a person, whether they can be reached now ([reachNowLine]); null until asked. */
     var reachNow by mutableStateOf<String?>(null)
         private set
+    /** In About a person, whether they are a neighbour (D86), where the service says. */
+    var neighbour by mutableStateOf<String?>(null)
+        private set
+    /** Whom this person hosts and who hosts them (D87), in About a person and Settings. */
+    var hostings by mutableStateOf<Hostings?>(null)
+        private set
     /** Whether Android lets Cardinal run while the phone sleeps, so that a call rings (D86). */
     var sleepAllowed by mutableStateOf(sleepAllowedNow())
         private set
@@ -320,7 +326,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 kotlinx.coroutines.delay(5_000)
                 if (screen == Screen.Devices && away == null) load()
                 // Nor when a path to someone is checked: About them is asked again too.
-                (screen as? Screen.About)?.let { if (away == null && !it.id.startsWith(GROUP_ID)) loadReach(it.id) }
+                (screen as? Screen.About)?.let {
+                    if (away == null && !it.id.startsWith(GROUP_ID)) {
+                        loadReach(it.id)
+                        loadHostings()
+                    }
+                }
             }
         }
         // Nor when the radio comes on, or stops, or comes back by itself: the
@@ -422,7 +433,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun show(next: Screen) {
-        if ((screen as? Screen.About)?.id != (next as? Screen.About)?.id) reachNow = null
+        if ((screen as? Screen.About)?.id != (next as? Screen.About)?.id) {
+            reachNow = null
+            neighbour = null
+        }
         screen = next
         emptied = null
         if (next is Screen.Files) path = ""
@@ -513,7 +527,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             }
             when (val s = screen) {
                 is Screen.Chat -> loadChat(s.id)
-                is Screen.About -> if (s.id.startsWith(GROUP_ID)) loadMembers(s.id) else loadReach(s.id)
+                is Screen.About -> if (s.id.startsWith(GROUP_ID)) {
+                    loadMembers(s.id)
+                } else {
+                    loadReach(s.id)
+                    loadHostings()
+                }
                 Screen.People -> loadKept()
                 Screen.Add -> {}
                 Screen.Files -> {
@@ -529,6 +548,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 }
                 Screen.Settings -> {
                     sleepAllowed = sleepAllowedNow()
+                    loadHostings()
                     routers = routersFrom(status.optRec("router"))
                     bluetooth = try {
                         bluetoothFrom(service.ask(request("bluetooth")))
@@ -666,13 +686,52 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** Whether a person can be reached now, as `contact-status` says. */
     private suspend fun loadReach(id: String) {
-        reachNow = try {
-            reachNowLine(service.ask(request("contact-status", "who" to Id(id))))
+        try {
+            val s = service.ask(request("contact-status", "who" to Id(id)))
+            reachNow = reachNowLine(s)
+            neighbour = neighbourLine(s)
         } catch (_: ServiceError) {
-            null
+            reachNow = null
+            neighbour = null
         } catch (_: java.io.IOException) {
-            reachNow
         }
+    }
+
+    /** What `hosting` says; nothing is shown of it by a service that cannot say. */
+    private suspend fun loadHostings() {
+        hostings = try {
+            hostingsFrom(service.ask(request("hosting")))
+        } catch (e: ServiceError) {
+            // What was shown stays through a passing error; nothing is shown
+            // by a service that has no such request.
+            android.util.Log.i("Cardinal", "hosting: ${e.message}")
+            if (hostings == null || e.message.orEmpty().contains("unknown", ignoreCase = true)) null else hostings
+        } catch (_: java.io.IOException) {
+            hostings
+        }
+    }
+
+    /**
+     * Offers to host [who] on [devices], or, where an offer stands, sets its
+     * quota: [envelopes] and [relayMb] where given, the service's own otherwise.
+     */
+    fun hostOffer(who: String, devices: List<String>, envelopes: Long?, relayMb: Long?) = act {
+        service.ask(
+            request(
+                "host-offer", "who" to Id(who), "devices" to devices.ifEmpty { null },
+                "envelopes" to envelopes, "relay_mb" to relayMb,
+            ),
+        )
+    }
+
+    /** Says yes to a contact's offer to host this person. */
+    fun hostAccept(who: String) = act {
+        service.ask(request("host-accept", "who" to Id(who)))
+    }
+
+    /** Ends a hosting on either side, or declines or withdraws an offer. */
+    fun hostEnd(who: String) = act {
+        service.ask(request("host-end", "who" to Id(who)))
     }
 
     fun call(person: Person) {

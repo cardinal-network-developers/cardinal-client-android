@@ -1,0 +1,73 @@
+package network.cardinal.client
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Hosting a trusted contact (D87), and whether a contact is a neighbour (D86), as the window says them. */
+class HostingTest {
+    private val sees = "The host's devices see who leaves you envelopes, when, and how big, " +
+        "and whom you reach through them; never what anything says."
+
+    @Test
+    fun hostingIsReadWithBothSidesAndTheDevicesThatCan() {
+        val h = hostingsFrom(
+            fixture(
+                """{"can": ["nuc"], "why_not": null, "hosting": [
+                  {"accepted": true, "devices": ["nuc"], "ended": false, "envelopes": 100, "mine": true,
+                   "name": "Grandma", "relay_bytes": 50000000, "sees": "$sees", "waiting": 2, "who": "aabbccddeeff00112233"},
+                  {"accepted": false, "devices": [], "ended": false, "envelopes": 10, "mine": false,
+                   "name": "Sam", "sees": "$sees", "who": "0102030405060708ff"},
+                  {"accepted": true, "devices": [], "ended": true, "mine": false, "name": "Old", "who": "99"}]}""",
+            ),
+        )
+        assertEquals(listOf("nuc"), h.can)
+        assertNull(h.whyNot)
+        assertEquals(2, h.all.size)
+        val mine = h.mineOf("aabbccddeeff0011")!!
+        assertEquals("Grandma", mine.name)
+        assertNull(h.theirsOf("aabbccddeeff0011"))
+        assertEquals("You host Grandma on nuc", hostedLine(mine))
+        assertEquals("Up to 100 envelopes waiting, 50 MB relayed. 2 envelopes waiting now", quotaLine(mine))
+        val theirs = h.theirsOf("0102030405060708")!!
+        assertEquals("Sam offers to host you", hostedLine(theirs))
+        assertEquals("Up to 10 envelopes waiting", quotaLine(theirs))
+        assertEquals(sees, theirs.sees)
+        assertEquals("Sam hosts you", hostedLine(theirs.copy(accepted = true)))
+        assertEquals(
+            "You offered to host Grandma on nuc. They have not answered yet.",
+            hostedLine(mine.copy(accepted = false)),
+        )
+    }
+
+    @Test
+    fun withNoDeviceThatCanTheButtonSaysWhyNot() {
+        val h = hostingsFrom(fixture("""{"can": [], "why_not": "None of your devices can be reached.", "hosting": []}"""))
+        assertTrue(h.can.isEmpty())
+        assertEquals("None of your devices can be reached.", h.whyNot)
+        assertEquals("Host Grandma", hostButton("Grandma"))
+        assertEquals("Grandma's trusted contacts will learn where these devices are.", hostTells("Grandma"))
+    }
+
+    @Test
+    fun aPersonsShortIdNamesTheirWholeIdentity() {
+        assertTrue(sameWho("aabbccddeeff0011ffee", "aabbccddeeff0011"))
+        assertTrue(sameWho("AABB", "aabbcc"))
+        assertFalse(sameWho("aabbccddeeff0011", "aabbccddeeff0012"))
+        assertFalse(sameWho("", "aa"))
+        assertEquals(1L, megabytes(1_999_999))
+        assertNull(quotaLine(Hosted("w", "n", true, true, emptyList(), null, null, null, "")))
+        assertEquals("1 envelope waiting now", quotaLine(Hosted("w", "n", true, true, emptyList(), null, null, 1, "")))
+    }
+
+    @Test
+    fun aContactIsSaidToBeANeighbourOrNot() {
+        assertEquals(NEIGHBOUR, neighbourLine(fixture("""{"devices": [{"online": true, "neighbour": true}, {"neighbour": false}]}""")))
+        assertEquals(NOT_NEIGHBOUR, neighbourLine(fixture("""{"devices": [{"online": false, "neighbour": false}]}""")))
+        // A service that does not say says nothing here.
+        assertNull(neighbourLine(fixture("""{"devices": [{"online": true}]}""")))
+        assertNull(neighbourLine(fixture("""{"devices": []}""")))
+    }
+}
