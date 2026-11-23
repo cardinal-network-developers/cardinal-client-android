@@ -121,6 +121,10 @@ internal const val REQUEST_ROWS = """
 | 185 | `peer-add` † | 1 `addr` text | 2 `addr` text |
 | 186 | `peer-remove` † | 1 `addr` text |  |
 | 187 | `peer-list` † | 1 `after` uint, 2 `limit` uint | 2 `peers` [*peer*], 3 `more` bool, 4 `next` uint |
+| 188 | `host-offer` | 1 `who` ref, 2 `devices` [text], 3 `envelopes` uint, 4 `relay_mb` uint | 2 `devices` [text], 3 `sees` text |
+| 189 | `host-accept` | 1 `who` ref | 2 `sees` text |
+| 190 | `host-end` | 1 `who` ref | 2 `ended` bool |
+| 191 | `hosting` |  | 2 `can` [text], 3 `hosting` [*hosting*], 4 `why_not` text |
 | 200 | `inspect-on` † | 1 `minutes` uint | 2 `token` bytes, 3 `until` uint |
 | 201 | `inspect-off` † |  | 2 `was_on` bool |
 | 202 | `inspect` † | 1 `token` ref, 2 `after` uint, 3 `limit` uint | 2 `device` *this device*, 3 `identity` *identity*, 4 `others` [*other log*], 5 `spaces` [*space held*], 6 `store` *store*, 7 `version` text, 8 `more` bool, 9 `next` uint |
@@ -166,7 +170,7 @@ internal const val RECORD_ROWS = """
 | *conflict* | 1 `copies` [text], 2 `delete_conflict` bool, 3 `path` text, 4 `versions` [*version*] |
 | *contact* | 1 `category` text, 2 `connected` bool, 3 `identity` bytes, 4 `introductions` bool, 5 `met` *met*, 6 `name` text, 7 `nearby` bool, 8 `own` bool, 9 `picture` text, 10 `recovered` text, 11 `refused` bool, 12 `relayed` bool, 13 `suggested` text, 14 `trusted` bool, 15 `recovered_seen` uint, 16 `recovered_new_guardians` bool, 17 `recovered_delay` uint, 18 `unreadable` text |
 | *contact reach* | 1 `named` [text], 2 `said_no` bool, 3 `shared` bool, 4 `waiting` bool |
-| *contact's device* | 1 `addr` text, 2 `bytes_received` uint, 3 `bytes_sent` uint, 4 `carrier` text, 5 `heard_ms_ago` uint, 6 `kept_in_touch` bool, 7 `key` bytes, 8 `online` bool, 9 `open_for_s` uint, 10 `opened_by` text, 11 `packets_dropped` uint, 12 `packets_lost` uint, 13 `route` text, 14 `rtt_ms` uint, 15 `they_see_you_at` text, 16 `through` text, 17 `unreadable` *unreadable*, 18 `kept_alive_s` uint, 19 `path` *known path* |
+| *contact's device* | 1 `addr` text, 2 `bytes_received` uint, 3 `bytes_sent` uint, 4 `carrier` text, 5 `heard_ms_ago` uint, 6 `kept_in_touch` bool, 7 `key` bytes, 8 `online` bool, 9 `open_for_s` uint, 10 `opened_by` text, 11 `packets_dropped` uint, 12 `packets_lost` uint, 13 `route` text, 14 `rtt_ms` uint, 15 `they_see_you_at` text, 16 `through` text, 17 `unreadable` *unreadable*, 18 `kept_alive_s` uint, 19 `path` *known path*, 20 `neighbour` bool |
 | *conversation* | 1 `connected` bool, 2 `id` bytes, 3 `introductions` bool, 4 `last` *last message*, 5 `name` text, 6 `nearby` bool, 7 `own` bool, 8 `picture` text, 9 `reach` *contact reach*, 10 `relayed` bool, 11 `suggested` text, 12 `trusted` bool, 13 `unread` uint |
 | *copies* | 1 `blobs` uint, 2 `count` uint, 3 `eligible` uint, 4 `holders` [*holder*], 5 `interval_ms` uint, 6 `now` uint, 7 `older_than_ms` uint |
 | *data held* | 1 `bytes` uint, 2 `identity` bool, 3 `local` uint, 4 `local_bytes` uint, 5 `objects` uint, 6 `other` bool, 7 `spaces` uint, 8 `unsaved` uint, 9 `unsaved_bytes` uint |
@@ -186,6 +190,7 @@ internal const val RECORD_ROWS = """
 | *guardian change* | 1 `caution` text, 2 `confirm_delay` uint, 3 `confirm_delay_text` text, 4 `confirm_from_ms` uint, 5 `confirmed` uint, 6 `confirmed_by_me` bool, 7 `delay` uint, 8 `delay_text` text, 9 `fingerprint` text, 10 `guardians` uint, 11 `id` bytes, 12 `in_effect` bool, 13 `names` [text], 14 `needed` uint, 15 `never` bool, 16 `objected` bool, 17 `threshold` uint, 18 `waits_until_ms` uint |
 | *holder* | 1 `checking` bool, 2 `counted` bool, 3 `key` bytes, 4 `last_check` uint, 5 `last_fail` uint, 6 `last_pass` uint, 7 `missed` uint, 8 `name` text, 9 `online` bool, 10 `reason` text, 11 `state` text, 12 `this` bool |
 | *host* | 1 `addresses` [text], 2 `key` text (no longer used), 3 `name` text, 4 `key` bytes |
+| *hosting* | 1 `accepted` bool, 2 `devices` [text], 3 `ended` bool, 4 `envelopes` uint, 5 `mine` bool, 6 `name` text, 7 `relay_bytes` uint, 8 `sees` text, 9 `waiting` uint, 10 `who` bytes |
 | *identity* | 1 `bytes` uint, 2 `contested` bool, 3 `encryption_key` *encryption key*, 4 `encryption_keys_held` uint, 5 `entries` uint, 6 `frozen` bool, 7 `heads` [bytes], 8 `id` bytes, 9 `keys` [*key*], 10 `recovery_policies` uint, 11 `removed` [bytes] |
 | *identity entry* | 1 `body` uint, 2 `bytes` uint, 3 `header` *value*, 4 `id` bytes, 5 `in_effect` bool, 6 `ops` [*op*], 7 `parents` [bytes], 8 `signatures` uint, 9 `signer` bytes, 10 `signer_power` text, 11 `valid` bool |
 | *inspection* | 1 `on` bool, 2 `until` uint |
