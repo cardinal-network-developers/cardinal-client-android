@@ -17,10 +17,13 @@ phone's, a contact's name cleared to their own, and a picture from the
 conversation used as theirs. DRIVE_NOTIFY=1 goes straight to notifications:
 new messages told of with the app in the background, Reply and Mark as read
 on them, a message waking the screen and told of quietly by the Settings switch, and a missed call.
-DRIVE_HOSTING=1 goes straight to hosting (D87): the phone, set up as Grandma, is hosted by Sam's
-always-on device on this computer: the offer accepted with the sentence of what Sam's devices
+DRIVE_HOSTING=1 goes straight to hosting (D87): the phone, unplugged, cannot host and says why;
+plugged in, behind the emulator's NAT, it offers to host Sam with introductions and relay and no
+mailbox; then Sam's device, plugged in and not a host, offers the phone the same; then, a host
+reachable from outside, a mailbox too: each offer shown with the sentence of what Sam's devices
 see, an envelope from Ben left there while the phone is off and collected when it is back, then
-End. DRIVE_VIDEO=1 goes straight to a video call. DRIVE_GROUP_VIDEO=1 goes straight to a group video call with three
+End. The full drive and the guardians' build the GTK client's read_qr example where they find
+none (CLIENT_GTK, or READ_QR for one built already). DRIVE_VIDEO=1 goes straight to a video call. DRIVE_GROUP_VIDEO=1 goes straight to a group video call with three
 people on this computer (see phone_group_video). DRIVE_NO_BLUETOOTH=1 keeps
 the phone off the emulators' shared Bluetooth, for a run beside another;
 EMULATOR_PORT chooses the emulator's port (5554). DRIVE_GUARDIANS=1 goes straight to guardians
@@ -65,8 +68,11 @@ SDK = Path(os.environ.get("ANDROID_SDK_ROOT", Path.home() / "Android/Sdk"))
 BIN = os.environ.get("CARDINAL_BIN", str(HERE.parent / "node/target/debug/cardinal"))
 SHARER = str(Path(__file__).resolve().parent.parent / "sharer/build/outputs/apk/debug/sharer-debug.apk")
 APK = HERE / "app/build/outputs/apk/debug/app-debug.apk"
-# Reads QR codes off a screenshot as a camera would: `cargo build --example read_qr` there.
-READ_QR = HERE.parent / "client-gtk/target/debug/examples/read_qr"
+# Reads QR codes off a screenshot as a camera would: the GTK client's
+# `read_qr` example, built there by the drive where it is not built yet
+# (READ_QR names one built elsewhere; CLIENT_GTK, the GTK client's folder).
+READ_QR = os.environ.get("READ_QR")
+CLIENT_GTK = Path(os.environ.get("CLIENT_GTK", HERE.parent / "client-gtk"))
 AVD = os.environ.get("AVD", "Medium_Phone_API_36")
 # The emulator's console port: 5554 unless another run on this computer has it.
 PORT = os.environ.get("EMULATOR_PORT", "5554")
@@ -82,8 +88,18 @@ FULL = not any(os.environ.get(k) for k in (
     "DRIVE_SUCCESSION", "DRIVE_VIDEO", "DRIVE_GROUP_VIDEO", "DRIVE_BUSY", "DRIVE_ASLEEP", "DRIVE_NOTIFY",
     "DRIVE_NAMES", "DRIVE_POLISH", "DRIVE_HOSTING"))
 HOSTING = os.environ.get("DRIVE_HOSTING")
+# What the node says the host's devices see (hosting.rs's SEES and the
+# rest), with a mailbox and without, and what one device without one sees.
 SEES = ("The host's devices see who leaves you envelopes, when, and how big, "
-        "and whom you reach through them; never what anything says.")
+        "and whom you reach through them; when your devices are online, the public addresses "
+        "they come from, and the local addresses they give; never what anything says.")
+SEES_NO_MAILBOX = ("The host's devices keep no mail for you. They see whom you reach through them, "
+                   "and when; when your devices are online, the public addresses they come from, "
+                   "and the local addresses they give; never what anything says.")
+DEVICE_SEES_NO_MAILBOX = ("It keeps no mail for you, and introduces and relays you only among those "
+                          "in touch with it. It sees whom you reach through it, and when; when your "
+                          "devices are online, the public addresses they come from, and the local "
+                          "addresses they give; never what anything says.")
 NEIGHBOUR = "A neighbour: your devices keep in touch with theirs."
 NOT_NEIGHBOUR = "Not a neighbour: your devices do not keep in touch with theirs."
 QUIET_MESSAGES = "Quiet message notifications"
@@ -208,11 +224,35 @@ def phone_ask(req, wait=2):
                                   lambda out: print("the phone's service said:", out[:300], flush=True))
 
 
+def qr_reader():
+    """The `read_qr` example, built by cargo where it is not built, or not
+    built from what is there now: cargo says where it put it."""
+    global READ_QR
+    if READ_QR:
+        return READ_QR
+    if not (CLIENT_GTK / "examples/read_qr.rs").exists():
+        raise SystemExit(f"no QR reader: {CLIENT_GTK} has no examples/read_qr.rs (set CLIENT_GTK or READ_QR)")
+    print("building the QR reader in", CLIENT_GTK, flush=True)
+    r = subprocess.run(["cargo", "build", "-q", "--example", "read_qr", "--message-format=json"],
+                       cwd=CLIENT_GTK, capture_output=True, text=True, timeout=1800)
+    for line in r.stdout.splitlines():
+        try:
+            m = json.loads(line)
+        except ValueError:
+            continue
+        if m.get("reason") == "compiler-artifact" and m.get("target", {}).get("name") == "read_qr" \
+                and m.get("executable"):
+            READ_QR = m["executable"]
+    if r.returncode != 0 or not READ_QR:
+        raise SystemExit(f"the QR reader did not build:\n{r.stderr[-2000:]}")
+    return READ_QR
+
+
 def read_qr(picture):
     """What the QR codes in a screenshot hold."""
     grey = subprocess.run(["convert", str(picture), "-colorspace", "gray", "pgm:-"],
                           capture_output=True, timeout=30, check=True).stdout
-    r = subprocess.run([str(READ_QR)], input=grey, capture_output=True, timeout=30, check=True)
+    r = subprocess.run([qr_reader()], input=grey, capture_output=True, timeout=30, check=True)
     return r.stdout.decode().split()
 
 
@@ -1249,6 +1289,8 @@ def main():
     root = tempfile.mkdtemp(prefix="ca", dir=TMP)
     emu, sam, lea = None, None, None
     try:
+        if FULL or os.environ.get("DRIVE_GUARDIANS"):
+            qr_reader()
         running = SERIAL in subprocess.run(["adb", "devices"], capture_output=True, text=True).stdout
         emu = None if running else subprocess.Popen(
             [str(SDK / "emulator/emulator"), "-avd", AVD, "-port", PORT, "-no-window", "-no-audio", "-no-boot-anim",
@@ -4320,57 +4362,136 @@ def notify_wakes(sam, them, sam_id, has):
 
 
 def phone_hosting(sam, them, root):
-    """Hosting a trusted contact (D87), with the phone as Grandma. Sam's
-    device here is always on and can be reached; the phone cannot host
-    anyone, and says why. Sam offers to host the phone; About Sam shows the
-    offer with what Sam's devices will see, and Accept. Ben, who knows the
-    phone and not Sam, writes while the phone is off: the envelope waits at
-    Sam's device and is collected when the phone is back. The phone ends it."""
+    """Hosting a trusted contact by capability (D87), with the phone as
+    Grandma. Unplugged, the phone cannot host, and Host Sam says why; plugged
+    in, behind the emulator's NAT, it lists itself as reached only through
+    its own sessions, giving introductions and relay, with what it sees, and
+    offers Sam that; Sam accepts, Settings lists the device serving, and the
+    phone ends it. Then Sam's device, plugged in but no host, offers the
+    phone the same: About Sam shows the offer with what Sam's devices see,
+    no mailbox, and Accept, then End. Then Sam's device, reachable from
+    outside, offers a mailbox too: Ben, who knows the phone and not Sam,
+    writes while the phone is off; the envelope waits at Sam's device and is
+    collected when the phone is back. The phone ends it."""
     ben = Person(root, "Ben")
-    try:
-        ben.cli("init", "--yes", "--name", "Ben")
-        sam.ask({"cmd": "conditions", "plugged_in": True, "metered": False})
-        # Reached by the phone at 10.0.2.2, by Ben on this computer's loopback.
-        sam.cli("host", "--address", f"10.0.2.2:{sam.port}", "--address", f"127.0.0.1:{sam.port}")
-        code = ben.ask({"cmd": "invite", "address": f"10.0.2.2:{ben.port}", "name": "Ben"})["code"]
-        phone_ask({"cmd": "accept", "code": code, "name": "Ben"})
-        until(lambda: ben.ask({"cmd": "conversations"})["conversations"], "ben knows the phone", 40)
-        grandma = ben.ask({"cmd": "conversations"})["conversations"][0]["name"]
-        sam_id = next(c for c in phone_ask({"cmd": "conversations"})["conversations"] if c["name"] == "Sam")["id"]
-        ben_id = next(c for c in phone_ask({"cmd": "conversations"})["conversations"] if c["name"] == "Ben")["id"]
 
-        # The phone can reach nobody from outside: Host Sam is greyed, saying why.
-        mine = phone_ask({"cmd": "hosting"})
-        print("the phone's hosting:", mine, flush=True)
+    def live(ask, mine):
+        return [h for h in ask({"cmd": "hosting"}).get("hosting", [])
+                if bool(h.get("mine")) == mine and not h.get("ended")]
+
+    def about_sam():
         to_people()
         tap("Sam")
         until(lambda: says("Message Sam"), "the conversation", 10)
         tap("About Sam")
         until(lambda: says("How your devices reach them"), "about", 10)
-        if not mine.get("can"):
-            seek("Host Sam")
-            check("where no device of the phone's can host, Host Sam says why",
-                  bool(says(mine.get("why_not") or "None of your devices")))
-            shot("hosting-1-cannot")
 
-        # Sam offers; the phone hears of it.
+    def offered_by_sam(sees, part):
+        """Sam's offer as the phone shows it, accepted: True where all was said."""
         said = sam.cli("hosting", "offer", them)
         print("sam:", said.strip(), flush=True)
-        theirs = lambda: [h for h in phone_ask({"cmd": "hosting"}).get("hosting", []) if not h.get("mine")]
-        until(theirs, "the phone hears of the offer", 40)
+        offer = until(lambda: live(phone_ask, False), "the phone hears of the offer", 40)[0]
+        print("the offer at the phone:", offer, flush=True)
+        check(f"{part}: the phone's service says what Sam's devices would see", offer.get("sees") == sees)
         until(lambda: seek("Sam offers to host you", 8), "the offer in About Sam", 30)
-        check("About Sam shows the offer, with what Sam's devices would see", seek(SEES, 10))
-        shot("hosting-2-offer")
+        check(f"{part}: About Sam shows the offer, with what Sam's devices would see, in full",
+              seek(sees, 10))
+        return offer
+
+    def ends_from_about(line, part):
+        seek(line)
+        seek_tap("End", exact=True)
+        until(lambda: not live(sam.ask, True) and not live(sam.ask, False), "sam's hosting ended", 30)
+        check(f"{part}: End on the phone ends it at Sam's", True)
+        check(f"{part}: and About Sam no longer says it", until_true(lambda: not says(line), 15))
+
+    try:
+        ben.cli("init", "--yes", "--name", "Ben")
+        code = ben.ask({"cmd": "invite", "address": f"10.0.2.2:{ben.port}", "name": "Ben"})["code"]
+        phone_ask({"cmd": "accept", "code": code, "name": "Ben"})
+        until(lambda: ben.ask({"cmd": "conversations"})["conversations"], "ben knows the phone", 40)
+        grandma = ben.ask({"cmd": "conversations"})["conversations"][0]["name"]
+        ben_id = next(c for c in phone_ask({"cmd": "conversations"})["conversations"] if c["name"] == "Ben")["id"]
+
+        # Unplugged, the phone can host nobody: Host Sam is greyed, saying why.
+        phone_ask({"cmd": "conditions", "plugged_in": False, "metered": False})
+        mine = phone_ask({"cmd": "hosting"})
+        print("the phone's hosting, unplugged:", mine, flush=True)
+        check("unplugged, the phone has no device that can host, and says why",
+              not mine.get("devices") and mine.get("why_not"))
+        about_sam()
+        seek("Host Sam")
+        check("where no device of the phone's can host, Host Sam says why",
+              until_true(lambda: says(mine["why_not"]), 15))
+        shot("hosting-1-cannot")
+
+        # Plugged in, the phone hosts as it can behind the emulator's NAT.
+        phone_ask({"cmd": "conditions", "plugged_in": True, "metered": False})
+        dev = until(lambda: phone_ask({"cmd": "hosting"}).get("devices"), "the phone can host", 30)[0]
+        print("the phone as a host:", dev, flush=True)
+        check("plugged in behind a NAT, the phone can host: introductions and relay, no mailbox",
+              dev.get("outside") is False and dev.get("services") == ["rendezvous", "relay"]
+              and dev.get("sees") == DEVICE_SEES_NO_MAILBOX)
+        # Greyed until About Sam asks again; opened, the list can run below
+        # the screen, so it is sought, not looked for.
+        opened = False
+        for _ in range(6):
+            seek_tap("Host Sam", exact=True)
+            if seek("Sam's trusted contacts will learn where these devices are.", 20):
+                opened = True
+                break
+        check("Host Sam opens, once a device can host", opened)
+        listed = (seek(dev["name"], 10) and seek("Only through its own sessions", 10)
+                  and seek("Gives: introductions, relay", 10) and seek(DEVICE_SEES_NO_MAILBOX, 10))
+        check("Host Sam lists the phone: reached only through its own sessions, what it gives and sees",
+              listed)
+        shot("hosting-2-choose")
+        seek_tap("Offer", exact=True)
+        offer = until(lambda: live(sam.ask, False), "sam hears of the phone's offer", 40)[0]
+        check("the phone's offer reaches Sam, on the phone, with no mailbox",
+              offer.get("sees") == SEES_NO_MAILBOX or print("  sam has:", offer))
+        check("About Sam says the offer stands, on the phone",
+              until_true(lambda: seek(f"You offered to host Sam on {dev['name']}", 8), 30))
+        check("with what host-offer said the phone would see", seek(SEES_NO_MAILBOX, 10))
+        shot("hosting-3-offered")
+        sam.cli("hosting", "accept", them)
+        until(lambda: any(h.get("accepted") for h in live(phone_ask, True)), "the phone hosts Sam", 40)
+        check("Sam accepts: the phone hosts Sam", until_true(lambda: seek(f"You host Sam on {dev['name']}", 8), 30))
+        to_settings()
+        check("Settings lists whom the phone hosts, with the device serving and how it is reached",
+              seek("You host Sam", 20) and seek("Only through its own sessions", 10))
+        shot("hosting-4-settings-host")
+        about_sam()
+        ends_from_about("You host Sam", "the phone as host")
+        phone_ask({"cmd": "conditions", "plugged_in": False, "metered": False})
+
+        # Sam's device, plugged in and no host: it offers what it can.
+        sam.ask({"cmd": "conditions", "plugged_in": True, "metered": False})
+        offered_by_sam(SEES_NO_MAILBOX, "a host behind a NAT")
+        shot("hosting-5-offer-no-mailbox")
         seek_tap("Accept", exact=True)
-        hosted = lambda: [h for h in sam.ask({"cmd": "hosting"}).get("hosting", []) if h.get("accepted")]
-        until(hosted, "sam hosts the phone", 30)
+        until(lambda: any(h.get("accepted") for h in live(sam.ask, True)), "sam hosts the phone", 30)
+        check("a host behind a NAT: About Sam says Sam hosts you, the device reached only through its sessions",
+              until_true(lambda: seek("Sam hosts you", 8), 30) and seek("Only through its own sessions", 10))
+        shot("hosting-6-hosted-no-mailbox")
+        ends_from_about("Sam hosts you", "a host behind a NAT")
+
+        # Sam's device reachable: by the phone at 10.0.2.2, by Ben on this
+        # computer's loopback. A mailbox too.
+        sam.cli("host", "--address", f"10.0.2.2:{sam.port}", "--address", f"127.0.0.1:{sam.port}")
+        offered_by_sam(SEES, "a reachable host")
+        shot("hosting-7-offer")
+        seek_tap("Accept", exact=True)
+        until(lambda: any(h.get("accepted") for h in live(sam.ask, True)), "sam hosts the phone", 30)
         check("Accept on the phone: Sam hosts it", True)
         shown = until_true(lambda: seek("Sam hosts you", 8), 30)
         if not shown:
             print("the phone's hosting now:", phone_ask({"cmd": "hosting"}), flush=True)
             print(adb("logcat", "-d", "-s", "Cardinal:I", timeout=20)[-1500:], flush=True)
         check("and About Sam says so, with End", shown and seek("End", 10))
-        shot("hosting-3-hosted")
+        check("with Sam's device reachable from outside, giving a mailbox",
+              seek("Reachable from outside", 10) and seek("Gives: mailbox, introductions, relay", 10))
+        shot("hosting-8-hosted")
         # The phone names Sam's device to Ben as where it can be found.
         named = lambda: any(r.get("host") for r in
                             ben.ask({"cmd": "contact-status", "who": grandma}).get("their_reach", []))
@@ -4381,7 +4502,7 @@ def phone_hosting(sam, them, root):
         adb("shell", "am", "force-stop", PACKAGE)
         time.sleep(3)
         ben.cli("say", grandma, "while you were away")
-        waiting = lambda: sum(h.get("waiting") or 0 for h in sam.ask({"cmd": "hosting"}).get("hosting", []))
+        waiting = lambda: sum(h.get("waiting") or 0 for h in live(sam.ask, True))
         until(lambda: waiting() >= 1, "the envelope waits at sam's device", 90)
         check("with the phone off, a message to it waits at its host", True)
 
@@ -4397,18 +4518,10 @@ def phone_hosting(sam, them, root):
         # Settings lists it; End from About Sam ends it on both sides.
         to_settings()
         check("Settings lists who hosts the phone", seek("Sam hosts you", 20))
-        shot("hosting-4-settings")
-        to_people()
-        tap("Sam")
-        until(lambda: says("Message Sam"), "the conversation", 10)
-        tap("About Sam")
-        until(lambda: says("How your devices reach them"), "about", 10)
-        seek("Sam hosts you")
-        seek_tap("End", exact=True)
-        until(lambda: not sam.ask({"cmd": "hosting"}).get("hosting"), "sam hosts nobody", 30)
-        check("End on the phone ends the hosting at Sam's", True)
-        check("and About Sam no longer says it", until_true(lambda: not says("Sam hosts you"), 15))
-        shot("hosting-5-ended")
+        shot("hosting-9-settings")
+        about_sam()
+        ends_from_about("Sam hosts you", "a reachable host")
+        shot("hosting-10-ended")
     finally:
         ben.stop()
 

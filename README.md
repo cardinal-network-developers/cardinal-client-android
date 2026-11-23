@@ -284,7 +284,8 @@ says it will join as an admin before it does.
 
 `drive.py` starts the emulator read-only, so it changes no saved phone. It reads the
 phone's QR code off a screenshot with `read_qr` from `../client-gtk`
-(`cargo build --example read_qr` there). The emulator's camera shows a scene
+(`CLIENT_GTK` names it elsewhere), which it builds there with cargo first
+and finds where cargo puts it; `READ_QR` names one already built. The emulator's camera shows a scene
 of its own, so the scanner is opened but never reads a code there.
 The photo is taken by the emulator's camera app, on its virtual scene.
 `CARDINAL_TMP` says where the daemons' homes are made (`/tmp` if not given),
@@ -296,6 +297,10 @@ its Choir has ended; then the phone's own group, worked by taps. `DRIVE_NOTIFY=1
 notifications: with the app in the background, Sam's messages, a group's,
 Reply and Mark as read worked in the notification shade, a message waking
 the screen, Quiet message notifications in Settings, and a missed call.
-`DRIVE_HOSTING=1` sets the phone up as Grandma, hosted by Sam's always-on
-device: the offer accepted with what Sam's devices see, an envelope from Ben
-left there while the phone is off and collected when it is back, then End.
+`DRIVE_HOSTING=1` sets the phone up as Grandma: unplugged, it cannot host,
+and says why; plugged in behind the emulator's NAT, it offers Sam
+introductions and relay and no mailbox, and ends it; then Sam's device,
+plugged in and no host, hosts the phone the same way; then, reachable from
+outside, with a mailbox: each offer accepted with what Sam's devices see in
+full, an envelope from Ben left there while the phone is off and collected
+when it is back, then End.
