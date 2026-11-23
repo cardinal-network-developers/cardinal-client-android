@@ -21,11 +21,45 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
 /*
- * Hosting a trusted contact (D87): this person's devices that can be
- * reached from outside their network keep a mailbox for the contact and a
- * way to reach their devices. As `hosting` says it; offered, accepted and
- * ended by `host-offer`, `host-accept` and `host-end`.
+ * Hosting a trusted contact (D87): each of this person's devices that can
+ * host gives what it can. One reachable from outside its network keeps a
+ * mailbox for the contact too; one reached only through its own sessions
+ * introduces and relays them among those in touch with it. As `hosting`
+ * says it; offered, accepted and ended by `host-offer`, `host-accept` and
+ * `host-end`.
  */
+
+/** A device that can host, or serves a hosting: a *hostable*. */
+data class Hostable(
+    val name: String,
+    /** Reachable from outside its network. */
+    val outside: Boolean,
+    val sees: String,
+    /** What it gives, by the service's names: mailbox, rendezvous, relay. */
+    val services: List<String>,
+)
+
+fun hostableFrom(r: Rec) = Hostable(
+    name = r.optString("name"),
+    outside = r.optBoolean("outside"),
+    sees = r.optString("sees"),
+    services = r.texts("services"),
+)
+
+/** How a device that hosts is reached, in words. */
+fun reachedLine(d: Hostable) =
+    if (d.outside) "Reachable from outside" else "Only through its own sessions"
+
+/** What a device gives someone hosted, in words. */
+fun servicesLine(d: Hostable): String? {
+    val words = d.services.map {
+        when (it) {
+            "rendezvous" -> "introductions"
+            else -> it
+        }
+    }
+    return if (words.isEmpty()) null else "Gives: " + words.joinToString(", ")
+}
 
 /** One hosting, or an offer not yet answered: [mine] where this person hosts. */
 data class Hosted(
@@ -39,10 +73,18 @@ data class Hosted(
     /** Envelopes waiting, where this device is one that serves them. */
     val waiting: Long?,
     val sees: String,
+    /** Each device that serves it, with what it gives. */
+    val serving: List<Hostable> = emptyList(),
 )
 
 /** What `hosting` says: the devices that can host now, or why none can, and every hosting. */
-data class Hostings(val can: List<String>, val all: List<Hosted>, val whyNot: String?) {
+data class Hostings(
+    val can: List<String>,
+    val all: List<Hosted>,
+    val whyNot: String?,
+    /** The devices that can host now, each with what it can give. */
+    val devices: List<Hostable> = emptyList(),
+) {
     /** This person's hosting of [id], or their offer to them. */
     fun mineOf(id: String) = all.firstOrNull { it.mine && sameWho(it.who, id) }
 
@@ -65,15 +107,21 @@ fun hostingsFrom(r: Rec) = Hostings(
             relayBytes = it.longOrNull("relay_bytes"),
             waiting = it.longOrNull("waiting"),
             sees = it.optString("sees"),
+            serving = it.recs("serving").map(::hostableFrom),
         )
     },
     whyNot = if (r.isNull("why_not")) null else r.optString("why_not").ifEmpty { null },
+    devices = r.recs("devices").map(::hostableFrom),
 )
 
 /** A person's id in a conversation is the start of their identity; `hosting` gives it whole. */
 fun sameWho(whole: String, id: String): Boolean =
     whole.isNotEmpty() && id.isNotEmpty() &&
         (whole.startsWith(id, ignoreCase = true) || id.startsWith(whole, ignoreCase = true))
+
+/** What `host-offer` said the devices offered to [who] see, where this window asked it. */
+fun saidTo(said: Map<String, String>, who: String): String? =
+    said.entries.firstOrNull { sameWho(it.key, who) }?.value
 
 /** Said before offering: what hosting tells the people the contact trusts. */
 fun hostTells(name: String) = "$name's trusted contacts will learn where these devices are."
@@ -120,6 +168,14 @@ private fun Dim(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+/** What one device gives and sees: how it is reached, its services, and its `sees`. */
+@Composable
+private fun HostableLines(d: Hostable) {
+    Dim(reachedLine(d))
+    servicesLine(d)?.let { Dim(it) }
+    if (d.sees.isNotEmpty()) Dim(d.sees)
+}
+
 /**
  * A hosting with what can be done about it: End on either side, Accept or
  * Decline an offer made to this person, and the quota changed by the host.
@@ -130,6 +186,10 @@ fun HostedCard(app: AppModel, h: Hosted) {
         Text(hostedLine(h))
         quotaLine(h)?.let { Dim(it) }
         if (!h.mine) Dim(h.sees)
+        for (d in h.serving) {
+            Text(d.name, style = MaterialTheme.typography.bodyMedium)
+            HostableLines(d)
+        }
         when {
             !h.mine && !h.accepted -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { app.hostAccept(h.who) }, modifier = Modifier.weight(1f)) { Text("Accept") }
@@ -188,30 +248,33 @@ fun HostSection(app: AppModel, person: Person) {
     theirs?.let { HostedCard(app, it) }
     if (mine != null) {
         HostedCard(app, mine)
+        saidTo(app.hostSaid, mine.who)?.let { Dim(it) }
         return
     }
     if (!person.trusted) return
     var choosing by remember(person.id) { mutableStateOf(false) }
-    if (all.can.isEmpty()) {
+    if (all.devices.isEmpty()) {
         OutlinedButton(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) { Text(hostButton(person.name)) }
         all.whyNot?.let { Dim(it) }
         return
     }
     if (!choosing) {
         OutlinedButton(onClick = { choosing = true }, modifier = Modifier.fillMaxWidth()) { Text(hostButton(person.name)) }
-        Dim("Your devices that can be reached from outside your network keep messages for ${person.name} while their devices are off, and help others reach them.")
+        Dim("Your devices help others reach ${person.name}, and those reachable from outside your network keep messages for them while their devices are off.")
         return
     }
-    var chosen by remember(person.id, all.can) { mutableStateOf(all.can.toSet()) }
-    for (device in all.can) {
-        Check(device, device in chosen) { chosen = if (it) chosen + device else chosen - device }
+    val names = all.devices.map { it.name }
+    var chosen by remember(person.id, names) { mutableStateOf(names.toSet()) }
+    for (d in all.devices) {
+        Check(d.name, d.name in chosen) { chosen = if (it) chosen + d.name else chosen - d.name }
+        HostableLines(d)
     }
     Text(hostTells(person.name))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(
             onClick = {
                 choosing = false
-                app.hostOffer(person.id, all.can.filter { it in chosen }, null, null)
+                app.hostOffer(person.id, names.filter { it in chosen }, null, null)
             },
             enabled = chosen.isNotEmpty(),
             modifier = Modifier.weight(1f),
@@ -229,5 +292,5 @@ fun HostingList(app: AppModel) {
         Dim("You host nobody, and nobody hosts you. Host a trusted contact from About them.")
     }
     for (h in all.all.sortedBy { !it.mine }) HostedCard(app, h)
-    if (all.can.isEmpty()) all.whyNot?.let { Dim(it) }
+    if (all.devices.isEmpty()) all.whyNot?.let { Dim(it) }
 }

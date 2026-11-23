@@ -736,13 +736,21 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * quota: [envelopes] and [relayMb] where given, the service's own otherwise.
      */
     fun hostOffer(who: String, devices: List<String>, envelopes: Long?, relayMb: Long?) = act {
-        service.ask(
+        val said = service.ask(
             request(
                 "host-offer", "who" to Id(who), "devices" to devices.ifEmpty { null },
                 "envelopes" to envelopes, "relay_mb" to relayMb,
             ),
         )
+        said.optString("sees").ifEmpty { null }?.let { hostSaid = hostSaid.filterKeys { k -> !sameWho(k, who) } + (who to it) }
     }
+
+    /**
+     * What an offer's devices together see, as `host-offer` said it, by the
+     * id offered to: shown with the offer.
+     */
+    var hostSaid by mutableStateOf(mapOf<String, String>())
+        private set
 
     /** Says yes to a contact's offer to host this person. */
     fun hostAccept(who: String) = act {

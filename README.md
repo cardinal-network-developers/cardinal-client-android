@@ -143,14 +143,18 @@ they were last seen (a known path last confirmed), and under it whether they
 are a neighbour (`neighbour` on their devices).
 
 Hosting a trusted contact (D87) is at the end of About them, as `hosting`
-says it: Host <name>, with the devices that can host checked, and "<name>'s
-trusted contacts will learn where these devices are." before Offer
-(`host-offer`); greyed, with the service's `why_not`, where no device can.
+says it: Host <name>, with each device that can host (`devices`) checked,
+saying whether it is reachable from outside or only through its own
+sessions, what it gives (a mailbox, introductions, relay) and what it sees,
+and "<name>'s trusted contacts will learn where these devices are." before
+Offer (`host-offer`); greyed, with the service's `why_not`, only where no
+device can. After Offer, what `host-offer` said the devices together see.
 An offer to this person shows what the host's devices see (`sees`), with
 Accept (`host-accept`) or Decline (`host-end`). A hosting shows its devices,
-its quota and the envelopes waiting, with End on either side, and Change
-limits on the host's (`host-offer` again with the new numbers). Settings
-lists whom the person hosts and who hosts them.
+its quota and the envelopes waiting, each device serving it (`serving`) as
+the offer lists them, with End on either side, and Change limits on the
+host's (`host-offer` again with the new numbers). Settings lists whom the
+person hosts and who hosts them, the same way.
 
 How a person is reached, under their name, says "Connected nearby, on this
 network" where the service says `nearby`. Where it says what they are told

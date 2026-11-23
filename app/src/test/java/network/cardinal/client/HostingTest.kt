@@ -9,7 +9,37 @@ import org.junit.Test
 /** Hosting a trusted contact (D87), and whether a contact is a neighbour (D86), as the window says them. */
 class HostingTest {
     private val sees = "The host's devices see who leaves you envelopes, when, and how big, " +
-        "and whom you reach through them; never what anything says."
+        "and whom you reach through them; when your devices are online, the public addresses " +
+        "they come from, and the local addresses they give; never what anything says."
+    private val deviceSees = "It keeps no mail for you, and introduces and relays you only among " +
+        "those in touch with it."
+
+    @Test
+    fun eachDeviceThatCanHostSaysWhatItGivesAndSees() {
+        val h = hostingsFrom(
+            fixture(
+                """{"can": ["nuc", "phone"], "why_not": null, "devices": [
+                  {"name": "nuc", "outside": true, "sees": "It keeps a mailbox for you.",
+                   "services": ["mailbox", "rendezvous", "relay"]},
+                  {"name": "phone", "outside": false, "sees": "$deviceSees", "services": ["rendezvous", "relay"]}],
+                  "hosting": [{"accepted": true, "devices": ["phone"], "mine": true, "name": "Grandma",
+                   "sees": "$sees", "who": "aabb",
+                   "serving": [{"name": "phone", "outside": false, "sees": "$deviceSees", "services": ["rendezvous", "relay"]}]}]}""",
+            ),
+        )
+        assertEquals(listOf("nuc", "phone"), h.devices.map { it.name })
+        val (nuc, phone) = h.devices
+        assertEquals("Reachable from outside", reachedLine(nuc))
+        assertEquals("Gives: mailbox, introductions, relay", servicesLine(nuc))
+        assertEquals("Only through its own sessions", reachedLine(phone))
+        assertEquals("Gives: introductions, relay", servicesLine(phone))
+        assertEquals(deviceSees, phone.sees)
+        assertEquals(listOf(phone), h.mineOf("aabb")!!.serving)
+        assertNull(servicesLine(phone.copy(services = emptyList())))
+        // What host-offer said is found again by the whole identity.
+        assertEquals(sees, saidTo(mapOf("aabbccdd" to sees), "aabbccddeeff"))
+        assertNull(saidTo(mapOf("aabbccdd" to sees), "ffee"))
+    }
 
     @Test
     fun hostingIsReadWithBothSidesAndTheDevicesThatCan() {
@@ -46,6 +76,7 @@ class HostingTest {
     fun withNoDeviceThatCanTheButtonSaysWhyNot() {
         val h = hostingsFrom(fixture("""{"can": [], "why_not": "None of your devices can be reached.", "hosting": []}"""))
         assertTrue(h.can.isEmpty())
+        assertTrue(h.devices.isEmpty())
         assertEquals("None of your devices can be reached.", h.whyNot)
         assertEquals("Host Grandma", hostButton("Grandma"))
         assertEquals("Grandma's trusted contacts will learn where these devices are.", hostTells("Grandma"))
