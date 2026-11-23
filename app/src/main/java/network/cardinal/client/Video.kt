@@ -81,6 +81,15 @@ class Yuv(val width: Int, val height: Int, val data: ByteArray = ByteArray(width
         return out
     }
 
+    /**
+     * The picture made `w`×`h` at its own shape: its middle cut to the shape
+     * of `w`×`h` first, so that scaling stretches nothing, then scaled.
+     */
+    fun fit(w: Int, h: Int): Yuv {
+        val (x, y, cw, ch) = fitCut(width, height, w, h).toList()
+        return cut(x, y, cw, ch).scale(w, h)
+    }
+
     /** The picture made `w`×`h` (both even), each place taken from the nearest. */
     fun scale(w: Int, h: Int): Yuv {
         if (w == width && h == height) return this
@@ -116,12 +125,16 @@ private interface Source {
     fun close()
 }
 
-/** A moving test picture, so tests never open a camera: colour bars and a square going round. */
+/**
+ * A moving test picture, so tests never open a camera: colour bars and an
+ * orange disc going round, a colour none of the bars has, which stays round
+ * wherever the picture is shown at its own shape (cut is fine, stretched is not).
+ */
 private class TestSource : Source {
     private val began = System.nanoTime()
     private var count = 0L
 
-    /** Colour bars, made once: each picture is these and the square. */
+    /** Colour bars, made once: each picture is these and the disc. */
     private val bars = ByteArray(WIDTH * HEIGHT * 3 / 2).also { f ->
         val ys = intArrayOf(235, 210, 170, 145, 106, 81, 41, 16)
         val us = intArrayOf(128, 16, 166, 54, 202, 90, 240, 128)
@@ -144,14 +157,38 @@ private class TestSource : Source {
         }
         if (wait > 0) Thread.sleep(wait)
         val f = Yuv(WIDTH, HEIGHT, bars.copyOf())
-        val sx = ((count * 8) % (WIDTH - 64)).toInt()
-        val sy = ((count * 4) % (HEIGHT - 64)).toInt()
-        for (y in sy until sy + 64) java.util.Arrays.fill(f.data, y * WIDTH + sx, y * WIDTH + sx + 64, 255.toByte())
+        // Round the middle, where even an upright phone's cut (208 of 640) keeps it whole.
+        val cx = WIDTH / 2 + (kotlin.math.sin(count * 0.08) * 56).toInt()
+        val cy = HEIGHT / 2 + (kotlin.math.cos(count * 0.05) * 100).toInt()
+        disc(f, cx, cy, DISC, 150, 44, 200)
         count += 1
         return f
     }
 
     override fun close() {}
+
+    companion object {
+        /** The disc's radius, in pixels of the 640 by 360 picture. */
+        const val DISC = 40
+    }
+}
+
+/** A disc of radius `r` about (`cx`, `cy`) on `f`, of the colour `y`, `u`, `v`: white unless said. */
+internal fun disc(f: Yuv, cx: Int, cy: Int, r: Int, y: Int = 235, u: Int = 128, v: Int = 128) {
+    val q = f.width * f.height / 4
+    for (row in maxOf(0, cy - r) until minOf(f.height, cy + r + 1)) {
+        val dy = row - cy
+        val half = kotlin.math.sqrt((r * r - dy * dy).toDouble().coerceAtLeast(0.0)).toInt()
+        val x0 = maxOf(0, cx - half)
+        val x1 = minOf(f.width - 1, cx + half)
+        if (x1 < x0) continue
+        java.util.Arrays.fill(f.data, row * f.width + x0, row * f.width + x1 + 1, y.toByte())
+        if (row % 2 == 0) {
+            val c = f.width * f.height + (row / 2) * (f.width / 2)
+            java.util.Arrays.fill(f.data, c + x0 / 2, c + x1 / 2 + 1, u.toByte())
+            java.util.Arrays.fill(f.data, c + q + x0 / 2, c + q + x1 / 2 + 1, v.toByte())
+        }
+    }
 }
 
 /**
@@ -800,7 +837,9 @@ class CallVideo(
                         val e = encoders[i] ?: Encoder(w, h, if (size == Level.LARGE) LARGE_RATE else SMALL_RATE)
                             .also { encoders[i] = it; keyWanted[i].set(false) }
                         if (keyWanted[i].getAndSet(false) && e.key()) keysMade.incrementAndGet()
-                        for ((bytes, time) in e.encode(p.scale(w, h))) {
+                        // Aligned to sixteens each way, the shape moves a little: the
+                        // middle is cut to it first, so that nothing is stretched.
+                        for ((bytes, time) in e.encode(p.fit(w, h))) {
                             for (packet in packers[i].pack(bytes, time)) {
                                 write(Frames.other(packet, VIDEO_FORMAT_BYTES, size))
                                 sent.incrementAndGet()

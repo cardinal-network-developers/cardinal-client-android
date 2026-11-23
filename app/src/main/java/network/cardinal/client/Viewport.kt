@@ -1,5 +1,7 @@
 package network.cardinal.client
 
+import kotlin.math.roundToInt
+
 /**
  * Viewports (`basics/video.md`, Viewports): each device showing a person's
  * video says the shape of the area it fills, and fills it with the centre of
@@ -76,6 +78,26 @@ fun cropPixels(w: Int, h: Int, c: Crop): IntArray {
     val x = (w - cw) / 2 / 2 * 2
     val y = (h - ch) / 2 / 2 * 2
     return intArrayOf(x, y, cw, ch)
+}
+
+/**
+ * The middle of a picture `w`×`h` at the shape of `tw`×`th`: what is kept
+ * when it is to be sent at that size, so that scaling it stretches nothing
+ * (a circle stays round). Sides and offsets even, never more than the picture.
+ */
+fun fitCut(w: Int, h: Int, tw: Int, th: Int): IntArray {
+    if (w <= 0 || h <= 0 || tw <= 0 || th <= 0) return intArrayOf(0, 0, w, h)
+    // Wider than the target: the sides go; taller: the top and bottom.
+    val cw: Int
+    val ch: Int
+    if (w.toLong() * th > tw.toLong() * h) {
+        ch = h
+        cw = minOf(w, ((h.toDouble() * tw / th) / 2).roundToInt() * 2).coerceAtLeast(2)
+    } else {
+        cw = w
+        ch = minOf(h, ((w.toDouble() * th / tw) / 2).roundToInt() * 2).coerceAtLeast(2)
+    }
+    return intArrayOf((w - cw) / 2 / 2 * 2, (h - ch) / 2 / 2 * 2, cw, ch)
 }
 
 /**
