@@ -138,6 +138,7 @@ internal const val REQUEST_ROWS = """
 | 223 | `approval-revoke` | 1 `id` ref |  |
 | 224 | `app-offers` | 1 `after` uint, 2 `limit` uint | 2 `offers` [*app offer*], 3 `more` bool, 4 `next` uint |
 | 225 | `app-join` | 1 `space` ref | 2 `space` bytes, 3 `name` text |
+| 226 | `wake` |  | 2 `checking` uint |
 """
 
 /** What the service's program writes when asked with an option: its reply's fields. */
@@ -165,7 +166,7 @@ internal const val RECORD_ROWS = """
 | *conflict* | 1 `copies` [text], 2 `delete_conflict` bool, 3 `path` text, 4 `versions` [*version*] |
 | *contact* | 1 `category` text, 2 `connected` bool, 3 `identity` bytes, 4 `introductions` bool, 5 `met` *met*, 6 `name` text, 7 `nearby` bool, 8 `own` bool, 9 `picture` text, 10 `recovered` text, 11 `refused` bool, 12 `relayed` bool, 13 `suggested` text, 14 `trusted` bool, 15 `recovered_seen` uint, 16 `recovered_new_guardians` bool, 17 `recovered_delay` uint, 18 `unreadable` text |
 | *contact reach* | 1 `named` [text], 2 `said_no` bool, 3 `shared` bool, 4 `waiting` bool |
-| *contact's device* | 1 `addr` text, 2 `bytes_received` uint, 3 `bytes_sent` uint, 4 `carrier` text, 5 `heard_ms_ago` uint, 6 `kept_in_touch` bool, 7 `key` bytes, 8 `online` bool, 9 `open_for_s` uint, 10 `opened_by` text, 11 `packets_dropped` uint, 12 `packets_lost` uint, 13 `route` text, 14 `rtt_ms` uint, 15 `they_see_you_at` text, 16 `through` text, 17 `unreadable` *unreadable* |
+| *contact's device* | 1 `addr` text, 2 `bytes_received` uint, 3 `bytes_sent` uint, 4 `carrier` text, 5 `heard_ms_ago` uint, 6 `kept_in_touch` bool, 7 `key` bytes, 8 `online` bool, 9 `open_for_s` uint, 10 `opened_by` text, 11 `packets_dropped` uint, 12 `packets_lost` uint, 13 `route` text, 14 `rtt_ms` uint, 15 `they_see_you_at` text, 16 `through` text, 17 `unreadable` *unreadable*, 18 `kept_alive_s` uint, 19 `path` *known path* |
 | *conversation* | 1 `connected` bool, 2 `id` bytes, 3 `introductions` bool, 4 `last` *last message*, 5 `name` text, 6 `nearby` bool, 7 `own` bool, 8 `picture` text, 9 `reach` *contact reach*, 10 `relayed` bool, 11 `suggested` text, 12 `trusted` bool, 13 `unread` uint |
 | *copies* | 1 `blobs` uint, 2 `count` uint, 3 `eligible` uint, 4 `holders` [*holder*], 5 `interval_ms` uint, 6 `now` uint, 7 `older_than_ms` uint |
 | *data held* | 1 `bytes` uint, 2 `identity` bool, 3 `local` uint, 4 `local_bytes` uint, 5 `objects` uint, 6 `other` bool, 7 `spaces` uint, 8 `unsaved` uint, 9 `unsaved_bytes` uint |
@@ -193,6 +194,7 @@ internal const val RECORD_ROWS = """
 | *kept change* | 1 `at` uint, 2 `by` text, 3 `can_undo` bool, 4 `device` text, 5 `group` bytes, 6 `handed_to` text, 7 `name` text, 8 `roles` [*role change*], 9 `taken_out` [text], 10 `to` bytes, 11 `undo` text, 12 `undone` bytes |
 | *key* | 1 `added_in` bytes, 2 `key` bytes, 3 `link_key` *link key*, 4 `name` text, 5 `power` text, 6 `recovery_key` uint, 7 `this_device` bool |
 | *kind count* | 1 `bytes` uint, 2 `conflicts` uint, 3 `deleted` uint, 4 `kind` kind, 5 `nodes` uint |
+| *known path* | 1 `addr` text, 2 `checking` bool, 3 `confirmed_s_ago` uint, 4 `misses` uint, 5 `next_check_s` uint, 6 `probes` uint, 7 `wait_s` uint |
 | *last message* | 1 `from` text, 2 `mine` bool, 3 `text` text, 4 `time` uint |
 | *link key* | 1 `len` uint, 2 `x25519` bytes |
 | *lost device* | 1 `key` bytes, 2 `name` text, 3 `set_aside` uint |
