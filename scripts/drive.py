@@ -16,7 +16,10 @@ keyboard opens and the box written in grows. DRIVE_NAMES=1 goes straight to name
 phone's, a contact's name cleared to their own, and a picture from the
 conversation used as theirs. DRIVE_NOTIFY=1 goes straight to notifications:
 new messages told of with the app in the background, Reply and Mark as read
-on them, and a missed call. DRIVE_VIDEO=1 goes straight to a video call. DRIVE_GUARDIANS=1 goes straight to guardians
+on them, and a missed call. DRIVE_VIDEO=1 goes straight to a video call. DRIVE_GROUP_VIDEO=1 goes straight to a group video call with three
+people on this computer (see phone_group_video). DRIVE_NO_BLUETOOTH=1 keeps
+the phone off the emulators' shared Bluetooth, for a run beside another;
+EMULATOR_PORT chooses the emulator's port (5554). DRIVE_GUARDIANS=1 goes straight to guardians
 (D77-D80): the phone asks Sam and Cy, chooses them with its words, asks to change them (the
 change waits) and says It is not me; it accepts guarding Sam on the page, confirms his change
 after the warning, shows a recovery invitation as a QR code, takes up a new device's invitation
@@ -61,6 +64,9 @@ APK = HERE / "app/build/outputs/apk/debug/app-debug.apk"
 # Reads QR codes off a screenshot as a camera would: `cargo build --example read_qr` there.
 READ_QR = HERE.parent / "client-gtk/target/debug/examples/read_qr"
 AVD = os.environ.get("AVD", "Medium_Phone_API_36")
+# The emulator's console port: 5554 unless another run on this computer has it.
+PORT = os.environ.get("EMULATOR_PORT", "5554")
+SERIAL = f"emulator-{PORT}"
 PACKAGE = "network.cardinal.client"
 GROUP_ID = "g:"
 OUT = Path(os.environ.get("DRIVE_SHOTS", HERE / "shots"))
@@ -93,7 +99,7 @@ def adb(*args, timeout=30, check_rc=False):
     # On a busy computer the emulator now and then takes longer than this to
     # answer: that is no answer, and what waits for one asks again.
     try:
-        r = subprocess.run(["adb", "-s", "emulator-5554", *map(str, args)], capture_output=True,
+        r = subprocess.run(["adb", "-s", SERIAL, *map(str, args)], capture_output=True,
                            text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         print("adb took too long:", " ".join(map(str, args))[:80], flush=True)
@@ -162,6 +168,16 @@ def keyboard_away():
         time.sleep(0.5)
 
 
+def no_bluetooth():
+    """With DRIVE_NO_BLUETOOTH, beside another run's phones on this computer's
+    one Bluetooth simulation, this phone keeps out of it: its radio off, and
+    the app without the permissions to start it again."""
+    if os.environ.get("DRIVE_NO_BLUETOOTH"):
+        adb("shell", "cmd", "bluetooth_manager", "disable")
+        for perm in BLUETOOTH_PERMISSIONS:
+            adb("shell", "pm", "revoke", PACKAGE, perm)
+
+
 def phone_asker():
     """Puts on the phone what asks its service ([cardinal_api.phone_asker])."""
     cardinal_api.phone_asker(adb, TMP)
@@ -185,7 +201,7 @@ def shot(name):
     OUT.mkdir(parents=True, exist_ok=True)
     with open(OUT / f"{name}.png", "wb") as f:
         try:
-            subprocess.run(["adb", "-s", "emulator-5554", "exec-out", "screencap", "-p"], stdout=f, timeout=20)
+            subprocess.run(["adb", "-s", SERIAL, "exec-out", "screencap", "-p"], stdout=f, timeout=20)
         except subprocess.TimeoutExpired:
             print("no screenshot: the emulator took too long", flush=True)
 
@@ -1154,9 +1170,9 @@ def main():
     root = tempfile.mkdtemp(prefix="ca", dir=TMP)
     emu, sam, lea = None, None, None
     try:
-        running = "emulator-5554" in subprocess.run(["adb", "devices"], capture_output=True, text=True).stdout
+        running = SERIAL in subprocess.run(["adb", "devices"], capture_output=True, text=True).stdout
         emu = None if running else subprocess.Popen(
-            [str(SDK / "emulator/emulator"), "-avd", AVD, "-no-window", "-no-audio", "-no-boot-anim",
+            [str(SDK / "emulator/emulator"), "-avd", AVD, "-port", PORT, "-no-window", "-no-audio", "-no-boot-anim",
              "-gpu", "swiftshader_indirect", "-read-only", "-no-snapshot", "-no-metrics",
              # Never a real camera: the emulator's own test scene, if anything opens one.
              "-camera-front", "emulated", "-camera-back", "emulated",
@@ -1174,6 +1190,7 @@ def main():
         adb("shell", "settings", "put", "global", "heads_up_notifications_enabled", "0")
         adb("uninstall", PACKAGE, timeout=30)
         adb("install", "-g", "-r", APK, timeout=120)
+        no_bluetooth()
         phone_asker()
         if os.environ.get("DRIVE_SETTINGS"):
             # Before the service first starts: the router it is to see.
@@ -1285,6 +1302,9 @@ def main():
         if os.environ.get("DRIVE_VIDEO"):
             phone_video(sam, Path(root))
             return finish()
+        if os.environ.get("DRIVE_GROUP_VIDEO"):
+            phone_group_video(sam, Path(root))
+            return finish()
         if os.environ.get("DRIVE_BUSY"):
             phone_busy(sam, root)
             return finish()
@@ -1384,7 +1404,7 @@ def main():
         until(sent, "the plans on the laptop", 20)
         got = Path(root) / "got.bin"
         sam.ask({"cmd": "save-attachment", "who": them, "id": sent()[0]["id"], "index": 0, "to": str(got)})
-        phone_copy = subprocess.run(["adb", "-s", "emulator-5554", "exec-out", "run-as", PACKAGE, "cat", "files/plans.bin"],
+        phone_copy = subprocess.run(["adb", "-s", SERIAL, "exec-out", "run-as", PACKAGE, "cat", "files/plans.bin"],
                                     capture_output=True, timeout=20).stdout
         check("a file attached on the phone reaches the laptop whole", got.read_bytes() == phone_copy)
         shot("android-8d-files")
@@ -1786,6 +1806,437 @@ def phone_video(sam, root):
     sam.ask({"cmd": "call-end"})
     until(lambda: says("Message Sam"), "the call ends on the phone", 15)
     adb("exec-out", "run-as", PACKAGE, "rm", "-f", "files/camera")
+
+
+def rtp_payload(packet):
+    """The payload of an RTP packet, past its header, its sources and any extension."""
+    if len(packet) < 12:
+        return b""
+    at = 12 + 4 * (packet[0] & 0x0f)
+    if packet[0] & 0x10 and len(packet) >= at + 4:
+        at += 4 + 4 * int.from_bytes(packet[at + 2:at + 4], "big")
+    return packet[at:]
+
+
+def vp8_key_size(packet):
+    """The width and height a VP8 key picture says, from the first packet of
+    one (RFC 7741 descriptor, then RFC 6386's frame header); None otherwise."""
+    p = rtp_payload(packet)
+    if not p:
+        return None
+    d = p[0]
+    at = 1
+    if d & 0x80:
+        x = p[1]
+        at = 2
+        if x & 0x80:
+            at += 2 if p[at] & 0x80 else 1
+        if x & 0x40:
+            at += 1
+        if x & 0x30:
+            at += 1
+    if not d & 0x10 or (d & 0x07) != 0:
+        return None
+    v = p[at:]
+    if len(v) < 10 or v[0] & 1 or v[3:6] != b"\x9d\x01\x2a":
+        return None
+    return int.from_bytes(v[6:8], "little") & 0x3fff, int.from_bytes(v[8:10], "little") & 0x3fff
+
+
+class OnTheCall:
+    """A person on this computer on a group call, with no window: this script
+    speaks for them on their service's call-media connection. Their sound is
+    GStreamer's tone at `hz`, as Opus, sent while they speak; their camera
+    GStreamer's test `pattern`, at small (320 by 180) and large (960 by
+    540), each sent only while it is asked of them. They say `view` as their
+    viewport, and ask the phone for `level` once they hear it. What the phone
+    sends them is kept: how many packets of each size, and the shape of each
+    key picture."""
+
+    def __init__(self, p, pattern, hz, view, level):
+        self.p, self.view, self.level = p, view, level
+        self.speaking = True
+        self.stop = False
+        self.asked = (False, False)
+        self.phone = None
+        self.levels_said = []
+        self.from_phone = {1: 0, 2: 0}
+        self.keys = {1: set(), 2: set()}
+        self.sent = {"audio": 0, 1: 0, 2: 0}
+        self.media = call_media(p)
+        self.media.settimeout(None)
+        self.lock = __import__("threading").Lock()
+        self.say("viewport", width=view[0], height=view[1])
+        self.procs = []
+        self.go(self.listen)
+        audio = self.pipe(["audiotestsrc", "is-live=true", "wave=sine", f"freq={hz}", "volume=0.4", "!",
+                           "audio/x-raw,rate=48000,channels=1", "!", "opusenc", "frame-size=20",
+                           "bitrate=32000", "!", "rtpopuspay", "pt=111"])
+        self.go(lambda: self.send_audio(audio))
+        for size, (w, h, rate) in ((1, (320, 180, 150)), (2, (960, 540, 700))):
+            out = self.pipe(["videotestsrc", "is-live=true", f"pattern={pattern}", "!",
+                             f"video/x-raw,width={w},height={h},framerate=10/1", "!",
+                             "vp8enc", "deadline=1", f"target-bitrate={rate * 1000}", "end-usage=cbr",
+                             "keyframe-max-dist=10", "!", "rtpvp8pay", "mtu=1000", "pt=96"])
+            self.go(lambda out=out, size=size: self.send_video(out, size))
+
+    @staticmethod
+    def go(f):
+        __import__("threading").Thread(target=f, daemon=True).start()
+
+    def pipe(self, middle):
+        proc = subprocess.Popen(["gst-launch-1.0", "-q", *middle, "!", "rtpstreampay", "!", "fdsink", "fd=1"],
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        self.procs.append(proc)
+        return proc.stdout
+
+    @staticmethod
+    def packets(out):
+        while True:
+            head = out.read(2)
+            if len(head) < 2:
+                return
+            yield out.read(int.from_bytes(head, "big"))
+
+    def say(self, kind, **fields):
+        with self.lock:
+            self.media.send(cardinal_api.stream_message("call-media", kind, **fields))
+
+    def send_audio(self, out):
+        n = 0
+        for packet in self.packets(out):
+            if self.stop:
+                return
+            n += 1
+            if not self.speaking:
+                continue
+            try:
+                self.say("audio", audio=n.to_bytes(4, "big") + rtp_payload(packet))
+            except OSError:
+                return
+            self.sent["audio"] += 1
+
+    def send_video(self, out, size):
+        for packet in self.packets(out):
+            if self.stop:
+                return
+            if not self.asked[size - 1]:
+                continue
+            try:
+                self.say("frame", frame=packet, format=bytes.fromhex(VIDEO_ID), size=size)
+            except OSError:
+                return
+            self.sent[size] += 1
+
+    def listen(self):
+        told = 0.0
+        while not self.stop:
+            try:
+                said = cardinal_api.read_stream("call-media", cardinal_api.receive(self.media))
+            except (OSError, ValueError, ConnectionError):
+                return
+            if said is None:
+                continue
+            kind, v = said
+            if kind == "asked":
+                self.asked = (bool(v.get("small")), bool(v.get("large")))
+            elif kind == "frame" and v.get("from") == self.phone and v.get("size") in (1, 2):
+                self.from_phone[v["size"]] += 1
+                shape = vp8_key_size(v["frame"])
+                if shape:
+                    self.keys[v["size"]].add(shape)
+            # The level asked of the phone, said again now and then as a window does.
+            if self.phone and time.time() - told > 2:
+                told = time.time()
+                try:
+                    self.say("level", **{"level": self.level, "from": self.phone})
+                    self.say("viewport", width=self.view[0], height=self.view[1])
+                except OSError:
+                    return
+
+    def phone_is(self, voice, level=None):
+        self.phone = voice
+        if level is not None:
+            self.level = level
+        self.say("level", **{"level": self.level, "from": voice})
+
+    def key_of_phone(self, size):
+        self.say("key", **{"from": self.phone, "size": size})
+
+    def close(self):
+        self.stop = True
+        for proc in self.procs:
+            proc.terminate()
+        for proc in self.procs:
+            try:
+                proc.wait(5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        self.media.close()
+
+
+def drawn():
+    """How the phone draws the group call's faces now, as it says each second."""
+    return (video_report().get("drawn") or {})
+
+
+def faces_by_name():
+    return {f.get("name"): f for f in drawn().get("faces") or []}
+
+
+def yellow_in(png, box):
+    """How many pixels of `box` (x, y, w, h) of a screenshot are the reticle's yellow."""
+    x, y, w, h = box
+    out = subprocess.run(["convert", str(png), "-crop", f"{w}x{h}+{x}+{y}", "+repage", "-depth", "8", "rgb:-"],
+                         capture_output=True, timeout=30).stdout
+    return sum(1 for i in range(0, len(out) - 2, 3)
+               if out[i] > 190 and 150 < out[i + 1] < 235 and out[i + 2] < 120)
+
+
+def phone_group_video(sam, root):
+    """A group video call of four (`basics/video.md#groups`): the phone and
+    Sam, Ana and Bo on this computer, who have no windows: OnTheCall speaks
+    for each, with test pictures and tones, so no camera or microphone is
+    opened anywhere. The phone's camera is its test picture.
+
+    All speaking alike, the phone shows the three in a grid, each named from
+    the call's voices and asked for large; Ana and Bo quiet, Sam is large and
+    asked for large, the others small along the bottom, and the pictures
+    come at those sizes. Bo tapped is pinned: large though Sam speaks. With
+    the phone's camera on, Ana asks it for large and Bo and Sam for small:
+    it encodes both, cut to the union of their viewports, and its self-view
+    sits on Bo's corner with the reticle. Turned on its side, the faces take
+    the room beside the buttons. On a metered link, the phone asks for small
+    at most."""
+    adb("exec-out", "run-as", PACKAGE, "touch", "files/tone")
+    adb("exec-out", "run-as", PACKAGE, "touch", "files/camera")
+    adb("exec-out", "run-as", PACKAGE, "rm", "-f", "files/video.json")
+    status = phone_ask({"cmd": "status"})
+    print("the phone's conditions:", status.get("conditions"), flush=True)
+    if (status.get("conditions") or {}).get("metered"):
+        phone_ask({"cmd": "conditions", "metered": False, "plugged_in": False})
+    ana, bo = Person(root, "Ana"), Person(root, "Bo")
+    calls = []
+    try:
+        for p in (ana, bo):
+            p.cli("init", "--yes", "--name", p.name)
+            until(lambda: p.ask({"cmd": "status"}).get("mounted"), f"{p.name} mounts")
+        meet(sam, ana)
+        meet(sam, bo)
+        meet(ana, bo)
+        on_phone = {"Sam": name_for_phone("Sam")}
+        for p in (ana, bo):
+            on_phone[p.name], _ = meet_phone(p)
+        print("the phone calls them", on_phone, flush=True)
+        phone_name = next(c["name"] for c in sam.ask({"cmd": "contacts"})["contacts"]
+                          if c["name"] not in ("Ana", "Bo"))
+        g = sam.ask({"cmd": "group-create", "name": "Family", "people": [phone_name, "Ana", "Bo"]})["group"]
+        for p in (ana, bo):
+            until(lambda: p.ask({"cmd": "groups"})["offers"], f"{p.name} is offered Family", 40)
+            p.ask({"cmd": "group-join", "group": g})
+        until(lambda: any(o["group"] == g for o in phone_ask({"cmd": "groups"}).get("offers", [])),
+              "the phone is offered Family", 40)
+        phone_ask({"cmd": "group-join", "group": g})
+        until(lambda: all(len(p.ask({"cmd": "group-members", "group": g})["members"]) == 4 for p in (sam, ana, bo))
+              and len(phone_ask({"cmd": "group-members", "group": g}).get("members", [])) == 4,
+              "everyone sees everyone", 60)
+
+        sam.ask({"cmd": "call-start", "group": g})
+        until(lambda: says("Answer"), "the phone rings", 30)
+        tap("Answer")
+        for p in (ana, bo):
+            until(lambda: (p.ask({"cmd": "call"})["call"] or {}).get("state") == "ringing", f"{p.name} is rung", 20)
+            p.ask({"cmd": "call-answer"})
+        until(lambda: says("Leave call") and says("Camera"), "the group's call goes live on the phone with video", 30)
+        check("a group call on the phone has a Camera button", True)
+        # Sam is a square face in a desktop grid, Ana a laptop, Bo a phone upright.
+        people = {"Sam": OnTheCall(sam, "smpte", 440, (1, 1), 1),
+                  "Ana": OnTheCall(ana, "pinwheel", 550, (16, 10), 2),
+                  "Bo": OnTheCall(bo, "colors", 660, (9, 16), 1)}
+        calls.extend(people.values())
+        names = set(on_phone.values())
+
+        def three_named():
+            f = faces_by_name()
+            return set(f) == names and all(x["picture"] for x in f.values()) and f
+        until(three_named, "three faces, named, with their pictures", 60)
+        time.sleep(2)
+        d = drawn()
+        print("all speaking:", json.dumps(d), flush=True)
+        f = faces_by_name()
+        check("all speaking alike, the phone shows the three in a grid", d.get("mode") == "GRID" and len(f) == 3)
+        check("each face is named from the call's voices, as the phone calls them", set(f) == names)
+        check("upright, a grid of three is one above another, the room's width",
+              len({x["rect"][0] for x in f.values()}) == 1 and len({x["rect"][1] for x in f.values()}) == 3)
+        check("each as wide as large asks: each asked for large", all(x["level"] == 2 for x in f.values()))
+        until(lambda: all((x["picture"] or [0])[0] >= 900 for x in faces_by_name().values()), "large pictures", 20)
+        check("and each picture comes large (960 wide)", True)
+        shot("gv-android-1-grid")
+
+        # Ana and Bo quiet: Sam has the floor.
+        people["Ana"].speaking = people["Bo"].speaking = False
+        sam_n, ana_n, bo_n = on_phone["Sam"], on_phone["Ana"], on_phone["Bo"]
+        bo_voice = faces_by_name()[bo_n]["voice"]
+
+        def sam_large():
+            f = faces_by_name()
+            s, a, b = f.get(sam_n), f.get(ana_n), f.get(bo_n)
+            return (drawn().get("mode") == "SPEAKER" and s and a and b and s["level"] == 2
+                    and a["level"] == 1 and b["level"] == 1 and s["picture"] and a["picture"] and b["picture"]
+                    and s["picture"][0] >= 900 and a["picture"][0] <= 340 and b["picture"][0] <= 340) and f
+        f = until(sam_large, "Sam large, at the large size, the others small", 40)
+        print("Sam speaking:", json.dumps(f), flush=True)
+        s, a, b = f[sam_n], f[ana_n], f[bo_n]
+        check("Sam, speaking, is large and asked for large; his picture 960 wide", s["level"] == 2)
+        check("Ana and Bo are small along the bottom, asked for small; their pictures 320 wide",
+              a["rect"][1] >= s["rect"][1] + s["rect"][3] and b["rect"][1] == a["rect"][1]
+              and a["rect"][2] < s["rect"][2] / 1.9)
+        check("the large face is first in the layout", drawn()["faces"][0]["name"] == sam_n)
+        time.sleep(1)
+        shot("gv-android-2-speaker")
+
+        # Bo tapped: pinned, large though Sam speaks.
+        tap(f"Face of {bo_n}")
+
+        def bo_pinned():
+            f = faces_by_name()
+            b, s = f.get(bo_n), f.get(sam_n)
+            return (b and s and b["pinned"] and b["level"] == 2 and s["level"] == 1
+                    and b["rect"][2] > 1.9 * s["rect"][2]) and f
+        until(bo_pinned, "Bo pinned large", 15)
+        check("Bo tapped is pinned: large and asked for large, Sam small though he speaks", True)
+        check("and the face says it is pinned", says("Pinned"))
+        until(lambda: (faces_by_name()[bo_n]["picture"] or [0])[0] >= 900, "Bo's large picture", 20)
+        check("Bo's picture comes large once pinned", True)
+
+        # The phone's camera on: Ana asks it for large, Bo and Sam for small.
+        tap("Camera")
+        until(lambda: says("Camera off"), "the camera on", 10)
+        voices = sam.ask({"cmd": "call"})["call"].get("voices") or []
+        print("Sam's call voices:", voices, flush=True)
+        phone_voice = until(lambda: next((bytes.fromhex(v["voice"]) if isinstance(v["voice"], str) else v["voice"]
+                                          for v in sam.ask({"cmd": "call"})["call"].get("voices") or []
+                                          if v.get("name") not in ("Ana", "Bo")), None), "the phone's voice", 20)
+        for who in people.values():
+            who.phone_is(phone_voice)
+
+        def both_sizes():
+            r = video_report()
+            return (r.get("asked") == [True, True] and r.get("sent_small", 0) > 30 and r.get("sent_large", 0) > 30
+                    and r.get("reticle") and r)
+        r = until(both_sizes, "the phone sends both sizes", 40)
+        print("the phone, camera on:", {k: r.get(k) for k in ("asked", "sent_small", "sent_large", "width", "height",
+                                                              "reticle", "viewports")}, flush=True)
+        check("asked for both sizes, the phone encodes both", True)
+        # Ana's 16:10 is the widest any of them keeps: 9/10 of 640, all of 360.
+        check("cut to the union of three receivers' viewports: Ana's 576 of 640 by 360",
+              r.get("viewports") == 3 and (r.get("width"), r.get("height")) == (576, 360))
+        until(lambda: people["Ana"].keys[2] and people["Bo"].keys[1] and people["Sam"].keys[1],
+              "key pictures of each size reach those who asked", 30)
+        print("key pictures' shapes: Ana", people["Ana"].keys, "Bo", people["Bo"].keys, "Sam", people["Sam"].keys,
+              "counts", {n: p.from_phone for n, p in people.items()}, flush=True)
+        # Large is all the cut has (576 by 352, in sixteens); small about 320 by 180's pixels at its shape.
+        check("Ana gets the phone's large, 576 wide; Bo and Sam its small, about 300",
+              people["Ana"].keys[2] == {(576, 352)}
+              and all(256 <= w <= 320 for w, _ in people["Bo"].keys[1] | people["Sam"].keys[1])
+              and people["Bo"].from_phone[2] == 0 and people["Sam"].from_phone[2] == 0)
+        made = video_report().get("keys_made", 0)
+        people["Ana"].key_of_phone(2)
+        until(lambda: video_report().get("keys_made", 0) > made, "a key picture made when asked", 10)
+        check("asked for a key picture, the phone makes one", True)
+        time.sleep(1.5)
+        png = OUT / "gv-android-3-pinned-camera.png"
+        shot(png.stem)
+        d = drawn()
+        bo_rect = faces_by_name()[bo_n]["rect"]
+        sv, x0 = d.get("self_view"), d.get("at") or [0, 0]
+        print("self-view", sv, "on", d.get("on"), "Bo", bo_rect, "room at", x0, flush=True)
+        check("the self-view sits on the pinned face's upper right corner",
+              sv and d.get("on") == faces_by_name()[bo_n]["voice"]
+              and abs(sv[0] + sv[2] - (bo_rect[0] + bo_rect[2])) < 40 and 0 < sv[1] - bo_rect[1] < 40
+              and sv[3] <= bo_rect[3] / 3 + 2)
+        n = yellow_in(png, (x0[0] + sv[0], x0[1] + sv[1], sv[2], sv[3])) if sv else 0
+        print("yellow pixels in the self-view:", n, flush=True)
+        check("with receivers of different shapes, the reticle shows in the self-view", d.get("reticle") and n > 20)
+        corner("gv-android-3b-pip")
+
+        # On its side: the faces beside the buttons.
+        adb("shell", "settings", "put", "system", "accelerometer_rotation", "0")
+        adb("shell", "settings", "put", "system", "user_rotation", "1")
+        try:
+            def turned():
+                d = drawn()
+                f = d.get("faces") or []
+                return len(f) == 3 and max(x["rect"][0] + x["rect"][2] for x in f) > 1.2 * max(
+                    x["rect"][1] + x["rect"][3] for x in f) and d
+            d = until(turned, "the faces laid out on its side", 20)
+            time.sleep(2)
+            shot("gv-android-4-landscape-pinned")
+            check("turned, the faces take a wide room beside the buttons, Bo still pinned",
+                  faces_by_name()[bo_n]["pinned"] and faces_by_name()[bo_n]["level"] == 2)
+            # Bo let go and everyone speaking: a grid of three side by side.
+            tap(f"Face of {bo_n}")
+            people["Ana"].speaking = people["Bo"].speaking = True
+            until(lambda: drawn().get("mode") == "GRID" and not any(x["pinned"] for x in drawn()["faces"]),
+                  "a grid of three on its side", 40)
+            time.sleep(2)
+            shot("gv-android-5-landscape-grid")
+            f = drawn()["faces"]
+            check("tapped again, Bo is let go; all speaking, a grid of three, two above one",
+                  len({x["rect"][1] for x in f}) == 2 and len(f) == 3)
+        finally:
+            adb("shell", "settings", "put", "system", "user_rotation", "0")
+            time.sleep(2)
+        until(lambda: drawn().get("mode") == "GRID" and len({x["rect"][0] for x in drawn()["faces"]}) == 1,
+              "upright again", 20)
+        time.sleep(1.5)
+        shot("gv-android-6-grid-camera")
+
+        # Metered: small at most.
+        phone_ask({"cmd": "conditions", "metered": True, "plugged_in": False})
+        until(lambda: video_report().get("metered") and all(x["level"] <= 1 for x in drawn().get("faces") or [{}])
+              and all((x["picture"] or [9999])[0] <= 340 for x in drawn().get("faces") or [{}]),
+              "small at most on a metered link", 30)
+        check("on a metered link the phone asks everyone for small, and small comes", True)
+        said = video_report().get("levels_said") or []
+        print("levels said:", said[-12:], flush=True)
+        phone_ask({"cmd": "conditions", "metered": False, "plugged_in": False})
+        until(lambda: all(x["level"] == 2 for x in drawn().get("faces") or [{}]), "large again unmetered", 30)
+        check("unmetered, large again", True)
+
+        tap("Leave call")
+        until(lambda: not phone_ask({"cmd": "call"}).get("call"), "the phone leaves the call", 20)
+        check("Leave call leaves it", True)
+        time.sleep(1.5)
+        r = video_report()
+        print("the phone's report:", json.dumps(r)[:1500], flush=True)
+        check("the phone asked for key pictures as sizes started", r.get("keys_asked", 0) > 0)
+        check("and was given each size it asked", all(n[0] > 0 for n in (r.get("shown_of") or {}).values())
+              and sum(n[1] for n in (r.get("shown_of") or {}).values()) > 0)
+        said = [x.split(":") for x in r.get("levels_said") or []]
+        bos = [l for v, l in said if v == bo_voice]
+        print("Bo's levels said:", bos, flush=True)
+        check("it said Bo's level as it changed: large in the grid, small, large pinned, small when metered",
+              bos[:3] == ["2", "1", "2"] and "1" in bos[3:])
+    finally:
+        for c in calls:
+            c.close()
+        for p in (ana, bo):
+            try:
+                p.ask({"cmd": "call-end"})
+            except Exception:
+                pass
+            p.stop()
+        try:
+            sam.ask({"cmd": "call-end"})
+        except Exception:
+            pass
+        adb("exec-out", "run-as", PACKAGE, "rm", "-f", "files/camera")
+
+
+def name_for_phone(name):
+    """What the phone calls the person this computer names `name`."""
+    return next(c["name"] for c in phone_ask({"cmd": "contacts"}).get("contacts", []) if c["name"].lower() == name.lower())
 
 
 LOST = "I lost my devices, and my guardians can help"
@@ -2267,6 +2718,7 @@ def recovering_on_phone(root):
         # The phone is new: Cardinal installed afresh.
         adb("uninstall", PACKAGE, timeout=30)
         adb("install", "-g", "-r", APK, timeout=120)
+        no_bluetooth()
         adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
         until(lambda: says("Welcome to Cardinal"), "the welcome page", 60)
         tap(LOST)
