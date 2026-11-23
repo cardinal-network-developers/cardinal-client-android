@@ -2255,7 +2255,9 @@ def phone_video(sam, root, them=None):
         sam.ask({"cmd": "call-answer", "format_names": ["voice 1", "video vp8 1"]})
         until(lambda: takes(phone_ask, "they_take") == 2, "the phone is told Sam takes video", 10)
         until(lambda: counts["video"] > 0, "video from the phone", 20)
-        check("once Sam takes video, the phone's camera goes to him", video_report().get("they_take") is True)
+        # The window's report is written on its own beat, a moment after the first packets.
+        check("once Sam takes video, the phone's camera goes to him",
+              until_true(lambda: video_report().get("they_take") is True, 5))
         time.sleep(1)
         audio_before, video_before = counts["audio"], counts["video"]
         pictures_before = counts.get("pictures", 0)
