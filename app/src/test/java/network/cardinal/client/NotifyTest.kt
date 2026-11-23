@@ -140,4 +140,14 @@ class NotifyTest {
         assertFalse(takenElsewhere("c1", "c0", "answered_elsewhere"))
         assertFalse(takenElsewhere("c1", null, null))
     }
+
+    @Test
+    fun messagesAlertOnTheirOwnChannelUnlessQuietAndWakeOnlyAnAsleepScreen() {
+        assertEquals("messages-alert", messagesChannel(quiet = false))
+        assertEquals("messages-quiet", messagesChannel(quiet = true))
+        assertTrue(wakesScreen(alert = true, quiet = false, interactive = false))
+        assertFalse(wakesScreen(alert = true, quiet = false, interactive = true))
+        assertFalse(wakesScreen(alert = true, quiet = true, interactive = false))
+        assertFalse(wakesScreen(alert = false, quiet = false, interactive = false))
+    }
 }

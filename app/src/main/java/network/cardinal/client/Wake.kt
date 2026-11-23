@@ -137,3 +137,7 @@ const val SLEEP_RING_ALLOW = "Allow"
 fun sleepLine(allowed: Boolean) =
     if (allowed) "Allowed: Cardinal can ring you while the phone sleeps."
     else "Not allowed: a call may not ring you while the phone sleeps."
+
+/** Under Calls in Settings, where Android does not let a call fill the screen. */
+const val FULL_SCREEN_NOT_ALLOWED = "Not allowed: a call shows as a banner, not over the lock screen."
+const val FULL_SCREEN_ALLOW = "Let calls fill the screen"

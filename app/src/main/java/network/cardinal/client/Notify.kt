@@ -174,6 +174,18 @@ fun clipIsNews(clip: Rec?, told: Pair<String, String>?): Pair<String, String>? {
 fun takenElsewhere(id: String, endedId: String?, how: String?): Boolean =
     endedId == id && (how == "answered_elsewhere" || how == "declined_elsewhere")
 
+/** The channel a message is told of on: the alerting one unless the person asked for quiet. */
+fun messagesChannel(quiet: Boolean) = if (quiet) Notices.QUIET else Notices.CHANNEL
+
+/**
+ * Whether a message told of turns the screen on: only one that alerts, not
+ * told of quietly, with the screen off.
+ */
+fun wakesScreen(alert: Boolean, quiet: Boolean, interactive: Boolean) = alert && !quiet && !interactive
+
+const val QUIET_MESSAGES = "Quiet message notifications"
+const val QUIET_MESSAGES_WHY = "New messages are shown without sound, vibration or a banner, and do not turn the screen on."
+
 /** What the lock screen says in place of a message, where the phone hides what it says. */
 const val NEW_MESSAGE = "New message"
 const val MISSED_CALL = "Missed call"

@@ -72,10 +72,15 @@ New messages are told of as any messaging app tells of them, with the
 window closed: the foreground service, not the window, watches the Cardinal
 service (`watch`), and on each change asks `conversations` and `groups`, and
 `messages` only of a conversation that changed and has something unread.
-Each conversation has one notification on the Messages channel (high
-importance, the phone's own sound and vibration), in Android's messaging
-style, with a long-lived shortcut so that it is an Android conversation and
-the phone's own settings for it apply; there is no mute in the app. Reply
+Each conversation has one notification on the Messages channel
+(`messages-alert`: high importance, the phone's own notification sound and
+vibration, a banner), in Android's messaging style, with a long-lived
+shortcut so that it is an Android conversation and the phone's own settings
+for it apply. A message told of with the screen off turns it on for a few
+seconds. The first channel, `messages`, is deleted: a channel made quiet on
+a phone cannot be raised again by the app. "Quiet message notifications" in
+Settings posts on `messages-quiet` (low importance) instead, with no sound,
+banner or wake; copies from other devices are always told of there. Reply
 on it sends with `say` and shows the reply in it; Mark as read sends
 `mark-read`. It goes when the conversation has nothing unread, whichever of
 the person's devices read it. Nothing is told of the person's own messages,
@@ -129,7 +134,9 @@ of these is said once it settles, nothing more often than every 10 s, and a
 wake not again within 30 s (`Nudges`). After the first call, once, and at
 the end of Settings under Calls, the window asks "Let Cardinal ring you while
 the phone sleeps" (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), and Calls says
-whether Android allows it. An `asked-sleep` file in the app's folder says the
+whether Android allows it, and, where Android 14 or later does not let a
+call fill the screen over the lock screen, says so with a button to its
+setting. A call rings on its own Calls channel with a full-screen intent. An `asked-sleep` file in the app's folder says the
 question was asked. About a person says plainly whether they can be reached
 now, as `contact-status` says: Reachable now, Looking for them now, or when
 they were last seen (a known path last confirmed).

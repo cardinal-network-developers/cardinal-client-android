@@ -112,6 +112,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Whether Android lets Cardinal run while the phone sleeps, so that a call rings (D86). */
     var sleepAllowed by mutableStateOf(sleepAllowedNow())
         private set
+    /** Whether calls fill the screen over the lock screen, as Android allows (from Android 14). */
+    var fullScreenAllowed by mutableStateOf(true)
+        private set
+    /** Whether new messages are told of quietly ([QUIET_MESSAGES]). */
+    var quietMessages by mutableStateOf(Notices.quiet(application))
+        private set
     /** The one-time question, after the first call: [SLEEP_RING]. */
     var askSleep by mutableStateOf(false)
         private set
@@ -548,6 +554,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 }
                 Screen.Settings -> {
                     sleepAllowed = sleepAllowedNow()
+                    fullScreenAllowed = fullScreenAllowedNow()
+                    quietMessages = Notices.quiet(getApplication())
                     loadHostings()
                     routers = routersFrom(status.optRec("router"))
                     bluetooth = try {
@@ -667,6 +675,18 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private fun sleepAllowedNow(): Boolean {
         val app = getApplication<Application>()
         return app.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(app.packageName)
+    }
+
+    private fun fullScreenAllowedNow(): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 34) return true
+        val app = getApplication<Application>()
+        return app.getSystemService(android.app.NotificationManager::class.java).canUseFullScreenIntent()
+    }
+
+    /** Messages told of quietly, or with sound, vibration, a banner and the screen on. */
+    fun quietMessages(on: Boolean) {
+        Notices.setQuiet(getApplication(), on)
+        quietMessages = on
     }
 
     /** Asked once: a file says it was, so that tests can say so too. */

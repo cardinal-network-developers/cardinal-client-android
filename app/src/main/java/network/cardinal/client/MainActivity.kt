@@ -834,11 +834,12 @@ fun SettingsPage(app: AppModel, notes: SnackbarHostState) {
             Text("Routers", fontWeight = FontWeight.Bold)
             SwitchRow(ASK_ROUTERS, ASK_ROUTERS_WHY, r.everywhere) { app.setRouters(it, thisDevice = false) }
             SwitchRow(THIS_DEVICE_ASKS, THIS_DEVICE_ASKS_WHY, r.thisDevice) { app.setRouters(it, thisDevice = true) }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Text("Messages", fontWeight = FontWeight.Bold)
             app.readMarkers?.let { on ->
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                Text("Messages", fontWeight = FontWeight.Bold)
                 SwitchRow(READ_MARKERS, READ_MARKERS_OFF, on) { app.setReadMarkers(it) }
             }
+            SwitchRow(QUIET_MESSAGES, QUIET_MESSAGES_WHY, app.quietMessages) { app.quietMessages(it) }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Text("Bluetooth", fontWeight = FontWeight.Bold)
             // Two switches, three states: off; on while Cardinal is open; on
@@ -888,6 +889,19 @@ fun SettingsPage(app: AppModel, notes: SnackbarHostState) {
                 val ask = askToRunAsleep()
                 OutlinedButton(onClick = ask, modifier = Modifier.fillMaxWidth()) { Text(SLEEP_RING) }
                 Text(SLEEP_RING_WHY, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            // A call fills the screen over the lock screen only where Android lets it (from Android 14).
+            if (!app.fullScreenAllowed) {
+                Text(FULL_SCREEN_NOT_ALLOWED)
+                val context = LocalContext.current
+                OutlinedButton(onClick = {
+                    runCatching {
+                        context.startActivity(
+                            Intent("android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT")
+                                .setData(android.net.Uri.parse("package:${context.packageName}")),
+                        )
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text(FULL_SCREEN_ALLOW) }
             }
         }
     }

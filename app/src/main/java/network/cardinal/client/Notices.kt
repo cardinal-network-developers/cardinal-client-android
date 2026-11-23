@@ -10,7 +10,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
@@ -40,7 +43,18 @@ import kotlinx.coroutines.withTimeoutOrNull
  * so the phone's own settings for it (priority, silent, sound) apply.
  */
 object Notices {
-    const val CHANNEL = "messages"
+    /**
+     * New messages and missed calls: high importance, with the phone's own
+     * sound and vibration, a banner, and the screen turned on. A new id: the
+     * first channel, "messages", may have been made quiet on a phone, and an
+     * app cannot raise a channel again; it is deleted.
+     */
+    const val CHANNEL = "messages-alert"
+
+    /** The same, quiet, where the person says so in Settings ([quiet]); and copies from other devices. */
+    const val QUIET = "messages-quiet"
+    private const val OLD_CHANNEL = "messages"
+    private const val QUIET_KEY = "quiet"
 
     /** Opens a conversation: [CONVERSATION] says which. */
     const val OPEN = "network.cardinal.client.OPEN_CONVERSATION"
@@ -75,7 +89,7 @@ object Notices {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             ),
         ).setShowsUserInterface(false).build()
-        val note = NotificationCompat.Builder(app, CHANNEL)
+        val note = NotificationCompat.Builder(app, QUIET)
             .setSmallIcon(android.R.drawable.ic_menu_edit)
             .setContentTitle(title)
             .setContentText(body)
@@ -119,12 +133,50 @@ object Notices {
     }
 
     fun channel(context: Context) {
+        val notes = context.getSystemService(NotificationManager::class.java)
         // The phone's own sound and vibration for notifications: none of Cardinal's.
-        val channel = NotificationChannel(CHANNEL, "Messages", NotificationManager.IMPORTANCE_HIGH).apply {
+        val sound = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        val alert = NotificationChannel(CHANNEL, "Messages", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "New messages and missed calls, with sound, vibration and a banner"
+            setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), sound)
             enableVibration(true)
+            enableLights(true)
+            setShowBadge(true)
+            lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
+        }
+        val quiet = NotificationChannel(QUIET, "Messages, quietly", NotificationManager.IMPORTANCE_LOW).apply {
+            description = "New messages without sound or a banner, when Settings says so; copies from your other devices"
             setShowBadge(true)
         }
-        context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        notes.createNotificationChannels(listOf(alert, quiet))
+        notes.deleteNotificationChannel(OLD_CHANNEL)
+    }
+
+    /** Whether the person asked, in Settings, for messages to be told of quietly. */
+    fun quiet(context: Context): Boolean =
+        context.applicationContext.getSharedPreferences("notices", 0).getBoolean(QUIET_KEY, false)
+
+    fun setQuiet(context: Context, on: Boolean) {
+        context.applicationContext.getSharedPreferences("notices", 0).edit().putBoolean(QUIET_KEY, on).apply()
+    }
+
+    /**
+     * Turns the screen on for a few seconds, as a text message does, where
+     * it is off: the notification is then seen on the lock screen.
+     */
+    @Suppress("DEPRECATION")
+    private fun wake(context: Context, alert: Boolean, quiet: Boolean) {
+        val power = context.getSystemService(PowerManager::class.java) ?: return
+        if (!wakesScreen(alert, quiet, power.isInteractive)) return
+        runCatching {
+            power.newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,
+                "cardinal:message",
+            ).acquire(5_000)
+        }
     }
 
     /**
@@ -276,9 +328,11 @@ object Notices {
             .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
             .setShowsUserInterface(false)
             .build()
-        val note = NotificationCompat.Builder(context, CHANNEL)
+        val quiet = quiet(context)
+        val note = NotificationCompat.Builder(context, messagesChannel(quiet))
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setStyle(style)
+            .setPriority(if (quiet) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setShortcutId(t.id)
             .setLocusId(LocusIdCompat(t.id))
@@ -294,6 +348,7 @@ object Notices {
             .addAction(read)
             .build()
         notify(context, t.id, MESSAGES, note)
+        if (allowed(context)) wake(context, alert, quiet)
     }
 
     /**
@@ -307,7 +362,7 @@ object Notices {
         val name = call.optString("name").ifEmpty { "someone" }
         val back = NotificationCompat.Action.Builder(null, "Call back", activity(app, CALL_BACK, conversation)).build()
         val picture = if (call.isNull("picture")) null else call.optString("picture")
-        val note = NotificationCompat.Builder(app, CHANNEL)
+        val note = NotificationCompat.Builder(app, messagesChannel(quiet(app)))
             .setSmallIcon(android.R.drawable.sym_call_missed)
             .setContentTitle(missedCallLine(name))
             .setLargeIcon(picture?.let(::bitmap))
