@@ -571,9 +571,11 @@ private fun preview(p: Yuv): Bitmap {
  * decoder of its own, and the page says the level it asks of each sender.
  *
  * Receiving is by consent, once a call (`showing`): until the person says
- * Show video nothing of the others' is decoded or shown, and in a group no
- * sender is asked for any level, so nothing is sent; between two, pictures
- * that still come are only counted, so the page can say they are sharing.
+ * Show video nothing of the others' is sent here, decoded or shown. Between
+ * two the answer took voice alone, so the service is sent none; in a group no
+ * sender is asked for any level. What comes anyway is only counted, for tests.
+ * Between two this person's camera, though it shows here, is encoded and sent
+ * only while the other side takes video (`theyTake`).
  *
  * With a file `camera` beside the service's, a moving test picture stands in
  * for the camera, and `video.json` says how many packets went and pictures
@@ -598,9 +600,17 @@ class CallVideo(
                 pictures.clear()
             }
         }
-    /** When a picture of theirs last came while not shown (ms), between two: they are sharing. */
-    private val cameAt = AtomicLong(0)
-    /** Packets of theirs that came while not shown, and were let go undecoded. */
+    /**
+     * Between two, whether the other side takes video (`call`'s
+     * `they_take`): until it does, this person's camera is not encoded or
+     * sent, though it shows here.
+     */
+    @Volatile var theyTake = false
+    /**
+     * Packets of theirs that came while not shown: none should, since
+     * between two the service is sent none and in a group every sender is
+     * asked for none. Counted for tests, and never decoded.
+     */
     private val unshown = AtomicLong(0)
     /** Their newest picture, and this person's, for the page to take. */
     val theirs = AtomicReference<Bitmap?>(null)
@@ -730,9 +740,6 @@ class CallVideo(
 
     private fun now() = System.nanoTime() / 1_000_000
 
-    /** Between two: whether their pictures have been coming, while not shown, in the last two seconds. */
-    fun sharing(): Boolean = !showing && cameAt.get() != 0L && now() - cameAt.get() < SHARING_MS
-
     private fun report() {
         val r = JSONObject().put("sent", sent.get()).put("shown", shown.get())
             .put("dropped", droppedBefore + assembler.dropped).put("camera", camera)
@@ -740,7 +747,7 @@ class CallVideo(
             .put("told", told?.let { "${it.first}:${it.second}" } ?: JSONObject.NULL)
             .put("width", sentSize.first).put("height", sentSize.second)
             .put("reticle", reticle.get()?.let { "%.3f:%.3f".format(it.width, it.height) } ?: JSONObject.NULL)
-            .put("showing", showing).put("unshown", unshown.get()).put("sharing", sharing())
+            .put("showing", showing).put("unshown", unshown.get()).put("they_take", theyTake)
             .put("theirs", lastTheirs.get() ?: JSONObject.NULL)
         if (group) {
             val of = JSONObject()
@@ -780,6 +787,15 @@ class CallVideo(
             try {
                 val s = source ?: (if (testing) TestSource() else CameraSource(context)).also { source = it }
                 val picture = s.next(100)?.let(::toSend)
+                // Shown here, but encoded and sent only while the other side
+                // takes video (`basics/video.md`): a new stream, from a key
+                // picture, each time they start.
+                if (!theyTake) {
+                    runCatching { encoder?.close() }
+                    encoder = null
+                    if (picture != null) mine.set(preview(picture))
+                    continue
+                }
                 if (picture != null) {
                     mine.set(preview(picture))
                     if (encoder?.let { it.width != picture.width || it.height != picture.height } == true) {
@@ -913,9 +929,10 @@ class CallVideo(
             while (!stopping) {
                 val packet = incoming.poll(100, TimeUnit.MILLISECONDS)?.bytes ?: continue
                 if (!showing) {
-                    // Not asked for: counted, never decoded. Shown later, it
+                    // Nothing comes until the person says to show it, the
+                    // answer having taken voice alone; what comes on the way
+                    // to a Hide is counted, never decoded. Shown later, it
                     // starts again from a key picture.
-                    cameAt.set(now())
                     unshown.incrementAndGet()
                     if (!fresh) {
                         decoder?.close()
@@ -1035,8 +1052,6 @@ class CallVideo(
         const val KEY_EVERY_MS = 1000L
         /** A size of someone's not come for this long is let go. */
         const val STREAM_GONE_MS = 5000L
-        /** Pictures of theirs come this lately: they are sharing. */
-        const val SHARING_MS = 2000L
         /** A smaller size shows in place of a larger only once the larger has stopped this long. */
         const val LARGER_FIRST_MS = 500L
 

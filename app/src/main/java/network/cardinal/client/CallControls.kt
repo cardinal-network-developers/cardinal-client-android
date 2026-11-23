@@ -197,9 +197,10 @@ fun CompactControls(
 }
 
 /**
- * The quiet line that asks before anything of theirs is shown: between two,
- * once their pictures come ("Sam is sharing video. Show?"); in a group, where
- * nothing is asked of anyone until then, that video is hidden.
+ * The quiet line that asks before anything of theirs is shown: between two
+ * ("Video from Sam is hidden. Show?"), where nothing of theirs is sent here
+ * until then, so whether they share is not known; in a group, where nothing
+ * is asked of anyone until then, the same of the others.
  */
 @Composable
 fun ShowVideoLine(words: String, app: AppModel, modifier: Modifier = Modifier) {
@@ -212,7 +213,24 @@ fun ShowVideoLine(words: String, app: AppModel, modifier: Modifier = Modifier) {
 }
 
 /** The words of [ShowVideoLine] between two. */
-fun sharingLine(name: String) = "$name is sharing video. Show?"
+fun hiddenVideoLine(name: String) = "Video from $name is hidden. Show?"
 
 /** The words of [ShowVideoLine] in a group. */
 const val GROUP_VIDEO_HIDDEN = "Video from the others is hidden. Show?"
+
+/** Whether a list of formats a call names (as hex ids) has `format`. */
+fun names(formats: Items?, format: String): Boolean =
+    formats != null && (0 until formats.length()).any { formats.optString(it) == format }
+
+/**
+ * What an answer takes on a call between two: voice alone, or after Show
+ * video voice and video (`basics/video.md`, Turning it off).
+ */
+fun taking(video: Boolean): List<String> = if (video) listOf(VOICE_FORMAT, VIDEO_FORMAT) else listOf(VOICE_FORMAT)
+
+/**
+ * Whether the other side of a call between two takes video (`call`'s
+ * `they_take`), and so is sent this person's camera; from a service without
+ * `they_take`, what the answer took (`taken`).
+ */
+fun theyTakeVideo(theyTake: Items?, taken: Items?): Boolean = names(theyTake ?: taken, VIDEO_FORMAT_ID)

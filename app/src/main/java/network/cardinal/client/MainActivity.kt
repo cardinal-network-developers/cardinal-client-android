@@ -365,14 +365,11 @@ fun CallPage(app: AppModel) {
     val video = app.callVideo
     var theirs by remember(video) { mutableStateOf<ImageBitmap?>(null) }
     var mine by remember(video) { mutableStateOf<ImageBitmap?>(null) }
-    // Their pictures come while not shown: the page asks first.
-    var sharing by remember(video) { mutableStateOf(false) }
     LaunchedEffect(video) {
         while (video != null) {
             kotlinx.coroutines.delay(66)
             video.theirs.getAndSet(null)?.let { theirs = it.asImageBitmap() }
             if (!video.showing) theirs = null
-            sharing = video.sharing()
             mine = if (video.camera) video.mine.get()?.asImageBitmap() ?: mine else null
             video.trouble.getAndSet(null)?.let { app.cameraFailed(it) }
         }
@@ -430,10 +427,11 @@ fun CallPage(app: AppModel) {
                     Avatar(name.take(1).uppercase(), 128, app.callPicture)
                     Spacer(Modifier.height(22.dp))
                     CallTitle(app, name, big = true)
-                    // Nothing of theirs is shown until this person says so.
-                    if (video != null && !app.videoShown && sharing) {
+                    // Nothing of theirs is sent here, or shown, until this
+                    // person says so: the page asks whenever the call can carry it.
+                    if (video != null && !app.videoShown) {
                         Spacer(Modifier.height(16.dp))
-                        ShowVideoLine(sharingLine(name), app)
+                        ShowVideoLine(hiddenVideoLine(name), app)
                     }
                     Spacer(Modifier.weight(1f))
                     CallButtons(app, video)
@@ -577,15 +575,8 @@ private fun CallButtons(app: AppModel, video: CallVideo?) {
         }
         Spacer(Modifier.height(18.dp))
     }
-    // A call between two that rings with video may be answered with voice
-    // alone: then no video comes or goes. Answer takes video, shown only
-    // once this person says Show video; their camera stays off either way.
-    if (ringing && app.ringsWithVideo) {
-        OutlinedButton(onClick = { app.answer(video = false) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-            Text("Answer with voice")
-        }
-        Spacer(Modifier.height(12.dp))
-    }
+    // Answer takes voice alone, a ring with video too: their video comes
+    // only once this person says Show video; their camera stays off.
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         if (ringing) {
             Button(onClick = { app.answer() }, modifier = Modifier.weight(1f).height(56.dp)) {

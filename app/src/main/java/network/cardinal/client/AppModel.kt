@@ -293,6 +293,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      */
     var videoShown by mutableStateOf(false)
         private set
+    /**
+     * Between two, a Show or Hide video said to the service and not yet
+     * answered: another tap waits for it.
+     */
+    private var answering = false
     /** A call between two ringing here that offers video: it rings as video. */
     var ringsWithVideo by mutableStateOf(false)
         private set
@@ -581,7 +586,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
         callName = call.getString("name")
         // Each call asks afresh.
-        if (call.optString("id") != callId) videoShown = false
+        if (call.optString("id") != callId) {
+            videoShown = false
+            answering = false
+        }
         callId = call.optString("id")
         callPicture = if (call.isNull("picture")) null else call.optString("picture")
         callState = call.getString("state")
@@ -591,25 +599,23 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         callPeople = if (call.isNull("people")) null else call.optInt("people")
         callVoices = voicesFrom(call).takeIf { it != callVoices } ?: callVoices
         val offered = call.optList("offered")
-        ringsWithVideo = !callInGroup && callState == "ringing" && videoHere && offered != null &&
-            (0 until offered.length()).any { offered.optString(it) == VIDEO_FORMAT_ID }
+        ringsWithVideo = !callInGroup && callState == "ringing" && videoHere && names(offered, VIDEO_FORMAT_ID)
         if (callState == "live") {
             if (sound == null) {
                 val app = getApplication<Application>()
                 val path = CardinalService.socketPath(app)
-                // Video in a call between two, where the call took it; in a
-                // group, wherever this phone can show it (`basics/video.md#groups`).
-                val taken = call.optList("taken")
-                val video = if (callInGroup) {
-                    videoHere
-                } else {
-                    taken != null && (0 until taken.length()).any { taken.optString(it) == VIDEO_FORMAT_ID }
-                }
+                // Video between two whenever the ring offered it, though the
+                // answer took voice alone: it is there to take on Show video.
+                // In a group, wherever this phone can show it
+                // (`basics/video.md#groups`).
+                val video = videoHere && (callInGroup || names(offered, VIDEO_FORMAT_ID))
                 sound = CallSound(path, app.filesDir, callInGroup, if (video) app else null).also { it.start() }
                 callVideo = sound?.video
                 callVideo?.showing = videoShown
             }
             callVideo?.metered = metered
+            // Between two, this person's camera goes only to a side taking video.
+            if (!callInGroup) callVideo?.theyTake = theyTakeVideo(call.optList("they_take"), call.optList("taken"))
             if (clock == null) {
                 clock = viewModelScope.launch {
                     while (true) {
@@ -630,28 +636,55 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Answers. Between two, `video` takes the call's video too, so that this
-     * person may turn their camera on and say Show video later; nothing of
-     * theirs is shown until they do. Answer with voice takes voice alone:
-     * no video can come or go on the call.
+     * Answers, with voice alone: between two nothing of the other's video is
+     * sent here until this person says Show video (`basics/video.md`,
+     * Turning it off), which answers again.
      */
-    fun answer(video: Boolean = true) = act {
-        service.ask(withFormats(request("call-answer"), callInGroup, video))
+    fun answer() = act {
+        service.ask(withFormats(request("call-answer"), callInGroup, video = false))
     }
 
     /**
-     * What a call is started or answered with: voice, and video where this
-     * phone can do it and `video`, in a call between two.
+     * What a call between two is started with: voice, and video where this
+     * phone can do it, offered; or answered with: what [taking] says.
      */
     private fun withFormats(req: Ask, group: Boolean, video: Boolean = true): Ask {
-        if (!group) {
-            req.put("format_names", if (video && videoHere) listOf(VOICE_FORMAT, VIDEO_FORMAT) else listOf(VOICE_FORMAT))
-        }
+        if (!group) req.put("format_names", taking(video && videoHere))
         return req
     }
 
-    /** Show video, or Hide video: the others' pictures, for the rest of this call. */
+    /**
+     * Show video, or Hide video: the others' pictures, for the rest of this
+     * call. Between two it is a new answer, taking video too or voice alone
+     * again, so that nothing of theirs is sent here until yes; said only on
+     * the person's tap, since older software ends a call on an answer it
+     * was not waiting for. Shown once the service takes the yes; hidden at
+     * once.
+     */
     fun showVideo(on: Boolean) {
+        if (callInGroup || callVideo == null) {
+            shownOrHidden(on)
+            return
+        }
+        if (answering || videoShown == on) return
+        answering = true
+        if (!on) shownOrHidden(false)
+        val call = callId
+        viewModelScope.launch {
+            try {
+                service.ask(withFormats(request("call-answer"), group = false, video = on))
+                if (on && callId == call) shownOrHidden(true)
+            } catch (e: ServiceError) {
+                note = e.message
+            } catch (_: java.io.IOException) {
+                note = "Cardinal is not running"
+            }
+            if (callId == call) answering = false
+            load()
+        }
+    }
+
+    private fun shownOrHidden(on: Boolean) {
         videoShown = on
         callVideo?.showing = on
     }
