@@ -16,7 +16,11 @@ keyboard opens and the box written in grows. DRIVE_NAMES=1 goes straight to name
 phone's, a contact's name cleared to their own, and a picture from the
 conversation used as theirs. DRIVE_NOTIFY=1 goes straight to notifications:
 new messages told of with the app in the background, Reply and Mark as read
-on them, and a missed call. DRIVE_VIDEO=1 goes straight to a video call. DRIVE_GROUP_VIDEO=1 goes straight to a group video call with three
+on them, a message waking the screen and told of quietly by the Settings switch, and a missed call.
+DRIVE_HOSTING=1 goes straight to hosting (D87): the phone, set up as Grandma, is hosted by Sam's
+always-on device on this computer: the offer accepted with the sentence of what Sam's devices
+see, an envelope from Ben left there while the phone is off and collected when it is back, then
+End. DRIVE_VIDEO=1 goes straight to a video call. DRIVE_GROUP_VIDEO=1 goes straight to a group video call with three
 people on this computer (see phone_group_video). DRIVE_NO_BLUETOOTH=1 keeps
 the phone off the emulators' shared Bluetooth, for a run beside another;
 EMULATOR_PORT chooses the emulator's port (5554). DRIVE_GUARDIANS=1 goes straight to guardians
@@ -76,7 +80,14 @@ QUICK = os.environ.get("DRIVE_QUICK")
 FULL = not any(os.environ.get(k) for k in (
     "DRIVE_QUICK", "DRIVE_SETTINGS", "DRIVE_KEYBOARD", "DRIVE_CLIP", "DRIVE_SHARE", "DRIVE_GUARDIANS",
     "DRIVE_SUCCESSION", "DRIVE_VIDEO", "DRIVE_GROUP_VIDEO", "DRIVE_BUSY", "DRIVE_ASLEEP", "DRIVE_NOTIFY",
-    "DRIVE_NAMES", "DRIVE_POLISH"))
+    "DRIVE_NAMES", "DRIVE_POLISH", "DRIVE_HOSTING"))
+HOSTING = os.environ.get("DRIVE_HOSTING")
+SEES = ("The host's devices see who leaves you envelopes, when, and how big, "
+        "and whom you reach through them; never what anything says.")
+NEIGHBOUR = "A neighbour: your devices keep in touch with theirs."
+NOT_NEIGHBOUR = "Not a neighbour: your devices do not keep in touch with theirs."
+QUIET_MESSAGES = "Quiet message notifications"
+FULL_SCREEN_NOT_ALLOWED = "Not allowed: a call shows as a banner, not over the lock screen."
 SLEEP_RING = "Let Cardinal ring you while the phone sleeps"
 SLEEP_ALLOWED = "Allowed: Cardinal can ring you while the phone sleeps."
 SLEEP_NOT_ALLOWED = "Not allowed: a call may not ring you while the phone sleeps."
@@ -393,6 +404,12 @@ def ring_asleep(sam, them):
         check("the call shows over the lock screen", True)
         notes = adb("shell", "dumpsys", "notification", "--noredact")
         check("it rings as a phone call does", "Is calling you" in notes and "category=call" in notes)
+        ring = next((n for n in notices() if "Is calling you" in n["body"]), None)
+        if ring:
+            print("the ring:", ring["head"], flush=True)
+        check("on its own Calls channel, high importance, with a full-screen intent",
+              ring is not None and ("channel=calls" in ring["body"] or "mId='calls'" in ring["body"])
+              and ring["importance"] == 4 and re.search(r"(?i)fullscreenintent=PendingIntent", ring["body"]))
         shot("android-ring-locked")
         tap("Answer")
         until(lambda: (sam.ask({"cmd": "call"})["call"] or {}).get("state") == "live",
@@ -913,6 +930,10 @@ def reach_now_said():
         check("About Sam says when he was last seen, or that he is looked for",
               bool(until_true(lambda: [n for n in screen() if n["text"].startswith(("Last seen", "Looking for",
                                                                                      "Not reach"))], 10)))
+    said = [d["neighbour"] for d in s.get("devices", []) if "neighbour" in d]
+    if said:
+        check("About Sam says plainly whether he is a neighbour",
+              bool(until_true(lambda: says(NEIGHBOUR if any(said) else NOT_NEIGHBOUR), 10)))
     shot("android-9-about-reach")
 
 
@@ -1271,10 +1292,10 @@ def main():
         check("the service starts inside the app, and asks for setup", True)
         shot("android-1-welcome")
 
-        type_in("What should people call you?", "Maria")
+        type_in("What should people call you?", "Grandma" if HOSTING else "Maria")
         # What the field holds, as typed: the emulator's keyboard now and
         # then doubles a first letter, which is not under test.
-        typed = next((n["text"] for n in screen() if n["text"].endswith("aria")), "Maria")
+        typed = next((n["text"] for n in screen() if n["text"].endswith(("aria", "randma"))), "Maria")
         tap("This is my first device")
         until(lambda: says("Write these 24 words down"), "the words", 15)
         nodes = screen()
@@ -1358,6 +1379,9 @@ def main():
             return finish()
         if os.environ.get("DRIVE_SUCCESSION"):
             phone_succession(sam, them, root)
+            return finish()
+        if HOSTING:
+            phone_hosting(sam, them, root)
             return finish()
         if os.environ.get("DRIVE_SETTINGS"):
             phone_settings(sam, them)
@@ -3474,6 +3498,7 @@ def phone_settings_seen():
         check("Settings says the network the service sees", says("Its router: " + n["router"]))
     check("both router switches are there", says("Ask routers on my networks") and says("This device asks too"))
     sleep_line()
+    check("Settings has Quiet message notifications", seek(QUIET_MESSAGES, 15))
     if markers_on() is None:
         check("no read-marker switch where the service has none", not says(READ_MARKERS))
     else:
@@ -3509,6 +3534,11 @@ def sleep_line():
         check("and asks Android, whose yes the line then says",
               bool(until_true(lambda: says(SLEEP_ALLOWED), 15)) and not says(SLEEP_RING))
         shot("android-settings-sleep-allowed")
+    full = adb("shell", "appops", "get", PACKAGE, "USE_FULL_SCREEN_INTENT").strip()
+    print("full-screen calls:", full, flush=True)
+    refused = re.search(r"USE_FULL_SCREEN_INTENT: (deny|ignore|errored)", full) is not None
+    check("Calls says a call cannot fill the screen only where Android says so",
+          bool(says(FULL_SCREEN_NOT_ALLOWED)) == refused)
     for _ in range(5):
         if says("This network"):
             break
@@ -4083,6 +4113,7 @@ def phone_notify(sam, them, root):
     time.sleep(3)
     try:
         notify_steps(sam, them, sam_id, called, of, on_sam, has, sams, unread, shade, shut)
+        notify_wakes(sam, them, sam_id, has)
     finally:
         adb("shell", "settings", "put", "global", "heads_up_notifications_enabled", "0")
     # The group made here is left, so that what comes after finds what it did before.
@@ -4120,7 +4151,7 @@ def notify_steps(sam, them, sam_id, called, of, on_sam, has, sams, unread, shade
                                  r"android\.(title|text|messages|conversationTitle|isGroup)|actions|"
                                  r"Conversation|interrupt|Interrupt", l))[:4000], flush=True)
     check("a message with the window closed is told of on the Messages channel, with its words",
-          "channel=messages" in body or "mId='messages'" in body)
+          "channel=messages-alert" in body or "mId='messages-alert'" in body)
     sound = re.search(r"mSound=(\S+)", body)
     check("importance high, with the phone's own notification sound",
           first["importance"] == 4 and sound and "notification_sound" in sound.group(1))
@@ -4205,7 +4236,7 @@ def notify_steps(sam, them, sam_id, called, of, on_sam, has, sams, unread, shade
     missed = until(lambda: of(sam_id, 11), "the missed call", 20)[0]
     check("a call not answered is told of as missed, on the Messages channel",
           f"Missed call from {called}" in missed["body"]
-          and ("channel=messages" in missed["body"] or "mId='messages'" in missed["body"]))
+          and ("channel=messages-alert" in missed["body"] or "mId='messages-alert'" in missed["body"]))
     shade()
     shot("notify-8-missed")
     tap_anywhere("Call back")
@@ -4214,6 +4245,170 @@ def notify_steps(sam, them, sam_id, called, of, on_sam, has, sams, unread, shade
     sam.ask({"cmd": "call-end"})
     until(lambda: not of(sam_id, 11), "the missed call taken away", 15)
     check("and the missed call goes once the conversation is open", says(f"Message {called}"))
+
+
+def notify_wakes(sam, them, sam_id, has):
+    """A message with the screen off turns it on; with Quiet message
+    notifications on in Settings, it is told of on the quiet channel, low
+    importance, and the screen stays off. Then the switch off again."""
+    def unread():
+        c = next(c for c in phone_ask({"cmd": "conversations"})["conversations"] if c["id"] == sam_id)
+        return c["unread"]
+
+    def asleep_then(text, what):
+        adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
+        until(lambda: not awake(), "the screen goes off", 10)
+        sam.cli("say", them, text)
+        told = until_true(lambda: has(sam_id, text), 30)
+        if not told:
+            print("not told: unread", unread(), "resumed:",
+                  [l.strip() for l in adb("shell", "dumpsys", "activity", "activities").splitlines()
+                   if "ResumedActivity" in l][:3],
+                  "at sam:", [(m["text"], m.get("state")) for m in sam.ask({"cmd": "messages", "who": them})["messages"]
+                              if m["text"] == text], flush=True)
+        check(what, told)
+        return told
+
+    adb("shell", "locksettings", "set-disabled", "false")
+    try:
+        # As a person leaves it: the conversation open, the screen turned off.
+        if asleep_then("Still there?", "with the conversation left open and the screen off, a message is told of"):
+            check("and turns the screen on", until_true(awake, 10))
+        adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+        adb("shell", "wm", "dismiss-keyguard")
+        time.sleep(1)
+        phone_ask({"cmd": "mark-read", "who": sam_id})
+        adb("shell", "input", "keyevent", "KEYCODE_HOME")
+        time.sleep(1)
+        if asleep_then("Are you awake?", "from the home screen, with the screen off, a message is told of"):
+            check("a message with the screen off turns the screen on", until_true(awake, 10))
+        shot("notify-9-woken")
+    finally:
+        adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+        adb("shell", "wm", "dismiss-keyguard")
+        adb("shell", "locksettings", "set-disabled", "true")
+        time.sleep(1)
+    phone_ask({"cmd": "mark-read", "who": sam_id})
+    to_settings()
+    seek_tap(QUIET_MESSAGES)
+    shot("notify-10-quiet-switch")
+    quiet = lambda: "name=\"quiet\" value=\"true\"" in adb(
+        "exec-out", "run-as", PACKAGE, "cat", "shared_prefs/notices.xml")
+    until(quiet, "the switch kept", 10)
+    check("Settings has Quiet message notifications, and turns it on", True)
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    time.sleep(1)
+    adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
+    until(lambda: not awake(), "the screen goes off", 10)
+    try:
+        sam.cli("say", them, "No hurry")
+        n = until(lambda: has(sam_id, "No hurry"), "the quiet notification", 30)[0]
+        check("quiet, a message is told of on the quiet channel, low importance",
+              ("channel=messages-quiet" in n["body"] or "mId='messages-quiet'" in n["body"]) and n["importance"] == 2)
+        check("and the screen stays off", not until_true(awake, 6))
+    finally:
+        adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+        adb("shell", "wm", "dismiss-keyguard")
+        time.sleep(1)
+    phone_ask({"cmd": "mark-read", "who": sam_id})
+    to_settings()
+    seek_tap(QUIET_MESSAGES)
+    until(lambda: not quiet(), "the switch off", 10)
+    check("and off again", True)
+
+
+def phone_hosting(sam, them, root):
+    """Hosting a trusted contact (D87), with the phone as Grandma. Sam's
+    device here is always on and can be reached; the phone cannot host
+    anyone, and says why. Sam offers to host the phone; About Sam shows the
+    offer with what Sam's devices will see, and Accept. Ben, who knows the
+    phone and not Sam, writes while the phone is off: the envelope waits at
+    Sam's device and is collected when the phone is back. The phone ends it."""
+    ben = Person(root, "Ben")
+    try:
+        ben.cli("init", "--yes", "--name", "Ben")
+        sam.ask({"cmd": "conditions", "plugged_in": True, "metered": False})
+        # Reached by the phone at 10.0.2.2, by Ben on this computer's loopback.
+        sam.cli("host", "--address", f"10.0.2.2:{sam.port}", "--address", f"127.0.0.1:{sam.port}")
+        code = ben.ask({"cmd": "invite", "address": f"10.0.2.2:{ben.port}", "name": "Ben"})["code"]
+        phone_ask({"cmd": "accept", "code": code, "name": "Ben"})
+        until(lambda: ben.ask({"cmd": "conversations"})["conversations"], "ben knows the phone", 40)
+        grandma = ben.ask({"cmd": "conversations"})["conversations"][0]["name"]
+        sam_id = next(c for c in phone_ask({"cmd": "conversations"})["conversations"] if c["name"] == "Sam")["id"]
+        ben_id = next(c for c in phone_ask({"cmd": "conversations"})["conversations"] if c["name"] == "Ben")["id"]
+
+        # The phone can reach nobody from outside: Host Sam is greyed, saying why.
+        mine = phone_ask({"cmd": "hosting"})
+        print("the phone's hosting:", mine, flush=True)
+        to_people()
+        tap("Sam")
+        until(lambda: says("Message Sam"), "the conversation", 10)
+        tap("About Sam")
+        until(lambda: says("How your devices reach them"), "about", 10)
+        if not mine.get("can"):
+            seek("Host Sam")
+            check("where no device of the phone's can host, Host Sam says why",
+                  bool(says(mine.get("why_not") or "None of your devices")))
+            shot("hosting-1-cannot")
+
+        # Sam offers; the phone hears of it.
+        said = sam.cli("hosting", "offer", them)
+        print("sam:", said.strip(), flush=True)
+        theirs = lambda: [h for h in phone_ask({"cmd": "hosting"}).get("hosting", []) if not h.get("mine")]
+        until(theirs, "the phone hears of the offer", 40)
+        until(lambda: seek("Sam offers to host you", 8), "the offer in About Sam", 30)
+        check("About Sam shows the offer, with what Sam's devices would see", seek(SEES, 10))
+        shot("hosting-2-offer")
+        seek_tap("Accept", exact=True)
+        hosted = lambda: [h for h in sam.ask({"cmd": "hosting"}).get("hosting", []) if h.get("accepted")]
+        until(hosted, "sam hosts the phone", 30)
+        check("Accept on the phone: Sam hosts it", True)
+        shown = until_true(lambda: seek("Sam hosts you", 8), 30)
+        if not shown:
+            print("the phone's hosting now:", phone_ask({"cmd": "hosting"}), flush=True)
+            print(adb("logcat", "-d", "-s", "Cardinal:I", timeout=20)[-1500:], flush=True)
+        check("and About Sam says so, with End", shown and seek("End", 10))
+        shot("hosting-3-hosted")
+        # The phone names Sam's device to Ben as where it can be found.
+        named = lambda: any(r.get("host") for r in
+                            ben.ask({"cmd": "contact-status", "who": grandma}).get("their_reach", []))
+        until(named, "ben hears of the phone's host", 90)
+        check("the phone names Sam's device to its other contacts", True)
+
+        # The phone off: Ben's message waits at Sam's device.
+        adb("shell", "am", "force-stop", PACKAGE)
+        time.sleep(3)
+        ben.cli("say", grandma, "while you were away")
+        waiting = lambda: sum(h.get("waiting") or 0 for h in sam.ask({"cmd": "hosting"}).get("hosting", []))
+        until(lambda: waiting() >= 1, "the envelope waits at sam's device", 90)
+        check("with the phone off, a message to it waits at its host", True)
+
+        # Back on: it collects what waited.
+        adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+        got = lambda: [m["text"] for m in phone_ask({"cmd": "messages", "who": ben_id}).get("messages", [])]
+        until(lambda: "while you were away" in got(), "the phone collects it", 90)
+        check("back on, the phone collects the envelope", True)
+        log = adb("exec-out", "run-as", PACKAGE, "cat", "files/service.log", timeout=30)
+        print("collected:", [l for l in log.splitlines() if "envelopes left with" in l][-3:], flush=True)
+        check("from its host's mailbox", "envelopes left with" in log or until_true(lambda: waiting() == 0, 30))
+
+        # Settings lists it; End from About Sam ends it on both sides.
+        to_settings()
+        check("Settings lists who hosts the phone", seek("Sam hosts you", 20))
+        shot("hosting-4-settings")
+        to_people()
+        tap("Sam")
+        until(lambda: says("Message Sam"), "the conversation", 10)
+        tap("About Sam")
+        until(lambda: says("How your devices reach them"), "about", 10)
+        seek("Sam hosts you")
+        seek_tap("End", exact=True)
+        until(lambda: not sam.ask({"cmd": "hosting"}).get("hosting"), "sam hosts nobody", 30)
+        check("End on the phone ends the hosting at Sam's", True)
+        check("and About Sam no longer says it", until_true(lambda: not says("Sam hosts you"), 15))
+        shot("hosting-5-ended")
+    finally:
+        ben.stop()
 
 
 def group_of(ask, name):

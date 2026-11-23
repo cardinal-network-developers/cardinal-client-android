@@ -139,7 +139,18 @@ call fill the screen over the lock screen, says so with a button to its
 setting. A call rings on its own Calls channel with a full-screen intent. An `asked-sleep` file in the app's folder says the
 question was asked. About a person says plainly whether they can be reached
 now, as `contact-status` says: Reachable now, Looking for them now, or when
-they were last seen (a known path last confirmed).
+they were last seen (a known path last confirmed), and under it whether they
+are a neighbour (`neighbour` on their devices).
+
+Hosting a trusted contact (D87) is at the end of About them, as `hosting`
+says it: Host <name>, with the devices that can host checked, and "<name>'s
+trusted contacts will learn where these devices are." before Offer
+(`host-offer`); greyed, with the service's `why_not`, where no device can.
+An offer to this person shows what the host's devices see (`sees`), with
+Accept (`host-accept`) or Decline (`host-end`). A hosting shows its devices,
+its quota and the envelopes waiting, with End on either side, and Change
+limits on the host's (`host-offer` again with the new numbers). Settings
+lists whom the person hosts and who hosts them.
 
 How a person is reached, under their name, says "Connected nearby, on this
 network" where the service says `nearby`. Where it says what they are told
@@ -279,4 +290,8 @@ as one member and Sam and Bo here: Sam takes Bo out, and the phone follows
 and keeps talking; Sam lowers the phone to a reader, then takes it out, and
 its Choir has ended; then the phone's own group, worked by taps. `DRIVE_NOTIFY=1` goes straight to
 notifications: with the app in the background, Sam's messages, a group's,
-Reply and Mark as read worked in the notification shade, and a missed call.
+Reply and Mark as read worked in the notification shade, a message waking
+the screen, Quiet message notifications in Settings, and a missed call.
+`DRIVE_HOSTING=1` sets the phone up as Grandma, hosted by Sam's always-on
+device: the offer accepted with what Sam's devices see, an envelope from Ben
+left there while the phone is off and collected when it is back, then End.
