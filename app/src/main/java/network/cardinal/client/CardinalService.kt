@@ -53,7 +53,10 @@ class CardinalService : Service() {
     private var power: BroadcastReceiver? = null
     @Volatile private var plugged = false
     @Volatile private var metered = true
-    @Volatile private var told = false
+    private val conditions = Conditions()
+    private var screen: BroadcastReceiver? = null
+    private val nudges = Nudges()
+    private val nudged = Channel<Unit>(Channel.CONFLATED)
     /**
      * Held while the service runs on Wi-Fi: without it Android drops the
      * multicast that finds devices on the same network (`hosts.md#local-discovery`).
@@ -77,10 +80,6 @@ class CardinalService : Service() {
             scope.launch { runCatching { ServiceLink(socketPath(this@CardinalService)).ask(request("call-end")) } }
             return START_STICKY
         }
-        if (intent?.action == LOOK) {
-            lookAgain("now and then")
-            return START_STICKY
-        }
         foreground(onCall)
         if (process?.isAlive != true) {
             process = launch()
@@ -89,10 +88,17 @@ class CardinalService : Service() {
             watching = true
             scope.launch { watchCalls() }
             scope.launch { watchMessages() }
+            scope.launch { tell() }
             watchNetwork()
             watchPower()
+            watchWaking()
             bluetooth = BluetoothBridge(this, bridgePath(this), scope).also { it.start() }
             nowAndThen()
+        }
+        when (intent?.action) {
+            LOOK -> lookAgain("now and then")
+            // The window opened.
+            WAKE -> woke("the app opened")
         }
         return START_STICKY
     }
@@ -116,10 +122,8 @@ class CardinalService : Service() {
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
                 onWifi(capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))
                 val now = !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-                if (now != metered) {
-                    metered = now
-                    tellConditions()
-                }
+                metered = now
+                tellConditions()
             }
         }
         val connectivity = getSystemService(ConnectivityManager::class.java)
@@ -161,13 +165,87 @@ class CardinalService : Service() {
         plugged = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
     }
 
-    /** Tells the service, which cannot see the phone's power or network itself. */
+    /**
+     * Tells the service, which cannot see the phone's power or network
+     * itself, when either changes: so the phone [helps others](hosts.md#devices-that-help)
+     * only while charging on a network that is not metered.
+     */
     private fun tellConditions() {
         scope.launch {
-            told = runCatching {
-                ServiceLink(socketPath(this@CardinalService))
-                    .ask(request("conditions", "plugged_in" to plugged, "metered" to metered))
+            synchronized(conditions) {
+                if (!conditions.toTell(plugged, metered)) return@launch
+            }
+            val p = plugged
+            val m = metered
+            val ok = runCatching {
+                ServiceLink(socketPath(this@CardinalService)).ask(request("conditions", "plugged_in" to p, "metered" to m))
             }.isSuccess
+            if (ok) synchronized(conditions) { conditions.told(p, m) }
+        }
+    }
+
+    /**
+     * When the phone wakes: the screen comes on, or Android leaves its idle
+     * for a while (its maintenance window, as far as an app can see one).
+     */
+    private fun watchWaking() {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                when (intent.action) {
+                    Intent.ACTION_SCREEN_ON -> woke("the screen came on")
+                    PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED ->
+                        if (!getSystemService(PowerManager::class.java).isDeviceIdleMode) woke("the phone left its idle")
+                }
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
+        }
+        // System broadcasts: not exported is enough to hear them.
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(receiver, filter)
+        }
+        screen = receiver
+    }
+
+    private fun woke(why: String) {
+        awake.acquire(LOOKING_FOR)
+        synchronized(nudges) { nudges.wake(SystemClock.elapsedRealtime(), why) }
+        nudged.trySend(Unit)
+    }
+
+    /**
+     * Says what [nudges] holds, once each burst has settled, and no more
+     * often than it allows: it waits, and does not poll.
+     */
+    private suspend fun tell() {
+        for (x in nudged) {
+            while (true) {
+                val wait = synchronized(nudges) { nudges.dueIn(SystemClock.elapsedRealtime()) } ?: break
+                if (wait > 0) delay(wait)
+                val said = synchronized(nudges) { nudges.take(SystemClock.elapsedRealtime()) } ?: continue
+                val asked = if (said.cmd == Nudges.WAKE) request(said.cmd) else request(said.cmd, "why" to said.why)
+                val ok = try {
+                    ServiceLink(socketPath(this@CardinalService)).ask(asked)
+                    true
+                } catch (_: java.io.IOException) {
+                    false
+                } catch (_: ServiceError) {
+                    // A service that does not know `wake` yet hears what a network change says.
+                    if (said.cmd == Nudges.WAKE) runCatching {
+                        ServiceLink(socketPath(this@CardinalService)).ask(request(Nudges.NETWORK_CHANGED, "why" to said.why))
+                    }
+                    true
+                }
+                // The service is away: said again when it is back (watchCalls).
+                if (!ok) {
+                    synchronized(nudges) { nudges.unsaid(said, SystemClock.elapsedRealtime()) }
+                    break
+                }
+            }
         }
     }
 
@@ -190,9 +268,8 @@ class CardinalService : Service() {
 
     private fun lookAgain(why: String) {
         awake.acquire(LOOKING_FOR)
-        scope.launch {
-            runCatching { ServiceLink(socketPath(this@CardinalService)).ask(request("network-changed", "why" to why)) }
-        }
+        synchronized(nudges) { nudges.networkChanged(SystemClock.elapsedRealtime(), why) }
+        nudged.trySend(Unit)
         if (why == "now and then") nowAndThen()
     }
 
@@ -237,9 +314,13 @@ class CardinalService : Service() {
     private suspend fun watchCalls() {
         val link = ServiceLink(socketPath(this))
         link.news().collect { alive ->
-            // A service just started knows nothing of power or network yet.
-            if (!alive) told = false
-            if (alive && !told) tellConditions()
+            // A service just started knows nothing of power or network yet,
+            // and what could not be said to it while it was away is said now.
+            if (!alive) synchronized(conditions) { conditions.forget() }
+            if (alive) {
+                tellConditions()
+                nudged.trySend(Unit)
+            }
             val reply = if (alive) runCatching { link.ask(request("call")) }.getOrNull() else null
             val call = reply?.optRec("call")
             val state = call?.optString("state")
@@ -366,6 +447,7 @@ class CardinalService : Service() {
     override fun onDestroy() {
         networks?.let { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) }
         power?.let { unregisterReceiver(it) }
+        screen?.let { unregisterReceiver(it) }
         if (awake.isHeld) awake.release()
         onWifi(false)
         bluetooth?.stop()
@@ -387,6 +469,9 @@ class CardinalService : Service() {
         const val ANSWER = "network.cardinal.client.ANSWER"
         private const val DECLINE = "network.cardinal.client.DECLINE"
         private const val LOOK = "network.cardinal.client.LOOK"
+
+        /** The window opened: the phone is awake, and its service is told. */
+        const val WAKE = "network.cardinal.client.WAKE"
 
         /** How long the phone stays awake to find people again: checks take 11 s. */
         private const val LOOKING_FOR = 45_000L

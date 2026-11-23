@@ -100,6 +100,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** How this person met the person on show. */
     var met by mutableStateOf("")
         private set
+    /** In About a person, whether they can be reached now ([reachNowLine]); null until asked. */
+    var reachNow by mutableStateOf<String?>(null)
+        private set
+    /** Whether Android lets Cardinal run while the phone sleeps, so that a call rings (D86). */
+    var sleepAllowed by mutableStateOf(sleepAllowedNow())
+        private set
+    /** The one-time question, after the first call: [SLEEP_RING]. */
+    var askSleep by mutableStateOf(false)
+        private set
     /** Under their name, where their guardians recovered them: said quietly, in the service's words. */
     var recovered by mutableStateOf<Recovered?>(null)
         private set
@@ -310,6 +319,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             while (true) {
                 kotlinx.coroutines.delay(5_000)
                 if (screen == Screen.Devices && away == null) load()
+                // Nor when a path to someone is checked: About them is asked again too.
+                (screen as? Screen.About)?.let { if (away == null && !it.id.startsWith(GROUP_ID)) loadReach(it.id) }
             }
         }
         // Nor when the radio comes on, or stops, or comes back by itself: the
@@ -411,6 +422,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun show(next: Screen) {
+        if ((screen as? Screen.About)?.id != (next as? Screen.About)?.id) reachNow = null
         screen = next
         emptied = null
         if (next is Screen.Files) path = ""
@@ -501,7 +513,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             }
             when (val s = screen) {
                 is Screen.Chat -> loadChat(s.id)
-                is Screen.About -> if (s.id.startsWith(GROUP_ID)) loadMembers(s.id)
+                is Screen.About -> if (s.id.startsWith(GROUP_ID)) loadMembers(s.id) else loadReach(s.id)
                 Screen.People -> loadKept()
                 Screen.Add -> {}
                 Screen.Files -> {
@@ -516,6 +528,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     loadGuardians()
                 }
                 Screen.Settings -> {
+                    sleepAllowed = sleepAllowedNow()
                     routers = routersFrom(status.optRec("router"))
                     bluetooth = try {
                         bluetoothFrom(service.ask(request("bluetooth")))
@@ -565,6 +578,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             talking(talk)
         }
         if (call == null) {
+            // After the first call, the phone is asked once to let Cardinal
+            // ring while it sleeps, where it does not yet.
+            if (callId != null) firstCallOver()
             callId = null
             callName = null
             callPicture = null
@@ -624,6 +640,38 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
+        }
+    }
+
+    /** Whether Android leaves Cardinal running while the phone sleeps. */
+    private fun sleepAllowedNow(): Boolean {
+        val app = getApplication<Application>()
+        return app.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(app.packageName)
+    }
+
+    /** Asked once: a file says it was, so that tests can say so too. */
+    private fun askedSleep() = java.io.File(getApplication<Application>().filesDir, "asked-sleep")
+
+    private fun firstCallOver() {
+        val asked = askedSleep()
+        if (asked.exists()) return
+        runCatching { asked.createNewFile() }
+        if (!sleepAllowedNow()) askSleep = true
+    }
+
+    /** The one-time question is answered, or put aside. */
+    fun sleepAsked() {
+        askSleep = false
+    }
+
+    /** Whether a person can be reached now, as `contact-status` says. */
+    private suspend fun loadReach(id: String) {
+        reachNow = try {
+            reachNowLine(service.ask(request("contact-status", "who" to Id(id))))
+        } catch (_: ServiceError) {
+            null
+        } catch (_: java.io.IOException) {
+            reachNow
         }
     }
 

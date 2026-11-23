@@ -199,6 +199,12 @@ class MainActivity : ComponentActivity() {
         shown.opened()
         // Permissions given in the phone's settings meanwhile.
         BluetoothBridge.running?.permissionsChanged()
+        // The phone is awake: its service is told (`wake`).
+        try {
+            startService(Intent(this, CardinalService::class.java).setAction(CardinalService.WAKE))
+        } catch (_: IllegalStateException) {
+            // Not in the foreground after all: the screen coming on said it.
+        }
     }
 
     override fun onStop() {
@@ -713,6 +719,47 @@ fun Pages(app: AppModel) {
             }
         }
     }
+    if (app.askSleep) SleepQuestion(app)
+}
+
+/**
+ * Asks Android to leave Cardinal running while the phone sleeps
+ * (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`): the phone's own question follows.
+ */
+@Composable
+fun askToRunAsleep(): () -> Unit {
+    val context = LocalContext.current
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
+    return {
+        val intent = Intent(
+            android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            android.net.Uri.parse("package:${context.packageName}"),
+        )
+        try {
+            ask.launch(intent)
+        } catch (_: android.content.ActivityNotFoundException) {
+            // A phone without the question: its battery settings, where it is chosen.
+            runCatching { ask.launch(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+        }
+    }
+}
+
+/** Once, after the first call, where Android would hold Cardinal back while the phone sleeps. */
+@Composable
+fun SleepQuestion(app: AppModel) {
+    val ask = askToRunAsleep()
+    AlertDialog(
+        onDismissRequest = { app.sleepAsked() },
+        title = { Text(SLEEP_RING) },
+        text = { Text(SLEEP_RING_WHY) },
+        confirmButton = {
+            TextButton(onClick = {
+                app.sleepAsked()
+                ask()
+            }) { Text(SLEEP_RING_ALLOW) }
+        },
+        dismissButton = { TextButton(onClick = { app.sleepAsked() }) { Text(NOT_NOW) } },
+    )
 }
 
 /** "Is this your network?", quietly above the page, where the service says to ask (D76). */
@@ -827,6 +874,15 @@ fun SettingsPage(app: AppModel, notes: SnackbarHostState) {
             app.usage?.let { used ->
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 Storage(app, used)
+            }
+            // Whether a call rings while the phone sleeps (D86), and asking the phone to let it.
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Text("Calls", fontWeight = FontWeight.Bold)
+            Text(sleepLine(app.sleepAllowed))
+            if (!app.sleepAllowed) {
+                val ask = askToRunAsleep()
+                OutlinedButton(onClick = ask, modifier = Modifier.fillMaxWidth()) { Text(SLEEP_RING) }
+                Text(SLEEP_RING_WHY, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -1748,6 +1804,7 @@ fun AboutPage(app: AppModel, id: String, notes: SnackbarHostState) {
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Text("How your devices reach them", fontWeight = FontWeight.Bold)
+            app.reachNow?.let { Text(it) }
             Choice("Directly, if they trust you too", person.trusted) {
                 if (!person.trusted) app.regard(id, "trust")
             }

@@ -119,6 +119,21 @@ phone" (`history-empty`, every space), asked first. The app reaches only
 this phone's service, so it says "on this phone" and never offers the
 person's other devices.
 
+A phone asleep runs no timers, so the foreground service tells its Cardinal
+service what Android sees (D86): `wake` when the screen comes on, when
+Android leaves its idle for a while, and when the window opens;
+`network-changed` when the default network comes, goes or changes; and
+`conditions` (plugged in, metered) when either changes, so that the phone
+helps others only while charging on a network that is not metered. A burst
+of these is said once it settles, nothing more often than every 10 s, and a
+wake not again within 30 s (`Nudges`). After the first call, once, and at
+the end of Settings under Calls, the window asks "Let Cardinal ring you while
+the phone sleeps" (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), and Calls says
+whether Android allows it. An `asked-sleep` file in the app's folder says the
+question was asked. About a person says plainly whether they can be reached
+now, as `contact-status` says: Reachable now, Looking for them now, or when
+they were last seen (a known path last confirmed).
+
 How a person is reached, under their name, says "Connected nearby, on this
 network" where the service says `nearby`. Where it says what they are told
 of the person's always-on devices (a person's `reach`), About them ends with
