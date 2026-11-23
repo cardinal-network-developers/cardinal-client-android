@@ -570,6 +570,11 @@ private fun preview(p: Yuv): Bitmap {
  * encoded apart, each its own RTP stream; each sender's size coming in has a
  * decoder of its own, and the page says the level it asks of each sender.
  *
+ * Receiving is by consent, once a call (`showing`): until the person says
+ * Show video nothing of the others' is decoded or shown, and in a group no
+ * sender is asked for any level, so nothing is sent; between two, pictures
+ * that still come are only counted, so the page can say they are sharing.
+ *
  * With a file `camera` beside the service's, a moving test picture stands in
  * for the camera, and `video.json` says how many packets went and pictures
  * were shown, so tests never open a camera.
@@ -584,6 +589,19 @@ class CallVideo(
     @Volatile private var stopping = false
     /** Whether this person's camera is on. */
     @Volatile var camera = false
+    /** Whether this person said Show video: the others' pictures are asked for and shown. */
+    @Volatile var showing = false
+        set(on) {
+            field = on
+            if (!on) {
+                theirs.set(null)
+                pictures.clear()
+            }
+        }
+    /** When a picture of theirs last came while not shown (ms), between two: they are sharing. */
+    private val cameAt = AtomicLong(0)
+    /** Packets of theirs that came while not shown, and were let go undecoded. */
+    private val unshown = AtomicLong(0)
     /** Their newest picture, and this person's, for the page to take. */
     val theirs = AtomicReference<Bitmap?>(null)
     val mine = AtomicReference<Bitmap?>(null)
@@ -629,6 +647,8 @@ class CallVideo(
     private val keysAsked = AtomicLong(0)
     private val keysMade = AtomicLong(0)
     private val sentOf = arrayOf(AtomicLong(0), AtomicLong(0))
+    /** The size of the last picture of theirs decoded, as "w x h", for a test. */
+    private val lastTheirs = AtomicReference<String?>(null)
 
     /** A packet of a picture that came: in a group, whose and of which size. */
     private class Packet(val bytes: ByteArray, val from: String, val size: Int)
@@ -710,6 +730,9 @@ class CallVideo(
 
     private fun now() = System.nanoTime() / 1_000_000
 
+    /** Between two: whether their pictures have been coming, while not shown, in the last two seconds. */
+    fun sharing(): Boolean = !showing && cameAt.get() != 0L && now() - cameAt.get() < SHARING_MS
+
     private fun report() {
         val r = JSONObject().put("sent", sent.get()).put("shown", shown.get())
             .put("dropped", droppedBefore + assembler.dropped).put("camera", camera)
@@ -717,6 +740,8 @@ class CallVideo(
             .put("told", told?.let { "${it.first}:${it.second}" } ?: JSONObject.NULL)
             .put("width", sentSize.first).put("height", sentSize.second)
             .put("reticle", reticle.get()?.let { "%.3f:%.3f".format(it.width, it.height) } ?: JSONObject.NULL)
+            .put("showing", showing).put("unshown", unshown.get()).put("sharing", sharing())
+            .put("theirs", lastTheirs.get() ?: JSONObject.NULL)
         if (group) {
             val of = JSONObject()
             for ((v, n) in shownOf) of.put(v, org.json.JSONArray(listOf(n[0], n[1])))
@@ -781,9 +806,14 @@ class CallVideo(
         close()
     }
 
-    /** The levels asked of each sender, said as they change; none to one asked before and no longer shown. */
+    /**
+     * The levels asked of each sender, said as they change; none to one asked
+     * before and no longer shown; none of anyone until Show video, and after
+     * Hide video.
+     */
     private fun sayLevels(said: MutableMap<String, Int>) {
-        for ((voice, level) in toSay(said, levels.get())) {
+        val now = if (showing) levels.get() else emptyList()
+        for ((voice, level) in toSay(said, now)) {
             val from = voice.hexBytes() ?: continue
             write(Frames.level(from, level))
             levelsSaid.add("$voice:$level")
@@ -877,14 +907,33 @@ class CallVideo(
 
     private fun show() {
         var decoder: Decoder? = null
+        // The assembler and decoder were let go while not shown.
+        var fresh = false
         try {
             while (!stopping) {
                 val packet = incoming.poll(100, TimeUnit.MILLISECONDS)?.bytes ?: continue
+                if (!showing) {
+                    // Not asked for: counted, never decoded. Shown later, it
+                    // starts again from a key picture.
+                    cameAt.set(now())
+                    unshown.incrementAndGet()
+                    if (!fresh) {
+                        decoder?.close()
+                        decoder = null
+                        droppedBefore += assembler.dropped
+                        assembler = RtpAssembler()
+                        fresh = true
+                    }
+                    continue
+                }
+                fresh = false
                 for (picture in assembler.push(packet, System.nanoTime() / 1_000_000)) {
                     try {
                         val d = decoder ?: Decoder().also { decoder = it }
                         for (b in d.decode(picture)) {
+                            if (!showing) break
                             theirs.set(b)
+                            lastTheirs.set("${b.width}x${b.height}")
                             shown.incrementAndGet()
                         }
                     } catch (e: Exception) {
@@ -920,7 +969,7 @@ class CallVideo(
      */
     private fun showGroup() {
         val streams = HashMap<Pair<String, Int>, Stream>()
-        val showing = HashMap<String, Pair<Int, Long>>()
+        val sizeShown = HashMap<String, Pair<Int, Long>>()
         try {
             while (!stopping) {
                 val p = incoming.poll(100, TimeUnit.MILLISECONDS)
@@ -929,6 +978,14 @@ class CallVideo(
                     (now - s.came > STREAM_GONE_MS).also { gone -> if (gone) s.decoder?.close() }
                 }
                 if (p == null) continue
+                if (!showing) {
+                    // Nothing is asked for until Show video; what comes anyway is let go.
+                    unshown.incrementAndGet()
+                    for (s in streams.values) s.decoder?.close()
+                    streams.clear()
+                    sizeShown.clear()
+                    continue
+                }
                 val s = streams.getOrPut(p.from to p.size) { Stream() }
                 s.came = now
                 val seq = if (p.bytes.size >= 12) ((p.bytes[2].toInt() and 0xff) shl 8) or (p.bytes[3].toInt() and 0xff) else null
@@ -946,11 +1003,13 @@ class CallVideo(
                     try {
                         val d = s.decoder ?: Decoder().also { s.decoder = it }
                         for (b in d.decode(picture)) {
-                            val had = showing[p.from]
+                            val had = sizeShown[p.from]
                             // A smaller size takes over from a larger one only once that stopped.
                             if (had != null && p.size < had.first && now - had.second < LARGER_FIRST_MS) continue
-                            showing[p.from] = p.size to now
+                            if (!showing) break
+                            sizeShown[p.from] = p.size to now
                             pictures[p.from] = b
+                            lastTheirs.set("${b.width}x${b.height}")
                             shownOf.getOrPut(p.from) { LongArray(2) }[p.size - 1]++
                             shown.incrementAndGet()
                         }
@@ -976,6 +1035,8 @@ class CallVideo(
         const val KEY_EVERY_MS = 1000L
         /** A size of someone's not come for this long is let go. */
         const val STREAM_GONE_MS = 5000L
+        /** Pictures of theirs come this lately: they are sharing. */
+        const val SHARING_MS = 2000L
         /** A smaller size shows in place of a larger only once the larger has stopped this long. */
         const val LARGER_FIRST_MS = 500L
 

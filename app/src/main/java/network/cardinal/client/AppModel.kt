@@ -286,6 +286,16 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         private set
     /** What went wrong with the camera in this call, if anything. */
     var cameraTrouble by mutableStateOf<String?>(null)
+    /**
+     * Whether this person said Show video in this call: until then nothing of
+     * the others' video is shown or asked for; one yes covers everyone in a
+     * group, and Hide video goes back.
+     */
+    var videoShown by mutableStateOf(false)
+        private set
+    /** A call between two ringing here that offers video: it rings as video. */
+    var ringsWithVideo by mutableStateOf(false)
+        private set
     private var clock: Job? = null
 
     init {
@@ -563,11 +573,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             callVideo = null
             cameraOn = false
             cameraTrouble = null
+            videoShown = false
+            ringsWithVideo = false
             clock?.cancel()
             clock = null
             return
         }
         callName = call.getString("name")
+        // Each call asks afresh.
+        if (call.optString("id") != callId) videoShown = false
         callId = call.optString("id")
         callPicture = if (call.isNull("picture")) null else call.optString("picture")
         callState = call.getString("state")
@@ -576,6 +590,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         callWho = if (callInGroup) null else call.optString("who")
         callPeople = if (call.isNull("people")) null else call.optInt("people")
         callVoices = voicesFrom(call).takeIf { it != callVoices } ?: callVoices
+        val offered = call.optList("offered")
+        ringsWithVideo = !callInGroup && callState == "ringing" && videoHere && offered != null &&
+            (0 until offered.length()).any { offered.optString(it) == VIDEO_FORMAT_ID }
         if (callState == "live") {
             if (sound == null) {
                 val app = getApplication<Application>()
@@ -590,6 +607,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 }
                 sound = CallSound(path, app.filesDir, callInGroup, if (video) app else null).also { it.start() }
                 callVideo = sound?.video
+                callVideo?.showing = videoShown
             }
             callVideo?.metered = metered
             if (clock == null) {
@@ -611,15 +629,31 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         act { service.ask(withFormats(request("call-start", target(person.id)), person.id.startsWith(GROUP_ID))) }
     }
 
-    fun answer() = act { service.ask(withFormats(request("call-answer"), callInGroup)) }
+    /**
+     * Answers. Between two, `video` takes the call's video too, so that this
+     * person may turn their camera on and say Show video later; nothing of
+     * theirs is shown until they do. Answer with voice takes voice alone:
+     * no video can come or go on the call.
+     */
+    fun answer(video: Boolean = true) = act {
+        service.ask(withFormats(request("call-answer"), callInGroup, video))
+    }
 
     /**
      * What a call is started or answered with: voice, and video where this
-     * phone can do it, in a call between two.
+     * phone can do it and `video`, in a call between two.
      */
-    private fun withFormats(req: Ask, group: Boolean): Ask {
-        if (!group && videoHere) req.put("format_names", listOf(VOICE_FORMAT, VIDEO_FORMAT))
+    private fun withFormats(req: Ask, group: Boolean, video: Boolean = true): Ask {
+        if (!group) {
+            req.put("format_names", if (video && videoHere) listOf(VOICE_FORMAT, VIDEO_FORMAT) else listOf(VOICE_FORMAT))
+        }
         return req
+    }
+
+    /** Show video, or Hide video: the others' pictures, for the rest of this call. */
+    fun showVideo(on: Boolean) {
+        videoShown = on
+        callVideo?.showing = on
     }
 
     /** Turns this person's camera on for the call, or off. */

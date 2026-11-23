@@ -8,9 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,14 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material.icons.filled.VideocamOff
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -67,6 +58,11 @@ import kotlin.math.roundToInt
  * call's `voices`, with their picture until their video comes. Tapping a face
  * pins it, always large, until tapped again. This person's camera sits on the
  * corner of the large face, or in a grid the lowest right, with the reticle.
+ *
+ * Nothing of the others' is asked for or shown until the person says Show
+ * video, once for everyone; Hide video goes back. Upright the call's buttons
+ * are one slim row below the faces; on its side one compact row over their
+ * bottom, fading when not touched, the name tags beneath it lifted clear.
  */
 @Composable
 fun GroupCallPage(app: AppModel, video: CallVideo, name: String) {
@@ -88,8 +84,9 @@ fun GroupCallPage(app: AppModel, video: CallVideo, name: String) {
                     r.width.toDouble(), r.height.toDouble(), PHONE_FACES, ceiling, System.nanoTime() / 1_000_000, gap,
                 )
                 video.levels.set(l.levels())
-                // The shape the largest face is drawn at is the viewport said.
-                l.largest()?.let { video.viewport(it.rect.w.roundToInt(), it.rect.h.roundToInt()) }
+                // The shape the largest face is drawn at is the viewport said,
+                // once their video is to be shown.
+                if (video.showing) l.largest()?.let { video.viewport(it.rect.w.roundToInt(), it.rect.h.roundToInt()) }
                 if (l != layout) layout = l
             }
             // The newest picture of each; those no longer on the call go.
@@ -103,6 +100,7 @@ fun GroupCallPage(app: AppModel, video: CallVideo, name: String) {
                 (fresh ?: HashMap(faces).also { fresh = it }).keys.retainAll(shown)
             }
             fresh?.let { faces = it }
+            if (!video.showing && faces.isNotEmpty()) faces = emptyMap()
             mine = if (video.camera) video.mine.get()?.asImageBitmap() ?: mine else null
             reticle = video.reticle.get()
             video.trouble.getAndSet(null)?.let { app.cameraFailed(it) }
@@ -126,30 +124,42 @@ fun GroupCallPage(app: AppModel, video: CallVideo, name: String) {
         }
     }
 
+    val config = androidx.compose.ui.platform.LocalConfiguration.current
+    val wide = config.screenWidthDp > config.screenHeightDp
+    val fading = rememberFading(fades = wide)
+    // The height the compact row takes over the faces' bottom, on its side.
+    val rowPx = with(density) { 72.dp.toPx() }.toDouble()
     Scaffold { inner ->
-        BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(inner)) {
-            val wide = maxWidth > maxHeight
+        BoxWithConstraints(fading.watch(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(inner))) {
             val roomModifier = Modifier
                 .onGloballyPositioned {
                     room = it.size
                     roomAt = it.positionInWindow()
                 }
+            val lift = if (wide && fading.shown) rowPx else 0.0
             val drawRoom = @Composable { m: Modifier ->
                 Box(m.then(roomModifier)) {
-                    FacesRoom(app, video, layout, faces, mine, reticle, name, roomAt)
+                    FacesRoom(app, video, layout, faces, mine, reticle, name, roomAt, room.height.toDouble(), lift, fading)
                 }
             }
-            // The faces take the room; the call's words and buttons sit below
-            // them upright, beside them on its side.
             if (wide) {
-                Row(Modifier.fillMaxSize().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    drawRoom(Modifier.weight(1f).fillMaxHeight())
-                    GroupControls(app, video, name, Modifier.width(330.dp).align(Alignment.CenterVertically))
+                // The faces take the screen; the row lies over their bottom.
+                Box(Modifier.fillMaxSize().padding(8.dp)) {
+                    drawRoom(Modifier.fillMaxSize())
+                    if (!app.videoShown) {
+                        ShowVideoLine(GROUP_VIDEO_HIDDEN, app, Modifier.align(Alignment.TopCenter).padding(top = 8.dp))
+                    }
+                    CompactControls(app, video, name, true, fading, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp))
                 }
             } else {
-                Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    Modifier.fillMaxSize().padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     drawRoom(Modifier.weight(1f).fillMaxWidth())
-                    GroupControls(app, video, name, Modifier.fillMaxWidth())
+                    if (!app.videoShown) ShowVideoLine(GROUP_VIDEO_HIDDEN, app)
+                    CompactControls(app, video, name, false, fading)
                 }
             }
         }
@@ -167,6 +177,10 @@ private fun FacesRoom(
     reticle: Crop?,
     name: String,
     roomAt: androidx.compose.ui.geometry.Offset,
+    roomHeight: Double,
+    /** The height of the controls over the faces' bottom: name tags there are lifted above them. */
+    lift: Double,
+    fading: Fading,
 ) {
     val density = LocalDensity.current
     val tiles = layout?.tiles.orEmpty()
@@ -180,7 +194,8 @@ private fun FacesRoom(
     }
     for (tile in tiles) {
         key(tile.voice) {
-            Face(app, video, tile, faces[tile.voice])
+            val under = lift > 0 && tile.rect.y + tile.rect.h > roomHeight - lift
+            Face(app, video, tile, faces[tile.voice], if (under) lift else 0.0, fading)
         }
     }
     val report = JSONObject()
@@ -213,7 +228,7 @@ private fun FacesRoom(
 
 /** One face: their newest picture filling it, or their picture or initial until it comes; named, and pinned by a tap. */
 @Composable
-private fun Face(app: AppModel, video: CallVideo, tile: Tile, picture: ImageBitmap?) {
+private fun Face(app: AppModel, video: CallVideo, tile: Tile, picture: ImageBitmap?, lift: Double, fading: Fading) {
     val density = LocalDensity.current
     val who = app.callVoices[tile.voice]
     val label = who?.shown.orEmpty()
@@ -226,7 +241,10 @@ private fun Face(app: AppModel, video: CallVideo, tile: Tile, picture: ImageBitm
             .size(w, h)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(onClickLabel = if (tile.pinned) "Let them go" else "Keep them large") { video.faces.pin(tile.voice) }
+            .clickable(onClickLabel = if (tile.pinned) "Let them go" else "Keep them large") {
+                // A tap that brought the controls back is only that.
+                if (!fading.tookTap()) video.faces.pin(tile.voice)
+            }
             .semantics(mergeDescendants = true) {
                 contentDescription = "Face of " + label.ifEmpty { "someone on the call" }
                 stateDescription = if (tile.pinned) "pinned" else if (tile.level == Level.LARGE) "large" else "small"
@@ -243,7 +261,9 @@ private fun Face(app: AppModel, video: CallVideo, tile: Tile, picture: ImageBitm
         }
         if (label.isNotEmpty()) {
             Surface(
-                Modifier.align(Alignment.BottomStart).padding(6.dp).widthIn(max = w * 0.8f),
+                Modifier.align(Alignment.BottomStart).padding(6.dp)
+                    .padding(bottom = with(density) { lift.toFloat().toDp() })
+                    .widthIn(max = w * 0.8f),
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
                 shape = RoundedCornerShape(8.dp),
             ) {
@@ -272,47 +292,6 @@ private fun Face(app: AppModel, video: CallVideo, tile: Tile, picture: ImageBitm
                     color = MaterialTheme.colorScheme.onPrimary,
                     style = MaterialTheme.typography.labelMedium,
                 )
-            }
-        }
-    }
-}
-
-/** The call's name and state, then the camera, the speaker, mute and leave. */
-@Composable
-private fun GroupControls(app: AppModel, video: CallVideo, name: String, modifier: Modifier) {
-    val toggleCamera = cameraToggle(app)
-    // Narrow beside the faces on its side: the words keep their room.
-    val tight = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)
-    Surface(modifier, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f), shape = RoundedCornerShape(24.dp)) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            CallTitle(app, name, big = false)
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = toggleCamera, modifier = Modifier.weight(1f).height(48.dp), contentPadding = tight) {
-                    Icon(if (app.cameraOn) Icons.Filled.VideocamOff else Icons.Filled.Videocam, null)
-                    Spacer(Modifier.size(6.dp))
-                    Text(if (app.cameraOn) "Camera off" else "Camera", maxLines = 1)
-                }
-                OutlinedButton(onClick = { app.toggleSpeaker() }, modifier = Modifier.weight(1f).height(48.dp), contentPadding = tight) {
-                    Text(if (app.speaker) "Speaker off" else "Speaker", maxLines = 1)
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = { app.toggleMute() }, modifier = Modifier.weight(1f).height(48.dp), contentPadding = tight) {
-                    Text(if (app.muted) "Unmute" else "Mute", maxLines = 1)
-                }
-                Button(
-                    onClick = { app.endCall() },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
-                    modifier = Modifier.weight(1f).height(48.dp),
-                    contentPadding = tight,
-                ) {
-                    Text("Leave call", maxLines = 1)
-                }
             }
         }
     }

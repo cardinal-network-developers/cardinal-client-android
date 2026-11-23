@@ -365,10 +365,14 @@ fun CallPage(app: AppModel) {
     val video = app.callVideo
     var theirs by remember(video) { mutableStateOf<ImageBitmap?>(null) }
     var mine by remember(video) { mutableStateOf<ImageBitmap?>(null) }
+    // Their pictures come while not shown: the page asks first.
+    var sharing by remember(video) { mutableStateOf(false) }
     LaunchedEffect(video) {
         while (video != null) {
             kotlinx.coroutines.delay(66)
             video.theirs.getAndSet(null)?.let { theirs = it.asImageBitmap() }
+            if (!video.showing) theirs = null
+            sharing = video.sharing()
             mine = if (video.camera) video.mine.get()?.asImageBitmap() ?: mine else null
             video.trouble.getAndSet(null)?.let { app.cameraFailed(it) }
         }
@@ -397,8 +401,12 @@ fun CallPage(app: AppModel) {
     LaunchedEffect(video, showing, area) {
         if (video != null && showing && area.width > 0 && area.height > 0) video.viewport(area.width, area.height)
     }
+    // On its side, the controls over their picture fade when not touched.
+    val config = androidx.compose.ui.platform.LocalConfiguration.current
+    val wide = config.screenWidthDp > config.screenHeightDp
+    val fading = rememberFading(fades = wide && theirs != null)
     Scaffold { inner ->
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Box(fading.watch(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))) {
             val picture = theirs
             if (picture != null) {
                 Image(
@@ -407,7 +415,8 @@ fun CallPage(app: AppModel) {
                     Modifier.fillMaxSize()
                         .onSizeChanged { area = it }
                         .clickable(onClickLabel = if (whole) "Fill the screen" else "Show the whole picture") {
-                            whole = !whole
+                            // A tap that brought the controls back is only that.
+                            if (!fading.tookTap()) whole = !whole
                         },
                     contentScale = if (whole) ContentScale.Fit else ContentScale.Crop,
                 )
@@ -421,26 +430,19 @@ fun CallPage(app: AppModel) {
                     Avatar(name.take(1).uppercase(), 128, app.callPicture)
                     Spacer(Modifier.height(22.dp))
                     CallTitle(app, name, big = true)
+                    // Nothing of theirs is shown until this person says so.
+                    if (video != null && !app.videoShown && sharing) {
+                        Spacer(Modifier.height(16.dp))
+                        ShowVideoLine(sharingLine(name), app)
+                    }
                     Spacer(Modifier.weight(1f))
                     CallButtons(app, video)
                     Spacer(Modifier.height(24.dp))
                 } else {
-                    // Over the picture, on the page's colour so that it reads,
-                    // and no wider than it needs to be, turned on its side.
-                    Surface(
-                        modifier = Modifier.widthIn(max = 520.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
-                        shape = RoundedCornerShape(24.dp),
-                    ) {
-                        Column(
-                            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            CallTitle(app, name, big = false)
-                            Spacer(Modifier.height(12.dp))
-                            CallButtons(app, video)
-                        }
-                    }
+                    // Over the picture, one compact row at the bottom, on the
+                    // page's colour so that it reads; on its side it fades.
+                    Spacer(Modifier.weight(1f))
+                    CompactControls(app, video, name, wide, fading)
                 }
             }
             // This person's camera, small on the corner of their picture as it
@@ -523,6 +525,7 @@ internal fun SelfView(picture: ImageBitmap, ret: Crop?, modifier: Modifier, widt
 @Composable
 internal fun CallTitle(app: AppModel, name: String, big: Boolean) {
     Text(name, style = if (big) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge)
+    if (app.ringsWithVideo) Text("Video call", color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(
         callLine(app.callState, app.callSeconds) +
             (app.callPeople?.takeIf { app.callState == "live" }?.let { " · $it on the call" } ?: ""),
@@ -573,6 +576,15 @@ private fun CallButtons(app: AppModel, video: CallVideo?) {
             }
         }
         Spacer(Modifier.height(18.dp))
+    }
+    // A call between two that rings with video may be answered with voice
+    // alone: then no video comes or goes. Answer takes video, shown only
+    // once this person says Show video; their camera stays off either way.
+    if (ringing && app.ringsWithVideo) {
+        OutlinedButton(onClick = { app.answer(video = false) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+            Text("Answer with voice")
+        }
+        Spacer(Modifier.height(12.dp))
     }
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         if (ringing) {

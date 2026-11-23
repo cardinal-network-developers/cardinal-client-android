@@ -1,0 +1,218 @@
+package network.cardinal.client
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material.icons.filled.FolderShared
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.PhoneInTalk
+import androidx.compose.material.icons.filled.Speaker
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.VideocamOff
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/** Controls not touched for this long, on a picture turned on its side, fade out. */
+const val CONTROLS_FADE_MS = 4000L
+
+/**
+ * Whether a call's controls are shown: always, unless `fades`; then they go
+ * [CONTROLS_FADE_MS] after the last touch or mouse movement, and come back
+ * with the next. A tap that brings them back does nothing else ([revealing]).
+ */
+class Fading {
+    var shown by mutableStateOf(true)
+    var touched by mutableLongStateOf(0L)
+    /** The press under way brought the controls back: its tap is not for what lies under it. */
+    var revealing = false
+
+    /** Watches every touch and movement over what it is on, taking none of them. */
+    fun watch(m: Modifier): Modifier = m.pointerInput(this) {
+        awaitPointerEventScope {
+            while (true) {
+                val e = awaitPointerEvent(PointerEventPass.Initial)
+                if (e.type == PointerEventType.Press) revealing = !shown
+                shown = true
+                touched = System.nanoTime()
+            }
+        }
+    }
+
+    /** For a tap on what lies under: true when it only brought the controls back. */
+    fun tookTap(): Boolean = revealing.also { revealing = false }
+}
+
+@Composable
+fun rememberFading(fades: Boolean): Fading {
+    val f = remember { Fading() }
+    LaunchedEffect(fades, f.touched) {
+        if (!fades) {
+            f.shown = true
+        } else {
+            kotlinx.coroutines.delay(CONTROLS_FADE_MS)
+            f.shown = false
+        }
+    }
+    return f
+}
+
+/** One round button of the compact row, said by `words` to a screen reader (and a test). */
+@Composable
+private fun RoundButton(icon: ImageVector, words: String, side: Dp, onClick: () -> Unit, danger: Boolean = false) {
+    val m = Modifier.size(side).semantics { contentDescription = words }
+    if (danger) {
+        FilledIconButton(
+            onClick = onClick,
+            modifier = m,
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = MaterialTheme.colorScheme.error,
+                contentColor = MaterialTheme.colorScheme.onError,
+            ),
+        ) { Icon(icon, null) }
+    } else {
+        FilledTonalIconButton(onClick = onClick, modifier = m) { Icon(icon, null) }
+    }
+}
+
+/**
+ * The call's buttons in one compact row over the picture: shared files
+ * (between two), the camera, Hide video, mute, the speaker and the end.
+ * On its side (`wide`) the call's name sits at the row's start and the row
+ * is smaller; upright the name is above it. It fades as [Fading] says.
+ */
+@Composable
+fun CompactControls(
+    app: AppModel,
+    video: CallVideo?,
+    name: String,
+    wide: Boolean,
+    fading: Fading,
+    modifier: Modifier = Modifier,
+) {
+    val toggleCamera = cameraToggle(app)
+    val side = if (wide) 44.dp else 48.dp
+    val gap = if (wide) 8.dp else 10.dp
+    val who = app.callWho
+    AnimatedVisibility(fading.shown, modifier, enter = fadeIn(), exit = fadeOut()) {
+        Surface(
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+            shape = RoundedCornerShape(if (wide) 28.dp else 24.dp),
+        ) {
+            val buttons = @Composable {
+                Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
+                    if (who != null) {
+                        RoundButton(Icons.Filled.FolderShared, "Shared files", side, { app.openShared(who, fromCall = true) })
+                    }
+                    if (video != null) {
+                        RoundButton(
+                            if (app.cameraOn) Icons.Filled.VideocamOff else Icons.Filled.Videocam,
+                            if (app.cameraOn) "Camera off" else "Camera",
+                            side,
+                            toggleCamera,
+                        )
+                        if (app.videoShown) RoundButton(Icons.Filled.VisibilityOff, "Hide video", side, { app.showVideo(false) })
+                    }
+                    RoundButton(if (app.muted) Icons.Filled.MicOff else Icons.Filled.Mic, if (app.muted) "Unmute" else "Mute", side, { app.toggleMute() })
+                    RoundButton(
+                        if (app.speaker) Icons.Filled.PhoneInTalk else Icons.Filled.Speaker,
+                        if (app.speaker) "Speaker off" else "Speaker",
+                        side,
+                        { app.toggleSpeaker() },
+                    )
+                    RoundButton(
+                        Icons.Filled.CallEnd,
+                        if (app.callInGroup) "Leave call" else "End call",
+                        side,
+                        { app.endCall() },
+                        danger = true,
+                    )
+                }
+            }
+            val title = @Composable { m: Modifier ->
+                Column(m) {
+                    Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        callLine(app.callState, app.callSeconds) +
+                            (app.callPeople?.takeIf { app.callState == "live" }?.let { " · $it on the call" } ?: ""),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                    app.cameraTrouble?.let {
+                        Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, maxLines = 2)
+                    }
+                }
+            }
+            if (wide) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    title(Modifier.widthIn(max = 180.dp))
+                    Spacer(Modifier.width(14.dp))
+                    buttons()
+                }
+            } else {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    title(Modifier.padding(bottom = 6.dp))
+                    buttons()
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The quiet line that asks before anything of theirs is shown: between two,
+ * once their pictures come ("Sam is sharing video. Show?"); in a group, where
+ * nothing is asked of anyone until then, that video is hidden.
+ */
+@Composable
+fun ShowVideoLine(words: String, app: AppModel, modifier: Modifier = Modifier) {
+    Surface(modifier, color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f), shape = RoundedCornerShape(18.dp)) {
+        Row(Modifier.padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(words, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f, fill = false))
+            TextButton(onClick = { app.showVideo(true) }) { Text("Show video") }
+        }
+    }
+}
+
+/** The words of [ShowVideoLine] between two. */
+fun sharingLine(name: String) = "$name is sharing video. Show?"
+
+/** The words of [ShowVideoLine] in a group. */
+const val GROUP_VIDEO_HIDDEN = "Video from the others is hidden. Show?"
