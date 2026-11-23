@@ -1300,7 +1300,7 @@ def main():
             phone_settings(sam, them)
             return finish()
         if os.environ.get("DRIVE_VIDEO"):
-            phone_video(sam, Path(root))
+            phone_video(sam, Path(root), them)
             return finish()
         if os.environ.get("DRIVE_GROUP_VIDEO"):
             phone_group_video(sam, Path(root))
@@ -1435,7 +1435,7 @@ def main():
         until(lambda: says("Message Sam"), "the call ends on the phone", 15)
         check("hanging up on one side ends it on the other", True)
 
-        phone_video(sam, Path(root))
+        phone_video(sam, Path(root), them)
         if os.environ.get("DRIVE_NO_DESKTOP"):
             print("the call from the desktop window is left out (DRIVE_NO_DESKTOP)", flush=True)
         else:
@@ -1612,7 +1612,365 @@ def corner(name):
     check(f"the self-view has rounded corners ({name})", far(c, edge) > 40 and far(c, inside) > 40)
 
 
-def phone_video(sam, root):
+def blob(png, box, kind):
+    """The width and height of the round thing of `kind` within `box` (x0,
+    y0, x1, y1) of a picture: Sam's green ball ("green") or the phone's
+    orange disc ("orange"), by the bounds of its pixels. None where it is
+    not all there: too few pixels, touching the box's edge, or not filling
+    its bounds as a disc does (pi/4)."""
+    from PIL import Image
+    import numpy as np
+    a = np.asarray(Image.open(png).convert("RGB")).astype(int)
+    x0, y0, x1, y1 = box
+    a = a[y0:y1, x0:x1]
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    if kind == "green":
+        m = (g > 150) & (r < 110) & (b < 110)
+    else:
+        m = (r > 190) & (g > 70) & (g < 190) & (b < 90)
+    ys, xs = np.nonzero(m)
+    if len(xs) < 200:
+        return None
+    # The bounds of the most of it, a few stray pixels of a picture's edges left out.
+    lx, hx = np.percentile(xs, [0.2, 99.8])
+    ly, hy = np.percentile(ys, [0.2, 99.8])
+    w, h = hx - lx + 1, hy - ly + 1
+    # Near the edge it may run past it, its edge hidden by the system's bars.
+    if lx < 40 or ly < 40 or hx > a.shape[1] - 40 or hy > a.shape[0] - 40:
+        return None
+    fill = len(xs) / (w * h)
+    if not 0.68 < fill < 0.86:
+        return None
+    return round(float(w), 1), round(float(h), 1)
+
+
+def circle_on_screen(name, kind, box_of, tries=40, want=5, before=None):
+    """The round thing's width over height as shown on the phone, the median
+    of up to `want` screenshots where it is all there; the screenshots kept
+    under `name`."""
+    found = []
+    for i in range(tries):
+        if before:
+            before()
+        box = box_of()
+        picture = OUT / f"{name}-{len(found)}.png"
+        shot(picture.stem)
+        wh = blob(picture, box, kind) if box else None
+        if wh:
+            found.append(wh[0] / wh[1])
+            print(f"{name}: {kind} {wh[0]:.0f} by {wh[1]:.0f}, {wh[0] / wh[1]:.3f}", flush=True)
+            if len(found) >= want:
+                break
+        else:
+            picture.unlink(missing_ok=True)
+        time.sleep(0.4)
+    if not found:
+        return None
+    found.sort()
+    return found[len(found) // 2]
+
+
+def circle_in_pictures(folder, kind):
+    """The median width over height of the round thing in decoded pictures, and their sizes."""
+    from PIL import Image
+    ratios, sizes = [], set()
+    for png in sorted(Path(folder).glob("*.png"))[::3]:
+        with Image.open(png) as im:
+            sizes.add(im.size)
+            wh = blob(png, (0, 0, im.size[0], im.size[1]), kind)
+        if wh:
+            ratios.append(wh[0] / wh[1])
+    ratios.sort()
+    return (ratios[len(ratios) // 2] if ratios else None), len(ratios), sizes
+
+
+def their_box():
+    """Their picture's area, less what lies over it: the status bar, and the
+    controls at the bottom with the call's name above them."""
+    nodes = screen()
+    n = [x for x in nodes if x["desc"] == "Their camera"]
+    if not n:
+        return None
+    x0, y0, x1, y1 = n[0]["box"]
+    tops = [x["box"][1] for x in nodes if x["desc"] in ("End call", "Mute", "Unmute")]
+    if tops:
+        y1 = min(y1, min(tops) - 220)
+    return x0, max(y0, 140), x1, y1
+
+
+CIRCLES = {}
+
+
+def round_check(what, ratio):
+    """A circle stays round: crop is fine, stretch is a bug. Within 4%."""
+    CIRCLES[what] = ratio
+    check(f"the circle stays round, {what}: {('%.3f' % ratio) if ratio else 'not measured'}",
+          ratio is not None and abs(ratio - 1) < 0.04)
+
+
+CONTROLS_FADE = 4
+
+
+def turn(side):
+    """The phone turned on its side (True) or upright."""
+    adb("shell", "settings", "put", "system", "accelerometer_rotation", "0")
+    adb("shell", "settings", "put", "system", "user_rotation", "1" if side else "0")
+    time.sleep(2.5)
+
+
+def touch_only():
+    """A touch that is taken back (down, then cancelled): it brings the
+    controls back, and is never a tap on what lies under it."""
+    w, h = (int(x) for x in adb("shell", "wm", "size").split()[-1].split("x"))
+    x, y = max(w, h) // 2, min(w, h) // 3
+    adb("shell", "input", "motionevent", "DOWN", x, y)
+    adb("shell", "input", "motionevent", "CANCEL", x, y)
+
+
+def controls_back():
+    """On its side the controls may have faded: a tap away from them brings them back, and does only that."""
+    if not says("End call") and not says("Leave call"):
+        touch_only()
+        until(lambda: says("End call") or says("Leave call"), "the controls back", 5)
+
+
+def decoded(rtp, folder):
+    """The pictures GStreamer's decoder makes of RTP kept in a file, as the desktop decodes them."""
+    folder.mkdir(exist_ok=True)
+    subprocess.run(
+        ["gst-launch-1.0", "-q", "filesrc", f"location={rtp}", "!",
+         "application/x-rtp-stream,media=video,clock-rate=90000,encoding-name=VP8,payload=96", "!",
+         "rtpstreamdepay", "!", "rtpvp8depay", "!", "vp8dec", "!", "videoconvert", "!", "pngenc", "!",
+         "multifilesink", f"location={folder}/%04d.png"],
+        capture_output=True, timeout=120)
+    return folder
+
+
+def replayer(media, rtp, stop):
+    """Sends the RTP kept in a file to the phone as Sam's video, fifteen
+    pictures a second, again and again, each time on, as a sender's clock goes."""
+    data = Path(rtp).read_bytes()
+    packets, at = [], 0
+    while at + 2 <= len(data):
+        n = int.from_bytes(data[at:at + 2], "big")
+        packets.append(bytearray(data[at + 2:at + 2 + n]))
+        at += 2 + n
+    if not packets:
+        return
+    ts0 = int.from_bytes(packets[0][4:8], "big")
+    span = (int.from_bytes(packets[-1][4:8], "big") - ts0) % (1 << 32) + 6000
+
+    def go():
+        loop = 0
+        while not stop[0]:
+            for i, pk in enumerate(packets):
+                if stop[0]:
+                    return
+                p = bytearray(pk)
+                p[2:4] = ((int.from_bytes(pk[2:4], "big") + loop * len(packets)) % 65536).to_bytes(2, "big")
+                p[4:8] = ((int.from_bytes(pk[4:8], "big") + loop * span) % (1 << 32)).to_bytes(4, "big")
+                try:
+                    media.send(cardinal_api.stream_message("call-media", "frame", frame=bytes(p), format=VIDEO_ID))
+                except OSError:
+                    return
+                if p[1] & 0x80:
+                    time.sleep(1 / 15)
+            loop += 1
+    t = __import__("threading").Thread(target=go, daemon=True)
+    t.start()
+    return t
+
+
+def circles(media, gsts, camera_of_sam, sink, root, counts):
+    """Whether a circle stays round (crop is fine, stretch is a bug), in each
+    of the phone's pairings this computer can play: Sam's green ball, sent as
+    the desktop sends, shown on the phone upright and turned, filling and
+    whole; the phone's orange disc, sent for a 9:16 receiver (208 by 360)
+    and a 16:9 one (640 by 360), decoded as the desktop decodes; and those
+    pictures of the phone's sent back to it, as another phone would."""
+    old = gsts[0]
+    gsts[0] = camera_of_sam("pattern=ball", "foreground-color=0xff00ff00", "background-color=0xff000000")
+    old.terminate()
+    time.sleep(3)
+    round_check("Sam's ball (640x360) on the phone, upright, filling",
+                circle_on_screen("circle-1-desktop-to-android-portrait-fill", "green", their_box))
+    tap("Their camera")
+    time.sleep(1)
+    round_check("Sam's ball on the phone, upright, whole",
+                circle_on_screen("circle-2-desktop-to-android-portrait-whole", "green", their_box))
+    tap("Their camera")
+    turn(True)
+    try:
+        round_check("Sam's ball on the phone, turned, filling",
+                    circle_on_screen("circle-3-desktop-to-android-landscape-fill", "green", their_box))
+        controls_back()
+        tap("Their camera")
+        time.sleep(1)
+        round_check("Sam's ball on the phone, turned, whole",
+                    circle_on_screen("circle-4-desktop-to-android-landscape-whole", "green", their_box))
+        controls_back()
+        tap("Their camera")
+    finally:
+        turn(False)
+
+    # The phone's camera, to Sam upright (9:16) and then wide (16:9).
+    gone = gsts[0]
+    gsts[0] = None
+    gone.terminate()
+    tap("Camera")
+    until(lambda: says("Camera off"), "the camera on", 10)
+    files = {}
+    size_of = {(9, 16): 208, (16, 9): 640}
+    for (vw, vh), size in (((9, 16), 208), ((16, 9), 640)):
+        media.send(cardinal_api.stream_message("call-media", "viewport", width=vw, height=vh))
+        until(lambda: video_report().get("width") == size, f"the phone's pictures {size} wide", 20)
+        f = Path(root) / f"to-{vw}x{vh}.rtp"
+        before = sink[0]
+        sink[0], sink[1] = open(f, "wb"), True
+        time.sleep(0.5)
+        before.close()
+        time.sleep(7)
+        files[(vw, vh)] = f
+    before = sink[0]
+    sink[0] = None
+    time.sleep(0.5)
+    before.close()
+    tap("Camera off")
+    until(lambda: not says("Camera off"), "the camera off", 10)
+    for (vw, vh), f in files.items():
+        ratio, n, sizes = circle_in_pictures(decoded(f, Path(root) / f"pictures-{vw}x{vh}"), "orange")
+        print(f"the phone's disc sent for a {vw}:{vh} receiver: {n} pictures measured, sizes {sizes}, ratio {ratio}",
+              flush=True)
+        round_check(f"the phone's disc sent for a {vw}:{vh} receiver ({'x'.join(map(str, sorted(sizes)[0])) if sizes else '?'}), "
+                    "decoded as the desktop does", ratio)
+        made = sorted((Path(root) / f"pictures-{vw}x{vh}").glob("*.png"))
+        if made:
+            shutil.copy(made[len(made) // 2], OUT / f"circle-5-android-sent-{vw}x{vh}.png")
+
+    # Those pictures sent back to the phone, as another phone's.
+    for (vw, vh), f in files.items():
+        stop = [False]
+        replayer(media, f, stop)
+        try:
+            until(lambda: says("Their camera"), "the phone's own pictures shown back", 20)
+            time.sleep(2)
+            round_check(f"the phone's pictures for {vw}:{vh} on a phone, upright, filling",
+                        circle_on_screen(f"circle-6-android-to-android-{vw}x{vh}-portrait", "orange", their_box))
+            turn(True)
+            try:
+                # Turned, 208 by 360 filling the screen shows only 94 of its
+                # 360 rows: the disc is seldom all there, so it is measured shown whole.
+                if size_of[(vw, vh)] < 400:
+                    controls_back()
+                    tap("Their camera")
+                    time.sleep(1)
+                round_check(f"the phone's pictures for {vw}:{vh} on a phone, turned, "
+                            + ("whole" if size_of[(vw, vh)] < 400 else "filling"),
+                            circle_on_screen(f"circle-7-android-to-android-{vw}x{vh}-landscape", "orange", their_box))
+                if size_of[(vw, vh)] < 400:
+                    controls_back()
+                    tap("Their camera")
+                    time.sleep(1)
+            finally:
+                turn(False)
+            print("what the phone decoded:", video_report().get("theirs"), flush=True)
+        finally:
+            stop[0] = True
+            time.sleep(1)
+    print("CIRCLES", json.dumps(CIRCLES), flush=True)
+
+
+def rung_with_video(sam, them):
+    """Sam starts a call with video: the phone rings it as video and offers
+    Answer with voice, which takes no video, so none can come or go. Answer
+    takes it, the phone's camera stays off, and once Sam's pictures come the
+    phone asks before showing them."""
+    formats = ["voice 1", "video vp8 1"]
+    sam.ask({"cmd": "call-start", "who": them, "format_names": formats})
+    until(lambda: says("Answer with voice"), "the phone rings with video", 25)
+    check("a call Sam starts with video rings on the phone as video, with Answer with voice", says("Video call"))
+    shot("android-video-ring")
+    tap("Answer with voice")
+    until(lambda: says("End call"), "the call goes live", 15)
+    c = until(lambda: (sam.ask({"cmd": "call"})["call"] or {}).get("taken") and sam.ask({"cmd": "call"})["call"],
+              "Sam's call taken", 10)
+    print("answered with voice, Sam's call takes", c.get("taken"), flush=True)
+    check("answered with voice, the call takes voice alone: no video can come or go", c.get("taken") == [VOICE_ID])
+    time.sleep(1.5)
+    check("and the phone shows no Camera button", not says("Camera"))
+    sam.ask({"cmd": "call-end"})
+    until(lambda: not phone_ask({"cmd": "call"}).get("call"), "the call ends", 15)
+    time.sleep(2)
+
+    adb("exec-out", "run-as", PACKAGE, "rm", "-f", "files/video.json")
+    sam.ask({"cmd": "call-start", "who": them, "format_names": formats})
+    until(lambda: says("Answer with voice"), "the phone rings with video", 25)
+    tap("Answer")
+    until(lambda: says("End call"), "the call goes live", 15)
+    c = until(lambda: (sam.ask({"cmd": "call"})["call"] or {}).get("taken") and sam.ask({"cmd": "call"})["call"],
+              "Sam's call taken", 10)
+    check("Answer takes the call's video", c.get("taken") == [VOICE_ID, VIDEO_ID])
+    time.sleep(1.5)
+    check("the phone's own camera is off when it answers", says("Camera") and not says("Camera off")
+          and not says("Your camera"))
+    check("and before Sam's camera is on nothing asks", not says("is sharing video"))
+    media = call_media(sam)
+    media.settimeout(0.5)
+    gst = subprocess.Popen(
+        ["gst-launch-1.0", "-q", "videotestsrc", "is-live=true", "pattern=smpte", "!",
+         "video/x-raw,width=640,height=360,framerate=15/1", "!",
+         "vp8enc", "deadline=1", "target-bitrate=500000", "end-usage=cbr", "keyframe-max-dist=30", "!",
+         "rtpvp8pay", "mtu=1000", "pt=96", "!", "rtpstreampay", "!", "fdsink", "fd=1"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    stop = [False]
+    from_phone = [0]
+
+    def send():
+        while not stop[0]:
+            head = gst.stdout.read(2)
+            if len(head) < 2:
+                return
+            packet = gst.stdout.read(int.from_bytes(head, "big"))
+            try:
+                media.send(cardinal_api.stream_message("call-media", "frame", frame=packet, format=VIDEO_ID))
+            except OSError:
+                return
+
+    def listen():
+        while not stop[0]:
+            try:
+                said = cardinal_api.read_stream("call-media", cardinal_api.receive(media))
+            except (OSError, ValueError, ConnectionError):
+                continue
+            if said and said[0] == "frame" and said[1].get("format", b"").hex() == VIDEO_ID:
+                from_phone[0] += 1
+    import threading
+    threading.Thread(target=send, daemon=True).start()
+    threading.Thread(target=listen, daemon=True).start()
+    try:
+        until(lambda: says("Sam is sharing video. Show?"), "the phone asks mid-call", 25)
+        time.sleep(3)
+        r = video_report()
+        print("Sam's camera on mid-call; the phone says", r, flush=True)
+        check("Sam turns his camera on mid-call: the phone asks \"Sam is sharing video. Show?\"", True)
+        check("and shows nothing of it, decodes nothing, until asked",
+              not says("Their camera") and r.get("shown", 1) == 0 and r.get("unshown", 0) > 0)
+        check("while the phone sends no video of its own", from_phone[0] == 0 and r.get("sent", 1) == 0)
+        shot("android-video-asks-mid-call")
+    finally:
+        stop[0] = True
+        gst.terminate()
+        try:
+            gst.wait(5)
+        except subprocess.TimeoutExpired:
+            gst.kill()
+        media.close()
+    sam.ask({"cmd": "call-end"})
+    until(lambda: not phone_ask({"cmd": "call"}).get("call"), "the call ends", 15)
+    time.sleep(2)
+
+
+def phone_video(sam, root, them=None):
     """A video call between the phone and Sam. Sam has no window: this script
     speaks for Sam, sending GStreamer's test picture as VP8 in RTP and keeping
     what the phone sends. The phone's camera is its test picture (a file
@@ -1623,7 +1981,16 @@ def phone_video(sam, root):
     Viewports (`basics/video.md`): the phone says the shape of the area Sam's
     video fills, upright and turned; Sam says his is upright (9:16), and the
     phone then sends only the middle of its picture, what Sam keeps, and its
-    self-view shows that, in a rounded corner."""
+    self-view shows that, in a rounded corner.
+
+    Consent: nothing of Sam's is shown, nor a viewport said, until the phone
+    says Show video, once Sam's pictures come ("Sam is sharing video.
+    Show?"); Hide video goes back. Controls: one compact row over the
+    picture, fading on its side when not touched. Circles: Sam's green ball
+    and the phone's orange disc stay round as shown and as sent, upright and
+    turned, filled and whole, and the phone's own pictures sent back to it.
+    A call Sam starts with video rings as video, and Answer with voice takes
+    no video; Answer takes it, and shows nothing until asked."""
     adb("exec-out", "run-as", PACKAGE, "touch", "files/tone")
     adb("exec-out", "run-as", PACKAGE, "touch", "files/camera")
     adb("exec-out", "run-as", PACKAGE, "rm", "-f", "files/video.json")
@@ -1640,9 +2007,11 @@ def phone_video(sam, root):
     counts = {"audio": 0, "video": 0, "viewports": []}
     kept = Path(root) / "from-phone.rtp"
     stop = [False]
+    # Where what the phone sends is kept: switched for each receiver's shape.
+    sink = [open(kept, "wb"), False]
 
     def listen():
-        with open(kept, "wb") as out:
+        if True:
             while not stop[0]:
                 try:
                     said = cardinal_api.read_stream("call-media", cardinal_api.receive(media))
@@ -1661,25 +2030,38 @@ def phone_video(sam, root):
                     if packet[1] & 0x80:
                         counts["pictures"] = counts.get("pictures", 0) + 1
                     counts["biggest"] = max(counts.get("biggest", 0), len(packet))
-                    out.write(len(packet).to_bytes(2, "big") + packet)
+                    out = sink[0]
+                    # A file begun anew starts at a key picture, as a decoder would.
+                    if out and not (sink[1] and not vp8_key_size(packet)):
+                        sink[1] = False
+                        out.write(len(packet).to_bytes(2, "big") + packet)
 
     import threading
     listener = threading.Thread(target=listen, daemon=True)
     listener.start()
     # Sam's camera: GStreamer's test picture, as the desktop client sends it.
-    gst = subprocess.Popen(
-        ["gst-launch-1.0", "-q", "videotestsrc", "is-live=true", "pattern=smpte", "!",
-         "video/x-raw,width=640,height=360,framerate=15/1", "!",
-         "vp8enc", "deadline=1", "target-bitrate=500000", "end-usage=cbr", "keyframe-max-dist=30", "!",
-         "rtpvp8pay", "mtu=1000", "pt=96", "!", "rtpstreampay", "!", "fdsink", "fd=1"],
-        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    def camera_of_sam(*pattern):
+        return subprocess.Popen(
+            ["gst-launch-1.0", "-q", "videotestsrc", "is-live=true", *pattern, "!",
+             "video/x-raw,width=640,height=360,framerate=15/1", "!",
+             "vp8enc", "deadline=1", "target-bitrate=500000", "end-usage=cbr", "keyframe-max-dist=30", "!",
+             "rtpvp8pay", "mtu=1000", "pt=96", "!", "rtpstreampay", "!", "fdsink", "fd=1"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    # Sam's camera, switched for another (or none) by setting it.
+    gsts = [camera_of_sam("pattern=smpte")]
     sent = [0]
 
     def send():
         while not stop[0]:
+            gst = gsts[0]
+            if gst is None:
+                time.sleep(0.05)
+                continue
             head = gst.stdout.read(2)
             if len(head) < 2:
-                return
+                if gst is gsts[0]:
+                    return
+                continue
             packet = gst.stdout.read(int.from_bytes(head, "big"))
             try:
                 media.send(cardinal_api.stream_message("call-media", "frame", frame=packet, format=VIDEO_ID))
@@ -1690,6 +2072,18 @@ def phone_video(sam, root):
     sender = threading.Thread(target=send, daemon=True)
     sender.start()
     try:
+        # Nothing of Sam's is shown until the phone says so: it asks.
+        until(lambda: says("is sharing video"), "the phone asks before showing Sam's video", 30)
+        time.sleep(2)
+        r = video_report()
+        print("before Show video: sent", sent[0], "packets; the phone says", r, flush=True)
+        check("Sam's pictures come and the phone asks: \"Sam is sharing video. Show?\"", says("Sam is sharing video. Show?"))
+        check("nothing of Sam's is shown before Show video", not says("Their camera") and r.get("shown", 1) == 0
+              and r.get("unshown", 0) > 0 and r.get("showing") is False)
+        check("nor a viewport said for it", counts["viewports"] == [])
+        check("and the phone's own camera stays off", not says("Your camera") and counts["video"] == 0)
+        shot("android-video-0-asks")
+        tap("Show video")
         shown = until(lambda: video_report().get("shown", 0) > 30 and video_report(), "pictures on the phone", 30)
         print("sent to the phone:", sent[0], "packets; the phone says", shown, flush=True)
         check("the phone shows Sam's pictures", shown["shown"] > 30)
@@ -1706,6 +2100,14 @@ def phone_video(sam, root):
         tap("Their camera")
         time.sleep(1)
         check("and tapped again fills it once more", filled(True, None, "upright", quiet=True))
+        # Upright, the controls are one slim row at the bottom, and stay.
+        check("upright, the call's controls are one compact row over the picture",
+              all(says(w) for w in ("Shared files", "Camera", "Hide video", "Mute", "Speaker", "End call")))
+        end_at = until(lambda: says("End call"), "End call", 5)[0]["box"]
+        check("at the bottom of the screen", end_at[1] > 0.75 * int(adb("shell", "wm", "size").split("x")[-1]))
+        shot("android-video-compact-portrait")
+        time.sleep(CONTROLS_FADE + 1.5)
+        check("upright they do not fade", says("End call"))
 
         # Sam's window is a phone held upright: the phone sends what he keeps.
         media.send(cardinal_api.stream_message("call-media", "viewport", width=9, height=16))
@@ -1753,9 +2155,24 @@ def phone_video(sam, root):
             print("the phone's viewport, turned:", counts["viewports"][-1], flush=True)
             check("turned on its side, the phone tells Sam its new shape", True)
             until(lambda: says("Your camera"), "the self-view, turned", 10)
+            # Turning took a while: they may have faded already. A touch, then
+            # at once the screenshot and one look, well within their four seconds.
+            touch_only()
+            time.sleep(0.6)
+            shot("android-video-compact-landscape")
+            seen = {n["desc"] for n in screen()}
+            check("on its side, the controls are one compact row", {"End call", "Mute", "Camera off"} <= seen)
             time.sleep(1.5)
             filled(True, "android-video-landscape", "turned")
             corner("android-video-landscape-pip")
+            # Not touched, they fade; a touch brings them back.
+            t0 = time.time()
+            until(lambda: not says("End call"), "the controls fade on its side", CONTROLS_FADE + 10)
+            print(f"the controls faded after {time.time() - t0:.1f} s of looking", flush=True)
+            check("on its side, the controls fade when not touched", True)
+            shot("android-video-landscape-faded")
+            touch_only()
+            check("and a touch brings them back", until(lambda: says("End call"), "the controls back", 5))
         except TimeoutError as e:
             check(f"turned on its side, the phone tells Sam its new shape ({e})", False)
         finally:
@@ -1769,14 +2186,32 @@ def phone_video(sam, root):
         time.sleep(2)
         check("with the camera off again the phone sends no video", counts["video"] == before)
         check("and its own picture goes", not says("Your camera"))
+
+        # Hide video goes back: their picture goes, and the phone asks again.
+        tap("Hide video")
+        until(lambda: not says("Their camera") and says("is sharing video"), "the picture hidden", 10)
+        hidden = video_report().get("shown", 0)
+        time.sleep(2)
+        check("Hide video: Sam's picture goes, the phone asks again, nothing more is shown",
+              video_report().get("shown", 0) == hidden and not says("Their camera"))
+        shot("android-video-hidden")
+        tap("Show video")
+        check("and Show video shows it again", until(lambda: says("Their camera"), "their picture again", 15))
+
+        circles(media, gsts, camera_of_sam, sink, root, counts)
     finally:
         stop[0] = True
-        gst.terminate()
-        try:
-            gst.wait(5)
-        except subprocess.TimeoutExpired:
-            gst.kill()
+        for gst in gsts:
+            if gst is None:
+                continue
+            gst.terminate()
+            try:
+                gst.wait(5)
+            except subprocess.TimeoutExpired:
+                gst.kill()
         media.close()
+        if sink[0]:
+            sink[0].close()
     sam.ask({"cmd": "call-end"})
     until(lambda: says("Message Sam"), "the call ends on the phone", 15)
 
@@ -1795,6 +2230,9 @@ def phone_video(sam, root):
     if made:
         OUT.mkdir(parents=True, exist_ok=True)
         shutil.copy(made[len(made) // 2], OUT / "android-video-sent.png")
+
+    if them:
+        rung_with_video(sam, them)
 
     # A call answered with voice alone has no camera.
     tap("Call Sam")
@@ -2006,8 +2444,12 @@ def phone_group_video(sam, root):
     the phone's camera on, Ana asks it for large and Bo and Sam for small:
     it encodes both, cut to the union of their viewports, and its self-view
     sits on Bo's corner with the reticle. Turned on its side, the faces take
-    the room beside the buttons. On a metered link, the phone asks for small
-    at most."""
+    the screen, one compact row of buttons over their bottom that fades when
+    not touched. On a metered link, the phone asks for small at most.
+
+    Consent: until Show video the phone asks nobody for any level, so
+    nobody's pictures are sent to it, and says their video is hidden; Hide
+    video stops them again."""
     adb("exec-out", "run-as", PACKAGE, "touch", "files/tone")
     adb("exec-out", "run-as", PACKAGE, "touch", "files/camera")
     adb("exec-out", "run-as", PACKAGE, "rm", "-f", "files/video.json")
@@ -2055,6 +2497,19 @@ def phone_group_video(sam, root):
                   "Bo": OnTheCall(bo, "colors", 660, (9, 16), 1)}
         calls.extend(people.values())
         names = set(on_phone.values())
+
+        # Nothing asked of anyone until Show video.
+        until(lambda: says("Video from the others is hidden"), "the phone says their video is hidden", 20)
+        time.sleep(8)
+        r = video_report()
+        print("before Show video:", {n: (p.asked, p.sent) for n, p in people.items()}, "the phone:",
+              {k: r.get(k) for k in ("shown", "shown_of", "levels_said", "unshown", "showing")}, flush=True)
+        check("before Show video the phone asks nobody for pictures: none are sent to it",
+              all(p.asked == (False, False) and p.sent[1] == 0 and p.sent[2] == 0 for p in people.values()))
+        check("and shows none, saying none are asked", r.get("shown", 1) == 0 and not r.get("levels_said")
+              and not any(x.get("picture") for x in (r.get("drawn") or {}).get("faces") or []))
+        shot("gv-android-0-hidden")
+        tap("Show video")
 
         def three_named():
             f = faces_by_name()
@@ -2160,7 +2615,7 @@ def phone_group_video(sam, root):
         check("with receivers of different shapes, the reticle shows in the self-view", d.get("reticle") and n > 20)
         corner("gv-android-3b-pip")
 
-        # On its side: the faces beside the buttons.
+        # On its side: the faces take the screen, the buttons over their bottom.
         adb("shell", "settings", "put", "system", "accelerometer_rotation", "0")
         adb("shell", "settings", "put", "system", "user_rotation", "1")
         try:
@@ -2170,16 +2625,26 @@ def phone_group_video(sam, root):
                 return len(f) == 3 and max(x["rect"][0] + x["rect"][2] for x in f) > 1.2 * max(
                     x["rect"][1] + x["rect"][3] for x in f) and d
             d = until(turned, "the faces laid out on its side", 20)
-            time.sleep(2)
+            # A touch, then at once the screenshot and one look, within their four seconds.
+            touch_only()
+            time.sleep(0.6)
             shot("gv-android-4-landscape-pinned")
-            check("turned, the faces take a wide room beside the buttons, Bo still pinned",
+            seen = {n["desc"] for n in screen()}
+            check("turned, the faces take the screen, Bo still pinned",
                   faces_by_name()[bo_n]["pinned"] and faces_by_name()[bo_n]["level"] == 2)
+            check("with one compact row of buttons over their bottom", {"Leave call", "Hide video", "Mute"} <= seen)
+            until(lambda: not says("Leave call"), "the group's controls fade on its side", CONTROLS_FADE + 10)
+            check("not touched, the row fades", True)
+            shot("gv-android-4b-landscape-faded")
+            touch_only()
+            check("and a touch brings it back", until(lambda: says("Leave call"), "the row back", 5))
             # Bo let go and everyone speaking: a grid of three side by side.
             tap(f"Face of {bo_n}")
             people["Ana"].speaking = people["Bo"].speaking = True
             until(lambda: drawn().get("mode") == "GRID" and not any(x["pinned"] for x in drawn()["faces"]),
                   "a grid of three on its side", 40)
-            time.sleep(2)
+            controls_back()
+            time.sleep(1)
             shot("gv-android-5-landscape-grid")
             f = drawn()["faces"]
             check("tapped again, Bo is let go; all speaking, a grid of three, two above one",
@@ -2203,6 +2668,21 @@ def phone_group_video(sam, root):
         phone_ask({"cmd": "conditions", "metered": False, "plugged_in": False})
         until(lambda: all(x["level"] == 2 for x in drawn().get("faces") or [{}]), "large again unmetered", 30)
         check("unmetered, large again", True)
+
+        # Hide video: nobody is asked again, and their pictures go.
+        tap("Hide video")
+        until(lambda: all(p.asked == (False, False) for p in people.values()), "nobody asked after Hide video", 20)
+        sent = {n: dict(p.sent) for n, p in people.items()}
+        time.sleep(3)
+        check("Hide video: the phone asks nobody for pictures any more, and none are sent",
+              all(p.sent[1] == sent[n][1] and p.sent[2] == sent[n][2] for n, p in people.items()))
+        check("its faces show no pictures, and it says their video is hidden",
+              until(lambda: not any(x.get("picture") for x in drawn().get("faces") or []), "no pictures", 10)
+              and says("Video from the others is hidden"))
+        shot("gv-android-7-hidden-again")
+        tap("Show video")
+        until(lambda: all(x.get("picture") for x in drawn().get("faces") or [{}]), "pictures again", 30)
+        check("Show video again: their pictures come again", True)
 
         tap("Leave call")
         until(lambda: not phone_ask({"cmd": "call"}).get("call"), "the phone leaves the call", 20)
