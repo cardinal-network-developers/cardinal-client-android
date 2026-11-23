@@ -72,6 +72,14 @@ GROUP_ID = "g:"
 OUT = Path(os.environ.get("DRIVE_SHOTS", HERE / "shots"))
 TMP = os.environ.get("CARDINAL_TMP", "/tmp")
 QUICK = os.environ.get("DRIVE_QUICK")
+# The whole drive, which alone asks after the first call (first_call_asks).
+FULL = not any(os.environ.get(k) for k in (
+    "DRIVE_QUICK", "DRIVE_SETTINGS", "DRIVE_KEYBOARD", "DRIVE_CLIP", "DRIVE_SHARE", "DRIVE_GUARDIANS",
+    "DRIVE_SUCCESSION", "DRIVE_VIDEO", "DRIVE_GROUP_VIDEO", "DRIVE_BUSY", "DRIVE_ASLEEP", "DRIVE_NOTIFY",
+    "DRIVE_NAMES", "DRIVE_POLISH"))
+SLEEP_RING = "Let Cardinal ring you while the phone sleeps"
+SLEEP_ALLOWED = "Allowed: Cardinal can ring you while the phone sleeps."
+SLEEP_NOT_ALLOWED = "Not allowed: a call may not ring you while the phone sleeps."
 OLD_DATA = ("Cardinal's data on this device was written by an earlier version, and this version "
             "cannot read it. Nothing was changed. Keep using the earlier version, or copy out the "
             "files you want with it and then start again here.")
@@ -858,6 +866,56 @@ def moves_asleep(sam):
         until(lambda: says("Message Sam"), "back in the conversation", 20)
 
 
+def first_call_asks():
+    """After the first call, once: Let Cardinal ring you while the phone sleeps,
+    where Android would hold it back. Not now here; Settings asks again."""
+    until(lambda: says(SLEEP_RING), "the question after the first call", 15)
+    check("after the first call the phone asks to ring while it sleeps",
+          bool(says("Allow")) and bool(says("Not now")))
+    shot("android-call-sleep-question")
+    tap("Not now")
+    until(lambda: not says(SLEEP_RING), "the question goes", 10)
+    check("and asks only once", True)
+
+
+def phone_wakes():
+    """The phone tells its service when it wakes (D86): when the screen comes
+    on, and when Cardinal opens. A wake is said at most every 30 s."""
+    woke = lambda: adb("exec-out", "run-as", PACKAGE, "cat", "files/service.log").count("woke: checking")
+    seen = woke()
+    adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
+    until(lambda: not awake(), "the screen goes off", 10)
+    time.sleep(32)
+    adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+    until(lambda: woke() > seen, "the service hears the phone woke", 20)
+    check("the screen coming on tells the service the phone woke (wake)", True)
+    adb("shell", "wm", "dismiss-keyguard")
+    time.sleep(1)
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    time.sleep(32)
+    seen = woke()
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+    until(lambda: woke() > seen, "the service hears Cardinal opened", 20)
+    check("opening Cardinal tells it too", True)
+    until(lambda: says("Message Sam"), "back in the conversation", 20)
+
+
+def reach_now_said():
+    """About Sam says whether he can be reached now, as `contact-status` says (D86)."""
+    sam_id = next(c for c in phone_ask({"cmd": "conversations"})["conversations"] if c["name"] == "Sam")["id"]
+    s = phone_ask({"cmd": "contact-status", "who": sam_id})
+    online = any(d.get("online") for d in s.get("devices", []))
+    print("the service says of Sam's devices:", [(d.get("online"), d.get("route"), d.get("path"))
+                                                 for d in s.get("devices", [])], flush=True)
+    if online:
+        check("About Sam says he is reachable now", bool(until_true(lambda: says("Reachable now"), 10)))
+    else:
+        check("About Sam says when he was last seen, or that he is looked for",
+              bool(until_true(lambda: [n for n in screen() if n["text"].startswith(("Last seen", "Looking for",
+                                                                                     "Not reach"))], 10)))
+    shot("android-9-about-reach")
+
+
 def phone_helps():
     """The phone tells its service whether it is on its charger, and whether
     its network is metered: plugged in on Wi-Fi it helps others, carrying
@@ -1192,6 +1250,11 @@ def main():
         adb("install", "-g", "-r", APK, timeout=120)
         no_bluetooth()
         phone_asker()
+        # The first call asks once to ring while the phone sleeps (D86): asked
+        # of in the full drive, said to be asked already in the others.
+        adb("exec-out", "run-as", PACKAGE, "mkdir", "-p", "files")
+        if not FULL:
+            adb("exec-out", "run-as", PACKAGE, "touch", "files/asked-sleep")
         if os.environ.get("DRIVE_SETTINGS"):
             # Before the service first starts: the router it is to see.
             adb("exec-out", "run-as", PACKAGE, "mkdir", "-p", "files")
@@ -1432,6 +1495,7 @@ def main():
         check("sound from the phone reaches the laptop", got > 150)
         shot("android-call-live")
         sam.ask({"cmd": "call-end"})
+        first_call_asks()
         until(lambda: says("Message Sam"), "the call ends on the phone", 15)
         check("hanging up on one side ends it on the other", True)
 
@@ -1442,12 +1506,14 @@ def main():
             desktop_call(sam, root)
         ring_asleep(sam, them)
         moves_asleep(sam)
+        phone_wakes()
 
         # The end of About Sam, as the service says of him, and Settings;
         # then back to the conversation.
         nearby_said()
         tap("About Sam")
         until(lambda: says("How your devices reach them"), "about", 10)
+        reach_now_said()
         about_hosts()
         phone_settings_seen()
         tap("Sam")
@@ -3407,6 +3473,7 @@ def phone_settings_seen():
     else:
         check("Settings says the network the service sees", says("Its router: " + n["router"]))
     check("both router switches are there", says("Ask routers on my networks") and says("This device asks too"))
+    sleep_line()
     if markers_on() is None:
         check("no read-marker switch where the service has none", not says(READ_MARKERS))
     else:
@@ -3418,6 +3485,35 @@ def phone_settings_seen():
         check("and on", True)
     adb("shell", "input", "keyevent", "4")
     time.sleep(0.5)
+
+
+def sleep_line():
+    """Calls, at the end of Settings: whether the phone lets Cardinal ring
+    while it sleeps, as Android says, and asking it to (D86)."""
+    allowed = lambda: PACKAGE in adb("shell", "dumpsys", "deviceidle", "whitelist")
+    for _ in range(5):
+        if says("Allowed: ") or says("Not allowed: "):
+            break
+        adb("shell", "input", "swipe", "540", "1800", "540", "700", "300")
+        time.sleep(0.8)
+    was = allowed()
+    print("Android leaves Cardinal running asleep:", was, flush=True)
+    check("Settings says whether a call rings while the phone sleeps",
+          bool(says(SLEEP_ALLOWED if was else SLEEP_NOT_ALLOWED)))
+    shot("android-settings-sleep")
+    if not was:
+        tap(SLEEP_RING)
+        # Android's own question.
+        tap_anywhere("Allow", 15)
+        until(allowed, "Android to leave Cardinal running", 15)
+        check("and asks Android, whose yes the line then says",
+              bool(until_true(lambda: says(SLEEP_ALLOWED), 15)) and not says(SLEEP_RING))
+        shot("android-settings-sleep-allowed")
+    for _ in range(5):
+        if says("This network"):
+            break
+        adb("shell", "input", "swipe", "540", "700", "540", "1800", "300")
+        time.sleep(0.8)
 
 
 def phone_settings(sam, them):
