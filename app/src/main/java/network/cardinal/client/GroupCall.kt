@@ -195,7 +195,10 @@ private fun FacesRoom(
     for (tile in tiles) {
         key(tile.voice) {
             val under = lift > 0 && tile.rect.y + tile.rect.h > roomHeight - lift
-            Face(app, video, tile, faces[tile.voice], if (under) lift else 0.0, fading)
+            // Lifted no further than keeps the tag on its own face: a face
+            // lower than the row loses its tag beneath it only while it shows.
+            val most = tile.rect.h - with(density) { 40.dp.toPx() }
+            Face(app, video, tile, faces[tile.voice], if (under) minOf(lift, most).coerceAtLeast(0.0) else 0.0, fading)
         }
     }
     val report = JSONObject()
