@@ -109,6 +109,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Whom this person hosts and who hosts them (D87), in About a person and Settings. */
     var hostings by mutableStateOf<Hostings?>(null)
         private set
+    /** Each hosting offer as a card in the conversation with the host ([HostCards]). */
+    var hostCards by mutableStateOf(HostCards.read(application))
+        private set
     /** Whether Android lets Cardinal run while the phone sleeps, so that a call rings (D86). */
     var sleepAllowed by mutableStateOf(sleepAllowedNow())
         private set
@@ -544,7 +547,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 else -> {}
             }
             when (val s = screen) {
-                is Screen.Chat -> loadChat(s.id)
+                is Screen.Chat -> {
+                    loadChat(s.id)
+                    if (!s.id.startsWith(GROUP_ID)) loadHostings()
+                }
                 is Screen.About -> if (s.id.startsWith(GROUP_ID)) {
                     loadMembers(s.id)
                 } else {
@@ -739,7 +745,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** What `hosting` says; nothing is shown of it by a service that cannot say. */
     private suspend fun loadHostings() {
         hostings = try {
-            hostingsFrom(service.ask(request("hosting")))
+            hostingsFrom(service.ask(request("hosting"))).also { h ->
+                val now = System.currentTimeMillis()
+                hostCards = HostCards.change(getApplication()) { cardsNow(it, h, now) }
+            }
         } catch (e: ServiceError) {
             // What was shown stays through a passing error; nothing is shown
             // by a service that has no such request.
@@ -778,7 +787,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** Ends a hosting on either side, or declines or withdraws an offer. */
     fun hostEnd(who: String) = act {
-        service.ask(request("host-end", "who" to Id(who)))
+        // Marked first, so that the card says it was ended here however soon
+        // the service's news of it comes; taken back where it did not end.
+        hostCards = HostCards.change(getApplication()) { endedHere(it, who) }
+        try {
+            service.ask(request("host-end", "who" to Id(who)))
+        } catch (e: Exception) {
+            hostCards = HostCards.change(getApplication()) { endedHere(it, who, false) }
+            throw e
+        }
     }
 
     fun call(person: Person) {

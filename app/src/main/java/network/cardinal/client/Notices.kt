@@ -109,6 +109,7 @@ object Notices {
     /** A conversation's notification is tagged with its id; these tell its two kinds apart. */
     private const val MESSAGES = 10
     private const val MISSED = 11
+    private const val OFFER = 13
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val one = Mutex()
@@ -246,6 +247,52 @@ object Notices {
         }
         if (priming) edit.putLong(primed, primedAt)
         edit.commit()
+        offers(app, link, talks, priming)
+    }
+
+    /**
+     * A new offer to host this person, told of once on the Messages channel,
+     * opening the conversation with the host, where its card is. Not told of
+     * where that conversation is on the screen, or was there before the
+     * phone started telling.
+     */
+    private suspend fun offers(app: Context, link: ServiceLink, talks: List<Talk>, priming: Boolean) {
+        val now = try {
+            hostingsFrom(link.ask(request("hosting")))
+        } catch (_: ServiceError) {
+            return
+        }
+        val at = System.currentTimeMillis()
+        val cards = HostCards.change(app) { cardsNow(it, now, at) }
+        val notes = NotificationManagerCompat.from(app)
+        val told = mutableSetOf<Pair<String, Long>>()
+        for (c in toTell(cards)) {
+            val talk = talks.firstOrNull { !it.group && sameWho(c.who, it.id) }
+            val conversation = talk?.id ?: c.who
+            told += c.who to c.since
+            if (priming || conversation == open) continue
+            val note = NotificationCompat.Builder(app, messagesChannel(quiet(app)))
+                .setSmallIcon(android.R.drawable.stat_notify_chat)
+                .setContentTitle(offerNotice(c.name))
+                .setLargeIcon(talk?.picture?.let(::bitmap))
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setContentIntent(activity(app, OPEN, conversation))
+                .setAutoCancel(true)
+                .setShowWhen(true)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(hidden(app, NEW_MESSAGE))
+                .build()
+            notify(app, conversation, OFFER, note)
+        }
+        if (told.isNotEmpty()) {
+            HostCards.change(app) { all -> all.map { if (!it.mine && (it.who to it.since) in told) it.copy(told = true) else it } }
+        }
+        // An offer answered, here or elsewhere, is told of no more.
+        for (c in cards.filter { !it.mine && it.told && it.state != CardState.OFFERED }) {
+            if (cards.none { it.state == CardState.OFFERED && !it.mine && sameWho(it.who, c.who) }) {
+                notes.cancel(talks.firstOrNull { !it.group && sameWho(c.who, it.id) }?.id ?: c.who, OFFER)
+            }
+        }
     }
 
     /** Takes away what is said of a conversation: it is on the screen now. */
@@ -253,6 +300,7 @@ object Notices {
         val notes = NotificationManagerCompat.from(context)
         notes.cancel(conversation, MESSAGES)
         notes.cancel(conversation, MISSED)
+        notes.cancel(conversation, OFFER)
         shown.remove(conversation)
     }
 

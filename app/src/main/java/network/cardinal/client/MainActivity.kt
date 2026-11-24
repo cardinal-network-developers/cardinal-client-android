@@ -1485,7 +1485,9 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
             }
         },
     ) { inner ->
-        if (app.messages.isEmpty()) {
+        // Hosting offers between the two stand among the messages, at the offer.
+        val cards = if (person.isGroup) emptyList() else cardsWith(app.hostCards, id)
+        if (app.messages.isEmpty() && cards.isEmpty()) {
             Box(Modifier.padding(inner)) { Centered("No messages yet") }
         }
         LazyColumn(
@@ -1495,7 +1497,12 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
             reverseLayout = true,
             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom),
         ) {
-            items(app.messages.asReversed(), key = { it.id }) { m ->
+            items(chatItems(app.messages, cards).asReversed(), key = { it.key }) { item ->
+                if (item is ChatItem.Card) {
+                    OfferCard(app, item.c)
+                    return@items
+                }
+                val m = (item as ChatItem.Said).m
                 Bubble(
                     m,
                     person.name,

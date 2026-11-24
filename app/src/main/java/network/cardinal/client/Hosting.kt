@@ -1,6 +1,13 @@
 package network.cardinal.client
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -293,4 +300,45 @@ fun HostingList(app: AppModel) {
     }
     for (h in all.all.sortedBy { !it.mine }) HostedCard(app, h)
     if (all.devices.isEmpty()) all.whyNot?.let { Dim(it) }
+}
+
+/**
+ * A hosting offer in the conversation with the host, as [HostCard] says:
+ * to the person offered, Accept, Decline and More info while it is open;
+ * More info stays while there is a hosting to say more of.
+ */
+@Composable
+fun OfferCard(app: AppModel, c: HostCard) {
+    val live = app.hostings?.let { if (c.mine) it.mineOf(c.who) else it.theirsOf(c.who) }
+    var more by remember(c.who, c.since) { mutableStateOf(false) }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(cardLine(c), style = MaterialTheme.typography.bodyLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!c.mine && c.state == CardState.OFFERED && live != null) {
+                    Button(onClick = { app.hostAccept(c.who) }) { Text("Accept") }
+                    OutlinedButton(onClick = { app.hostEnd(c.who) }) { Text("Decline") }
+                }
+                if (c.open && live != null) {
+                    TextButton(onClick = { more = true }) { Text("More info") }
+                }
+            }
+        }
+    }
+    if (more && live != null) {
+        AlertDialog(
+            onDismissRequest = { more = false },
+            confirmButton = { TextButton(onClick = { more = false }) { Text("Close") } },
+            title = { Text("Hosting") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    HostedCard(app, live)
+                    if (c.mine) saidTo(app.hostSaid, live.who)?.let { Dim(it) }
+                }
+            },
+        )
+    }
 }
