@@ -24,7 +24,8 @@ reachable from outside, a mailbox too: each offer shown with the sentence of wha
 see, an envelope from Ben left there while the phone is off and collected when it is back, then
 End. The full drive and the guardians' build the GTK client's read_qr example where they find
 none (CLIENT_GTK, or READ_QR for one built already). DRIVE_VIDEO=1 goes straight to a video call. DRIVE_GROUP_VIDEO=1 goes straight to a group video call with three
-people on this computer (see phone_group_video). DRIVE_NO_BLUETOOTH=1 keeps
+people on this computer (see phone_group_video). DRIVE_ROTATE=1 goes straight to a call in which
+the phone turns, its pictures received upright (see phone_rotate). DRIVE_NO_BLUETOOTH=1 keeps
 the phone off the emulators' shared Bluetooth, for a run beside another;
 EMULATOR_PORT chooses the emulator's port (5554). DRIVE_GUARDIANS=1 goes straight to guardians
 (D77-D80): the phone asks Sam and Cy, chooses them with its words, asks to change them (the
@@ -86,7 +87,7 @@ QUICK = os.environ.get("DRIVE_QUICK")
 FULL = not any(os.environ.get(k) for k in (
     "DRIVE_QUICK", "DRIVE_SETTINGS", "DRIVE_KEYBOARD", "DRIVE_CLIP", "DRIVE_SHARE", "DRIVE_GUARDIANS",
     "DRIVE_SUCCESSION", "DRIVE_VIDEO", "DRIVE_GROUP_VIDEO", "DRIVE_BUSY", "DRIVE_ASLEEP", "DRIVE_NOTIFY",
-    "DRIVE_NAMES", "DRIVE_POLISH", "DRIVE_HOSTING"))
+    "DRIVE_NAMES", "DRIVE_POLISH", "DRIVE_HOSTING", "DRIVE_ROTATE"))
 HOSTING = os.environ.get("DRIVE_HOSTING")
 # What the node says the host's devices see (hosting.rs's SEES and the
 # rest), with a mailbox and without, and what one device without one sees.
@@ -1434,6 +1435,9 @@ def main():
         if os.environ.get("DRIVE_GROUP_VIDEO"):
             phone_group_video(sam, Path(root))
             return finish()
+        if os.environ.get("DRIVE_ROTATE"):
+            phone_rotate(sam, Path(root), them)
+            return finish()
         if os.environ.get("DRIVE_BUSY"):
             phone_busy(sam, root)
             return finish()
@@ -2033,6 +2037,185 @@ def circles(media, gsts, camera_of_sam, sink, root, counts):
             stop[0] = True
             time.sleep(1)
     print("CIRCLES", json.dumps(CIRCLES), flush=True)
+
+
+def upright_scene(png):
+    """Whether a picture of the turning test scene stands upright, not
+    mirrored: blue above, green below, and the red square on the left, just
+    above the middle. Its size, and what was seen, for the report."""
+    from PIL import Image
+    import numpy as np
+    a = np.asarray(Image.open(png).convert("RGB")).astype(int)
+    h, w = a.shape[:2]
+    top, bottom = a[int(h * 0.12), int(w * 0.85)], a[int(h * 0.88), int(w * 0.85)]
+    blue = lambda c: c[2] > 150 and c[0] < 100 and c[1] < 100
+    green = lambda c: c[1] > 150 and c[0] < 100 and c[2] < 100
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    ys, xs = np.nonzero((r > 150) & (g < 80) & (b < 80))
+    red = (float(xs.mean()) / w, float(ys.mean()) / h) if len(xs) > 50 else None
+    ok = blue(top) and green(bottom) and red is not None and red[0] < 0.3 and 0.2 < red[1] < 0.55
+    return ok, (w, h), f"top {tuple(top)}, bottom {tuple(bottom)}, red at {red}"
+
+
+def phone_rotate(sam, root, them):
+    """The phone turned mid-call (a designer's report: the laptop showed the
+    phone's picture on its side): its pictures follow at once, upright for the
+    way it is held, cut to the receiver's viewport against the new shape, and
+    starting at a key picture. Sam is the desktop receiving, a laptop's 16:9
+    window; what the phone sends is kept and decoded as the desktop decodes it.
+
+    First the turning test picture (`camera` saying `turning`): a scene that
+    stands still while the phone turns, seen by a sensor fixed in the phone at
+    270 degrees, as front cameras mostly are, so each picture received can be
+    checked upright (blue above, green below, the red square on the left).
+    Then the emulator's own camera, through Camera2: its key pictures change
+    shape as the phone turns, kept for a look."""
+    adb("exec-out", "run-as", PACKAGE, "touch", "files/tone")
+    adb("exec-out", f"echo turning | run-as {PACKAGE} sh -c 'cat > files/camera'")
+    adb("exec-out", "run-as", PACKAGE, "rm", "-f", "files/video.json")
+    turn(False)
+    OUT.mkdir(parents=True, exist_ok=True)
+
+    selves = []
+
+    def self_view(name):
+        """The self-view as shot: its shape, and the scene in it a mirror's,
+        upright (blue above, green below, the red square on its right)."""
+        n = [x for x in screen() if x["desc"] == "Your camera"]
+        shot(name)
+        if not n:
+            selves.append((name, None, "no self-view"))
+            return
+        from PIL import Image
+        import numpy as np
+        x0, y0, x1, y1 = n[0]["box"]
+        a = np.asarray(Image.open(OUT / f"{name}.png").convert("RGB")).astype(int)[y0:y1, x0:x1]
+        h, w = a.shape[:2]
+        top, bottom = a[int(h * 0.15), int(w * 0.15)], a[int(h * 0.85), int(w * 0.15)]
+        r, g, b = a[..., 0], a[..., 1], a[..., 2]
+        ys, xs = np.nonzero((r > 150) & (g < 80) & (b < 80))
+        red = (round(float(xs.mean()) / w, 2), round(float(ys.mean()) / h, 2)) if len(xs) > 20 else None
+        ok = (top[2] > 150 > max(top[0], top[1]) + 50 and bottom[1] > 150 > max(bottom[0], bottom[2]) + 50
+              and red is not None and red[0] > 0.7)
+        selves.append((name, ok, f"{w} by {h}, top {tuple(top)}, bottom {tuple(bottom)}, red at {red}"))
+
+    def call(name, look=shot):
+        """A call Sam answers with video, the phone's camera on, Sam a 16:9
+        window; the phone turned and back, what it sends kept, by when it came."""
+        tap("Call Sam")
+        until(lambda: sam.ask({"cmd": "call"})["call"], "the phone rings Sam", 15)
+        sam.ask({"cmd": "call-answer", "format_names": ["voice 1", "video vp8 1"]})
+        until(lambda: says("End call"), "the call goes live", 15)
+        media = call_media(sam)
+        media.settimeout(None)
+        got, stop = [], [False]
+
+        def listen():
+            while not stop[0]:
+                try:
+                    said = cardinal_api.read_stream("call-media", cardinal_api.receive(media))
+                except (OSError, ValueError):
+                    return
+                if said and said[0] == "frame" and said[1].get("format", b"").hex() == VIDEO_ID:
+                    got.append((time.time(), bytes(said[1]["frame"])))
+
+        import threading
+        threading.Thread(target=listen, daemon=True).start()
+        media.send(cardinal_api.stream_message("call-media", "viewport", width=16, height=9))
+        tap("Camera")
+        until(lambda: says("Camera off"), "the camera on", 10)
+        until(lambda: len(got) > 30, "video from the phone", 30)
+        marks = []
+        try:
+            for side in (True, False, True, False):
+                time.sleep(4)
+                look(f"{name}-self-{'side' if not side else 'upright'}")
+                marks.append(time.time())
+                turn(side)
+            time.sleep(4)
+            look(f"{name}-self-upright-end")
+        finally:
+            turn(False)
+            # Sam's service tells the phone his viewport again and again: kept fresh till the end.
+            stop[0] = True
+            media.close()
+        tap("Camera off")
+        sam.ask({"cmd": "call-end"})
+        until(lambda: says("Message Sam"), "the call ends on the phone", 15)
+        rtp = Path(root) / f"{name}.rtp"
+        with open(rtp, "wb") as f:
+            # From the first key picture, as a decoder would start.
+            start = next((i for i, (_, p) in enumerate(got) if vp8_key_size(p)), len(got))
+            for _, p in got[start:]:
+                f.write(len(p).to_bytes(2, "big") + p)
+        keys = [(t, vp8_key_size(p)) for t, p in got if vp8_key_size(p)]
+        return got, keys, marks, rtp
+
+    def shapes(keys, marks, what):
+        """After each turn a key picture of the new shape soon, and after it
+        none of the old: the picture follows at once, from a key picture (a
+        VP8 picture changes size only at one). Upright at first too."""
+        print(f"{what}: key pictures {[(round(t - marks[0], 1), k) for t, k in keys]}", flush=True)
+        upright = lambda k: k[0] == 360 and k[1] < 220
+        side_on = lambda k: k == (640, 360)
+        before = [k for t, k in keys if t < marks[0]]
+        check(f"{what}, upright at first: the middle of 360 by 640 for Sam's 16:9 ({before[:1]})",
+              bool(before) and all(upright(k) for k in before))
+        for i, m in enumerate(marks):
+            side = i % 2 == 0
+            want = side_on if side else upright
+            nxt = marks[i + 1] if i + 1 < len(marks) else m + 4
+            stretch = [(t, k) for t, k in keys if m <= t < nxt]
+            first = next(((t, k) for t, k in stretch if want(k)), None)
+            later_old = [k for t, k in stretch if first and t > first[0] and not want(k)]
+            check(f"{what}, turned {'on its side' if side else 'upright'}: a key picture "
+                  f"{first[1] if first else None} {round(first[0] - m, 1) if first else '?'} s after, "
+                  f"{'640 by 360' if side else 'the middle of 360 by 640'}, and none of the old shape after it",
+                  first is not None and first[0] - m < 2.5 and not later_old)
+
+    # The turning test picture.
+    got, keys, marks, rtp = call("android-rotate-test", self_view)
+    shapes(keys, marks, "the turning test picture")
+    folder = decoded(rtp, Path(root) / "rotate-test")
+    made = sorted(folder.glob("*.png"))
+    results = [(png, *upright_scene(png)) for png in made]
+    bad = [(png.name, size, why) for png, ok, size, why in results if not ok]
+    sizes = sorted({size for _, _, size, _ in results})
+    print(f"the turning test picture: {len(made)} pictures decoded, sizes {sizes}; "
+          f"not upright: {len(bad)} {bad[:5]}", flush=True)
+    check("Sam decodes the phone's pictures through every turn", len(made) > 200 and len(sizes) == 2)
+    check("every picture Sam decodes stands upright, never on its side or mirrored, "
+          "the first after each turn too", made and not bad)
+    for png, ok, size, why in results:
+        if ok and size[0] > size[1]:
+            shutil.copy(png, OUT / "android-rotate-test-received-side.png")
+        elif ok:
+            shutil.copy(png, OUT / "android-rotate-test-received-upright.png")
+    # The self-view follows, a mirror: the red square on its right.
+    for name, ok, why in selves:
+        print(f"{name}: {why}", flush=True)
+    check("the self-view follows each turn, upright, a mirror of what is sent (the red square on its right)",
+          len(selves) == 5 and all(ok for _, ok, _ in selves))
+
+    # The emulator's own camera, through Camera2.
+    adb("exec-out", "run-as", PACKAGE, "rm", "-f", "files/camera")
+    got, keys, marks, rtp = call("android-rotate-camera")
+    shapes(keys, marks, "the emulator's camera")
+    folder = decoded(rtp, Path(root) / "rotate-camera")
+    made = sorted(folder.glob("*.png"))
+    from PIL import Image
+    sizes = sorted({Image.open(p).size for p in made})
+    print(f"the emulator's camera: {len(made)} pictures decoded, sizes {sizes}", flush=True)
+    check("Sam decodes the emulator's camera through every turn, in both shapes", len(made) > 100 and len(sizes) == 2)
+    # One of each shape, from the middle of each stretch, for a look.
+    stretches = []
+    for p in made:
+        size = Image.open(p).size
+        if not stretches or stretches[-1][0] != size:
+            stretches.append((size, []))
+        stretches[-1][1].append(p)
+    for i, (size, ps) in enumerate(stretches):
+        shutil.copy(ps[len(ps) // 2], OUT / f"android-rotate-camera-received-{i}-{size[0]}x{size[1]}.png")
 
 
 def rung_with_video(sam, them):
