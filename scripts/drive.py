@@ -1023,7 +1023,9 @@ def phone_groups(sam, lea, root):
     sam.ask({"cmd": "say", "group": g, "text": "hi from sam"})
     until(lambda: says("hi from sam"), "sam's message on the phone", 30)
     check("a group's message shows on the phone", True)
-    check("and says who wrote it", any(n["text"] in names and n["text"] != "Lea" for n in screen()))
+    # Each message says who wrote it, as one item: "Sam, 10:42: hi from sam".
+    check("and says who wrote it", any((n["text"] in names or any(n["desc"].startswith(f"{w}, ") for w in names))
+                                       and "Lea" not in (n["text"], n["desc"][:3]) for n in screen()))
     shot("android-21-group")
     type_in("Message Family", "hello from the phone")
     tap("Send")
@@ -4414,7 +4416,7 @@ def phone_names(sam, them, root, phone_name):
     until(lambda: sam_c().get("picture"), "the picture set", 15)
     check("Use as picture sets Sam's picture", True)
     adb("shell", "input", "keyevent", "4")
-    row = until(lambda: [n for n in screen() if n["text"] == "Sam"], "Sam in the list", 10)[0]
+    row = until(lambda: [n for n in screen() if n["text"] == "Sam" or n["text"].startswith("Sam, ")], "Sam in the list", 10)[0]
     time.sleep(1.5)
     shot("android-names-4-list")
     x, y = row["at"]
