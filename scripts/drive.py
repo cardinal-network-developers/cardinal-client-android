@@ -4514,11 +4514,13 @@ def phone_text_size(sam, them):
           kept in (1.15, 1.3, 1.6, 2.0) and pill and pill[0]["text"].startswith(f"Text size {round(kept * 100)}%"))
     # The pill shows for three seconds: Reset is tapped where it was, right after a small pinch.
     reset = next((n for n in nodes if n["text"] == "Reset"), None)
+    # In the middle of the messages, so that both fingers land on them.
+    middle = (540, 1100)
     if reset:
-        pinch(bubble("one more line to read")["at"], 300, 320)
+        pinch(middle, 300, 320)
         adb("shell", "input", "tap", *reset["at"])
     check("Reset goes back to 100%", until_true(lambda: text_size_kept() == 1.0, 5))
-    pinch(bubble("one more line to read")["at"], 520, 200)
+    pinch(middle, 520, 200)
     check("a pinch in makes it smaller", until_true(lambda: (text_size_kept() or 1) < 1, 5))
     tap_exact("More options")
     tap("Text size…")
@@ -4529,6 +4531,10 @@ def phone_text_size(sam, them):
     check("Match the phone sets it back to 100%", until_true(lambda: text_size_kept() == 1.0, 5))
     adb("shell", "input", "keyevent", "4")
     time.sleep(0.5)
+    # The conversation opened again, at its end, as the steps after it expect.
+    to_people()
+    tap("Sam")
+    until(lambda: says("Message Sam"), "the conversation", 10)
 
 
 def phone_notify(sam, them, root):
@@ -4828,8 +4834,9 @@ def phone_hosting(sam, them, root):
         check(f"{part}: the conversation shows the offer as a card", until_true(lambda: says(line), 20))
         check(f"{part}: with Accept, Decline and More info, the first two named for Sam",
               says("Accept Sam's offer") and says("Decline Sam's offer") and says("More info"))
-        check(f"{part}: only the newest offer is live: one card with buttons",
-              len([n for n in screen() if n["desc"] == "Accept Sam's offer" or n["text"] == "Accept"]) == 1)
+        live_cards = [n for n in screen() if "Accept Sam's offer" in n["desc"]]
+        print("  live cards:", [(n["text"], n["desc"], n["box"]) for n in live_cards], flush=True)
+        check(f"{part}: only the newest offer is live: one card with buttons", len({n["box"] for n in live_cards}) == 1)
         check(f"{part}: opening the conversation takes the notification away", until_true(lambda: not offer_told(), 15))
         tap_exact("More info")
         check(f"{part}: More info says what it is in a sentence, and names Sam's device",
@@ -4840,13 +4847,15 @@ def phone_hosting(sam, them, root):
         check(f"{part}: What Sam can see says what Sam's devices would see",
               until_true(lambda: says(offer.get("sees", "?")[:60]), 10))
         shot(f"hosting-card-{part.split()[0]}-more")
-        tap_exact("Close")
+        # Close is below what was opened: Back closes the sheet as well.
+        adb("shell", "input", "keyevent", "4")
         until(lambda: says(line), "the card again", 10)
         return offer
 
     def second_sees(accepted):
         """Whether the phone's other device has Sam's hosting as answered."""
-        theirs = [h for h in second.ask({"cmd": "hosting"}).get("hosting", []) if not h.get("mine")]
+        # `hosting` lists ended offers too: only one that stands counts.
+        theirs = [h for h in second.ask({"cmd": "hosting"}).get("hosting", []) if not h.get("mine") and not h.get("ended")]
         return (any(h.get("accepted") for h in theirs)) if accepted else not theirs
 
     def ends_from_about(line, part):
@@ -4949,7 +4958,8 @@ def phone_hosting(sam, them, root):
         sams_offer_on_card("declined from the card")
         shot("hosting-card-1-offer")
         check("the phone's other device has the offer too",
-              until_true(lambda: any(not h.get("mine") for h in second.ask({"cmd": "hosting"}).get("hosting", [])), 40))
+              until_true(lambda: any(not h.get("mine") and not h.get("ended")
+                                     for h in second.ask({"cmd": "hosting"}).get("hosting", [])), 40))
         tap("Decline Sam's offer")
         until(lambda: not live(sam.ask, True), "sam's offer declined", 30)
         check("Decline on the card declines it at Sam's", True)

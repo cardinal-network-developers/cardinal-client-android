@@ -423,6 +423,15 @@ fun DetailsPage(app: AppModel, id: String, notes: SnackbarHostState) {
         was = person.name
     }
     val context = LocalContext.current
+    // A video call asks for the camera first, where it is not yet allowed.
+    val videoYes = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
+        app.call(person, video = yes)
+    }
+    val videoCall = {
+        val allowed = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (allowed) app.call(person, video = true) else videoYes.launch(android.Manifest.permission.CAMERA)
+    }
     Scaffold(
         topBar = { BackBar(app, "Details") },
         snackbarHost = { SnackbarHost(notes) },
@@ -440,7 +449,7 @@ fun DetailsPage(app: AppModel, id: String, notes: SnackbarHostState) {
                 Spacer(Modifier.size(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     HeroButton(Icons.Filled.Call, "Call", "Call ${person.name}") { app.call(person) }
-                    HeroButton(Icons.Filled.Videocam, "Video", "Video call ${person.name}") { app.call(person, video = true) }
+                    HeroButton(Icons.Filled.Videocam, "Video", "Video call ${person.name}", videoCall)
                     HeroButton(Icons.Filled.FolderShared, "Files", "Files shared with ${person.name}") { app.openShared(id) }
                 }
             }

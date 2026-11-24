@@ -343,7 +343,11 @@ fun HostingInfo(app: AppModel, c: HostCard, h: Hosted, close: () -> Unit) {
             val devices = h.serving.map { it.name }.ifEmpty { h.devices }
             if (devices.isNotEmpty()) {
                 Text(if (c.mine) "Your devices that keep them" else "${c.name}'s devices that keep them", fontWeight = FontWeight.Bold)
-                for (d in devices) Text(d)
+                // By name where the service gives one; another person's device has only an id, never shown here.
+                val named = devices.filterNot(::looksLikeId)
+                for (d in named) Text(d)
+                val unnamed = devices.size - named.size
+                if (unnamed > 0) Text(if (unnamed == 1) "One always-on device" else "$unnamed always-on devices")
             }
             Expander(if (c.mine) "What you can see" else "What ${c.name} can see") {
                 Text(saidTo(app.hostSaid, h.who)?.takeIf { c.mine } ?: h.sees)
@@ -384,6 +388,9 @@ fun Expander(title: String, content: @Composable () -> Unit) {
     }
 }
 
+/** A device the service names only by the start of its key. */
+fun looksLikeId(name: String) = name.length in 6..16 && name.all { it in '0'..'9' || it in 'a'..'f' }
+
 fun infoTitle(c: HostCard) = when {
     c.mine -> "Keeping ${c.name}'s messages"
     c.state == CardState.OFFERED -> "${c.name} offers to keep your messages"
@@ -419,7 +426,7 @@ fun HostingList(app: AppModel) {
         val id = app.people.firstOrNull { !it.isGroup && sameWho(h.who, it.id) }?.id ?: h.who
         androidx.compose.material3.ListItem(
             headlineContent = { Text(helpLine(h)) },
-            supportingContent = (h.serving.map { it.name }.ifEmpty { h.devices }).takeIf { it.isNotEmpty() }?.let { d ->
+            supportingContent = (h.serving.map { it.name }.ifEmpty { h.devices }).filterNot(::looksLikeId).takeIf { it.isNotEmpty() }?.let { d ->
                 { Text(d.joinToString(", ")) }
             },
             trailingContent = { Icon(Icons.Filled.ChevronRight, null) },

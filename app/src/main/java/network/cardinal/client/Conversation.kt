@@ -14,10 +14,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -103,6 +101,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.foundation.gestures.scrollBy
+import kotlinx.coroutines.flow.first
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -376,15 +378,29 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
         val cards = if (person.isGroup) emptyList() else cardsWith(app.hostCards, id)
         val rows = remember(app.messages, cards) { timeline(chatItems(app.messages, cards)) }
         var anchor by remember { mutableStateOf<Anchor?>(null) }
-        // Through a pinch, the message under the fingers stays under them:
-        // put back after each layout, so that no move is counted twice.
-        LaunchedEffect(list) {
-            androidx.compose.runtime.snapshotFlow { list.layoutInfo }.collect {
-                anchor?.let { a -> keepAnchor(list, a) }
+        // Where each row is in the list's box, as last placed: what a pinch anchors on.
+        val placed = remember { mutableMapOf<Any, Pair<Float, Int>>() }
+        val box = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+        // Which way a scroll moves the rows, learnt from the first correction.
+        val way = remember { floatArrayOf(-1f) }
+        // Once the rows are laid out at a new size, the list is moved back by
+        // what the anchored row moved: once per layout, so nothing is counted twice.
+        LaunchedEffect(scale) {
+            val a = anchor ?: return@LaunchedEffect
+            val y = placedAfterLayout(list, placed, a.key) ?: return@LaunchedEffect
+            val moved = y - a.top
+            if (kotlin.math.abs(moved) < 1f) return@LaunchedEffect
+            list.scrollBy(way[0] * moved)
+            val again = placedAfterLayout(list, placed, a.key) ?: return@LaunchedEffect
+            if (kotlin.math.abs(again - a.top) > kotlin.math.abs(moved)) {
+                way[0] = -way[0]
+                list.scrollBy(way[0] * (again - a.top))
             }
         }
         Box(
-            Modifier.fillMaxSize().padding(inner).pointerInput(fontScale) {
+            Modifier.fillMaxSize().padding(inner)
+                .onGloballyPositioned { box[0] = it }
+                .pointerInput(fontScale) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     var pinching = false
@@ -394,7 +410,9 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
                         if (event.changes.count { it.pressed } >= 2) {
                             if (!pinching) {
                                 pinching = true
-                                anchor = anchorAt(list, event.calculateCentroid(useCurrent = true).y)
+                                // Between the fingers: every one down, the newest too.
+                                val down = event.changes.filter { it.pressed }
+                                anchor = anchorAt(placed, down.sumOf { it.position.y.toDouble() }.toFloat() / down.size)
                             }
                             val zoom = event.calculateZoom()
                             if (zoom != 1f) {
@@ -434,6 +452,13 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
                     verticalArrangement = Arrangement.Bottom,
                 ) {
                     items(rows.asReversed(), key = { it.key }) { row ->
+                        // Through a pinch, the message under the fingers stays under them:
+                        // each time it is placed, the list is moved back by what it moved.
+                        Box(Modifier.onGloballyPositioned { c ->
+                            box[0]?.takeIf { it.isAttached }?.let { b ->
+                                placed[row.key] = b.localPositionOf(c, androidx.compose.ui.geometry.Offset.Zero).y to c.size.height
+                            }
+                        }) {
                         when (row) {
                             is Row.Day -> DayLine(row.label)
                             is Row.Card -> HostingCard(app, row.c)
@@ -459,6 +484,7 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
                                     }
                                 },
                             )
+                        }
                         }
                     }
                     // Laid out from the bottom, so this is above the oldest shown.
@@ -496,37 +522,25 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
     }
 }
 
-/** The message a pinch keeps in place: its key, and where its top was. */
-data class Anchor(val key: Any, val top: Int, val logical: Boolean)
+/** The row a pinch keeps in place: its key, and where its top was on the screen. */
+data class Anchor(val key: Any, val top: Float)
 
-/** Laid out from the bottom, the list may give offsets from either end: told by where the newest is. */
-private fun logicalOffsets(list: LazyListState): Boolean {
-    val items = list.layoutInfo.visibleItemsInfo
-    if (items.size < 2) return true
-    return items.first().offset < items.last().offset
+/** Where the row [key] is on the screen once the list has been laid out again. */
+suspend fun placedAfterLayout(list: LazyListState, placed: Map<Any, Pair<Float, Int>>, key: Any): Float? {
+    val was = list.layoutInfo
+    kotlinx.coroutines.withTimeoutOrNull(500) {
+        androidx.compose.runtime.snapshotFlow { list.layoutInfo }.first { it !== was }
+    }
+    // The placement after that layout, which records where each row is.
+    androidx.compose.runtime.withFrameNanos { }
+    return placed[key]?.first
 }
 
-private fun topOf(list: LazyListState, offset: Int, size: Int, logical: Boolean): Int {
-    val end = list.layoutInfo.viewportEndOffset + list.layoutInfo.viewportStartOffset
-    return if (logical) end - offset - size else offset
-}
-
-fun anchorAt(list: LazyListState, y: Float): Anchor? {
-    val logical = logicalOffsets(list)
-    val item = list.layoutInfo.visibleItemsInfo.firstOrNull {
-        val top = topOf(list, it.offset, it.size, logical)
-        y >= top && y < top + it.size
-    } ?: list.layoutInfo.visibleItemsInfo.firstOrNull() ?: return null
-    return Anchor(item.key, topOf(list, item.offset, item.size, logical), logical)
-}
-
-/** Scrolls so that [a]'s message has its top where it was. */
-suspend fun keepAnchor(list: LazyListState, a: Anchor) {
-    val item = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == a.key } ?: return
-    val moved = topOf(list, item.offset, item.size, a.logical) - a.top
-    if (moved == 0) return
-    // Laid out from the bottom, scrolling forward moves the messages down.
-    list.scrollBy(-moved.toFloat())
+/** The row under [y] on the screen, from where each was last placed. */
+fun anchorAt(placed: Map<Any, Pair<Float, Int>>, y: Float): Anchor? {
+    val hit = placed.entries.firstOrNull { (_, at) -> y >= at.first && y < at.first + at.second }
+        ?: placed.entries.minByOrNull { (_, at) -> kotlin.math.abs(at.first - y) } ?: return null
+    return Anchor(hit.key, hit.value.first)
 }
 
 /** The pill a pinch shows: the size, Largest at the cap, and Reset. */
@@ -900,7 +914,7 @@ private fun Quote(quote: String, mine: Boolean) {
     val (bg, fg) = bubbleColors(mine)
     Row(
         Modifier.clip(RoundedCornerShape(8.dp)).background(fg.copy(alpha = 0.08f).compositeOn(bg))
-            .heightIn(min = 24.dp),
+            .heightIn(min = 24.dp).clearAndSetSemantics { },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(3.dp).heightIn(min = 24.dp).background(fg.copy(alpha = 0.7f)))
@@ -930,8 +944,9 @@ private fun Color.compositeOn(under: Color): Color {
 private fun androidx.compose.foundation.layout.ColumnScope.Meta(m: Message, name: String, last: Boolean, fg: Color) {
     val waiting = m.mine && m.state == "waiting"
     if (!last && !waiting && !m.edited) return
+    // Said already in the message's own description.
     Row(
-        Modifier.align(Alignment.End),
+        Modifier.align(Alignment.End).clearAndSetSemantics { },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {

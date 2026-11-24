@@ -100,11 +100,11 @@ itself only with groups where everyone else is the person's contact (D75). So th
 its preferences, and asks once about one that is new which groups to share it
 with. Opened for the first time, it notes what is there and asks about none. A group it already names itself in comes ticked; unticked, Share stops it there.
 
-Where the service says to ask (`network`, `ask`), a quiet line above the
-page asks "Is this your network?", with No and Yes; it waits, and left
-unanswered it is a no, as the service takes it (D76). The answer is the
-service's to keep, for all the person's devices. Settings, the gear on
-People and on Your devices, says which network this is and whether it is
+Where the service says to ask (`network`, `ask`), a quiet row at the top
+of Chats asks "Is this your network?", with "Yes, it's mine", No and ✕,
+which puts it aside here for that network; left unanswered it is a no, as
+the service takes it (D76). The answer is the service's to keep, for all
+the person's devices. Settings › Network says which network this is and whether it is
 the person's, with the same question as a switch; asking routers on the
 person's networks, for all their devices (`router`, `on`) and for this one
 (`this_device`); and "Let others see when I've read their messages"
@@ -156,21 +156,38 @@ the offer lists them, with End on either side, and Change limits on the
 host's (`host-offer` again with the new numbers). Settings lists whom the
 person hosts and who hosts them, the same way.
 
-Each offer is also a card in the conversation with the host, at the offer
-(`HostCards.kt`). To the person offered: "<Host> offers to keep your mail
-on their always-on devices." with Accept, Decline and More info (the
-hosting as About shows it), then "<Host> keeps your mail" with More info,
-or "You declined <Host>'s offer", "Hosting ended". To the host: "You
-offered to keep <name>'s mail", then "<name> accepted", declined, or
-ended. Offered and accepted are what `hosting` says, the same on every
-device of both. `hosting` lists no hosting that has ended, nor when an
-offer was made, so each device keeps its own cards: one stands where that
-device first saw the offer, and one no longer listed is over, said as this
-device ended it or, ended elsewhere, as well as can be told ("<name>
-declined" to the host, "<Host>'s offer ended" to the one offered). A new
-offer is told of once on the Messages channel, "<Host> offers to keep
-your mail", opening the conversation; the foreground service asks
-`hosting` on each change for it.
+Each offer is also in the conversation with the host (`HostCards.kt`),
+wholly as `hosting` says it: every offer, ended and declined ones too,
+stands just after the message its `after` names (before every message
+where there is none, and by its time where that message is not shown),
+so every device of both shows the same in the same place. Only the
+newest offer to this person, still open, is a card: "<Host> offers to
+keep your messages while you're offline." with Accept, Decline and More
+info, a sheet with no actions of its own (what it gives in a sentence,
+the devices by name, What <Host> can see, and ids only under Technical
+details). Every other offer is a centred line with its time
+(`offered_at`, `accepted_at`, `ended_at`): "✓ <Host> keeps your
+messages", "You declined <Host>'s offer", "<Host> stopped keeping your
+messages" (or "You stopped…", as `ended_by` says); to the host, "You
+offered to keep <name>'s messages · Waiting", "<name> accepted", and so
+on. The open offer is also the conversation's line in Chats, counted as
+unread, and nowhere else: Connection and Settings show hostings, not the
+question. A new offer is told of once on the Messages channel, "<Host>
+offers to keep your messages", opening the conversation; the foreground
+service asks `hosting` on each change for it, and keeps which offers it
+has told of.
+
+The design language (`../ui-review`, and `glossary.md` here) decides the
+words and places: Chats and Files, as a bar or, from 600 dp, a rail;
+New chat (Invite someone, Use an invitation, New group); a
+conversation's Details, with Connection a level down; Settings in parts,
+with Devices and Recovery (guardians) among them. `GlossaryTest` fails
+on a word from the glossary's Never list in an everyday string.
+Conversation text size is one value per device (DataStore): a pinch with
+two fingers on the messages, Settings › Conversations, or Text size… in
+the conversation's ⋮ menu. Back on a call steps aside to its
+conversation; leaving the app on a video call keeps it in
+picture-in-picture.
 
 How a person is reached, under their name, says "Connected nearby, on this
 network" where the service says `nearby`. Where it says what they are told
