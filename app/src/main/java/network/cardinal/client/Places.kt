@@ -90,10 +90,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -115,10 +118,18 @@ import java.io.File
 /** Chats and Files: a bar on a phone, a rail from 600 dp wide. */
 @Composable
 fun Tabs(app: AppModel, content: @Composable () -> Unit) {
+    // A rail from 600 dp wide, a phone on its side too (the library's own
+    // choice keeps the bar wherever the window is short).
+    val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
     NavigationSuiteScaffold(
+        layoutType = if (wide) {
+            androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType.NavigationRail
+        } else {
+            androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType.NavigationBar
+        },
         navigationSuiteItems = {
             item(
-                selected = app.screen is Screen.People,
+                selected = app.screen !is Screen.Files,
                 onClick = { app.show(Screen.People) },
                 icon = {
                     Icon(if (app.screen is Screen.People) Icons.AutoMirrored.Filled.Chat else Icons.AutoMirrored.Outlined.Chat, null)
@@ -177,7 +188,7 @@ private fun DangerRow(words: String, onClick: () -> Unit) {
 /** Chats: the conversations, newest first, with New chat for everything that starts one. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatsPage(app: AppModel, notes: SnackbarHostState) {
+fun ChatsPage(app: AppModel, notes: SnackbarHostState, chosen: String? = null) {
     var making by remember { mutableStateOf(false) }
     var starting by remember { mutableStateOf(false) }
     if (making) {
@@ -268,14 +279,14 @@ fun ChatsPage(app: AppModel, notes: SnackbarHostState) {
             if (app.keptChanges.isNotEmpty()) item(key = "kept changes") { KeptChangesCard(app, app.keptChanges) }
             items(app.newDevices, key = { "new " + it.key }) { d -> NewDeviceCard(app, d) }
             items(app.waiting, key = { it.line }) { w -> RequestRow(app, w) }
-            items(app.people, key = { it.id }) { person -> ChatRow(app, person) }
+            items(app.people, key = { it.id }) { person -> ChatRow(app, person, person.id == chosen) }
         }
     }
 }
 
 /** One conversation in Chats: picture, name, the last thing said, when, and how many unread. */
 @Composable
-private fun ChatRow(app: AppModel, person: Person) {
+private fun ChatRow(app: AppModel, person: Person, chosen: Boolean = false) {
     // An offer still to be answered is the row's newest news, and counts as unread.
     val offer = if (person.isGroup) null else cardsWith(app.hostCards, person.id).lastOrNull { it.live }
         ?.takeIf { (it.offeredAt ?: 0) >= (person.lastTime ?: 0) }
@@ -283,7 +294,8 @@ private fun ChatRow(app: AppModel, person: Person) {
     val unread = count > 0
     val weight = if (unread) FontWeight.Bold else FontWeight.Normal
     ListItem(
-        modifier = Modifier.clickable { app.show(Screen.Chat(person.id)) },
+        modifier = Modifier.clickable { app.show(Screen.Chat(person.id)) }.semantics { selected = chosen },
+        colors = if (chosen) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else ListItemDefaults.colors(),
         leadingContent = {
             Avatar(person.initial, picture = person.picture, seed = person.id, group = person.isGroup)
         },

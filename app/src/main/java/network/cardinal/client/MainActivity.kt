@@ -54,6 +54,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -892,7 +893,27 @@ fun Pages(app: AppModel) {
         }
         val below = if (name != null || asking) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier
         Box(Modifier.weight(1f).then(below)) {
-            when (val s = app.screen) {
+            // From 840 dp wide (a tablet, or a phone on its side), Chats
+            // stays on the left, beside the rail, and the conversation, its
+            // Details or Connection open on the right.
+            val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= TWO_PANES_DP
+            val s = app.screen
+            if (wide && (s is Screen.People || s is Screen.Chat || s is Screen.About || s is Screen.Connection)) {
+                val listNotes = remember { SnackbarHostState() }
+                val chosen = (s as? Screen.Chat)?.id ?: (s as? Screen.About)?.id ?: (s as? Screen.Connection)?.id
+                Row(Modifier.fillMaxSize()) {
+                    Box(Modifier.width(440.dp).fillMaxHeight()) { Tabs(app) { ChatsPage(app, listNotes, chosen) } }
+                    androidx.compose.material3.VerticalDivider()
+                    Box(Modifier.weight(1f).fillMaxHeight()) {
+                        when (s) {
+                            is Screen.Chat -> ChatPage(app, s.id, notes)
+                            is Screen.About -> DetailsPage(app, s.id, notes)
+                            is Screen.Connection -> ConnectionPage(app, s.id, notes)
+                            else -> NoChatChosen()
+                        }
+                    }
+                }
+            } else when (s) {
                 Screen.People -> Tabs(app) { ChatsPage(app, notes) }
                 is Screen.Chat -> ChatPage(app, s.id, notes)
                 is Screen.About -> DetailsPage(app, s.id, notes)
@@ -906,6 +927,23 @@ fun Pages(app: AppModel) {
         }
     }
     if (app.askSleep) SleepQuestion(app)
+}
+
+/** From this width Chats and a conversation sit side by side. */
+const val TWO_PANES_DP = 840
+
+/** The right-hand pane before a chat is chosen. */
+@Composable
+private fun NoChatChosen() {
+    Column(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(Icons.AutoMirrored.Filled.Chat, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(12.dp))
+        Text("Choose a chat", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 /**
