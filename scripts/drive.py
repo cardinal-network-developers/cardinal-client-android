@@ -4742,7 +4742,7 @@ def notify_wakes(sam, them, sam_id, has):
         adb("shell", "locksettings", "set-disabled", "true")
         time.sleep(1)
     phone_ask({"cmd": "mark-read", "who": sam_id})
-    to_settings()
+    to_settings("Notifications and calls")
     seek_tap(QUIET_MESSAGES)
     shot("notify-10-quiet-switch")
     quiet = lambda: "name=\"quiet\" value=\"true\"" in adb(
@@ -4764,7 +4764,7 @@ def notify_wakes(sam, them, sam_id, has):
         adb("shell", "wm", "dismiss-keyguard")
         time.sleep(1)
     phone_ask({"cmd": "mark-read", "who": sam_id})
-    to_settings()
+    to_settings("Notifications and calls")
     seek_tap(QUIET_MESSAGES)
     until(lambda: not quiet(), "the switch off", 10)
     check("and off again", True)
