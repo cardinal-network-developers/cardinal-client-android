@@ -60,9 +60,10 @@ class ModelTest {
     fun nobodyIsToldATechnicalWord() {
         val hostsOnly = Person("Ben", "1", false, true, 0, "")
         for (word in listOf("host", "key", "session", "token", "identity")) {
-            assertFalse(hostsOnly.standing.lowercase().contains(word))
+            assertFalse(presenceLine(hostsOnly).lowercase().contains(word))
         }
-        assertEquals("Through always-on devices only", hostsOnly.standing)
+        assertEquals("Not connected", presenceLine(hostsOnly))
+        assertEquals("Online", presenceLine(hostsOnly.copy(connected = true)))
     }
 
     @Test
@@ -102,7 +103,7 @@ class ModelTest {
                 .put("last", JSONObject().put("mine", false).put("from", "Bo").put("text", "hi").put("time", 5))),
         )
         assertEquals("g:ab12", g.id)
-        assertEquals("3 people", g.standing)
+        assertEquals("3 people", presenceLine(g))
         assertEquals("Bo: hi", g.preview)
         assertEquals("group" to Id("ab12"), target(g.id))
         assertEquals("who" to Id("1234"), target("1234"))

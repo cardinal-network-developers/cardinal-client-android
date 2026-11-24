@@ -1,97 +1,132 @@
 package network.cardinal.client
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** A hosting offer as a card in the conversation with the host. */
+/** A hosting offer as a card in the conversation with the host, from what `hosting` says. */
 class HostCardsTest {
-    private fun hosted(who: String, name: String, mine: Boolean, accepted: Boolean) =
-        Hosted(who, name, mine, accepted, emptyList(), null, null, null, "")
+    private val sam = "aabbccdd00112233"
+    private val me = "ffeeddcc00112233"
 
-    private fun hostings(vararg h: Hosted) = Hostings(emptyList(), h.toList(), null)
+    /** One entry of `hosting`, as the node gives it (0.1.24): times, place, and how it ended. */
+    private fun entry(
+        mine: Boolean = false,
+        accepted: Boolean = false,
+        ended: Boolean = false,
+        declined: Boolean = false,
+        endedBy: String? = null,
+        offeredAt: Long = 1_000,
+        after: String? = null,
+        who: String = sam,
+        name: String = "Sam",
+    ): String {
+        val f = mutableListOf(
+            "\"who\": \"$who\"", "\"name\": \"$name\"", "\"mine\": $mine", "\"accepted\": $accepted",
+            "\"ended\": $ended", "\"declined\": $declined", "\"offered_at\": $offeredAt", "\"sees\": \"it sees\"",
+            "\"serving\": [{\"name\": \"Sam's laptop\", \"outside\": true, \"services\": [\"mailbox\"]}]",
+        )
+        if (accepted) f += "\"accepted_at\": ${offeredAt + 10}"
+        if (ended) f += "\"ended_at\": ${offeredAt + 20}"
+        endedBy?.let { f += "\"ended_by\": \"$it\"" }
+        after?.let { f += "\"after\": \"$it\"" }
+        return "{" + f.joinToString(", ") + "}"
+    }
+
+    private fun hostings(vararg e: String) =
+        hostingsFrom(fixture("""{"can": [], "hosting": [${e.joinToString(", ")}]}"""))
 
     private fun msg(id: String, time: Long?) = Message(id, false, id, time, null)
 
     @Test
-    fun anOfferIsACardThatFollowsItsHosting() {
-        var cards = cardsNow(emptyList(), hostings(hosted("aabbcc", "Sam", false, false)), 100)
-        assertEquals(1, cards.size)
-        val c = cards[0]
-        assertEquals(CardState.OFFERED, c.state)
-        assertEquals(100L, c.since)
-        assertEquals("Sam offers to keep your mail on their always-on devices.", cardLine(c))
-        assertEquals(listOf(c), toTell(cards))
-        assertEquals("Sam offers to keep your mail", offerNotice("Sam"))
-        // Accepted, here or on another of the person's devices: the same card.
-        cards = cardsNow(cards, hostings(hosted("aabbcc", "Sam", false, true)), 200)
-        assertEquals(1, cards.size)
-        assertEquals(100L, cards[0].since)
-        assertEquals("Sam keeps your mail", cardLine(cards[0]))
-        assertTrue(toTell(cards).isEmpty())
-        // Ended: no longer listed.
-        cards = cardsNow(cards, hostings(), 300)
-        assertEquals("Hosting ended", cardLine(cards[0]))
-        // A new offer after it is a card of its own.
-        cards = cardsNow(cards, hostings(hosted("aabbcc", "Sam", false, false)), 400)
-        assertEquals(listOf(CardState.ENDED, CardState.OFFERED), cards.map { it.state })
-        assertEquals(listOf(100L, 400L), cardsWith(cards, "aabb").map { it.since })
-        assertTrue(cardsWith(cards, "ffee").isEmpty())
+    fun theNewFieldsAreRead() {
+        val h = hostings(entry(accepted = true, ended = true, endedBy = sam, after = "m1"))
+        val e = h.history.single()
+        assertEquals(1_000L, e.offeredAt)
+        assertEquals(1_010L, e.acceptedAt)
+        assertEquals(1_020L, e.endedAt)
+        assertEquals(sam, e.endedBy)
+        assertEquals("m1", e.after)
+        assertTrue(e.ended)
+        // What stands now leaves out what ended.
+        assertTrue(h.all.isEmpty())
     }
 
     @Test
-    fun declinedHereSaysSoAndGoneElsewhereSaysWhatCanBeTold() {
-        val offered = cardsNow(emptyList(), hostings(hosted("aabb", "Sam", false, false)), 1)
-        val declined = cardsNow(endedHere(offered, "aabb"), hostings(), 2)
-        assertEquals("You declined Sam's offer", cardLine(declined[0]))
-        assertEquals("Sam's offer ended", cardLine(cardsNow(offered, hostings(), 2)[0]))
-        // Taken back where the service did not end it.
-        assertEquals(offered, endedHere(endedHere(offered, "aabb"), "aabb", false))
-
-        val mine = cardsNow(emptyList(), hostings(hosted("ccdd", "Grandma", true, false)), 1)
-        assertEquals("You offered to keep Grandma's mail", cardLine(mine[0]))
-        assertTrue(toTell(mine).isEmpty())
-        assertEquals("Grandma accepted", cardLine(cardsNow(mine, hostings(hosted("ccdd", "Grandma", true, true)), 2)[0]))
-        assertEquals("Grandma declined", cardLine(cardsNow(mine, hostings(), 2)[0]))
-        assertEquals("You withdrew your offer", cardLine(cardsNow(endedHere(mine, "ccdd"), hostings(), 2)[0]))
+    fun eachStateSaysItsLineToBothSides() {
+        fun line(vararg e: String) = cardsOf(hostings(*e)).last().let(::cardLine)
+        assertEquals("Sam offers to keep your messages while you're offline.", line(entry()))
+        assertEquals("✓ Sam keeps your messages", line(entry(accepted = true)))
+        assertEquals("You declined Sam's offer", line(entry(ended = true, declined = true, endedBy = me)))
+        assertEquals("Sam took back their offer", line(entry(ended = true, endedBy = sam)))
+        assertEquals("Sam stopped keeping your messages", line(entry(accepted = true, ended = true, endedBy = sam)))
+        assertEquals("You stopped Sam keeping your messages", line(entry(accepted = true, ended = true, endedBy = me)))
+        fun host(vararg e: String) = cardsOf(hostings(*e)).last().let(::cardLine)
+        assertEquals("You offered to keep Sam's messages · Waiting", host(entry(mine = true)))
+        assertEquals("Sam accepted", host(entry(mine = true, accepted = true)))
+        assertEquals("Sam declined", host(entry(mine = true, ended = true, declined = true, endedBy = sam)))
+        assertEquals("You stopped keeping Sam's messages", host(entry(mine = true, accepted = true, ended = true, endedBy = me)))
+        assertEquals("Sam offers to keep your messages", offerNotice("Sam"))
     }
 
     @Test
-    fun bothSidesBetweenTheSameTwoAreTwoCards() {
-        val cards = cardsNow(
-            emptyList(),
-            hostings(hosted("aabb", "Sam", true, true), hosted("aabb", "Sam", false, false)),
-            5,
+    fun onlyTheNewestOfARelationshipIsLive() {
+        val cards = cardsOf(
+            hostings(
+                entry(ended = true, declined = true, endedBy = me, offeredAt = 100, after = "a"),
+                entry(accepted = true, ended = true, endedBy = sam, offeredAt = 200, after = "b"),
+                entry(offeredAt = 300, after = "c"),
+                // The other direction is a relationship of its own.
+                entry(mine = true, offeredAt = 150, after = "a"),
+            ),
         )
-        assertEquals(2, cards.size)
-        assertEquals(setOf("Sam accepted", "Sam offers to keep your mail on their always-on devices."),
-            cards.map(::cardLine).toSet())
+        assertEquals(listOf(false, false, true, true), cards.map { it.newest })
+        assertEquals(1, cards.count { it.live })
+        assertTrue(cards[2].live)
+        // An offer this person made is never live with buttons here.
+        assertFalse(cards[3].live)
+        // Told of once: a live one, until it is told.
+        assertEquals(listOf(cards[2]), toTell(cards, emptySet()))
+        assertTrue(toTell(cards, setOf(cards[2].key)).isEmpty())
     }
 
     @Test
-    fun aCardStandsAmongTheMessagesAtTheOffer() {
-        val card = HostCard("aabb", "Sam", false, 150, CardState.OFFERED)
-        val items = chatItems(listOf(msg("a", 100), msg("b", 200), msg("c", null)), listOf(card))
-        assertEquals(listOf("a", card.let { ChatItem.Card(it).key }, "b", "c"), items.map { it.key })
-        // After every message, or with none.
-        assertEquals(listOf("a", ChatItem.Card(card).key),
-            chatItems(listOf(msg("a", 100)), listOf(card)).map { it.key })
-        assertEquals(1, chatItems(emptyList(), listOf(card)).size)
-        // Before a message not yet given a time.
-        assertEquals(listOf(ChatItem.Card(card).key, "c"),
-            chatItems(listOf(msg("c", null)), listOf(card)).map { it.key })
-    }
-
-    @Test
-    fun cardsAreKeptAndReadBack() {
-        val cards = listOf(
-            HostCard("aabb", "Sam\twith\ttabs", false, 7, CardState.DECLINED, told = true, endedHere = true),
-            HostCard("ccdd", "Two\nlines", true, 9, CardState.ACCEPTED),
+    fun aCardStandsAfterTheMessageHostingNames() {
+        val cards = cardsOf(
+            hostings(
+                entry(offeredAt = 50, after = null, ended = true, declined = true, endedBy = me),
+                entry(offeredAt = 250, after = "b"),
+            ),
         )
-        val back = cardsFrom(cardsText(cards))
-        assertEquals(cards[0], back[0])
-        assertEquals(cards[1].copy(name = "Two lines"), back[1])
-        assertTrue(cardsFrom("").isEmpty())
-        assertTrue(cardsFrom("broken\tline").isEmpty())
+        val items = chatItems(listOf(msg("a", 100), msg("b", 200), msg("c", 300)), cards)
+        assertEquals(
+            listOf("card ${cards[0].key}", "a", "b", "card ${cards[1].key}", "c"),
+            items.map { it.key },
+        )
+        // Placed by the service, not by time: a card after "a" stands there whatever its clock says.
+        val early = cardsOf(hostings(entry(offeredAt = 999_999, after = "a")))
+        assertEquals(listOf("a", "card ${early[0].key}", "b"), chatItems(listOf(msg("a", 1), msg("b", 2)), early).map { it.key })
+        // One whose message is not shown stands by its time.
+        val lost = cardsOf(hostings(entry(offeredAt = 150, after = "gone")))
+        assertEquals(listOf("a", "card ${lost[0].key}", "b"), chatItems(listOf(msg("a", 100), msg("b", 200)), lost).map { it.key })
+        assertEquals(1, chatItems(emptyList(), lost).size)
+    }
+
+    @Test
+    fun aSystemLineCarriesItsTime() {
+        val c = cardsOf(hostings(entry(accepted = true, offeredAt = System.currentTimeMillis()))).single()
+        assertTrue(cardSystemLine(c).startsWith("✓ Sam keeps your messages · "))
+        val none = cardsOf(hostingsFrom(fixture("""{"can": [], "hosting": [{"who": "$sam", "name": "Sam"}]}"""))).single()
+        assertNull(none.at)
+        assertEquals(cardLine(none), cardSystemLine(none))
+    }
+
+    @Test
+    fun theCardsOfAConversationAreThoseWithItsPerson() {
+        val cards = cardsOf(hostings(entry(), entry(who = "1234567890", name = "Bo")))
+        assertEquals(listOf("Sam"), cardsWith(cards, "aabbcc").map { it.name })
+        assertTrue(cardsWith(cards, "ffff").isEmpty())
     }
 }

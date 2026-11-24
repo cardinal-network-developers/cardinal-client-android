@@ -42,14 +42,14 @@ class SuccessionTest {
                 "same time, and that one stands. Look at who is in it now, and make it again if you still want to.",
             didNotStandLine(choir.name, choir.moves),
         )
-        assertEquals("2 people", choir.standing)
+        assertEquals("2 people", presenceLine(choir))
         // Ended: why, in the service's words, and kept to read.
         assertEquals(
             "Club has ended: you were left out of what took its place. What was written here until then stays, " +
                 "to read. Nothing new can be written here.",
             endedLine(club.name, club.moves),
         )
-        assertEquals("Ended", club.standing)
+        assertEquals("Ended", presenceLine(club))
         assertNull(movedLine(club.name, club.moves))
         assertEquals(listOf(endedLine(club.name, club.moves)), quietLines(club.name, club.moves))
         // A service that says none of it says nothing.

@@ -70,14 +70,7 @@ data class Person(
             else -> "Their name: ${suggested.trim()}"
         }
     val initial: String get() = name.firstOrNull()?.uppercase() ?: "?"
-    val standing: String
-        get() = when {
-            !moves.open -> "Ended"
-            isGroup -> peopleWord(members)
-            trusted -> "Trusted"
-            else -> "Through always-on devices only"
-        }
-
+    // glossary: technical (Details › Connection)
     /** How this device is in touch with them right now. */
     val connection: String
         get() = when {
@@ -86,6 +79,7 @@ data class Person(
             nearby -> "Connected nearby, on this network"
             else -> "Connected directly"
         }
+    // glossary: everyday
 }
 
 data class Message(
@@ -949,6 +943,7 @@ data class Network(
     /** What settings say of the network this phone is on. */
     val line: String
         get() {
+            // glossary: technical (Settings › Network)
             if (!known) return "This phone cannot tell which network it is on, so it never asks a router."
             val which = name?.trim()?.takeIf { it.isNotEmpty() } ?: "The network this phone is on"
             return when {
@@ -956,6 +951,7 @@ data class Network(
                 answered -> "$which is not yours."
                 else -> "$which: you have not said whether it is yours."
             }
+            // glossary: everyday
         }
 }
 
@@ -995,9 +991,10 @@ fun readMarkersFrom(reply: Rec?): Boolean? =
 
 /** The quiet question, and what it is for. */
 const val NETWORK_QUESTION = "Is this your network?"
-const val NETWORK_WHY = "If it is, your devices may ask its router to let the people you trust reach " +
-    "them here. Say no at someone else's."
+const val NETWORK_WHY = "If it is, your devices can make it easier for the people you trust to reach " +
+    "you here. Say no at someone else's."
 
+// glossary: technical (Settings › Network)
 /** The words of network settings. */
 const val MY_NETWORK = "This is my network"
 const val MY_NETWORK_WHY = "Your answer holds on all your devices. A network is known by its router, " +
@@ -1007,6 +1004,7 @@ const val ASK_ROUTERS_WHY = "On your own networks only, and on all your devices:
     "router to let the people you trust reach them, and tell those people the address it gives."
 const val THIS_DEVICE_ASKS = "This device asks too"
 const val THIS_DEVICE_ASKS_WHY = "Off, this device never asks a router, wherever it is."
+// glossary: everyday
 
 /** The words of the read-marker setting (`profiles.md`, "Read markers are the person's to give"). */
 const val READ_MARKERS = "Let others see when I've read their messages"

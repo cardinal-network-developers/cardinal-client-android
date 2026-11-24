@@ -127,7 +127,8 @@ fun CompactControls(
     modifier: Modifier = Modifier,
 ) {
     val toggleCamera = cameraToggle(app)
-    val side = if (wide) 44.dp else 48.dp
+    // 48 dp at least, upright or on its side.
+    val side = 48.dp
     val gap = if (wide) 8.dp else 10.dp
     val who = app.callWho
     AnimatedVisibility(fading.shown, modifier, enter = fadeIn(), exit = fadeOut()) {

@@ -1,5 +1,7 @@
 package network.cardinal.client
 
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -85,8 +87,18 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.VolumeDown
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.Laptop
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.TabletAndroid
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
@@ -297,6 +309,23 @@ class MainActivity : ComponentActivity() {
         return owner != packageName
     }
 
+    /** Leaving the app on a video call: the call goes on in a small window. */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (model.callName != null && model.callState == "live" && model.videoShowing && !model.callAside) {
+            runCatching {
+                enterPictureInPictureMode(
+                    android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(9, 16)).build(),
+                )
+            }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(inPip: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(inPip, newConfig)
+        model.pip = inPip
+    }
+
     override fun onResume() {
         super.onResume()
         model.looking = true
@@ -309,19 +338,63 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** The phone's own colors where it has them, so this looks at home. */
+/** My bubble's colour and its text: the accent and its on-accent role. */
+val LocalMine = androidx.compose.runtime.staticCompositionLocalOf { Color(0xFF6750A4) to Color.White }
+
+/**
+ * The phone's own colours where it has them (dynamic colour), so this looks
+ * at home; elsewhere a scheme from Cardinal red. Red is never my bubble, as
+ * red reads as an error: without dynamic colour my bubble is the secondary.
+ */
 @Composable
 fun Theme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
     val context = LocalContext.current
+    val dynamic = Build.VERSION.SDK_INT >= 31
     val colors = when {
-        Build.VERSION.SDK_INT >= 31 && dark -> dynamicDarkColorScheme(context)
-        Build.VERSION.SDK_INT >= 31 -> dynamicLightColorScheme(context)
-        dark -> darkColorScheme()
-        else -> lightColorScheme()
+        dynamic && dark -> dynamicDarkColorScheme(context)
+        dynamic -> dynamicLightColorScheme(context)
+        dark -> CARDINAL_DARK
+        else -> CARDINAL_LIGHT
     }
-    MaterialTheme(colorScheme = colors, content = content)
+    val mine = if (dynamic) colors.primary to colors.onPrimary else colors.secondary to colors.onSecondary
+    androidx.compose.runtime.CompositionLocalProvider(LocalMine provides mine) {
+        MaterialTheme(colorScheme = colors, content = content)
+    }
 }
+
+/** From the Cardinal red seed (#B3261E), for phones without dynamic colour. */
+val CARDINAL_LIGHT = lightColorScheme(
+    primary = Color(0xFFA23C33), onPrimary = Color.White,
+    primaryContainer = Color(0xFFFFDAD5), onPrimaryContainer = Color(0xFF410001),
+    secondary = Color(0xFF775651), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFFFDAD5), onSecondaryContainer = Color(0xFF2C1512),
+    tertiary = Color(0xFF705C2E), onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFFCDFA6), onTertiaryContainer = Color(0xFF261A00),
+    background = Color(0xFFFFF8F7), onBackground = Color(0xFF231918),
+    surface = Color(0xFFFFF8F7), onSurface = Color(0xFF231918),
+    surfaceVariant = Color(0xFFF5DDDA), onSurfaceVariant = Color(0xFF534341),
+    outline = Color(0xFF857371), outlineVariant = Color(0xFFD8C2BE),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFFFF0EE),
+    surfaceContainer = Color(0xFFFCEAE7), surfaceContainerHigh = Color(0xFFF6E4E2),
+    surfaceContainerHighest = Color(0xFFF1DEDC),
+)
+
+val CARDINAL_DARK = darkColorScheme(
+    primary = Color(0xFFFFB4AA), onPrimary = Color(0xFF690003),
+    primaryContainer = Color(0xFF82261E), onPrimaryContainer = Color(0xFFFFDAD5),
+    secondary = Color(0xFFE7BDB6), onSecondary = Color(0xFF442925),
+    secondaryContainer = Color(0xFF5D3F3B), onSecondaryContainer = Color(0xFFFFDAD5),
+    tertiary = Color(0xFFDFC38C), onTertiary = Color(0xFF3E2E04),
+    tertiaryContainer = Color(0xFF574419), onTertiaryContainer = Color(0xFFFCDFA6),
+    background = Color(0xFF1A1110), onBackground = Color(0xFFF1DEDC),
+    surface = Color(0xFF1A1110), onSurface = Color(0xFFF1DEDC),
+    surfaceVariant = Color(0xFF534341), onSurfaceVariant = Color(0xFFD8C2BE),
+    outline = Color(0xFFA08C89), outlineVariant = Color(0xFF534341),
+    surfaceContainerLowest = Color(0xFF140C0B), surfaceContainerLow = Color(0xFF231918),
+    surfaceContainer = Color(0xFF271D1C), surfaceContainerHigh = Color(0xFF322826),
+    surfaceContainerHighest = Color(0xFF3D3231),
+)
 
 @Composable
 fun Root(app: AppModel) {
@@ -355,6 +428,8 @@ fun Root(app: AppModel) {
 @Composable
 fun CallPage(app: AppModel) {
     val name = app.callName ?: return
+    // Back steps aside to the conversation, with the "On a call" strip; the call goes on.
+    BackHandler { app.stepAside() }
     // A group call with video: its faces (`basics/video.md#groups`).
     val groupVideo = app.callVideo?.takeIf { it.group && app.callState == "live" }
     if (groupVideo != null) return GroupCallPage(app, groupVideo, name)
@@ -411,6 +486,15 @@ fun CallPage(app: AppModel) {
     val config = androidx.compose.ui.platform.LocalConfiguration.current
     val wide = config.screenWidthDp > config.screenHeightDp
     val fading = rememberFading(fades = wide && theirs != null)
+    // Out of the app, a video call goes on in a small window: their picture alone.
+    LaunchedEffect(theirs != null) { app.videoShowing = theirs != null }
+    if (app.pip) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            theirs?.let { Image(it, "Their camera", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                ?: Text(name, Modifier.align(Alignment.Center), color = Color.White)
+        }
+        return
+    }
     Scaffold { inner ->
         Box(fading.watch(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))) {
             val picture = theirs
@@ -433,7 +517,7 @@ fun CallPage(app: AppModel) {
             ) {
                 Spacer(Modifier.weight(1f))
                 if (picture == null) {
-                    Avatar(name.take(1).uppercase(), 128, app.callPicture)
+                    Avatar(name.take(1).uppercase(), 128, app.callPicture, seed = app.callConversation)
                     Spacer(Modifier.height(22.dp))
                     CallTitle(app, name, big = true)
                     // Nothing of theirs is sent here, or shown, until this
@@ -538,7 +622,7 @@ internal fun CallTitle(app: AppModel, name: String, big: Boolean) {
     if (app.ringsWithVideo) Text("Video call", color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(
         callLine(app.callState, app.callSeconds) +
-            (app.callPeople?.takeIf { app.callState == "live" }?.let { " · $it on the call" } ?: ""),
+            (app.callPeople?.takeIf { app.callState == "live" }?.let { " · " + pluralStringResource(R.plurals.on_the_call, it, it) } ?: ""),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     app.cameraTrouble?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -563,64 +647,98 @@ internal fun cameraToggle(app: AppModel): () -> Unit {
     }
 }
 
-/** Shared files and the camera, then answer, mute, the speaker and the end. */
+/**
+ * The call's buttons, one style for every call: round icons with their
+ * words under them, Mute · Camera · Speaker · End call, the end in red and
+ * set apart; ringing, Decline and Answer. Above them, Shared files and the
+ * conversation, which the call steps aside to.
+ */
 @Composable
 private fun CallButtons(app: AppModel, video: CallVideo?) {
     val ringing = app.callState == "ringing"
     val live = app.callState == "live"
     val toggleCamera = cameraToggle(app)
     val who = app.callWho
-    if (live && who != null) {
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            OutlinedButton(onClick = { app.openShared(who, fromCall = true) }) {
-                Icon(Icons.Filled.FolderShared, null)
-                Spacer(Modifier.size(8.dp))
-                Text("Shared files")
-            }
-            if (video != null) {
-                OutlinedButton(onClick = toggleCamera) {
-                    Icon(if (app.cameraOn) Icons.Filled.VideocamOff else Icons.Filled.Videocam, null)
+    if (live) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (who != null) {
+                OutlinedButton(onClick = { app.openShared(who, fromCall = true) }) {
+                    Icon(Icons.Filled.FolderShared, null)
                     Spacer(Modifier.size(8.dp))
-                    Text(if (app.cameraOn) "Camera off" else "Camera")
+                    Text("Shared files")
                 }
             }
+            OutlinedButton(onClick = { app.stepAside() }) {
+                Icon(Icons.AutoMirrored.Filled.Chat, null)
+                Spacer(Modifier.size(8.dp))
+                Text("Messages")
+            }
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(24.dp))
     }
     // Answer takes voice alone, a ring with video too: their video comes
     // only once this person says Show video; their camera stays off.
-    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.Top,
+    ) {
         if (ringing) {
-            Button(onClick = { app.answer() }, modifier = Modifier.weight(1f).height(56.dp)) {
-                Text("Answer")
-            }
+            LabelledButton(Icons.Filled.CallEnd, "Decline", danger = true) { app.endCall() }
+            LabelledButton(Icons.Filled.Call, "Answer", primary = true) { app.answer() }
+            return@Row
         }
         if (live) {
-            OutlinedButton(onClick = { app.toggleMute() }, modifier = Modifier.weight(1f).height(56.dp)) {
-                Text(if (app.muted) "Unmute" else "Mute")
+            LabelledButton(if (app.muted) Icons.Filled.MicOff else Icons.Filled.Mic, if (app.muted) "Unmute" else "Mute", on = app.muted) {
+                app.toggleMute()
+            }
+            if (video != null) {
+                LabelledButton(
+                    if (app.cameraOn) Icons.Filled.VideocamOff else Icons.Filled.Videocam,
+                    if (app.cameraOn) "Camera off" else "Camera",
+                    on = app.cameraOn,
+                    onClick = toggleCamera,
+                )
             }
         }
-        if (!ringing) {
-            OutlinedButton(onClick = { app.toggleSpeaker() }, modifier = Modifier.weight(1f).height(56.dp)) {
-                Text(if (app.speaker) "Speaker off" else "Speaker")
-            }
+        LabelledButton(
+            if (app.speaker) Icons.Filled.VolumeUp else Icons.Filled.VolumeDown,
+            if (app.speaker) "Speaker off" else "Speaker",
+            on = app.speaker,
+        ) { app.toggleSpeaker() }
+        Spacer(Modifier.width(8.dp))
+        LabelledButton(Icons.Filled.CallEnd, if (app.callInGroup) "Leave call" else "End call", danger = true) { app.endCall() }
+    }
+}
+
+/** A round call button, 64 dp, with its words under it; the state shown by icon and words. */
+@Composable
+private fun LabelledButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    words: String,
+    danger: Boolean = false,
+    primary: Boolean = false,
+    on: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val c = MaterialTheme.colorScheme
+    val (bg, fg) = when {
+        danger -> c.error to c.onError
+        primary -> c.primary to c.onPrimary
+        on -> c.inverseSurface to c.inverseOnSurface
+        else -> c.secondaryContainer to c.onSecondaryContainer
+    }
+    Column(
+        Modifier.widthIn(min = 72.dp).clickable(role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = words }
+            .padding(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(64.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = fg, modifier = Modifier.size(28.dp))
         }
-        Button(
-            onClick = { app.endCall() },
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.error,
-                contentColor = MaterialTheme.colorScheme.onError,
-            ),
-            modifier = Modifier.weight(1f).height(56.dp),
-        ) {
-            Text(
-                when {
-                    ringing -> "Decline"
-                    app.callInGroup -> "Leave call"
-                    else -> "End call"
-                },
-            )
-        }
+        Spacer(Modifier.height(6.dp))
+        Text(words, style = MaterialTheme.typography.labelMedium, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
@@ -689,16 +807,13 @@ fun Pages(app: AppModel) {
         }
     }
     val name = app.callName
-    // Quiet: it waits above the page, and asks nothing of the person.
-    // Unanswered is a no, as No is. Not on Settings, which asks it too.
-    val asking = app.network.ask && app.screen != Screen.Settings
+    val asking = false
     Column(Modifier.fillMaxSize()) {
-        if (asking) NetworkNotice(app)
         // A call stepped aside for the rest of the app is one tap away.
         if (name != null) {
             Surface(color = MaterialTheme.colorScheme.primaryContainer) {
                 Row(
-                    Modifier.fillMaxWidth().then(if (asking) Modifier else Modifier.statusBarsPadding())
+                    Modifier.fillMaxWidth().statusBarsPadding()
                         .padding(start = 18.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -715,13 +830,15 @@ fun Pages(app: AppModel) {
         val below = if (name != null || asking) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier
         Box(Modifier.weight(1f).then(below)) {
             when (val s = app.screen) {
-                Screen.People -> PeoplePage(app, notes)
+                Screen.People -> Tabs(app) { ChatsPage(app, notes) }
                 is Screen.Chat -> ChatPage(app, s.id, notes)
-                is Screen.About -> AboutPage(app, s.id, notes)
-                Screen.Files -> FilesPage(app, notes)
+                is Screen.About -> DetailsPage(app, s.id, notes)
+                is Screen.Connection -> ConnectionPage(app, s.id, notes)
+                Screen.Files -> Tabs(app) { FilesPage(app, notes) }
                 Screen.Devices -> DevicesPage(app, notes)
-                Screen.Add -> AddPage(app, notes)
+                is Screen.Add -> if (s.invite) InvitePage(app, notes) else UseInvitationPage(app, notes)
                 Screen.Settings -> SettingsPage(app, notes)
+                is Screen.Part -> SettingsPartPage(app, s.part, notes)
             }
         }
     }
@@ -768,33 +885,12 @@ fun SleepQuestion(app: AppModel) {
     )
 }
 
-/** "Is this your network?", quietly above the page, where the service says to ask (D76). */
-@Composable
-fun NetworkNotice(app: AppModel) {
-    Surface(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)) {
-        Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(NETWORK_QUESTION, fontWeight = FontWeight.Bold)
-                Text(
-                    NETWORK_WHY,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            TextButton(onClick = { app.answerNetwork(false) }) { Text("No") }
-            TextButton(onClick = { app.answerNetwork(true) }) { Text("Yes") }
-        }
-    }
-}
 
 /** A setting that is on or off: its words, what it means, and the switch. */
 @Composable
 fun SwitchRow(words: String, why: String, on: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().toggleable(on, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(on, enabled = enabled, role = Role.Switch, onValueChange = onChange)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -807,274 +903,9 @@ fun SwitchRow(words: String, why: String, on: Boolean, enabled: Boolean = true, 
     }
 }
 
-/**
- * Network settings, as the service says them, and whether others see what
- * this person has read, where the service can say (`read-markers`).
- */
-@Composable
-fun SettingsPage(app: AppModel, notes: SnackbarHostState) {
-    val n = app.network
-    val r = app.routers
-    Scaffold(
-        topBar = { BackBar(app, "Settings") },
-        snackbarHost = { SnackbarHost(notes) },
-    ) { inner ->
-        Column(
-            Modifier.padding(inner).padding(18.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text("This network", fontWeight = FontWeight.Bold)
-            // Where the phone cannot tell, it says so, and offers nothing to mark.
-            Text(n.line)
-            n.router?.let {
-                Text(
-                    "Its router: $it",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (n.known) {
-                SwitchRow(MY_NETWORK, MY_NETWORK_WHY, n.mine) { app.answerNetwork(it) }
-            }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            Text("Routers", fontWeight = FontWeight.Bold)
-            SwitchRow(ASK_ROUTERS, ASK_ROUTERS_WHY, r.everywhere) { app.setRouters(it, thisDevice = false) }
-            SwitchRow(THIS_DEVICE_ASKS, THIS_DEVICE_ASKS_WHY, r.thisDevice) { app.setRouters(it, thisDevice = true) }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            Text("Messages", fontWeight = FontWeight.Bold)
-            app.readMarkers?.let { on ->
-                SwitchRow(READ_MARKERS, READ_MARKERS_OFF, on) { app.setReadMarkers(it) }
-            }
-            SwitchRow(QUIET_MESSAGES, QUIET_MESSAGES_WHY, app.quietMessages) { app.quietMessages(it) }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            Text("Bluetooth", fontWeight = FontWeight.Bold)
-            // Two switches, three states: off; on while Cardinal is open; on
-            // while it is closed too (D74). Turning either on asks for the
-            // phone's permissions first, where they are not given.
-            val b = app.bluetooth
-            val context = LocalContext.current
-            var asked by remember { mutableStateOf<String?>(null) }
-            val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
-                val mode = asked
-                asked = null
-                // The radio's driver says again where it stands, now that it may.
-                BluetoothBridge.running?.permissionsChanged()
-                if (mode == null) return@rememberLauncherForActivityResult
-                if (granted.values.all { it }) app.setBluetooth(mode) else app.say(BLUETOOTH_REFUSED)
-            }
-            val choose = { mode: String ->
-                if (mode != "off" && !hasBluetoothPermissions(context)) {
-                    asked = mode
-                    ask.launch(bluetoothPermissions())
-                } else {
-                    app.setBluetooth(mode)
-                }
-            }
-            // A radio too old for Cardinal leaves the switch off, and it cannot be turned on.
-            SwitchRow(BLUETOOTH, BLUETOOTH_WHY, b.nearby, enabled = !b.tooOld) { choose(bluetoothMode(it, b.closedToo)) }
-            if (b.nearby) {
-                SwitchRow(BLUETOOTH_CLOSED, BLUETOOTH_CLOSED_WHY, b.closedToo) { choose(bluetoothMode(true, it)) }
-            }
-            b.line?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            app.usage?.let { used ->
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                Storage(app, used)
-            }
-            // Whom this person hosts and who hosts them (D87).
-            if (app.hostings != null) {
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                HostingList(app)
-            }
-            // Whether a call rings while the phone sleeps (D86), and asking the phone to let it.
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            Text("Calls", fontWeight = FontWeight.Bold)
-            Text(sleepLine(app.sleepAllowed))
-            if (!app.sleepAllowed) {
-                val ask = askToRunAsleep()
-                OutlinedButton(onClick = ask, modifier = Modifier.fillMaxWidth()) { Text(SLEEP_RING) }
-                Text(SLEEP_RING_WHY, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            // A call fills the screen over the lock screen only where Android lets it (from Android 14).
-            if (!app.fullScreenAllowed) {
-                Text(FULL_SCREEN_NOT_ALLOWED)
-                val context = LocalContext.current
-                OutlinedButton(onClick = {
-                    runCatching {
-                        context.startActivity(
-                            Intent("android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT")
-                                .setData(android.net.Uri.parse("package:${context.packageName}")),
-                        )
-                    }
-                }, modifier = Modifier.fillMaxWidth()) { Text(FULL_SCREEN_ALLOW) }
-            }
-        }
-    }
-}
 
-/**
- * What each space costs on this phone, and how long its history is kept
- * (D85). Emptying reaches this phone's service alone, and says so: the app
- * cannot reach the person's other devices' services.
- */
-@Composable
-fun Storage(app: AppModel, used: List<SpaceUsage>) {
-    val quiet = MaterialTheme.typography.bodySmall
-    val dim = MaterialTheme.colorScheme.onSurfaceVariant
-    Text("Storage", fontWeight = FontWeight.Bold)
-    for (u in used) {
-        Column {
-            Text(u.name)
-            Text(usageLine(u), style = quiet, color = dim)
-        }
-    }
-    Text(keepLine(app.keepOld), style = quiet)
-    var days by remember { mutableStateOf(KEEP_DAYS_SUGGESTED) }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(
-            value = days,
-            onValueChange = { days = it.filter(Char::isDigit).take(5) },
-            modifier = Modifier.weight(1f),
-            label = { Text("$KEEP_HISTORY (days)") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        )
-        Button(onClick = { keepDays(days)?.let(app::keepHistory) }, enabled = keepDays(days) != null) { Text("Keep") }
-    }
-    Text(KEEP_HISTORY_WHY, style = quiet, color = dim)
-    OutlinedButton(onClick = { app.keepHistory("forever") }) { Text(KEEP_ALL) }
-    var asking by remember { mutableStateOf(false) }
-    if (asking) {
-        AlertDialog(
-            onDismissRequest = { asking = false },
-            title = { Text("$EMPTY_NOW?") },
-            text = { Text(EMPTY_NOW_WHY) },
-            confirmButton = {
-                TextButton(onClick = {
-                    asking = false
-                    app.emptyHistory(null)
-                }) { Text("Empty") }
-            },
-            dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
-        )
-    }
-    OutlinedButton(onClick = { asking = true }) { Text(EMPTY_NOW) }
-    app.emptied?.let { Text(it, style = quiet) }
-}
 
-@Composable
-fun MainBar(app: AppModel) {
-    NavigationBar {
-        NavigationBarItem(
-            selected = app.screen is Screen.People,
-            onClick = { app.show(Screen.People) },
-            icon = { Icon(Icons.Filled.Person, null) },
-            label = { Text("People") },
-        )
-        NavigationBarItem(
-            selected = app.screen is Screen.Files,
-            onClick = { app.show(Screen.Files) },
-            icon = { Icon(Icons.Filled.Folder, null) },
-            label = { Text("Files") },
-        )
-        NavigationBarItem(
-            selected = app.screen is Screen.Devices,
-            onClick = { app.show(Screen.Devices) },
-            icon = { Icon(Icons.Filled.Computer, null) },
-            label = { Text("Devices") },
-        )
-    }
-}
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun PeoplePage(app: AppModel, notes: SnackbarHostState) {
-    var making by remember { mutableStateOf(false) }
-    if (making) {
-        PickPeople(app, "New group", "Make group", named = true, one = false, app.trusted(),
-            onDone = { name, who -> app.newGroup(name, who) }, onCancel = { making = false })
-    }
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("People") },
-                actions = {
-                    IconButton(onClick = { making = true }) {
-                        Icon(Icons.Filled.Groups, "New group")
-                    }
-                    IconButton(onClick = { app.show(Screen.Settings) }) {
-                        Icon(Icons.Filled.Settings, "Settings")
-                    }
-                },
-            )
-        },
-        bottomBar = { MainBar(app) },
-        snackbarHost = { SnackbarHost(notes) },
-        floatingActionButton = {
-            FloatingActionButton(onClick = { app.show(Screen.Add) }) {
-                Icon(Icons.Filled.Add, "Add someone")
-            }
-        },
-    ) { inner ->
-        if (app.people.isEmpty() && app.waiting.isEmpty() && app.notSaved == null) {
-            Box(Modifier.padding(inner)) { Centered("Add someone to start talking.") }
-        }
-        LazyColumn(contentPadding = inner) {
-            app.notSaved?.let { said ->
-                item(key = "not saved") {
-                    Text(
-                        said,
-                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
-            if (app.keptChanges.isNotEmpty()) item(key = "kept changes") { KeptChangesCard(app, app.keptChanges) }
-            items(app.newDevices, key = { "new " + it.key }) { d -> NewDeviceCard(app, d) }
-            items(app.waiting, key = { it.line }) { w ->
-                Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (line in w.lines) Text(line)
-                        // The first answer is the one suggested. Long ones go one to a line.
-                        val answers: @Composable (Modifier) -> Unit = { each ->
-                            w.answers.forEachIndexed { i, a ->
-                                if (i == 0) {
-                                    Button(onClick = { app.answer(w, a) }, modifier = each) { Text(a.words) }
-                                } else {
-                                    OutlinedButton(onClick = { app.answer(w, a) }, modifier = each) { Text(a.words) }
-                                }
-                            }
-                        }
-                        if (w.answers.size > 2) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { answers(Modifier.fillMaxWidth()) }
-                        } else {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { answers(Modifier) }
-                        }
-                    }
-                }
-            }
-            items(app.people, key = { it.id }) { person ->
-                ListItem(
-                    modifier = Modifier.clickable { app.show(Screen.Chat(person.id)) },
-                    leadingContent = { Avatar(person.initial, picture = person.picture) },
-                    headlineContent = {
-                        Text(person.name, fontWeight = FontWeight.Bold, maxLines = 1)
-                    },
-                    supportingContent = {
-                        // A group that ended here says so before what was last written.
-                        val line = if (person.open) person.preview else "Ended · " + person.preview
-                        Text(line, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    },
-                    trailingContent = {
-                        if (person.unread > 0) Badge(person.unread)
-                    },
-                )
-            }
-        }
-    }
-}
 
 /**
  * After a recovery, the group changes the person's old devices confirmed
@@ -1154,35 +985,70 @@ fun NewDeviceCard(app: AppModel, device: AlwaysOn) {
 
 /** Someone's picture: the one this person set for them, where there is one here, else their initial. */
 @Composable
-fun Avatar(initial: String, size: Int = 48, picture: String? = null) {
+fun Avatar(initial: String, size: Int = 48, picture: String? = null, seed: String? = null, group: Boolean = false) {
     val shown by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, picture) {
         value = picture?.let { p ->
             withContext(Dispatchers.IO) { File(p).takeIf { it.isFile }?.let { shrunk(it, 512)?.asImageBitmap() } }
         }
     }
-    Box(
-        Modifier.size(size.dp).clip(CircleShape)
-            .background(MaterialTheme.colorScheme.secondaryContainer),
-        contentAlignment = Alignment.Center,
-    ) {
-        val pic = shown
-        if (pic != null) {
-            Image(
-                pic,
-                null,
-                Modifier.fillMaxSize(),
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-            )
-        } else {
-            Text(initial, fontWeight = FontWeight.Bold)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    Box(Modifier.size(size.dp).semantics { }, contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.fillMaxSize().clip(CircleShape)
+                .background(seed?.let { avatarColour(it) } ?: MaterialTheme.colorScheme.secondaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            val pic = shown
+            if (pic != null) {
+                Image(
+                    pic,
+                    null,
+                    Modifier.fillMaxSize(),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                )
+            } else {
+                // In dp, not sp: the initial fits its circle at any text size.
+                Text(
+                    initial,
+                    fontWeight = FontWeight.Bold,
+                    color = if (seed != null) AVATAR_TEXT else MaterialTheme.colorScheme.onSecondaryContainer,
+                    fontSize = with(density) { (size * 0.42f).dp.toSp() },
+                    modifier = Modifier.clearAndSetSemantics { },
+                )
+            }
+        }
+        if (group) {
+            Box(
+                Modifier.align(Alignment.BottomEnd).size((size * 0.38f).dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface).padding(1.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.Groups, null, Modifier.fillMaxSize(), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
 
+/** The 8 avatar colours every client uses, and the dark text on them. */
+val AVATAR_COLOURS = listOf(0xFF83B6EC, 0xFF7AD9F1, 0xFF8DE6B1, 0xFFF8E359, 0xFFFFCB62, 0xFFF78773, 0xFFE973AB, 0xFFCB9361)
+val AVATAR_TEXT = Color(0xFF1E1E1E)
+
+/** Which of the 8: the first 4 bytes of the id, big-endian, mod 8. */
+fun avatarIndex(id: String): Int {
+    val hex = id.removePrefix(GROUP_ID).filter { it.isLetterOrDigit() }.take(8)
+    val n = hex.toLongOrNull(16) ?: return (id.hashCode() and 0x7fffffff) % 8
+    return (n % 8).toInt()
+}
+
+fun avatarColour(id: String) = Color(AVATAR_COLOURS[avatarIndex(id)])
+
 @Composable
 fun Badge(count: Int) {
+    val said = pluralStringResource(R.plurals.unread, count, count)
     Box(
-        Modifier.size(24.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+        Modifier.heightIn(min = 24.dp).widthIn(min = 24.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
+            .padding(horizontal = 6.dp)
+            .clearAndSetSemantics { contentDescription = said },
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -1216,338 +1082,22 @@ fun BackBar(
                         subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
             }
         },
-        navigationIcon = {
-            IconButton(onClick = { app.back() }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-            }
-        },
+        navigationIcon = { BackButton(app) },
         actions = { actions() },
     )
 }
 
 @Composable
-fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
-    val person = app.people.firstOrNull { it.id == id } ?: return
-    var draft by remember(id) { mutableStateOf("") }
-    var replying by remember(id) { mutableStateOf<Message?>(null) }
-    var editing by remember(id) { mutableStateOf<Message?>(null) }
-    val field = remember { FocusRequester() }
-    val context = LocalContext.current
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) app.attachFrom(uri)
-    }
-    val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) app.attachFrom(uri)
-    }
-    // The phone's own camera app takes the photo, into a file of this app's.
-    var photo by remember { mutableStateOf<File?>(null) }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
-        val f = photo
-        if (taken && f != null && f.length() > 0) app.addFile(f.path) else f?.delete()
-        photo = null
-    }
-    val takePhoto = {
-        val f = app.photoFile()
-        photo = f
-        val uri = androidx.core.content.FileProvider.getUriForFile(context, "network.cardinal.client.files", f)
-        try {
-            camera.launch(uri)
-        } catch (_: android.content.ActivityNotFoundException) {
-            app.say("No app on this phone takes photos")
-        }
-    }
-    // A camera that is declared needs saying yes to before another app may use it for this one.
-    val cameraYes = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
-        if (yes) takePhoto() else app.say("Cardinal may not use the camera. You can allow it in Settings.")
-    }
-    var adding by remember { mutableStateOf(false) }
-    val canTakePhoto = remember { hasCamera(context) }
-    var saving by remember { mutableStateOf<Attached?>(null) }
-    val saveTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
-        val file = saving
-        if (uri != null && file != null) app.saveFile(id, file, uri)
-        saving = null
-    }
-    LaunchedEffect(id) { app.sendNoFiles() }
-    // Newest first, laid out from the bottom: what is at the bottom of the
-    // view stays there when the view gets shorter or taller (the keyboard,
-    // the box written in growing a line, a picture arriving), and scrolling
-    // chooses what is at the bottom.
-    val list = rememberLazyListState()
-    var had by remember(id) { mutableStateOf(app.messages.size) }
-    var newest by remember(id) { mutableStateOf(app.messages.lastOrNull()?.id) }
-    LaunchedEffect(app.messages.size) {
-        val new = app.messages.size - had
-        had = app.messages.size
-        // Earlier messages shown above are nothing new.
-        val came = app.messages.lastOrNull()?.id != newest
-        newest = app.messages.lastOrNull()?.id
-        // At the end, or one's own: the end is shown. Reading further up,
-        // the place is kept.
-        val atEnd = list.firstVisibleItemIndex <= maxOf(new, 0)
-        if (new > 0 && came && (atEnd || app.messages.last().mine)) list.animateScrollToItem(0)
-    }
-    Scaffold(
-        topBar = {
-            val line = if (person.isGroup) person.standing else "${person.standing} · ${person.connection}"
-            Column {
-                BackBar(app, person.name, line, face = { Avatar(person.initial, 36, person.picture) }) {
-                    if (!person.isGroup) {
-                        IconButton(onClick = { app.openShared(id) }) {
-                            Icon(Icons.Filled.FolderShared, "Files shared with ${person.name}")
-                        }
-                    }
-                    // A group that ended here is kept to read, and nothing more.
-                    if (person.open) {
-                        IconButton(onClick = { app.call(person) }) {
-                            Icon(Icons.Filled.Call, if (person.isGroup) "Call everyone" else "Call ${person.name}")
-                        }
-                    }
-                    IconButton(onClick = { app.show(Screen.About(id)) }) {
-                        Icon(Icons.Filled.Info, "About ${person.name}")
-                    }
-                }
-                // Their guardians gave them back who they are: said quietly, under their name.
-                // Guardians new to this device when the recovery came are a warning, not quiet.
-                app.recovered?.takeIf { !person.isGroup }?.let {
-                    Text(
-                        it.text,
-                        Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (it.warning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                // Their device speaks a Cardinal this one cannot read: the service's sentence, plainly.
-                app.unreadable?.takeIf { !person.isGroup }?.let {
-                    Text(
-                        it,
-                        Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-                // A group anyone can read says so, where it is written in.
-                if (person.public) {
-                    Text(
-                        publicLine(person.name),
-                        Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (person.isGroup) GroupMoves(app, person)
-            }
-        },
-        snackbarHost = { SnackbarHost(notes) },
-        bottomBar = {
-            // A group that ended here has nothing to write in; a reader is
-            // told, in place of the field, that they can read and not write.
-            if (!person.open) {
-                Spacer(Modifier.navigationBarsPadding())
-                return@Scaffold
-            }
-            if (person.isGroup && app.myRole == "reader") {
-                Text(
-                    readerLine(person.name),
-                    Modifier.fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface)
-                        .navigationBarsPadding()
-                        .padding(horizontal = 18.dp, vertical = 16.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                return@Scaffold
-            }
-            // Opaque, so nothing of the conversation shows through.
-            Column(
-                Modifier.fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
-                    .navigationBarsPadding()
-                    .imePadding(),
-            ) {
-                val doing = editing?.let { "Editing your message" }
-                    ?: replying?.let { "Replying to: " + it.text.take(60) }
-                if (doing != null) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            doing,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(onClick = {
-                            if (editing != null) draft = ""
-                            replying = null
-                            editing = null
-                        }) {
-                            Icon(Icons.Filled.Close, "Stop")
-                        }
-                    }
-                }
-                if (app.attaching.isNotEmpty()) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "Sending with your message: " + app.attaching.joinToString(", ") { File(it).name },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(onClick = { app.sendNoFiles() }) {
-                            Icon(Icons.Filled.Close, "Send no files")
-                        }
-                    }
-                }
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Box {
-                        IconButton(onClick = { adding = true }) {
-                            Icon(Icons.Filled.Add, "Add a photo or file")
-                        }
-                        DropdownMenu(expanded = adding, onDismissRequest = { adding = false }) {
-                            // A test names the file here, since it cannot work the picker.
-                            val named = File(context.filesDir, "pick")
-                            if (canTakePhoto) {
-                                DropdownMenuItem(
-                                    text = { Text("Take a photo") },
-                                    leadingIcon = { Icon(Icons.Filled.PhotoCamera, null) },
-                                    onClick = {
-                                        adding = false
-                                        if (needsCameraYes(context)) {
-                                            cameraYes.launch(Manifest.permission.CAMERA)
-                                        } else {
-                                            takePhoto()
-                                        }
-                                    },
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = { Text("Photo or video") },
-                                leadingIcon = { Icon(Icons.Filled.Image, null) },
-                                onClick = {
-                                    adding = false
-                                    if (named.exists()) {
-                                        app.addFile(named.readText().trim())
-                                    } else {
-                                        pickMedia.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
-                                        )
-                                    }
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("File") },
-                                leadingIcon = { Icon(Icons.Filled.AttachFile, null) },
-                                onClick = {
-                                    adding = false
-                                    if (named.exists()) app.addFile(named.readText().trim()) else pick.launch("*/*")
-                                },
-                            )
-                        }
-                    }
-                    OutlinedTextField(
-                        value = draft,
-                        onValueChange = { draft = it },
-                        modifier = Modifier.weight(1f).focusRequester(field),
-                        placeholder = { Text("Message ${person.name}") },
-                        shape = RoundedCornerShape(24.dp),
-                        // Taller to six lines, then it scrolls, keeping
-                        // where one writes in view.
-                        maxLines = 6,
-                    )
-                    FilledIconButton(
-                        onClick = {
-                            if (draft.isNotBlank() || app.attaching.isNotEmpty()) {
-                                app.send(id, draft.trim(), replying?.id, editing?.id)
-                                draft = ""
-                                replying = null
-                                editing = null
-                            }
-                        },
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.Send, "Send")
-                    }
-                }
-            }
-        },
-    ) { inner ->
-        // Hosting offers between the two stand among the messages, at the offer.
-        val cards = if (person.isGroup) emptyList() else cardsWith(app.hostCards, id)
-        if (app.messages.isEmpty() && cards.isEmpty()) {
-            Box(Modifier.padding(inner)) { Centered("No messages yet") }
-        }
-        LazyColumn(
-            state = list,
-            modifier = Modifier.fillMaxSize().padding(inner),
-            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
-            reverseLayout = true,
-            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom),
-        ) {
-            items(chatItems(app.messages, cards).asReversed(), key = { it.key }) { item ->
-                if (item is ChatItem.Card) {
-                    OfferCard(app, item.c)
-                    return@items
-                }
-                val m = (item as ChatItem.Said).m
-                Bubble(
-                    m,
-                    person.name,
-                    app.messages,
-                    onReact = { text -> app.react(id, m.id, text) },
-                    onReply = {
-                        editing = null
-                        replying = m
-                        field.requestFocus()
-                    },
-                    onEdit = {
-                        replying = null
-                        editing = m
-                        draft = m.text
-                        field.requestFocus()
-                    },
-                    onTakeBack = { app.takeBack(id, m.id) },
-                    pictureFor = if (person.isGroup) null else person.name,
-                    onUsePicture = { file -> app.pictureFromMessage(id, file) },
-                    // Read to redraw when a picture arrives.
-                    picture = { a -> app.picturesHere.let { app.picture(id, a) } },
-                    small = { kept -> app.smallPicture(kept) },
-                    onOpen = { app.openLocal(it) },
-                    onSave = { file ->
-                        if (File(context.filesDir, "save-here").exists()) {
-                            app.saveFile(id, file, null)
-                        } else {
-                            saving = file
-                            saveTo.launch(file.name)
-                        }
-                    },
-                )
-            }
-            // Laid out from the bottom, so this is above the oldest shown.
-            if (app.earlier) {
-                item(key = "earlier") {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        TextButton(onClick = { app.showEarlier() }) { Text(EARLIER_MESSAGES) }
-                    }
-                }
-            }
-        }
+fun BackButton(app: AppModel) {
+    IconButton(onClick = { app.back() }) {
+        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
     }
 }
 
@@ -1587,172 +1137,6 @@ fun GroupMoves(app: AppModel, group: Person) {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun Bubble(
-    m: Message,
-    name: String,
-    all: List<Message>,
-    onReact: (String) -> Unit,
-    onReply: () -> Unit,
-    onEdit: () -> Unit,
-    onTakeBack: () -> Unit,
-    onSave: (Attached) -> Unit,
-    picture: (Attached) -> File? = { null },
-    onOpen: (File) -> Unit = {},
-    small: suspend (File) -> android.graphics.Bitmap? = { null },
-    /** With one person: whom a picture here could be the picture of. */
-    pictureFor: String? = null,
-    onUsePicture: (Attached) -> Unit = {},
-) {
-    val colors = MaterialTheme.colorScheme
-    var acting by remember { mutableStateOf(false) }
-    Column(
-        Modifier.fillMaxWidth(),
-        horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        val before = all.getOrNull(all.indexOfFirst { it.id == m.id } - 1)
-        if (m.from != null && (before == null || before.mine || before.from != m.from)) {
-            Text(
-                m.from,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = colors.onSurfaceVariant,
-            )
-        }
-        m.replyTo?.let { to ->
-            val original = all.firstOrNull { it.id == to }
-            Text(
-                replyingTo(original, original?.from ?: name),
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Box {
-            if (m.text.isNotEmpty() || m.files.isEmpty()) Text(
-                m.text,
-                color = if (m.mine) colors.onPrimary else colors.onSurfaceVariant,
-                modifier = Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(14.dp))
-                    .background(if (m.mine) colors.primary else colors.surfaceVariant)
-                    .combinedClickable(onClick = {}, onLongClick = { acting = true })
-                    .padding(horizontal = 13.dp, vertical = 9.dp),
-            )
-            DropdownMenu(expanded = acting, onDismissRequest = { acting = false }) {
-                MessageActions(m, close = { acting = false }, onReact, onReply, onEdit, onTakeBack)
-            }
-        }
-        for (file in m.files) {
-            // A picture this phone holds is shown instead of its name.
-            val kept = if (file.picture) picture(file) else null
-            val shown by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, kept?.path) {
-                value = kept?.let { small(it)?.asImageBitmap() }
-            }
-            val pic = shown
-            if (kept != null && pic != null) {
-                var pictureMenu by remember { mutableStateOf(false) }
-                Box {
-                    Image(
-                        pic,
-                        file.name,
-                        Modifier.widthIn(max = 260.dp).heightIn(max = 220.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .combinedClickable(onClick = { onOpen(kept) }, onLongClick = { pictureMenu = true }),
-                    )
-                    DropdownMenu(expanded = pictureMenu, onDismissRequest = { pictureMenu = false }) {
-                        DropdownMenuItem(text = { Text("Open") }, onClick = {
-                            pictureMenu = false
-                            onOpen(kept)
-                        })
-                        DropdownMenuItem(text = { Text("Save…") }, onClick = {
-                            pictureMenu = false
-                            onSave(file)
-                        })
-                        if (pictureFor != null) {
-                            DropdownMenuItem(text = { Text("Use as picture for $pictureFor") }, onClick = {
-                                pictureMenu = false
-                                onUsePicture(file)
-                            })
-                        }
-                        HorizontalDivider()
-                        MessageActions(m, close = { pictureMenu = false }, onReact, onReply, onEdit, onTakeBack)
-                    }
-                }
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Filled.AttachFile, null, Modifier.size(18.dp))
-                    Text(file.line, style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = { onSave(file) }) { Text("Save") }
-                }
-            }
-        }
-        if (m.reactions.isNotEmpty()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (r in m.reactions) {
-                    val words = if (r.count > 1) "${r.text} ${r.count}" else r.text
-                    // Taking one's own back, or giving the same.
-                    FilterChip(
-                        selected = r.mine,
-                        onClick = { onReact(if (r.mine) "" else r.text) },
-                        label = { Text(words) },
-                    )
-                }
-            }
-        }
-        Text(
-            messageLine(m, name),
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.onSurfaceVariant,
-        )
-    }
-}
-
-/** What can be done with a message: react, answer it, copy it, and change or take back one's own. */
-@Composable
-fun MessageActions(
-    m: Message,
-    close: () -> Unit,
-    onReact: (String) -> Unit,
-    onReply: () -> Unit,
-    onEdit: () -> Unit,
-    onTakeBack: () -> Unit,
-) {
-    val clipboard = LocalClipboardManager.current
-    Row {
-        for (e in REACTIONS) {
-            TextButton(onClick = {
-                close()
-                onReact(e)
-            }) { Text(e) }
-        }
-    }
-    DropdownMenuItem(text = { Text("Reply") }, onClick = {
-        close()
-        onReply()
-    })
-    if (m.text.isNotEmpty()) {
-        DropdownMenuItem(text = { Text("Copy") }, onClick = {
-            close()
-            clipboard.setText(AnnotatedString(m.text))
-        })
-    }
-    if (m.mine) {
-        DropdownMenuItem(text = { Text("Edit") }, onClick = {
-            close()
-            onEdit()
-        })
-        DropdownMenuItem(
-            text = { Text("Delete for both of you", color = MaterialTheme.colorScheme.error) },
-            onClick = {
-                close()
-                onTakeBack()
-            },
-        )
-    }
-}
-
 /** Whether this phone has a camera and an app to take a photo with it. */
 fun hasCamera(context: android.content.Context): Boolean =
     context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) &&
@@ -1775,7 +1159,7 @@ fun needsCameraYes(context: android.content.Context): Boolean {
 @Composable
 fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = onClick)
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected, role = Role.RadioButton, onClick = onClick)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1789,6 +1173,7 @@ fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
 fun Check(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth()
+            .heightIn(min = 48.dp)
             .toggleable(checked, role = Role.Checkbox, onValueChange = onChange)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1799,253 +1184,7 @@ fun Check(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     }
 }
 
-@Composable
-fun AboutPage(app: AppModel, id: String, notes: SnackbarHostState) {
-    val person = app.people.firstOrNull { it.id == id } ?: return
-    if (person.isGroup) return GroupPage(app, person, notes)
-    var asking by remember { mutableStateOf(false) }
-    var typed by remember(id) { mutableStateOf(person.name) }
-    var was by remember(id) { mutableStateOf(person.name) }
-    LaunchedEffect(person.name) {
-        // A new name fills the field, unless the person is changing it.
-        if (typed == was) typed = person.name
-        was = person.name
-    }
-    Scaffold(
-        topBar = { BackBar(app, "About ${person.name}") },
-        snackbarHost = { SnackbarHost(notes) },
-    ) { inner ->
-        Column(
-            Modifier.padding(inner).padding(18.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedTextField(
-                    value = typed,
-                    onValueChange = { typed = it },
-                    modifier = Modifier.weight(1f),
-                    label = { Text("What you call them") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { app.rename(id, typed) }),
-                )
-                Button(onClick = { app.rename(id, typed) }) { Text("Rename") }
-            }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            Text("How your devices reach them", fontWeight = FontWeight.Bold)
-            app.reachNow?.let { Text(it) }
-            app.neighbour?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Choice("Directly, if they trust you too", person.trusted) {
-                if (!person.trusted) app.regard(id, "trust")
-            }
-            Choice(
-                "Through always-on devices only. They do not learn where your devices are.",
-                !person.trusted,
-            ) {
-                if (person.trusted) app.regard(id, "hosts-only")
-            }
-            Check("Let nothing reach you through them. You still see what they write.", !person.introductions) {
-                app.regard(id, if (it) "no-introductions" else "introductions")
-            }
-            Text(
-                "These choices stay on your own devices. ${person.name} is told nothing.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            if (app.met.isNotEmpty()) {
-                Text(app.met, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            var introducing by remember { mutableStateOf(false) }
-            OutlinedButton(onClick = { introducing = true }, modifier = Modifier.fillMaxWidth()) {
-                Text("Introduce to…")
-            }
-            if (introducing) {
-                PickPeople(app, "Introduce ${person.name} to…", "Introduce", named = false, one = true,
-                    app.trusted(setOf(person.name)),
-                    onDone = { _, to -> to.firstOrNull()?.let { app.introduce(person.name, it) } },
-                    onCancel = { introducing = false })
-            }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            if (asking) {
-                Text(
-                    "This ends everything with ${person.name} and hides them. They are not " +
-                        "told. What you already shared stays shared.",
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { app.refuse(id, person.name) },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onError,
-                        ),
-                        modifier = Modifier.weight(1f),
-                    ) { Text("Refuse") }
-                    OutlinedButton(onClick = { asking = false }, modifier = Modifier.weight(1f)) {
-                        Text("Cancel")
-                    }
-                }
-            } else {
-                OutlinedButton(onClick = { asking = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Refuse ${person.name}")
-                }
-            }
-            // What they are called, as they say it, and their picture: below the
-            // rest, so that the rest stays where it was.
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            person.theirNameLine?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (person.own) {
-                OutlinedButton(onClick = { app.clearName(id) }) { Text("Clear name") }
-            }
-            Text("Their picture", fontWeight = FontWeight.Bold)
-            val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-                if (uri != null) app.pictureFrom(id, uri)
-            }
-            val context = LocalContext.current
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Avatar(person.initial, 64, person.picture)
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    OutlinedButton(onClick = {
-                        // A file named in `pick-picture` stands in for the picker, for tests.
-                        val stand = File(context.filesDir, "pick-picture")
-                        if (stand.exists()) app.setPicture(id, stand.readText().trim()) else pickPicture.launch("image/*")
-                    }) { Text("Set picture…") }
-                    if (person.picture != null) {
-                        OutlinedButton(onClick = { app.setPicture(id, "") }) { Text("Clear picture") }
-                    }
-                }
-            }
-            Text(
-                "Only you see the name and picture you choose for them.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            // Last, so that nothing above moves when it is shown: only where the
-            // service says what they are told, and there is something to tell.
-            if (showsHosts(person, app.haveAlwaysOn)) {
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                Text("Your always-on devices", fontWeight = FontWeight.Bold)
-                Check(tellWhere(person.name), tellsWhere(person.reach)) { app.tellWhere(id, person.name, it) }
-                Text(
-                    TELL_WHERE_WHY,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                for (device in person.reach.named) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(device, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        TextButton(
-                            onClick = { app.takeOut(id, person.name, device) },
-                            modifier = Modifier.semantics { contentDescription = "Take $device out" },
-                        ) { Text("Take out") }
-                    }
-                }
-                if (person.reach.saidNo) {
-                    Text(
-                        SAID_NO,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            // Hosting them, or being hosted by them (D87): last, as it is asked for apart.
-            app.hostings?.let { all ->
-                if (person.trusted || all.mineOf(person.id) != null || all.theirsOf(person.id) != null) {
-                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                    HostSection(app, person)
-                }
-            }
-        }
-    }
-}
 
-/**
- * Who is in a group, and what this person may do about it. What the service
- * says of anything done here is shown, as when nobody can be taken out.
- */
-@Composable
-fun GroupPage(app: AppModel, group: Person, notes: SnackbarHostState) {
-    var adding by remember { mutableStateOf(false) }
-    if (adding) {
-        val inside = app.members.map { it.name }.toSet()
-        PickPeople(app, "Add people to ${group.name}", "Add people", named = false, one = false,
-            app.trusted(inside), onDone = { _, who -> app.addPeople(group.id, who) }, onCancel = { adding = false })
-    }
-    Scaffold(
-        topBar = { BackBar(app, "About ${group.name}") },
-        snackbarHost = { SnackbarHost(notes) },
-    ) { inner ->
-        Column(
-            Modifier.padding(inner).padding(18.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (group.public) {
-                Text(publicLine(group.name), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Text("Members", fontWeight = FontWeight.Bold)
-            // What this person may do about each is what their role is in it,
-            // and nothing in a group that ended for them.
-            val mine = app.myRole
-            for (m in app.members) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(m.name.take(1).uppercase(), 32, m.picture)
-                    Spacer(Modifier.width(10.dp))
-                    Text(memberLabel(m), Modifier.weight(1f))
-                    if (!m.you && !m.contact && group.open) {
-                        TextButton(onClick = { app.askToMeet(group.id, m.shown ?: m.name) }) { Text("Ask to meet") }
-                    }
-                    val roles = if (m.you) emptyList() else rolesOffered(mine, m.role)
-                    val out = mayTakeOut(mine, m.role, m.you)
-                    if (out || roles.isNotEmpty()) MemberMenu(app, group, m, out, roles)
-                }
-            }
-            // Beneath them, who was taken out when it moved on, and who has left.
-            for (line in listOfNotNull(app.takenOutOfGroup, app.leftTheGroup)) {
-                Text(
-                    line,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (group.admin && group.open) {
-                OutlinedButton(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) { Text("Add people") }
-            }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            // The same choice as when joining, later, shown only where there is an
-            // always-on device to share. The service says what is shared.
-            // Shown too where it is shared or waits, so that it can be stopped.
-            if (group.reach.canShare || group.reach.shared || group.reach.waiting) {
-                // A yes that waits is still the person's yes.
-                Check(SHARE_HERE, group.reach.shared || group.reach.waiting) { app.shareHere(group.id, it) }
-                if (group.reach.waiting) {
-                    Text(
-                        waitingLine(group.name),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            }
-            if (group.open) {
-                Button(
-                    onClick = { app.leaveGroup(group.id) },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Leave group") }
-            }
-        }
-    }
-}
 
 /**
  * What this person may do about one member of a group: take them out of
@@ -2242,7 +1381,6 @@ fun FilesPage(app: AppModel, notes: SnackbarHostState) {
         topBar = {
             if (app.path.isEmpty()) TitleBar("Files", actions) else BackBar(app, title, line, actions)
         },
-        bottomBar = { MainBar(app) },
         snackbarHost = { SnackbarHost(notes) },
     ) { inner ->
         LazyColumn(contentPadding = inner) {
@@ -2593,19 +1731,12 @@ fun TitleBar(title: String, actions: @Composable () -> Unit = {}) {
     TopAppBar(title = { Text(title) }, actions = { actions() })
 }
 
+/** Settings › Devices: this person's devices, each renamed here, and Add a device. */
 @Composable
 fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
-    app.shownInvitation?.let { InvitationDialog(it) { app.shownInvitation = null } }
     var code by remember { mutableStateOf("") }
     var admin by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Device?>(null) }
-    var changingMe by remember { mutableStateOf(false) }
-    if (changingMe) {
-        NameDialog("Your name", app.myName, "Change", { changingMe = false }) {
-            changingMe = false
-            if (it.isNotBlank() && it.trim() != app.myName) app.setMe(it)
-        }
-    }
     renaming?.let { d ->
         NameDialog("Rename device", d.name, "Rename", { renaming = null }) {
             renaming = null
@@ -2613,27 +1744,10 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
         }
     }
     Scaffold(
-        topBar = {
-            TitleBar("Your devices") {
-                IconButton(onClick = { app.show(Screen.Settings) }) { Icon(Icons.Filled.Settings, "Settings") }
-            }
-        },
-        bottomBar = { MainBar(app) },
+        topBar = { BackBar(app, "Your devices") },
         snackbarHost = { SnackbarHost(notes) },
     ) { inner ->
         LazyColumn(contentPadding = inner) {
-            item {
-                ListItem(
-                    leadingContent = { Icon(Icons.Filled.Person, null) },
-                    headlineContent = { Text("Your name: ${app.myName}") },
-                    supportingContent = {
-                        Text("The name the people you invite see, on all your devices. Each of them can call you something else.")
-                    },
-                    trailingContent = {
-                        IconButton(onClick = { changingMe = true }) { Icon(Icons.Filled.Edit, "Change your name") }
-                    },
-                )
-            }
             item {
                 Text(
                     app.copies,
@@ -2641,23 +1755,19 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (app.mine != null) item { Guardians(app) }
             items(app.devices, key = { it.key.ifEmpty { it.name } }) { d ->
                 ListItem(
-                    leadingContent = { Icon(Icons.Filled.Computer, null) },
+                    leadingContent = { Icon(deviceIcon(d.name), null) },
                     headlineContent = { Text(d.name) },
                     supportingContent = {
                         Column {
-                            Text(d.note)
+                            Text(listOf(if (d.online) "Online" else "Offline", d.note).filter { it.isNotBlank() }.joinToString(" · "))
                             // It speaks a Cardinal this one cannot read; said plainly, gone once they sync.
                             d.unreadable?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         }
                     },
                     trailingContent = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (d.online) "Online" else "Offline")
-                            IconButton(onClick = { renaming = d }) { Icon(Icons.Filled.Edit, "Rename ${d.name}") }
-                        }
+                        IconButton(onClick = { renaming = d }) { Icon(Icons.Filled.Edit, "Rename ${d.name}") }
                     },
                 )
             }
@@ -2666,7 +1776,7 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
                     Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("Add a device", fontWeight = FontWeight.Bold)
+                    Text("Add a device", fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
                     OutlinedTextField(
                         value = code,
                         onValueChange = { code = it },
@@ -2683,6 +1793,7 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
                                 admin = false
                             }
                         },
+                        enabled = code.isNotBlank(),
                     ) { Text("Add") }
                 }
             }
@@ -2690,102 +1801,27 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun AddPage(app: AppModel, notes: SnackbarHostState) {
-    var hostsOnly by remember { mutableStateOf(false) }
-    var address by remember { mutableStateOf("") }
-    var code by remember { mutableStateOf("") }
-    var showingQr by remember { mutableStateOf(false) }
-    val qrPlace = remember { BringIntoViewRequester() }
-    val context = LocalContext.current
-    LaunchedEffect(app.arrived) {
-        app.arrived?.let {
-            code = it
-            app.tookArrived()
-        }
-    }
-    LaunchedEffect(showingQr) {
-        if (showingQr) qrPlace.bringIntoView()
-    }
-    val scan = rememberLauncherForActivityResult(ScanContract()) { read ->
-        read.contents?.let { app.useInvitation(it) }
-    }
-    app.askingWhom?.let { (invitation, guarded) -> WhomDialog(app, invitation, guarded) { app.askingWhom = null } }
-    Scaffold(
-        topBar = { BackBar(app, "Add someone") },
-        snackbarHost = { SnackbarHost(notes) },
-    ) { inner ->
-        Column(
-            Modifier.padding(inner).padding(18.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                "There are no usernames here. You meet by passing an invitation.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text("Use an invitation", fontWeight = FontWeight.Bold)
-            OutlinedTextField(
-                value = code,
-                onValueChange = { code = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Paste what they sent you") },
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        if (code.isNotBlank()) {
-                            app.useInvitation(code)
-                            code = ""
-                        }
-                    },
-                ) { Text("Connect") }
-                OutlinedButton(
-                    onClick = {
-                        scan.launch(
-                            ScanOptions()
-                                .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                                .setPrompt("Point the camera at the QR code they are showing you")
-                                .setBeepEnabled(false)
-                                .setOrientationLocked(false),
-                        )
-                    },
-                ) { Text("Scan a QR code") }
-            }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            Text("Invite someone", fontWeight = FontWeight.Bold)
-            Check("Reach them through always-on devices only", hostsOnly) { hostsOnly = it }
-            OutlinedTextField(
-                value = address,
-                onValueChange = { address = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Where they can reach this device") },
-                placeholder = { Text("203.0.113.9:7171") },
-                supportingText = { Text("Left empty, your always-on device answers, or this one on this network if you have none.") },
-            )
-            Button(onClick = { app.makeInvitation(hostsOnly, address) }) { Text("Make an invitation") }
-            app.invitation?.let { made ->
-                Text(made, fontFamily = FontFamily.Monospace)
-                Text("Send it the way you would send a house key: whoever uses it becomes your contact.")
-                Text(
-                    INVITATION_LASTS,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = {
-                            val clip = context.getSystemService(ClipboardManager::class.java)
-                            clip.setPrimaryClip(ClipData.newPlainText("Invitation", made))
-                        },
-                    ) { Text("Copy") }
-                    OutlinedButton(onClick = { showingQr = !showingQr }) { Text(qrButton(showingQr)) }
-                }
-                if (showingQr) QrCode(remember(made) { Qr.of(made) }, Modifier.bringIntoViewRequester(qrPlace))
-            }
-        }
+/** A device's icon by its kind, as its name tells it: phone, laptop or desktop. */
+fun deviceIcon(name: String) = deviceKind(name).let {
+    when (it) {
+        "phone" -> Icons.Filled.PhoneAndroid
+        "laptop" -> Icons.Filled.Laptop
+        "tablet" -> Icons.Filled.TabletAndroid
+        else -> Icons.Filled.Computer
     }
 }
+
+/** What kind of device a name says it is. */
+fun deviceKind(name: String): String {
+    val n = name.lowercase()
+    return when {
+        listOf("phone", "pixel", "galaxy", "iphone", "android", "sdk_gphone", "emulator").any { it in n } -> "phone"
+        listOf("tablet", "ipad", "tab ").any { it in n } -> "tablet"
+        listOf("laptop", "book", "thinkpad", "xps").any { it in n } -> "laptop"
+        else -> "desktop"
+    }
+}
+
 
 /** A QR code, dark on light whatever the theme, with the border scanners need. */
 @Composable

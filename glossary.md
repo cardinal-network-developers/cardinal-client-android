@@ -1,0 +1,47 @@
+# Glossary
+
+The words this client uses, from the shared design language (§1). Everyday
+screens say what is in the "Say" column. The words under "Never" are for
+Details › Connection, Settings › Network and anything under "Technical
+details" only, and `GlossaryTest` fails where an everyday string uses one.
+
+| Concept | Say |
+|---|---|
+| The list of conversations | Chats |
+| Start something | New chat: Invite someone · Use an invitation · New group |
+| The panel about a contact or group | Details |
+| Presence | Online · Not connected |
+| An unsent message | Waiting for Sam |
+| Stopping someone | Refuse |
+| Hosting, for the person hosted | Sam keeps your messages while you're offline |
+| Hosting, for the host | You keep Maria's messages · Offer to keep Maria's messages… |
+| An always-on device | always-on device (in Connection and Settings only) |
+| A device | its name, never an id outside Technical details |
+| Calls | Answer · Decline · End call |
+| Delete a message | Delete for everyone |
+| Times | 10:42 · Yesterday · Tue · 12 Nov |
+
+## Never
+
+Each line is a regular expression the test looks for in user-visible strings,
+then why.
+
+- `^People$` the list is Chats
+- `Add someone` a page to start a chat is New chat
+- `Make an invitation` say Invite someone
+- `^About \$` the panel is Details
+- `\bTrusted\b` presence says Online or Not connected
+- `Connected (directly|nearby|through)` presence says Online
+- `(?i)\bhost(s|ed|ing)?\b` say "keeps your messages"
+- `(?i)\bmailbox` say "keeps your messages"
+- `(?i)\benvelopes?\b` say "messages"
+- `(?i)\brelay` say "helps others reach you"
+- `(?i)\brendezvous` say "helps others reach you"
+- `(?i)\bintroductions\b` as a service, say "helps others reach you"
+- `(?i)\brouters?\b` only in Settings › Network
+- `\bnode\b` say "always-on device"
+- `\bmail\b` say "messages"
+- `Delete for both` say Delete for everyone
+- `^End$` name the object: End call, End hosting
+- `^Clear name$` say Use their own name
+- `· Sent$` the status is an icon in the bubble

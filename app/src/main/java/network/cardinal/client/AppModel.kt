@@ -20,15 +20,25 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+/** The parts of Settings, in the order they are listed. */
+enum class SettingsPart { CONVERSATIONS, NOTIFICATIONS, RECOVERY, STORAGE, HELPING, NETWORK, ABOUT }
+
 sealed interface Screen {
+    /** Chats: the list of conversations. */
     data object People : Screen
     data class Chat(val id: String) : Screen
+    /** Details of a person or a group. */
     data class About(val id: String) : Screen
+    /** Details › Connection: how this person's devices reach theirs, for the few who want to know. */
+    data class Connection(val id: String) : Screen
     data object Files : Screen
+    /** Settings › Devices: this person's devices, and adding one. */
     data object Devices : Screen
-    data object Add : Screen
-    /** Network and messages settings. */
+    /** Invite someone, or (not [invite]) use an invitation. */
+    data class Add(val invite: Boolean = false) : Screen
+    /** Settings: the profile, and the list of its parts. */
     data object Settings : Screen
+    data class Part(val part: SettingsPart) : Screen
 }
 
 sealed interface SetupStep {
@@ -109,8 +119,18 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Whom this person hosts and who hosts them (D87), in About a person and Settings. */
     var hostings by mutableStateOf<Hostings?>(null)
         private set
-    /** Each hosting offer as a card in the conversation with the host ([HostCards]). */
-    var hostCards by mutableStateOf(HostCards.read(application))
+    /** Each hosting offer as a card in the conversation with the host, as `hosting` says ([cardsOf]). */
+    val hostCards: List<HostCard> get() = hostings?.let(::cardsOf).orEmpty()
+
+    /**
+     * An action that waits on the service: what it is ("accept who"), while
+     * it waits, so that its button shows it and the others wait too.
+     */
+    var pending by mutableStateOf<String?>(null)
+        private set
+
+    /** Why the last action of [pending]'s kind failed, by the same name, said beside it. */
+    var failed by mutableStateOf(mapOf<String, String>())
         private set
     /** Whether Android lets Cardinal run while the phone sleeps, so that a call rings (D86). */
     var sleepAllowed by mutableStateOf(sleepAllowedNow())
@@ -279,6 +299,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Who a call with one person is with, by id. */
     var callWho by mutableStateOf<String?>(null)
 
+    /** The group a group call is in. */
+    var callGroup by mutableStateOf<String?>(null)
+        private set
+
     /**
      * In a group call, whose each voice heard on it is, by the voice a
      * frame's `from` says (as hex): only those the service could name from a
@@ -339,7 +363,46 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         private set
     private var clock: Job? = null
 
+    /** The conversation text size on this device ([TextSize]): 1 is as the phone says. */
+    var chatScale by mutableStateOf(1f)
+        private set
+
+    /** Keeps the conversation text size on this device. */
+    fun keepChatScale(v: Float) {
+        chatScale = v
+        viewModelScope.launch { TextSize.keep(getApplication(), v) }
+    }
+
+    /** What is written and not yet sent, by conversation: kept while the app runs. */
+    private val drafts = mutableMapOf<String, String>()
+
+    fun draftOf(id: String): String = drafts[id].orEmpty()
+
+    fun keepDraft(id: String, text: String) {
+        if (text.isEmpty()) drafts.remove(id) else drafts[id] = text
+    }
+
+    /** The window is a small picture-in-picture one: a call's video alone. */
+    var pip by mutableStateOf(false)
+
+    /** Their video is on the call page now: leaving the app keeps it in picture-in-picture. */
+    var videoShowing by mutableStateOf(false)
+
+    /** A video call asked for: the camera goes on once it is live. */
+    private var wantCamera = false
+
+    /** "Is this your network?" put aside here for the network it asked of, until it asks of another. */
+    var networkPutAside by mutableStateOf<String?>(null)
+        private set
+
+    fun putNetworkAside() {
+        networkPutAside = network.line + (network.router ?: "")
+    }
+
     init {
+        viewModelScope.launch {
+            TextSize.of(getApplication()).collect { chatScale = it }
+        }
         // The service sends no news when a check of a copy comes back, so
         // Your devices is asked again while it is shown.
         viewModelScope.launch {
@@ -347,9 +410,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 kotlinx.coroutines.delay(5_000)
                 if (screen == Screen.Devices && away == null) load()
                 // Nor when a path to someone is checked: About them is asked again too.
-                (screen as? Screen.About)?.let {
-                    if (away == null && !it.id.startsWith(GROUP_ID)) {
-                        loadReach(it.id)
+                val about = (screen as? Screen.About)?.id ?: (screen as? Screen.Connection)?.id
+                about?.let {
+                    if (away == null && !it.startsWith(GROUP_ID)) {
+                        loadReach(it)
                         loadHostings()
                     }
                 }
@@ -360,7 +424,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             while (true) {
                 kotlinx.coroutines.delay(2_000)
-                if (screen == Screen.Settings && away == null && bluetooth.nearby) {
+                if (screen == Screen.Part(SettingsPart.NETWORK) && away == null && bluetooth.nearby) {
                     try {
                         bluetooth = bluetoothFrom(service.ask(request("bluetooth")))
                     } catch (_: ServiceError) {
@@ -431,6 +495,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 note = if (saysAlreadyRunning(why)) ALREADY_RUNNING else why
                 return@launch
             }
+            TextSize.clear(app)
             refused = null
             awayFor = 0
             setup = SetupStep.Start
@@ -454,7 +519,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun show(next: Screen) {
-        if ((screen as? Screen.About)?.id != (next as? Screen.About)?.id) {
+        val whose = { at: Screen -> (at as? Screen.About)?.id ?: (at as? Screen.Connection)?.id }
+        if (whose(screen) != whose(next)) {
             reachNow = null
             neighbour = null
         }
@@ -478,9 +544,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun back(): Boolean {
         when (val s = screen) {
             is Screen.About -> show(Screen.Chat(s.id))
-            is Screen.Chat, Screen.Add -> show(Screen.People)
+            is Screen.Connection -> show(Screen.About(s.id))
+            is Screen.Chat, is Screen.Add, Screen.Settings -> show(Screen.People)
             Screen.Files -> if (path.isNotEmpty()) up() else show(Screen.People)
-            Screen.Devices, Screen.Settings -> show(Screen.People)
+            Screen.Devices, is Screen.Part -> show(Screen.Settings)
             Screen.People -> return false
         }
         return true
@@ -557,8 +624,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     loadReach(s.id)
                     loadHostings()
                 }
-                Screen.People -> loadKept()
-                Screen.Add -> {}
+                is Screen.Connection -> {
+                    loadReach(s.id)
+                    loadHostings()
+                }
+                Screen.People -> {
+                    loadKept()
+                    loadHostings()
+                }
+                is Screen.Add -> {}
                 Screen.Files -> {
                     val reply = service.ask(request("files", "path" to path))
                     files = list(reply, "files", ::fileFrom)
@@ -570,7 +644,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     copies = (listOf(copiesLine(status)) + holderLines(status)).joinToString("\n")
                     loadGuardians()
                 }
-                Screen.Settings -> {
+                Screen.Settings, is Screen.Part -> {
+                    myName = service.ask(request("me")).optString("name")
+                    if (s == Screen.Part(SettingsPart.RECOVERY)) loadGuardians()
                     sleepAllowed = sleepAllowedNow()
                     fullScreenAllowed = fullScreenAllowedNow()
                     quietMessages = Notices.quiet(getApplication())
@@ -631,8 +707,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             callName = null
             callPicture = null
             callWho = null
+            callGroup = null
             callVoices = emptyMap()
             callAside = false
+            wantCamera = false
             callState = ""
             muted = false
             sound?.stop()
@@ -664,6 +742,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         callSeconds = call.optLong("seconds")
         callInGroup = !call.isNull("group")
         callWho = if (callInGroup) null else call.optString("who")
+        callGroup = if (callInGroup) call.optString("group") else null
         callPeople = if (call.isNull("people")) null else call.optInt("people")
         callVoices = voicesFrom(call).takeIf { it != callVoices } ?: callVoices
         val offered = call.optList("offered")
@@ -682,6 +761,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 callVideo?.showing = videoShown
             }
             callVideo?.metered = metered
+            // A video call: this person's camera, once there is a call to show it on.
+            if (wantCamera && callVideo != null) {
+                wantCamera = false
+                setCamera(true)
+            }
             // Between two, this person's camera goes only to a side taking video.
             if (!callInGroup) callVideo?.theyTake = theyTakeVideo(call.optList("they_take"), call.optList("taken"))
             camerasFrom(call)
@@ -745,10 +829,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** What `hosting` says; nothing is shown of it by a service that cannot say. */
     private suspend fun loadHostings() {
         hostings = try {
-            hostingsFrom(service.ask(request("hosting"))).also { h ->
-                val now = System.currentTimeMillis()
-                hostCards = HostCards.change(getApplication()) { cardsNow(it, h, now) }
-            }
+            hostingsFrom(service.ask(request("hosting")))
         } catch (e: ServiceError) {
             // What was shown stays through a passing error; nothing is shown
             // by a service that has no such request.
@@ -781,28 +862,43 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         private set
 
     /** Says yes to a contact's offer to host this person. */
-    fun hostAccept(who: String) = act {
+    fun hostAccept(who: String) = waiting("accept $who") {
         service.ask(request("host-accept", "who" to Id(who)))
     }
 
     /** Ends a hosting on either side, or declines or withdraws an offer. */
-    fun hostEnd(who: String) = act {
-        // Marked first, so that the card says it was ended here however soon
-        // the service's news of it comes; taken back where it did not end.
-        hostCards = HostCards.change(getApplication()) { endedHere(it, who) }
-        try {
-            service.ask(request("host-end", "who" to Id(who)))
-        } catch (e: Exception) {
-            hostCards = HostCards.change(getApplication()) { endedHere(it, who, false) }
-            throw e
+    fun hostEnd(who: String, what: String = "end") = waiting("$what $who") {
+        service.ask(request("host-end", "who" to Id(who)))
+    }
+
+    /**
+     * Does [work] as [what], one at a time: [pending] says it waits, and
+     * where it fails, [failed] says why, beside the button, until it is
+     * tried again.
+     */
+    fun waiting(what: String, work: suspend () -> Unit) {
+        if (pending != null) return
+        pending = what
+        failed = failed - what
+        viewModelScope.launch {
+            try {
+                work()
+            } catch (e: ServiceError) {
+                failed = failed + (what to (e.message ?: "That did not work. Try again."))
+            } catch (_: java.io.IOException) {
+                failed = failed + (what to "Cardinal isn't running.")
+            }
+            load()
+            pending = null
         }
     }
 
-    fun call(person: Person) {
+    fun call(person: Person, video: Boolean = false) {
         if (!person.trusted) {
             note = callsOff(person.name)
             return
         }
+        wantCamera = video
         act { service.ask(withFormats(request("call-start", target(person.id)), person.id.startsWith(GROUP_ID))) }
     }
 
@@ -1747,7 +1843,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val all = service.ask(request("contacts")).optList("contacts") ?: return emptyList()
         return (0 until all.length()).map { all.getRec(it) }
             .filter { !it.optBoolean("refused") }
-            .map { Triple(it.getString("name"), it.getString("identity"), it.optString("category", "People")) }
+            .map { Triple(it.getString("name"), it.getString("identity"), it.optString("category", "People")) } // glossary: ok (the People folder)
             .sortedWith(compareBy({ it.third }, { it.first.lowercase() }))
     }
 
@@ -1830,7 +1926,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     fun arrive(link: String) {
         arrived = link
-        show(Screen.Add)
+        show(Screen.Add(invite = false))
     }
 
     fun tookArrived() {
@@ -1846,6 +1942,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun useInvitation(code: String, whom: String? = null) = viewModelScope.launch {
         val req = request("accept", "code" to code.trim())
         if (whom != null) req.put("for", whom)
+        // Connect waits on the service: its button says so, and why it failed stays by the field.
+        pending = CONNECT
+        failed = failed - CONNECT
         try {
             val r = service.ask(req)
             if (whom != null) {
@@ -1865,12 +1964,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 }
                 note = e.message
                 askingWhom = code to guarded
+            } else if (whom == null) {
+                failed = failed + (CONNECT to invitationTrouble(e.message))
             } else {
                 note = e.message
             }
         } catch (_: java.io.IOException) {
-            note = "Cardinal is not running"
+            failed = failed + (CONNECT to "Cardinal isn't running. Open it again, then Connect.")
         }
+        pending = null
         load()
     }
 
@@ -2183,6 +2285,22 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun backToCall() {
         callAside = false
     }
+
+    /**
+     * Back on a call: the call steps aside to its conversation, with the
+     * "On a call" strip above it, and goes on.
+     */
+    fun stepAside() {
+        callAside = true
+        val id = callConversation ?: return
+        if ((screen as? Screen.Chat)?.id != id) show(Screen.Chat(id))
+    }
+
+    /** The conversation the call is in: the person's, or the group's. */
+    val callConversation: String?
+        get() = callGroup?.let { GROUP_ID + it } ?: callWho?.let { who ->
+            people.firstOrNull { !it.isGroup && sameWho(who, it.id) }?.id ?: who
+        }
 }
 
 /** Draws [src] small, no larger than [most] on either side, as a PNG at [to]. */
@@ -2218,4 +2336,18 @@ fun makeThumb(src: File, pdf: Boolean, to: File, most: Int) {
     val part = File(to.path + ".part")
     part.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
     part.renameTo(to)
+}
+
+/** What [AppModel.pending] and [AppModel.failed] call Connect. */
+const val CONNECT = "connect"
+
+/** Why an invitation did not connect, as a sentence that says what to do. */
+fun invitationTrouble(said: String?): String {
+    val s = said.orEmpty().trim()
+    return when {
+        s.isEmpty() -> "That didn't connect. Check what you pasted, or ask them to send it again."
+        s.contains("invitation", ignoreCase = true) && (s.contains("not") || s.contains("invalid")) ->
+            "This isn't a Cardinal invitation. Ask them to send it again."
+        else -> s.replaceFirstChar { it.uppercase() }.let { if (it.endsWith('.')) it else "$it." }
+    }
 }

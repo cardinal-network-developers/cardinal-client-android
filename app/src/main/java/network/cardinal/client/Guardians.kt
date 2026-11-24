@@ -541,7 +541,7 @@ fun RecoverySteps(app: AppModel, step: SetupStep) {
                 ) { Text("Add") }
             }
             OutlinedButton(enabled = !now.inEffect, onClick = { app.inviteHere() }) {
-                Text("Make an invitation for a guardian here…")
+                Text("Invite a guardian who is here…")
             }
         }
         is SetupStep.NewWords -> {

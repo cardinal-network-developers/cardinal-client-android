@@ -1,4 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Cardinal</string>
+
+    <!-- The two places at the top. -->
+    <string name="chats">Chats</string>
+    <string name="files">Files</string>
+    <string name="settings">Settings</string>
+    <string name="details">Details</string>
+
+    <!-- New chat, and what it offers. -->
+    <string name="new_chat">New chat</string>
+    <string name="invite_someone">Invite someone</string>
+    <string name="use_an_invitation">Use an invitation</string>
+    <string name="new_group">New group</string>
+    <string name="no_chats_yet">No chats yet</string>
+
+    <!-- The conversation. -->
+    <string name="text_size_menu">Text size…</string>
+    <string name="files_shared_with">Files shared with %1$s</string>
+    <string name="details_for">Details for %1$s</string>
+    <string name="more_options">More options</string>
+
+    <plurals name="unread">
+        <item quantity="one">%d unread</item>
+        <item quantity="other">%d unread</item>
+    </plurals>
+    <plurals name="people">
+        <item quantity="one">%d person</item>
+        <item quantity="other">%d people</item>
+    </plurals>
+    <plurals name="on_the_call">
+        <item quantity="one">%d on the call</item>
+        <item quantity="other">%d on the call</item>
+    </plurals>
 </resources>

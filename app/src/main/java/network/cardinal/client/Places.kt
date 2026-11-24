@@ -1,0 +1,1094 @@
+package network.cardinal.client
+
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FolderShared
+import androidx.compose.material.icons.filled.GroupAdd
+import androidx.compose.material.icons.filled.HealthAndSafety
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.QrCode
+import androidx.compose.material.icons.filled.Router
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.VolunteerActivism
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import java.io.File
+
+/*
+ * Where things live (the shared design language, §3): Chats and Files at
+ * the top, a conversation's Details with Connection one level down, and
+ * Settings in parts, Devices among them.
+ */
+
+/** Chats and Files: a bar on a phone, a rail from 600 dp wide. */
+@Composable
+fun Tabs(app: AppModel, content: @Composable () -> Unit) {
+    NavigationSuiteScaffold(
+        navigationSuiteItems = {
+            item(
+                selected = app.screen is Screen.People,
+                onClick = { app.show(Screen.People) },
+                icon = {
+                    Icon(if (app.screen is Screen.People) Icons.AutoMirrored.Filled.Chat else Icons.AutoMirrored.Outlined.Chat, null)
+                },
+                label = { Text(stringResource(R.string.chats)) },
+            )
+            item(
+                selected = app.screen is Screen.Files,
+                onClick = { app.show(Screen.Files) },
+                icon = { Icon(if (app.screen is Screen.Files) Icons.Filled.Folder else Icons.Outlined.Folder, null) },
+                label = { Text(stringResource(R.string.files)) },
+            )
+        },
+    ) { content() }
+}
+
+@Composable
+private fun Heading(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        modifier.padding(top = 8.dp).semantics { heading() },
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+    )
+}
+
+@Composable
+private fun Quiet(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** A row that goes somewhere: an icon, its words and a line under them, and a chevron. */
+@Composable
+fun GoRow(icon: androidx.compose.ui.graphics.vector.ImageVector?, title: String, line: String? = null, onClick: () -> Unit) {
+    ListItem(
+        modifier = Modifier.clickable(onClick = onClick),
+        leadingContent = icon?.let { { Icon(it, null) } },
+        headlineContent = { Text(title) },
+        supportingContent = line?.let { { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis) } },
+        trailingContent = { Icon(Icons.Filled.ChevronRight, null) },
+        colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+    )
+}
+
+/** A destructive row: red words, last, after a divider; what it does is asked first. */
+@Composable
+private fun DangerRow(words: String, onClick: () -> Unit) {
+    ListItem(
+        modifier = Modifier.clickable(onClick = onClick),
+        leadingContent = { Icon(Icons.Filled.Block, null, tint = MaterialTheme.colorScheme.error) },
+        headlineContent = { Text(words, color = MaterialTheme.colorScheme.error) },
+        colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+    )
+}
+
+/** Chats: the conversations, newest first, with New chat for everything that starts one. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatsPage(app: AppModel, notes: SnackbarHostState) {
+    var making by remember { mutableStateOf(false) }
+    var starting by remember { mutableStateOf(false) }
+    if (making) {
+        PickPeople(app, "New group", "Make group", named = true, one = false, app.trusted(),
+            onDone = { name, who -> app.newGroup(name, who) }, onCancel = { making = false })
+    }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.chats)) },
+                actions = {
+                    IconButton(onClick = { app.show(Screen.Settings) }) {
+                        Icon(Icons.Filled.Settings, stringResource(R.string.settings))
+                    }
+                },
+            )
+        },
+        snackbarHost = { SnackbarHost(notes) },
+        floatingActionButton = {
+            Box {
+                FloatingActionButton(onClick = { starting = true }) {
+                    Icon(Icons.Filled.Edit, stringResource(R.string.new_chat))
+                }
+                DropdownMenu(expanded = starting, onDismissRequest = { starting = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.invite_someone)) },
+                        leadingIcon = { Icon(Icons.Filled.PersonAdd, null) },
+                        onClick = {
+                            starting = false
+                            app.show(Screen.Add(invite = true))
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.use_an_invitation)) },
+                        leadingIcon = { Icon(Icons.Filled.QrCode, null) },
+                        onClick = {
+                            starting = false
+                            app.show(Screen.Add(invite = false))
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.new_group)) },
+                        leadingIcon = { Icon(Icons.Filled.GroupAdd, null) },
+                        onClick = {
+                            starting = false
+                            making = true
+                        },
+                    )
+                }
+            }
+        },
+    ) { inner ->
+        val n = app.network
+        val asking = n.ask && app.networkPutAside != n.line + (n.router ?: "")
+        if (app.people.isEmpty() && app.waiting.isEmpty() && app.notSaved == null && !asking) {
+            Column(
+                Modifier.padding(inner).fillMaxSize().padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Outlined.Chat,
+                    null,
+                    Modifier.size(56.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.size(12.dp))
+                Text(stringResource(R.string.no_chats_yet), style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.size(16.dp))
+                Button(onClick = { app.show(Screen.Add(invite = true)) }) { Text(stringResource(R.string.invite_someone)) }
+            }
+            return@Scaffold
+        }
+        LazyColumn(contentPadding = inner) {
+            // Once for each network the service asks of, quietly, and put aside with ✕.
+            if (asking) item(key = "network") { NetworkRow(app) }
+            app.notSaved?.let { said ->
+                item(key = "not saved") {
+                    Text(
+                        said,
+                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+            if (app.keptChanges.isNotEmpty()) item(key = "kept changes") { KeptChangesCard(app, app.keptChanges) }
+            items(app.newDevices, key = { "new " + it.key }) { d -> NewDeviceCard(app, d) }
+            items(app.waiting, key = { it.line }) { w -> RequestRow(app, w) }
+            items(app.people, key = { it.id }) { person -> ChatRow(app, person) }
+        }
+    }
+}
+
+/** One conversation in Chats: picture, name, the last thing said, when, and how many unread. */
+@Composable
+private fun ChatRow(app: AppModel, person: Person) {
+    // An offer still to be answered is the row's newest news, and counts as unread.
+    val offer = if (person.isGroup) null else cardsWith(app.hostCards, person.id).lastOrNull { it.live }
+        ?.takeIf { (it.offeredAt ?: 0) >= (person.lastTime ?: 0) }
+    val count = person.unread + if (offer != null) 1 else 0
+    val unread = count > 0
+    val weight = if (unread) FontWeight.Bold else FontWeight.Normal
+    ListItem(
+        modifier = Modifier.clickable { app.show(Screen.Chat(person.id)) },
+        leadingContent = {
+            Avatar(person.initial, picture = person.picture, seed = person.id, group = person.isGroup)
+        },
+        headlineContent = {
+            Text(person.name, fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        },
+        supportingContent = {
+            // A group that ended here says so before what was last written.
+            val line = offer?.let(::cardLine) ?: if (person.open) person.preview else "Ended · " + person.preview
+            Text(
+                line,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                fontWeight = weight,
+                color = if (unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+        trailingContent = {
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                person.lastTime?.let {
+                    Text(
+                        whenShort(it),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (unread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (unread) Badge(count)
+            }
+        },
+    )
+}
+
+/** A request waiting in Chats (a group's invitation, an introduction): what it is, and its answers. */
+@Composable
+private fun RequestRow(app: AppModel, w: Waiting) {
+    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (line in w.lines) Text(line)
+            // The first answer is the one suggested. Long ones go one to a line.
+            val answers: @Composable (Modifier) -> Unit = { each ->
+                w.answers.forEachIndexed { i, a ->
+                    if (i == 0) {
+                        Button(onClick = { app.answer(w, a) }, modifier = each) { Text(a.words) }
+                    } else {
+                        OutlinedButton(onClick = { app.answer(w, a) }, modifier = each) { Text(a.words) }
+                    }
+                }
+            }
+            if (w.answers.size > 2) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { answers(Modifier.fillMaxWidth()) }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { answers(Modifier) }
+            }
+        }
+    }
+}
+
+/** "Is this your network?", once, at the top of Chats: Yes, it's mine · No · ✕ (D76). */
+@Composable
+private fun NetworkRow(app: AppModel) {
+    Surface(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Router, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.size(12.dp))
+                Text(NETWORK_QUESTION, Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                IconButton(onClick = { app.putNetworkAside() }) { Icon(Icons.Filled.Close, "Not now") }
+            }
+            Quiet(NETWORK_WHY, Modifier.padding(end = 12.dp))
+            Row(Modifier.align(Alignment.End)) {
+                TextButton(onClick = { app.answerNetwork(false) }) { Text("No") }
+                TextButton(onClick = { app.answerNetwork(true) }) { Text("Yes, it's mine") }
+            }
+        }
+    }
+}
+
+/** A button with an icon over its label, for the Details hero. */
+@Composable
+private fun HeroButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, description: String, onClick: () -> Unit) {
+    Column(
+        Modifier.widthIn(min = 72.dp).clickable(onClickLabel = description, onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = description }
+            .padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer) {
+            Icon(icon, null, Modifier.padding(12.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        }
+        Spacer(Modifier.size(4.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+/** Opens Android's notification settings for this conversation, on this phone. */
+private fun openNotifications(context: android.content.Context, id: String) {
+    val intent = Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+        .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, messagesChannel(Notices.quiet(context)))
+        .putExtra(android.provider.Settings.EXTRA_CONVERSATION_ID, id)
+    try {
+        context.startActivity(intent)
+    } catch (_: android.content.ActivityNotFoundException) {
+        runCatching {
+            context.startActivity(
+                Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName),
+            )
+        }
+    }
+}
+
+/** The always-on devices' summary in Details: how they are reached, in a line. */
+private fun connectionSummary(p: Person, h: Hostings?): String {
+    val how = if (p.trusted) "Directly" else "Through always-on devices only"
+    val kept = h?.theirsOf(p.id)?.takeIf { it.accepted }?.let { "${p.name} keeps your messages" }
+    return listOfNotNull(how, kept).joinToString(" · ")
+}
+
+/**
+ * Details of a person: who they are and the calls, notifications, the name
+ * and picture this person gives them, keeping in touch, and Connection a
+ * level down; Refuse last.
+ */
+@Composable
+fun DetailsPage(app: AppModel, id: String, notes: SnackbarHostState) {
+    val person = app.people.firstOrNull { it.id == id } ?: return
+    if (person.isGroup) return GroupDetails(app, person, notes)
+    var refusing by remember { mutableStateOf(false) }
+    var typed by remember(id) { mutableStateOf(person.name) }
+    var was by remember(id) { mutableStateOf(person.name) }
+    LaunchedEffect(person.name) {
+        // A new name fills the field, unless the person is changing it.
+        if (typed == was) typed = person.name
+        was = person.name
+    }
+    val context = LocalContext.current
+    Scaffold(
+        topBar = { BackBar(app, "Details") },
+        snackbarHost = { SnackbarHost(notes) },
+    ) { inner ->
+        Column(
+            Modifier.padding(inner).verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            // 1. Who they are.
+            Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Avatar(person.initial, 96, person.picture, seed = person.id)
+                Spacer(Modifier.size(12.dp))
+                Text(person.name, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                Text(presenceLine(person), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.size(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HeroButton(Icons.Filled.Call, "Call", "Call ${person.name}") { app.call(person) }
+                    HeroButton(Icons.Filled.Videocam, "Video", "Video call ${person.name}") { app.call(person, video = true) }
+                    HeroButton(Icons.Filled.FolderShared, "Files", "Files shared with ${person.name}") { app.openShared(id) }
+                }
+            }
+            // 2. Notifications for this chat, on this phone.
+            GoRow(Icons.Filled.Notifications, "Notifications", "On this phone: sound, quiet or off") {
+                openNotifications(context, id)
+            }
+            HorizontalDivider()
+            // 3. Name and picture.
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Heading("Name and picture")
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = typed,
+                        onValueChange = { typed = it },
+                        modifier = Modifier.weight(1f),
+                        label = { Text("Name you see") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { app.rename(id, typed) }),
+                    )
+                    Button(onClick = { app.rename(id, typed) }, enabled = typed.isNotBlank() && typed != person.name) { Text("Rename") }
+                }
+                person.theirNameLine?.let { Quiet(it) }
+                if (person.own) {
+                    OutlinedButton(onClick = { app.clearName(id) }) { Text("Use their own name") }
+                }
+                val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+                    if (uri != null) app.pictureFrom(id, uri)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        // A file named in `pick-picture` stands in for the picker, for tests.
+                        val stand = File(context.filesDir, "pick-picture")
+                        if (stand.exists()) app.setPicture(id, stand.readText().trim()) else pickPicture.launch("image/*")
+                    }) { Text("Set picture…") }
+                    if (person.picture != null) {
+                        OutlinedButton(onClick = { app.setPicture(id, "") }) { Text("Remove picture") }
+                    }
+                }
+                Quiet("Only you see the name and picture you choose.")
+            }
+            HorizontalDivider(Modifier.padding(top = 8.dp))
+            // 4. Keeping in touch.
+            Heading("Keeping in touch", Modifier.padding(horizontal = 16.dp))
+            app.hostings?.let { all ->
+                all.theirsOf(person.id)?.let { h ->
+                    GoRow(null, helpLine(h)) { app.show(Screen.Connection(id)) }
+                }
+                val mine = all.mineOf(person.id)
+                if (mine != null) {
+                    GoRow(null, helpLine(mine)) { app.show(Screen.Connection(id)) }
+                } else if (person.trusted) {
+                    GoRow(null, "Offer to keep ${person.name}'s messages…") { app.show(Screen.Connection(id)) }
+                }
+            }
+            if (app.met.isNotEmpty()) Quiet(app.met, Modifier.padding(horizontal = 16.dp))
+            var introducing by remember { mutableStateOf(false) }
+            GoRow(null, "Introduce ${person.name} to…") { introducing = true }
+            if (introducing) {
+                PickPeople(app, "Introduce ${person.name} to…", "Introduce", named = false, one = true,
+                    app.trusted(setOf(person.name)),
+                    onDone = { _, to -> to.firstOrNull()?.let { app.introduce(person.name, it) } },
+                    onCancel = { introducing = false })
+            }
+            HorizontalDivider()
+            // 5. Connection, one level down.
+            GoRow(Icons.Filled.Router, "Connection", connectionSummary(person, app.hostings)) {
+                app.show(Screen.Connection(id))
+            }
+            HorizontalDivider()
+            // 6. Refuse, last, asked first.
+            DangerRow("Refuse ${person.name}…") { refusing = true }
+        }
+    }
+    if (refusing) {
+        AlertDialog(
+            onDismissRequest = { refusing = false },
+            title = { Text("Refuse ${person.name}?") },
+            text = {
+                Text(
+                    "This ends everything with ${person.name} and hides them. They are not " +
+                        "told. What you already shared stays shared.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        refusing = false
+                        app.refuse(id, person.name)
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) { Text("Refuse") }
+            },
+            dismissButton = { TextButton(onClick = { refusing = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+/**
+ * Details › Connection, for the few who want to know: how this person's
+ * devices reach theirs, the routing choices, the always-on devices they are
+ * told of, and hosting with its details and End hosting.
+ */
+@Composable
+fun ConnectionPage(app: AppModel, id: String, notes: SnackbarHostState) {
+    val person = app.people.firstOrNull { it.id == id } ?: return
+    Scaffold(
+        topBar = { BackBar(app, "Connection", person.name) },
+        snackbarHost = { SnackbarHost(notes) },
+    ) { inner ->
+        Column(
+            Modifier.padding(inner).padding(horizontal = 18.dp).verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Heading("How your devices reach them")
+            Text(person.connection)
+            app.reachNow?.let { Text(it) }
+            app.neighbour?.let { Quiet(it) }
+            Choice("Directly, if they trust you too", person.trusted) {
+                if (!person.trusted) app.regard(id, "trust")
+            }
+            Choice(
+                "Through always-on devices only. They do not learn where your devices are.",
+                !person.trusted,
+            ) {
+                if (person.trusted) app.regard(id, "hosts-only")
+            }
+            SwitchRow(
+                "Let others reach you through ${person.name}",
+                "Off, nothing reaches you through them. You still see what they write.",
+                person.introductions,
+            ) { app.regard(id, if (it) "introductions" else "no-introductions") }
+            Quiet("These choices stay on your own devices. ${person.name} is told nothing.")
+            // Only where the service says what they are told, and there is something to tell.
+            if (showsHosts(person, app.haveAlwaysOn)) {
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                Heading("Your always-on devices")
+                Check(tellWhere(person.name), tellsWhere(person.reach)) { app.tellWhere(id, person.name, it) }
+                Quiet(TELL_WHERE_WHY)
+                for (device in person.reach.named) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(device, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        TextButton(
+                            onClick = { app.takeOut(id, person.name, device) },
+                            modifier = Modifier.semantics { contentDescription = "Take $device out" },
+                        ) { Text("Take out") }
+                    }
+                }
+                if (person.reach.saidNo) Quiet(SAID_NO)
+            }
+            // Hosting them, or being hosted by them (D87).
+            app.hostings?.let { all ->
+                if (person.trusted || all.mineOf(person.id) != null || all.theirsOf(person.id) != null) {
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    HostSection(app, person)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Details of a group: its members first, Add people, notifications,
+ * sharing an always-on device with it, and Leave group last, asked first.
+ */
+@Composable
+fun GroupDetails(app: AppModel, group: Person, notes: SnackbarHostState) {
+    var adding by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf(false) }
+    if (adding) {
+        val inside = app.members.map { it.name }.toSet()
+        PickPeople(app, "Add people to ${group.name}", "Add people", named = false, one = false,
+            app.trusted(inside), onDone = { _, who -> app.addPeople(group.id, who) }, onCancel = { adding = false })
+    }
+    val context = LocalContext.current
+    Scaffold(
+        topBar = { BackBar(app, "Details") },
+        snackbarHost = { SnackbarHost(notes) },
+    ) { inner ->
+        Column(
+            Modifier.padding(inner).verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Avatar(group.initial, 96, group.picture, seed = group.id, group = true)
+                Spacer(Modifier.size(12.dp))
+                Text(group.name, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                Text(pluralStringResource(R.plurals.people, group.members, group.members), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (group.public) Quiet(publicLine(group.name))
+            }
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Heading("Members")
+                // What this person may do about each is what their role is in it,
+                // and nothing in a group that ended for them.
+                val mine = app.myRole
+                for (m in app.members) {
+                    Row(Modifier.heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(m.name.take(1).uppercase(), 40, m.picture)
+                        Spacer(Modifier.size(12.dp))
+                        Text(memberLabel(m), Modifier.weight(1f))
+                        if (!m.you && !m.contact && group.open) {
+                            TextButton(onClick = { app.askToMeet(group.id, m.shown ?: m.name) }) { Text("Ask to meet") }
+                        }
+                        val roles = if (m.you) emptyList() else rolesOffered(mine, m.role)
+                        val out = mayTakeOut(mine, m.role, m.you)
+                        if (out || roles.isNotEmpty()) MemberMenu(app, group, m, out, roles)
+                    }
+                }
+                // Beneath them, who was taken out when it moved on, and who has left.
+                for (line in listOfNotNull(app.takenOutOfGroup, app.leftTheGroup)) Quiet(line)
+                if (group.admin && group.open) {
+                    OutlinedButton(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) { Text("Add people") }
+                }
+            }
+            HorizontalDivider(Modifier.padding(top = 8.dp))
+            GoRow(Icons.Filled.Notifications, "Notifications", "On this phone: sound, quiet or off") {
+                openNotifications(context, group.id)
+            }
+            // The same choice as when joining, later, shown only where there is an
+            // always-on device to share. The service says what is shared.
+            // Shown too where it is shared or waits, so that it can be stopped.
+            if (group.reach.canShare || group.reach.shared || group.reach.waiting) {
+                HorizontalDivider()
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    // A yes that waits is still the person's yes.
+                    Check(SHARE_HERE, group.reach.shared || group.reach.waiting) { app.shareHere(group.id, it) }
+                    if (group.reach.waiting) Quiet(waitingLine(group.name))
+                }
+            }
+            if (group.open) {
+                HorizontalDivider()
+                DangerRow("Leave group…") { leaving = true }
+            }
+        }
+    }
+    if (leaving) {
+        AlertDialog(
+            onDismissRequest = { leaving = false },
+            title = { Text("Leave ${group.name}?") },
+            text = { Text("You stop getting its messages, and the others see that you left. Only someone in it can add you again.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        leaving = false
+                        app.leaveGroup(group.id)
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) { Text("Leave") }
+            },
+            dismissButton = { TextButton(onClick = { leaving = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** What each part of Settings is called, and the line under it. */
+fun partTitle(p: SettingsPart) = when (p) {
+    SettingsPart.CONVERSATIONS -> "Conversations"
+    SettingsPart.NOTIFICATIONS -> "Notifications and calls"
+    SettingsPart.RECOVERY -> "Recovery"
+    SettingsPart.STORAGE -> "Storage"
+    SettingsPart.HELPING -> "Helping others"
+    SettingsPart.NETWORK -> "Network"
+    SettingsPart.ABOUT -> "About Cardinal"
+}
+
+fun partLine(p: SettingsPart) = when (p) {
+    SettingsPart.CONVERSATIONS -> "Text size, read receipts, history"
+    SettingsPart.NOTIFICATIONS -> "Quiet messages, ringing while asleep"
+    SettingsPart.RECOVERY -> "Guardians, and people you guard"
+    SettingsPart.STORAGE -> "What each conversation keeps on this phone"
+    SettingsPart.HELPING -> "Keeping messages for the people you trust"
+    SettingsPart.NETWORK -> "Advanced: this network, Bluetooth"
+    SettingsPart.ABOUT -> "Version"
+}
+
+private fun partIcon(p: SettingsPart) = when (p) {
+    SettingsPart.CONVERSATIONS -> Icons.Filled.TextFields
+    SettingsPart.NOTIFICATIONS -> Icons.Filled.Notifications
+    SettingsPart.RECOVERY -> Icons.Filled.HealthAndSafety
+    SettingsPart.STORAGE -> Icons.Filled.Storage
+    SettingsPart.HELPING -> Icons.Filled.VolunteerActivism
+    SettingsPart.NETWORK -> Icons.Filled.Router
+    SettingsPart.ABOUT -> Icons.Filled.Info
+}
+
+/** Settings: the profile, Devices, and the parts, in the order people look for them. */
+@Composable
+fun SettingsPage(app: AppModel, notes: SnackbarHostState) {
+    var changingMe by remember { mutableStateOf(false) }
+    if (changingMe) {
+        NameDialog("Your name", app.myName, "Change", { changingMe = false }) {
+            changingMe = false
+            if (it.isNotBlank() && it.trim() != app.myName) app.setMe(it)
+        }
+    }
+    Scaffold(
+        topBar = { BackBar(app, "Settings") },
+        snackbarHost = { SnackbarHost(notes) },
+    ) { inner ->
+        LazyColumn(contentPadding = inner) {
+            item {
+                ListItem(
+                    leadingContent = { Avatar(app.myName.take(1).uppercase().ifEmpty { "?" }, 56) },
+                    headlineContent = { Text(app.myName, style = MaterialTheme.typography.titleMedium) },
+                    supportingContent = { Text("Your name: what the people you invite see, on all your devices.") },
+                    trailingContent = {
+                        IconButton(onClick = { changingMe = true }) { Icon(Icons.Filled.Edit, "Change your name") }
+                    },
+                )
+            }
+            item { HorizontalDivider() }
+            item { GoRow(Icons.Filled.Devices, "Devices", "Your devices, and adding one") { app.show(Screen.Devices) } }
+            items(SettingsPart.entries.toList(), key = { it.name }) { p ->
+                GoRow(partIcon(p), partTitle(p), partLine(p)) { app.show(Screen.Part(p)) }
+            }
+        }
+    }
+}
+
+/** One part of Settings. */
+@Composable
+fun SettingsPartPage(app: AppModel, part: SettingsPart, notes: SnackbarHostState) {
+    app.shownInvitation?.takeIf { part == SettingsPart.RECOVERY }?.let { InvitationDialog(it) { app.shownInvitation = null } }
+    Scaffold(
+        topBar = { BackBar(app, partTitle(part)) },
+        snackbarHost = { SnackbarHost(notes) },
+    ) { inner ->
+        if (part == SettingsPart.RECOVERY) {
+            LazyColumn(contentPadding = inner) { if (app.mine != null) item { Guardians(app) } }
+            return@Scaffold
+        }
+        Column(
+            Modifier.padding(inner).padding(horizontal = 18.dp).verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            when (part) {
+                SettingsPart.CONVERSATIONS -> {
+                    TextSizeChooser(app, Modifier.padding(top = 8.dp))
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    app.readMarkers?.let { on ->
+                        SwitchRow(READ_MARKERS, READ_MARKERS_OFF, on) { app.setReadMarkers(it) }
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    History(app)
+                }
+                SettingsPart.NOTIFICATIONS -> NotificationsAndCalls(app)
+                SettingsPart.STORAGE -> app.usage?.let { Storage(app, it) } ?: Quiet("This phone cannot count what it keeps.")
+                SettingsPart.HELPING -> {
+                    Quiet("Your always-on devices can keep the messages of people you trust while their devices are off. Offer it from someone's Details › Connection.")
+                    HostingList(app)
+                }
+                SettingsPart.NETWORK -> NetworkSettings(app)
+                SettingsPart.ABOUT -> {
+                    val context = LocalContext.current
+                    val version = remember {
+                        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
+                    }
+                    Text("Cardinal ${version.orEmpty()}", style = MaterialTheme.typography.titleMedium)
+                    Text("There is no account and no server. Your conversations and files stay on your own devices.")
+                }
+                SettingsPart.RECOVERY -> {}
+            }
+        }
+    }
+}
+
+/** Settings › Notifications and calls: quiet messages; whether a call rings while the phone sleeps (D86). */
+@Composable
+private fun NotificationsAndCalls(app: AppModel) {
+    SwitchRow(QUIET_MESSAGES, QUIET_MESSAGES_WHY, app.quietMessages) { app.quietMessages(it) }
+    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+    Heading("Calls")
+    Text(sleepLine(app.sleepAllowed))
+    if (!app.sleepAllowed) {
+        val ask = askToRunAsleep()
+        OutlinedButton(onClick = ask, modifier = Modifier.fillMaxWidth()) { Text(SLEEP_RING) }
+        Quiet(SLEEP_RING_WHY)
+    }
+    // A call fills the screen over the lock screen only where Android lets it (from Android 14).
+    if (!app.fullScreenAllowed) {
+        Text(FULL_SCREEN_NOT_ALLOWED)
+        val context = LocalContext.current
+        OutlinedButton(onClick = {
+            runCatching {
+                context.startActivity(
+                    Intent("android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT")
+                        .setData(android.net.Uri.parse("package:${context.packageName}")),
+                )
+            }
+        }, modifier = Modifier.fillMaxWidth()) { Text(FULL_SCREEN_ALLOW) }
+    }
+}
+
+/** Settings › Network (advanced): this network, routers, Bluetooth, as the service says them. */
+@Composable
+private fun NetworkSettings(app: AppModel) {
+    // glossary: technical (Settings › Network)
+    val n = app.network
+    val r = app.routers
+    Heading("This network")
+    // Where the phone cannot tell, it says so, and offers nothing to mark.
+    Text(n.line)
+    n.router?.let { Quiet("Its router: $it") }
+    if (n.known) {
+        SwitchRow(MY_NETWORK, MY_NETWORK_WHY, n.mine) { app.answerNetwork(it) }
+    }
+    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+    Heading("Routers")
+    SwitchRow(ASK_ROUTERS, ASK_ROUTERS_WHY, r.everywhere) { app.setRouters(it, thisDevice = false) }
+    SwitchRow(THIS_DEVICE_ASKS, THIS_DEVICE_ASKS_WHY, r.thisDevice) { app.setRouters(it, thisDevice = true) }
+    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+    Heading("Bluetooth")
+    // Two switches, three states: off; on while Cardinal is open; on
+    // while it is closed too (D74). Turning either on asks for the
+    // phone's permissions first, where they are not given.
+    val b = app.bluetooth
+    val context = LocalContext.current
+    var asked by remember { mutableStateOf<String?>(null) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        val mode = asked
+        asked = null
+        // The radio's driver says again where it stands, now that it may.
+        BluetoothBridge.running?.permissionsChanged()
+        if (mode == null) return@rememberLauncherForActivityResult
+        if (granted.values.all { it }) app.setBluetooth(mode) else app.say(BLUETOOTH_REFUSED)
+    }
+    val choose = { mode: String ->
+        if (mode != "off" && !hasBluetoothPermissions(context)) {
+            asked = mode
+            ask.launch(bluetoothPermissions())
+        } else {
+            app.setBluetooth(mode)
+        }
+    }
+    // A radio too old for Cardinal leaves the switch off, and it cannot be turned on.
+    SwitchRow(BLUETOOTH, BLUETOOTH_WHY, b.nearby, enabled = !b.tooOld) { choose(bluetoothMode(it, b.closedToo)) }
+    if (b.nearby) {
+        SwitchRow(BLUETOOTH_CLOSED, BLUETOOTH_CLOSED_WHY, b.closedToo) { choose(bluetoothMode(true, it)) }
+    }
+    b.line?.let { Quiet(it) }
+    // glossary: everyday
+}
+
+/** Settings › Conversations: how long history is kept on this phone (D85), and emptying it. */
+@Composable
+private fun History(app: AppModel) {
+    Heading("History")
+    Text(keepLine(app.keepOld), style = MaterialTheme.typography.bodySmall)
+    var days by rememberSaveable { mutableStateOf(KEEP_DAYS_SUGGESTED) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = days,
+            onValueChange = { days = it.filter(Char::isDigit).take(5) },
+            modifier = Modifier.weight(1f),
+            label = { Text("$KEEP_HISTORY (days)") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        )
+        Button(onClick = { keepDays(days)?.let(app::keepHistory) }, enabled = keepDays(days) != null) { Text("Keep") }
+    }
+    Quiet(KEEP_HISTORY_WHY)
+    OutlinedButton(onClick = { app.keepHistory("forever") }) { Text(KEEP_ALL) }
+    var asking by remember { mutableStateOf(false) }
+    if (asking) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text("$EMPTY_NOW?") },
+            text = { Text(EMPTY_NOW_WHY) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        asking = false
+                        app.emptyHistory(null)
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) { Text("Empty") }
+            },
+            dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
+        )
+    }
+    OutlinedButton(onClick = { asking = true }) { Text(EMPTY_NOW) }
+    app.emptied?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+}
+
+/**
+ * Settings › Storage: what each conversation costs on this phone, by the
+ * name this person sees; the rest (the account, logs) under Technical
+ * details.
+ */
+@Composable
+fun Storage(app: AppModel, used: List<SpaceUsage>) {
+    val named = used.filter { u -> app.people.any { it.name == u.name } }
+    val rest = used - named.toSet()
+    for (u in named) {
+        Column {
+            Text(u.name)
+            Quiet(usageLine(u))
+        }
+    }
+    if (named.isEmpty()) Quiet("No conversation keeps anything on this phone yet.")
+    if (rest.isNotEmpty()) {
+        Expander("Technical details") {
+            for (u in rest) {
+                Column {
+                    Text(u.name)
+                    Quiet(usageLine(u))
+                }
+            }
+        }
+    }
+}
+
+/** Use an invitation: paste or scan what someone sent, and Connect. */
+@Composable
+fun UseInvitationPage(app: AppModel, notes: SnackbarHostState) {
+    var code by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(app.arrived) {
+        app.arrived?.let {
+            code = it
+            app.tookArrived()
+        }
+    }
+    val scan = rememberLauncherForActivityResult(ScanContract()) { read ->
+        read.contents?.let { app.useInvitation(it) }
+    }
+    app.askingWhom?.let { (invitation, guarded) -> WhomDialog(app, invitation, guarded) { app.askingWhom = null } }
+    val trouble = app.failed[CONNECT]
+    val connecting = app.pending == CONNECT
+    Scaffold(
+        topBar = { BackBar(app, "Use an invitation") },
+        snackbarHost = { SnackbarHost(notes) },
+    ) { inner ->
+        Column(
+            Modifier.padding(inner).padding(18.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                "There are no usernames here. You meet by passing an invitation: paste the one you were sent, or scan its QR code.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedTextField(
+                value = code,
+                onValueChange = { code = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Paste what they sent you") },
+                isError = trouble != null,
+                supportingText = trouble?.let { { Text(it, Modifier.semantics { error(it) }) } },
+                enabled = !connecting,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { if (code.isNotBlank()) app.useInvitation(code) }, enabled = code.isNotBlank() && !connecting) {
+                    if (connecting) {
+                        CircularProgressIndicator(Modifier.size(18.dp).semantics { contentDescription = "Connecting" }, strokeWidth = 2.dp)
+                        Spacer(Modifier.size(8.dp))
+                    }
+                    Text("Connect")
+                }
+                OutlinedButton(
+                    enabled = !connecting,
+                    onClick = {
+                        scan.launch(
+                            ScanOptions()
+                                .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                                .setPrompt("Point the camera at the QR code they are showing you")
+                                .setBeepEnabled(false)
+                                .setOrientationLocked(false),
+                        )
+                    },
+                ) { Text("Scan a QR code") }
+            }
+        }
+    }
+}
+
+/** What goes with an invitation in the share sheet. */
+fun invitationMessage(name: String, code: String) =
+    "$name invites you to talk on Cardinal. Open this on your phone, or paste it into Cardinal's Use an invitation:\n\n$code"
+
+/**
+ * Invite someone: an invitation to pass on, by the phone's share sheet, a
+ * copy or a QR code; the code itself behind Show code, and where they reach
+ * this device under Advanced.
+ */
+@OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun InvitePage(app: AppModel, notes: SnackbarHostState) {
+    var hostsOnly by rememberSaveable { mutableStateOf(false) }
+    var address by rememberSaveable { mutableStateOf("") }
+    var showingQr by rememberSaveable { mutableStateOf(false) }
+    var showingCode by rememberSaveable { mutableStateOf(false) }
+    val qrPlace = remember { BringIntoViewRequester() }
+    val context = LocalContext.current
+    LaunchedEffect(showingQr) {
+        if (showingQr) qrPlace.bringIntoView()
+    }
+    Scaffold(
+        topBar = { BackBar(app, "Invite someone") },
+        snackbarHost = { SnackbarHost(notes) },
+    ) { inner ->
+        Column(
+            Modifier.padding(inner).padding(18.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                "Send an invitation the way you would send a house key: whoever uses it becomes your contact.",
+            )
+            Quiet(INVITATION_LASTS)
+            val made = app.invitation
+            if (made == null) {
+                Button(onClick = { app.makeInvitation(hostsOnly, address) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Get an invitation")
+                }
+            } else {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Button(onClick = {
+                        val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                            .putExtra(Intent.EXTRA_TEXT, invitationMessage(app.myName.ifBlank { "Someone" }, made))
+                        runCatching { context.startActivity(Intent.createChooser(send, "Send the invitation")) }
+                    }) {
+                        Icon(Icons.Filled.Share, null, Modifier.size(18.dp))
+                        Spacer(Modifier.size(8.dp))
+                        Text("Share…")
+                    }
+                    OutlinedButton(onClick = {
+                        val clip = context.getSystemService(ClipboardManager::class.java)
+                        clip.setPrimaryClip(ClipData.newPlainText("Invitation", made))
+                    }) { Text("Copy") }
+                    OutlinedButton(onClick = { showingQr = !showingQr }) { Text(qrButton(showingQr)) }
+                    TextButton(onClick = { showingCode = !showingCode }) { Text(if (showingCode) "Hide code" else "Show code") }
+                }
+                if (showingCode) Text(made, fontFamily = FontFamily.Monospace)
+                if (showingQr) QrCode(remember(made) { Qr.of(made) }, Modifier.bringIntoViewRequester(qrPlace))
+            }
+            Expander("Advanced") {
+                Check("Reach them through always-on devices only", hostsOnly) { hostsOnly = it }
+                OutlinedTextField(
+                    value = address,
+                    onValueChange = { address = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Where they can reach this device") },
+                    placeholder = { Text("203.0.113.9:7171") },
+                    supportingText = { Text("Left empty, your always-on device answers, or this one on this network if you have none.") },
+                )
+                if (made != null) {
+                    OutlinedButton(onClick = { app.makeInvitation(hostsOnly, address) }) { Text("Get a new invitation") }
+                }
+            }
+        }
+    }
+}

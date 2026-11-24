@@ -262,14 +262,14 @@ object Notices {
         } catch (_: ServiceError) {
             return
         }
-        val at = System.currentTimeMillis()
-        val cards = HostCards.change(app) { cardsNow(it, now, at) }
+        val cards = cardsOf(now)
         val notes = NotificationManagerCompat.from(app)
-        val told = mutableSetOf<Pair<String, Long>>()
-        for (c in toTell(cards)) {
+        val told = HostCards.told(app)
+        val telling = mutableSetOf<String>()
+        for (c in toTell(cards, told)) {
             val talk = talks.firstOrNull { !it.group && sameWho(c.who, it.id) }
             val conversation = talk?.id ?: c.who
-            told += c.who to c.since
+            telling += c.key
             if (priming || conversation == open) continue
             val note = NotificationCompat.Builder(app, messagesChannel(quiet(app)))
                 .setSmallIcon(android.R.drawable.stat_notify_chat)
@@ -284,12 +284,10 @@ object Notices {
                 .build()
             notify(app, conversation, OFFER, note)
         }
-        if (told.isNotEmpty()) {
-            HostCards.change(app) { all -> all.map { if (!it.mine && (it.who to it.since) in told) it.copy(told = true) else it } }
-        }
-        // An offer answered, here or elsewhere, is told of no more.
-        for (c in cards.filter { !it.mine && it.told && it.state != CardState.OFFERED }) {
-            if (cards.none { it.state == CardState.OFFERED && !it.mine && sameWho(it.who, c.who) }) {
+        // Only offers still open are kept as told of: one answered is told of no more.
+        HostCards.tell(app, telling, cards.filter { it.live }.map { it.key }.toSet())
+        for (c in cards.filter { !it.mine && it.key in told && !it.live }) {
+            if (cards.none { it.live && sameWho(it.who, c.who) }) {
                 notes.cancel(talks.firstOrNull { !it.group && sameWho(c.who, it.id) }?.id ?: c.who, OFFER)
             }
         }

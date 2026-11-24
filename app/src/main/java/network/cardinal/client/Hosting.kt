@@ -1,12 +1,19 @@
 package network.cardinal.client
 
+// glossary: technical (Details › Connection: hosting and its details)
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.Icon
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -82,15 +89,30 @@ data class Hosted(
     val sees: String,
     /** Each device that serves it, with what it gives. */
     val serving: List<Hostable> = emptyList(),
+    /** Over: ended by either side, or declined. */
+    val ended: Boolean = false,
+    /** When it was offered, accepted and ended, by their authors' clocks, in milliseconds. */
+    val offeredAt: Long? = null,
+    val acceptedAt: Long? = null,
+    val endedAt: Long? = null,
+    /** Whose word ended it: the identity of either person. */
+    val endedBy: String? = null,
+    /** Ended by the person offered saying no before any yes. */
+    val declined: Boolean = false,
+    /** The message of the conversation it comes just after; null where it comes before every one. */
+    val after: String? = null,
 )
 
 /** What `hosting` says: the devices that can host now, or why none can, and every hosting. */
 data class Hostings(
     val can: List<String>,
+    /** The hostings and offers that stand now: none ended. */
     val all: List<Hosted>,
     val whyNot: String?,
     /** The devices that can host now, each with what it can give. */
     val devices: List<Hostable> = emptyList(),
+    /** Every offer, ended and declined ones too, in the order offered: the cards. */
+    val history: List<Hosted> = all,
 ) {
     /** This person's hosting of [id], or their offer to them. */
     fun mineOf(id: String) = all.firstOrNull { it.mine && sameWho(it.who, id) }
@@ -101,25 +123,36 @@ data class Hostings(
 
 private fun Rec.longOrNull(key: String): Long? = if (isNull(key)) null else optLong(key)
 
-fun hostingsFrom(r: Rec) = Hostings(
-    can = r.texts("can"),
-    all = r.recs("hosting").filter { !it.optBoolean("ended") }.map {
-        Hosted(
-            who = it.optString("who"),
-            name = it.optString("name"),
-            mine = it.optBoolean("mine"),
-            accepted = it.optBoolean("accepted"),
-            devices = it.texts("devices"),
-            envelopes = it.longOrNull("envelopes"),
-            relayBytes = it.longOrNull("relay_bytes"),
-            waiting = it.longOrNull("waiting"),
-            sees = it.optString("sees"),
-            serving = it.recs("serving").map(::hostableFrom),
-        )
-    },
-    whyNot = if (r.isNull("why_not")) null else r.optString("why_not").ifEmpty { null },
-    devices = r.recs("devices").map(::hostableFrom),
+fun hostedFrom(it: Rec) = Hosted(
+    who = it.optString("who"),
+    name = it.optString("name"),
+    mine = it.optBoolean("mine"),
+    accepted = it.optBoolean("accepted"),
+    devices = it.texts("devices"),
+    envelopes = it.longOrNull("envelopes"),
+    relayBytes = it.longOrNull("relay_bytes"),
+    waiting = it.longOrNull("waiting"),
+    sees = it.optString("sees"),
+    serving = it.recs("serving").map(::hostableFrom),
+    ended = it.optBoolean("ended"),
+    offeredAt = it.longOrNull("offered_at"),
+    acceptedAt = it.longOrNull("accepted_at"),
+    endedAt = it.longOrNull("ended_at"),
+    endedBy = if (it.isNull("ended_by")) null else it.optString("ended_by").ifEmpty { null },
+    declined = it.optBoolean("declined"),
+    after = if (it.isNull("after")) null else it.optString("after").ifEmpty { null },
 )
+
+fun hostingsFrom(r: Rec): Hostings {
+    val history = r.recs("hosting").map(::hostedFrom)
+    return Hostings(
+        can = r.texts("can"),
+        all = history.filter { !it.ended },
+        whyNot = if (r.isNull("why_not")) null else r.optString("why_not").ifEmpty { null },
+        devices = r.recs("devices").map(::hostableFrom),
+        history = history,
+    )
+}
 
 /** A person's id in a conversation is the start of their identity; `hosting` gives it whole. */
 fun sameWho(whole: String, id: String): Boolean =
@@ -198,10 +231,8 @@ fun HostedCard(app: AppModel, h: Hosted) {
             HostableLines(d)
         }
         when {
-            !h.mine && !h.accepted -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { app.hostAccept(h.who) }, modifier = Modifier.weight(1f)) { Text("Accept") }
-                OutlinedButton(onClick = { app.hostEnd(h.who) }, modifier = Modifier.weight(1f)) { Text("Decline") }
-            }
+            // An offer to this person is answered on its card, in the conversation.
+            !h.mine && !h.accepted -> Dim(ANSWER_ON_CARD)
             else -> {
                 var editing by remember(h.who) { mutableStateOf(false) }
                 if (h.mine && editing) {
@@ -232,7 +263,7 @@ fun HostedCard(app: AppModel, h: Hosted) {
                             OutlinedButton(onClick = { editing = true }, modifier = Modifier.weight(1f)) { Text("Change limits") }
                         }
                         OutlinedButton(onClick = { app.hostEnd(h.who) }, modifier = Modifier.weight(1f)) {
-                            Text(if (h.mine || h.accepted) "End" else "Withdraw")
+                            Text(if (h.accepted) "End hosting" else "Take back the offer")
                         }
                     }
                 }
@@ -290,55 +321,110 @@ fun HostSection(app: AppModel, person: Person) {
     }
 }
 
-/** In Settings: whom this person hosts and who hosts them. */
+// glossary: everyday
+/** Said where an offer to this person is shown away from its card. */
+const val ANSWER_ON_CARD = "Answer it on its card in your conversation."
+
+/**
+ * More info about an offer or a hosting, from its card: what it gives in a
+ * sentence, the devices by name, what they can see, and the ids and limits
+ * only under Technical details. No actions: they are on the card.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-fun HostingList(app: AppModel) {
-    val all = app.hostings ?: return
-    Text("Hosting", fontWeight = FontWeight.Bold)
-    if (all.all.isEmpty()) {
-        Dim("You host nobody, and nobody hosts you. Host a trusted contact from About them.")
+fun HostingInfo(app: AppModel, c: HostCard, h: Hosted, close: () -> Unit) {
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = close) {
+        Column(
+            Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(infoTitle(c), style = MaterialTheme.typography.titleLarge)
+            Text(infoGives(c))
+            val devices = h.serving.map { it.name }.ifEmpty { h.devices }
+            if (devices.isNotEmpty()) {
+                Text(if (c.mine) "Your devices that keep them" else "${c.name}'s devices that keep them", fontWeight = FontWeight.Bold)
+                for (d in devices) Text(d)
+            }
+            Expander(if (c.mine) "What you can see" else "What ${c.name} can see") {
+                Text(saidTo(app.hostSaid, h.who)?.takeIf { c.mine } ?: h.sees)
+            }
+            // glossary: technical
+            Expander("Technical details") {
+                Dim("Hosting: " + hostedLine(h))
+                quotaLine(h)?.let { Dim(it) }
+                for (d in h.serving) {
+                    Text(d.name, style = MaterialTheme.typography.bodyMedium)
+                    HostableLines(d)
+                }
+                Dim("Their identity: " + h.who)
+            }
+            // glossary: everyday
+            TextButton(onClick = close, modifier = Modifier.align(androidx.compose.ui.Alignment.End)) { Text("Close") }
+        }
     }
-    for (h in all.all.sortedBy { !it.mine }) HostedCard(app, h)
-    if (all.devices.isEmpty()) all.whyNot?.let { Dim(it) }
+}
+
+/** A heading that opens what is under it. */
+@Composable
+fun Expander(title: String, content: @Composable () -> Unit) {
+    var open by remember(title) { mutableStateOf(false) }
+    Column {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .toggleable(open, role = androidx.compose.ui.semantics.Role.Button) { open = it },
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        ) {
+            Text(title, Modifier.weight(1f), fontWeight = FontWeight.Bold)
+            Icon(
+                if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                if (open) "Hide" else "Show",
+            )
+        }
+        if (open) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { content() }
+    }
+}
+
+fun infoTitle(c: HostCard) = when {
+    c.mine -> "Keeping ${c.name}'s messages"
+    c.state == CardState.OFFERED -> "${c.name} offers to keep your messages"
+    else -> "${c.name} keeps your messages"
+}
+
+/** In one plain sentence, what hosting gives. */
+fun infoGives(c: HostCard) = if (c.mine) {
+    "Your always-on devices keep ${c.name}'s messages while their devices are off, and help others reach them."
+} else {
+    "${c.name}'s always-on devices keep your messages while your phone is off, and pass them on when it is back."
+}
+
+/** A hosting in a line, as Settings › Helping others lists it. */
+fun helpLine(h: Hosted) = when {
+    h.mine && h.accepted -> "You keep ${h.name}'s messages"
+    h.mine -> "You offered to keep ${h.name}'s messages"
+    h.accepted -> "${h.name} keeps your messages"
+    else -> "${h.name} offers to keep your messages"
 }
 
 /**
- * A hosting offer in the conversation with the host, as [HostCard] says:
- * to the person offered, Accept, Decline and More info while it is open;
- * More info stays while there is a hosting to say more of.
+ * Settings › Helping others: whom this person helps and who helps them, a
+ * line each, each opening that person's Connection, where the hosting is.
  */
 @Composable
-fun OfferCard(app: AppModel, c: HostCard) {
-    val live = app.hostings?.let { if (c.mine) it.mineOf(c.who) else it.theirsOf(c.who) }
-    var more by remember(c.who, c.since) { mutableStateOf(false) }
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-    ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(cardLine(c), style = MaterialTheme.typography.bodyLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!c.mine && c.state == CardState.OFFERED && live != null) {
-                    Button(onClick = { app.hostAccept(c.who) }) { Text("Accept") }
-                    OutlinedButton(onClick = { app.hostEnd(c.who) }) { Text("Decline") }
-                }
-                if (c.open && live != null) {
-                    TextButton(onClick = { more = true }) { Text("More info") }
-                }
-            }
-        }
+fun HostingList(app: AppModel) {
+    val all = app.hostings ?: return
+    if (all.all.isEmpty()) {
+        Dim("You keep nobody's messages, and nobody keeps yours. Offer it from someone's Details › Connection.")
     }
-    if (more && live != null) {
-        AlertDialog(
-            onDismissRequest = { more = false },
-            confirmButton = { TextButton(onClick = { more = false }) { Text("Close") } },
-            title = { Text("Hosting") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    HostedCard(app, live)
-                    if (c.mine) saidTo(app.hostSaid, live.who)?.let { Dim(it) }
-                }
+    for (h in all.all.sortedBy { !it.mine }) {
+        val id = app.people.firstOrNull { !it.isGroup && sameWho(h.who, it.id) }?.id ?: h.who
+        androidx.compose.material3.ListItem(
+            headlineContent = { Text(helpLine(h)) },
+            supportingContent = (h.serving.map { it.name }.ifEmpty { h.devices }).takeIf { it.isNotEmpty() }?.let { d ->
+                { Text(d.joinToString(", ")) }
             },
+            trailingContent = { Icon(Icons.Filled.ChevronRight, null) },
+            modifier = Modifier.clickable { app.show(Screen.Connection(id)) },
         )
     }
+    if (all.devices.isEmpty()) all.whyNot?.let { Dim(it) }
 }

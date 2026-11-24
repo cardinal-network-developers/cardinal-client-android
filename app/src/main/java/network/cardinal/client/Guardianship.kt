@@ -354,9 +354,9 @@ fun changeWhy(wait: String) = "Choose who your guardians should be, from those w
     "guardians now confirm the change, after $wait; until then they stay your guardians. Someone " +
     "you name again accepts again first."
 
-const val NO_ONE_TO_GUARD = "Guardians are people you trust. Add someone first."
+const val NO_ONE_TO_GUARD = "Guardians are people you trust. Invite someone first."
 
-/** Said in Add someone of a recovery invitation from a new device of someone guarded. */
+/** Said in Use an invitation of a recovery invitation from a new device of someone guarded. */
 const val RECOVERY_TAKEN_UP = "That is the new device of someone you guard. Their recovery is under " +
     "People you guard, on Your devices."
 
@@ -383,7 +383,7 @@ const val LOST_HOW = "What they wrote before then is kept. Anything written with
 const val ANOTHER_HOW = "Paste another guardian's recovery invitation, or, if they are here with you, " +
     "make one for them to take up in Cardinal."
 
-const val HERE_SAYS = "They take it up in Cardinal, under Add someone, or by scanning it, and choose " +
+const val HERE_SAYS = "They take it up in Cardinal, under New chat › Use an invitation, or by scanning it, and choose " +
     "whom it is for. Only someone who guards you can use it; anyone else's device tells them so, and " +
     "sends nothing back."
 
