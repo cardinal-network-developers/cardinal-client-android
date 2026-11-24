@@ -819,6 +819,23 @@ def phone_polish(sam, them, root):
     adb("shell", "input", "keyevent", "4")
     adb("shell", "input", "keyevent", "4")
 
+    # A group's folder, in Groups (D88): its heading, and its conversation.
+    phone_ask({"cmd": "group-create", "name": "Family", "people": ["Samuel"]})
+    until(lambda: "Groups" in files(), "Groups in the one folder", 20)
+    adb("shell", "input", "keyevent", "4")
+    tap("Files")
+    tap_exact("Groups")
+    until(lambda: says("A folder for each group you're in"), "the heading of Groups", 15)
+    check("Groups says it holds a folder for each group", True)
+    tap_exact("Family")
+    until(lambda: says("Shared with everyone in Family"), "the heading of Family's folder", 15)
+    shot("android-26b-group-folder")
+    check("a group's folder is shared with everyone in it", True)
+    tap("Open conversation with Family")
+    until(lambda: says("Message Family"), "Family's conversation", 15)
+    check("Open conversation in a group's folder opens the group's", True)
+    adb("shell", "input", "keyevent", "4")
+
     # Devices: this one, renamed. (A second device cannot be paired to the
     # emulator from this machine, behind the emulator's NAT; the desktop
     # window's test renames another device.)

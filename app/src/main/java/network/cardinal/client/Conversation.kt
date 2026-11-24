@@ -300,16 +300,14 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
                                         sizing = true
                                     },
                                 )
-                                if (!person.isGroup) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.files_shared_with, person.name)) },
-                                        leadingIcon = { Icon(Icons.Filled.FolderShared, null) },
-                                        onClick = {
-                                            menu = false
-                                            app.openShared(id)
-                                        },
-                                    )
-                                }
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.files_shared_with, person.name)) },
+                                    leadingIcon = { Icon(Icons.Filled.FolderShared, null) },
+                                    onClick = {
+                                        menu = false
+                                        app.openShared(id)
+                                    },
+                                )
                             }
                         }
                     },

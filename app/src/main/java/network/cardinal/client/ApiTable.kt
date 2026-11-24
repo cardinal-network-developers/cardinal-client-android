@@ -180,7 +180,7 @@ internal const val RECORD_ROWS = """
 | *entry* | 1 `accepted` bool, 2 `author` bytes, 3 `author_ok` bool, 4 `bytes` uint, 5 `entry` bytes, 6 `epoch` bytes, 7 `genesis` bool, 8 `open_key` bool, 9 `parents` [bytes], 10 `position` uint, 11 `sealed_id` bytes, 12 `signer` bytes, 13 `starts_epoch` bool, 14 `time` uint, 15 `unwitnessed` bool, 16 `valid` bool, 17 `weigh` *weight*, 18 `wraps` uint |
 | *epoch* | 1 `entries` uint, 2 `held` bool, 3 `id` bytes, 4 `started_by` *started by* |
 | *fetch* | 1 `latency_ms` uint, 2 `rate` uint, 3 `received` uint, 4 `replies` uint |
-| *file* | 1 `added_by` text, 2 `category` bool, 3 `folder` bool, 4 `mine` bool, 5 `name` text, 6 `size` uint, 7 `time` uint, 8 `versions` uint, 9 `who` bytes |
+| *file* | 1 `added_by` text, 2 `category` bool, 3 `folder` bool, 4 `mine` bool, 5 `name` text, 6 `size` uint, 7 `time` uint, 8 `versions` uint, 9 `who` bytes, 10 `group` bytes |
 | *frames* | 1 `in` uint, 2 `new` uint |
 | *group* | 1 `admin` bool, 2 `did_not_stand` [bytes], 3 `did_not_stand_changes` [*group change*], 4 `ended` text, 5 `group` bytes, 6 `held_back` uint, 7 `introductions` bool, 8 `last` *last message*, 9 `members` uint, 10 `moved` *group change*, 11 `name` text, 12 `not_posted` uint, 13 `public` bool, 14 `reach` *group reach*, 15 `role` text, 16 `unread` uint, 17 `was` bytes, 18 `confirm` [bytes], 19 `to_confirm` [*group change*] |
 | *group change* | 1 `at` uint, 2 `by` text, 3 `group` bytes, 4 `roles` [*role change*], 5 `seen` uint, 6 `taken_out` [text], 7 `device` text, 8 `to` bytes |
@@ -222,7 +222,7 @@ internal const val RECORD_ROWS = """
 | *pair again* | 1 `key` bytes, 2 `name` text |
 | *pairing* | 1 `admin` text, 2 `code` text, 3 `error` text, 4 `state` text, 5 `power` text |
 | *peer* | 1 `addr` text, 2 `device` text |
-| *place* | 1 `kind` text, 2 `name` text, 3 `who` bytes |
+| *place* | 1 `kind` text, 2 `name` text, 3 `who` bytes, 4 `group` bytes |
 | *policy* | 1 `history_shared` bool, 2 `public` bool, 3 `rotate_after` uint |
 | *progress* | 1 `bytes_fetched` uint, 2 `bytes_pending` uint, 3 `bytes_wanted` uint, 4 `files_pending` uint, 5 `last_error` text, 6 `rate` uint |
 | *reach node* | 1 `bytes` uint, 2 `fields` [*node field*], 3 `id` bytes, 4 `identity` bytes |

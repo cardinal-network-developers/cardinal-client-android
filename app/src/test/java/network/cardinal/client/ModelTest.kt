@@ -525,6 +525,25 @@ class ModelTest {
     }
 
     @Test
+    fun aGroupsFolderIsSharedWithEveryoneInItAndOpensItsConversation() {
+        val groups = placeFrom(fixture("""{"kind":"category","name":"Groups"}"""))
+        assertEquals("Groups" to "A folder for each group you're in", groups.heading("Groups"))
+        val people = placeFrom(fixture("""{"kind":"category","name":"People"}"""))
+        assertEquals("A folder for each person you know, shared with them", people.heading("People").second)
+        val family = placeFrom(fixture("""{"kind":"shared","group":"ab12","name":"Family"}"""))
+        assertEquals("Family" to "Shared with everyone in Family", family.heading("Groups/Family"))
+        assertEquals("Shared with everyone in Family", family.heading("Groups/Family/Trip").second)
+        assertEquals(GROUP_ID + "ab12", family.conversation)
+        assertEquals("everyone in Family", family.with)
+        val ana = placeFrom(fixture("""{"kind":"shared","who":"01ff","name":"Ana"}"""))
+        assertEquals("Shared with Ana: you both see what is here", ana.heading("People/Ana").second)
+        assertEquals("01ff", ana.conversation)
+        assertEquals("Ana", ana.with)
+        val folder = fileFrom(fixture("""{"name":"Family","folder":true,"group":"ab12"}"""))
+        assertEquals("ab12", folder.group)
+    }
+
+    @Test
     fun whoAddedAFileAndADevicesKeyAreRead() {
         val f = fileFrom(fixture("""{"name":"p.jpg","folder":false,"size":3,"time":4,"added_by":"Bo"}"""))
         assertEquals("Bo", f.addedBy)

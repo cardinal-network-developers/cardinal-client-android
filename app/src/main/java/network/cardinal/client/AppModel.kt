@@ -2202,7 +2202,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         path = at
     }
 
-    /** The path of the folder shared with someone, as the service lists each category's folders. */
+    /**
+     * The path of the folder shared with someone, or with a group by its
+     * conversation's id, as the service lists each category's folders.
+     */
     private suspend fun sharedFolder(who: String): String? {
         val top = service.ask(request("files", "path" to ""))
         val categories = list(top, "files", ::fileFrom).filter { it.category }.map { it.name }
@@ -2211,7 +2214,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             val inside = service.ask(request("files", "path" to c)).optList("files") ?: continue
             for (i in 0 until inside.length()) {
                 val f = inside.getRec(i)
-                if (f.optString("who") == who) found = joined(c, f.getString("name"))
+                val theirs = if (f.isNull("group")) f.optString("who") == who else GROUP_ID + f.optString("group") == who
+                if (theirs) found = joined(c, f.getString("name"))
             }
         }
         return found

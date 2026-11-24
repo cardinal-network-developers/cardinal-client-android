@@ -692,7 +692,8 @@ private fun CallButtons(app: AppModel, video: CallVideo?) {
     val ringing = app.callState == "ringing"
     val live = app.callState == "live"
     val toggleCamera = cameraToggle(app)
-    val who = app.callWho
+    // Whose folder the call's files are: the person's, or the group's.
+    val who = app.callWho ?: app.callGroup?.let { GROUP_ID + it }
     // At very large text the words alone fit; they shrink to one line, never wrap.
     val roomy = androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.5f
     if (live) {
@@ -1458,7 +1459,7 @@ fun FilesPage(app: AppModel, notes: SnackbarHostState) {
         savingAs = null
     }
     val actions: @Composable () -> Unit = {
-        val with = app.place.who
+        val with = app.place.conversation
         if (app.place.shared && with != null) {
             IconButton(onClick = { app.openConversation(with) }) {
                 Icon(Icons.AutoMirrored.Filled.Chat, "Open conversation with ${app.place.name}")
@@ -1529,7 +1530,7 @@ fun FilesPage(app: AppModel, notes: SnackbarHostState) {
             }
             items(shown, key = { it.name }) { f ->
                 val at = joined(app.path, f.name)
-                val movable = !f.category && f.who == null
+                val movable = !f.category && f.who == null && f.group == null
                 ListItem(
                     modifier = Modifier.combinedClickable(
                         onClick = { app.open(f) },
@@ -1613,7 +1614,7 @@ fun FilesPage(app: AppModel, notes: SnackbarHostState) {
             title = { Text("Delete ${f.name}?") },
             text = {
                 Text(
-                    if (app.place.shared) "It goes for ${app.place.name} too." else "It goes from all your devices.",
+                    app.place.with?.let { "It goes for $it too." } ?: "It goes from all your devices.",
                 )
             },
             confirmButton = {
@@ -1657,7 +1658,7 @@ fun FileIcon(app: AppModel, at: String, f: FileEntry) {
         Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
             Icon(
                 when {
-                    f.category -> Icons.Filled.Groups
+                    f.category || f.group != null -> Icons.Filled.Groups
                     f.who != null -> Icons.Filled.Person
                     f.folder -> Icons.Filled.Folder
                     f.picture -> Icons.Filled.Image
@@ -1710,7 +1711,7 @@ fun MoveDialog(app: AppModel, from: String, dismiss: () -> Unit, done: (String) 
                             leadingContent = {
                                 Icon(
                                     when {
-                                        f.category -> Icons.Filled.Groups
+                                        f.category || f.group != null -> Icons.Filled.Groups
                                         f.who != null -> Icons.Filled.Person
                                         else -> Icons.Filled.Folder
                                     },

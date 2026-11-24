@@ -609,6 +609,8 @@ data class FileEntry(
     val category: Boolean = false,
     /** Whose folder this is, for one shared with someone. */
     val who: String? = null,
+    /** The group's id, for a group's folder. */
+    val group: String? = null,
     /** Who added it, where it was someone other than this person. */
     val addedBy: String? = null,
 ) {
@@ -646,17 +648,32 @@ fun canMove(from: String, toFolder: String): Boolean {
     return from.isNotEmpty() && toFolder != parent && toFolder != from && !toFolder.startsWith("$from/")
 }
 
+/** The one folder's category of groups' folders (D88). */
+const val GROUPS = "Groups"
+
 /** What a folder of the Cardinal folder is, as the service says. */
-data class Place(val kind: String = "", val who: String? = null, val name: String? = null) {
+data class Place(val kind: String = "", val who: String? = null, val name: String? = null, val group: String? = null) {
     val shared: Boolean get() = kind == "shared"
     val category: Boolean get() = kind == "category"
+
+    /** The conversation of those it is shared with: the person's, or the group's. */
+    val conversation: String? get() = group?.let { GROUP_ID + it } ?: who
+
+    /** Who it goes for too, when something here is deleted: the person, or everyone in the group. */
+    val with: String? get() = when {
+        !shared -> null
+        group != null -> "everyone in $name"
+        else -> name
+    }
 
     /** The page's title, and the line under it. */
     fun heading(path: String): Pair<String, String> {
         val last = path.substringAfterLast('/').takeIf { it.isNotEmpty() }
         return when {
             last == null -> "Files" to "Your Cardinal folder, the same on every device you own"
+            category && path == GROUPS -> last to "A folder for each group you're in"
             category -> last to "A folder for each person you know, shared with them"
+            shared && group != null -> last to "Shared with everyone in ${name ?: last}"
             shared -> last to "Shared with ${name ?: last}: you both see what is here"
             else -> last to path
         }
@@ -667,6 +684,7 @@ fun placeFrom(p: Rec?) = Place(
     kind = p?.optString("kind").orEmpty(),
     who = p?.takeIf { !it.isNull("who") }?.optString("who"),
     name = p?.takeIf { !it.isNull("name") }?.optString("name"),
+    group = p?.takeIf { !it.isNull("group") }?.optString("group"),
 )
 
 /** A path in a folder. */
@@ -754,6 +772,7 @@ fun fileFrom(f: Rec) = FileEntry(
     time = if (f.isNull("time")) null else f.getLong("time"),
     category = f.optBoolean("category"),
     who = if (f.has("who") && !f.isNull("who")) f.getString("who") else null,
+    group = if (f.has("group") && !f.isNull("group")) f.getString("group") else null,
     addedBy = if (f.has("added_by") && !f.isNull("added_by")) f.getString("added_by") else null,
 )
 

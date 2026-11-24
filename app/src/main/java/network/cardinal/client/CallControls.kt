@@ -147,7 +147,8 @@ fun CompactControls(
     // 48 dp at least, upright or on its side.
     val side = 48.dp
     val gap = 2.dp
-    val who = app.callWho
+    // Whose folder the call's files are: the person's, or the group's.
+    val who = app.callWho ?: app.callGroup?.let { GROUP_ID + it }
     AnimatedVisibility(fading.shown, modifier, enter = fadeIn(), exit = fadeOut()) {
         Surface(
             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
