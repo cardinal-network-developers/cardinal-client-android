@@ -64,6 +64,12 @@ val videoHere: Boolean by lazy {
 
 /** A picture in I420: all of Y, then U, then V, each a quarter of Y. */
 class Yuv(val width: Int, val height: Int, val data: ByteArray = ByteArray(width * height * 3 / 2)) {
+    /**
+     * How far a camera's picture was turned to stand upright, as the phone
+     * was held: a new turn starts the pictures sent again, at a key picture.
+     */
+    var turn = 0
+
     /** The part `w`×`h` from (`x`, `y`), all even. */
     fun cut(x: Int, y: Int, w: Int, h: Int): Yuv {
         if (x == 0 && y == 0 && w == width && h == height) return this
@@ -123,6 +129,136 @@ private interface Source {
     /** The newest picture, waiting up to `ms` for one. */
     fun next(ms: Long): Yuv?
     fun close()
+    /** Whether its self-view is a mirror: the front camera's, and the test pictures'. */
+    val mirrored: Boolean get() = true
+}
+
+/**
+ * The display's rotation in degrees, kept as it changes: how far the phone is
+ * turned from its natural position, which the camera's pictures follow.
+ */
+private class DisplayTurn(context: Context, handler: Handler) {
+    private val displays = context.getSystemService(DisplayManager::class.java)
+    @Volatile var degrees = read()
+        private set
+    private val listener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(id: Int) {}
+        override fun onDisplayRemoved(id: Int) {}
+        override fun onDisplayChanged(id: Int) {
+            if (id == Display.DEFAULT_DISPLAY) degrees = read()
+        }
+    }
+
+    init {
+        displays.registerDisplayListener(listener, handler)
+    }
+
+    private fun read(): Int = displayDegrees(displays.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: Surface.ROTATION_0)
+
+    fun close() {
+        runCatching { displays.unregisterDisplayListener(listener) }
+    }
+}
+
+/**
+ * The turning test picture's scene upright, `w` by `h`, at picture `n`: blue
+ * above, green below, a red square at the left just above the middle, and
+ * the orange disc going round.
+ */
+internal fun turningScene(w: Int, h: Int, n: Long): Yuv {
+    val f = Yuv(w, h)
+    val q = w * h / 4
+    for (y in 0 until h) {
+        val top = y < h / 2
+        java.util.Arrays.fill(f.data, y * w, (y + 1) * w, (if (top) 41 else 145).toByte())
+        if (y % 2 == 0) {
+            val row = (y / 2) * (w / 2)
+            java.util.Arrays.fill(f.data, w * h + row, w * h + row + w / 2, (if (top) 240 else 54).toByte())
+            java.util.Arrays.fill(f.data, w * h + q + row, w * h + q + row + w / 2, (if (top) 110 else 34).toByte())
+        }
+    }
+    // The red square, at the left just above the middle, whichever
+    // way the phone is held: kept by any receiver's cut of it.
+    val side = minOf(w, h) / 6 / 2 * 2
+    val y0 = (h / 2 - side - 10) / 2 * 2
+    for (y in y0 until y0 + side) {
+        val x0 = w / 12 / 2 * 2
+        java.util.Arrays.fill(f.data, y * w + x0, y * w + x0 + side, 81.toByte())
+        if (y % 2 == 0) {
+            val row = (y / 2) * (w / 2) + x0 / 2
+            java.util.Arrays.fill(f.data, w * h + row, w * h + row + side / 2, 90.toByte())
+            java.util.Arrays.fill(f.data, w * h + q + row, w * h + q + row + side / 2, 240.toByte())
+        }
+    }
+    val cx = w / 2 + (kotlin.math.sin(n * 0.08) * minOf(w, h) / 8).toInt()
+    val cy = h / 2 + (kotlin.math.cos(n * 0.05) * minOf(w, h) / 8).toInt()
+    disc(f, cx, cy, TestSource.DISC, 150, 44, 200)
+    return f
+}
+
+/**
+ * A test picture as a phone's front camera takes it, so tests turn the phone
+ * and never open a camera: a scene that stands still while the phone turns
+ * (blue above, green below, a red square at the left just above the middle, the orange disc
+ * going round), seen by a sensor fixed in the phone at 270 degrees, as front
+ * cameras mostly are, and stood upright again as the camera's are. Its
+ * pictures follow the phone: 360 by 640 upright, 640 by 360 on its side.
+ */
+private class TurningTestSource(context: Context) : Source {
+    private val worker = HandlerThread("call-test-turn").also { it.start() }
+    private val display = DisplayTurn(context, Handler(worker.looper))
+    private val began = System.nanoTime()
+    private var count = 0L
+    private val upright = Upright(WIDTH, HEIGHT, WIDTH, HEIGHT)
+    private val sensor = Yuv(WIDTH, HEIGHT)
+    private var seen = IntArray(0)
+    private var seenChroma = IntArray(0)
+    private var seenFor = -1
+
+    override fun next(ms: Long): Yuv? {
+        val due = began + count * 1_000_000_000L / FPS
+        val wait = (due - System.nanoTime()) / 1_000_000
+        if (wait > ms) {
+            Thread.sleep(ms)
+            return null
+        }
+        if (wait > 0) Thread.sleep(wait)
+        val turn = uprightTurn(SENSOR, display.degrees, front = true)
+        val (uw, uh) = turnedSize(WIDTH, HEIGHT, turn)
+        val scene = turningScene(uw, uh, count)
+        // What the sensor sees: each of its places from where it stands upright.
+        if (turn != seenFor) {
+            seen = IntArray(WIDTH * HEIGHT) { i ->
+                val (ux, uy) = toUpright(i % WIDTH, i / WIDTH, WIDTH, HEIGHT, turn)
+                uy * uw + ux
+            }
+            seenChroma = IntArray(WIDTH * HEIGHT / 4) { i ->
+                val (ux, uy) = toUpright(i % (WIDTH / 2), i / (WIDTH / 2), WIDTH / 2, HEIGHT / 2, turn)
+                uy * (uw / 2) + ux
+            }
+            seenFor = turn
+        }
+        val q = WIDTH * HEIGHT / 4
+        val n = uw * uh
+        for (i in seen.indices) sensor.data[i] = scene.data[seen[i]]
+        for (i in seenChroma.indices) {
+            sensor.data[WIDTH * HEIGHT + i] = scene.data[n + seenChroma[i]]
+            sensor.data[WIDTH * HEIGHT + q + i] = scene.data[n + n / 4 + seenChroma[i]]
+        }
+        count += 1
+        val c = WIDTH * HEIGHT
+        fun plane(at: Int, n: Int) = java.nio.ByteBuffer.wrap(sensor.data, at, n).slice()
+        return upright.convert(turn, plane(0, c), WIDTH, 1, plane(c, q), plane(c + q, q), WIDTH / 2, 1)
+    }
+
+    override fun close() {
+        display.close()
+        worker.quitSafely()
+    }
+
+    companion object {
+        const val SENSOR = 270
+    }
 }
 
 /**
@@ -193,7 +329,8 @@ internal fun disc(f: Yuv, cx: Int, cy: Int, r: Int, y: Int = 235, u: Int = 128, 
 
 /**
  * The phone's camera, the front one where there is one, through Camera2. Its
- * pictures are turned upright and cut to 640×360 (360×640 held upright).
+ * pictures are turned upright for the way the phone is held now, and cut to
+ * 640×360 (360×640 held upright); turned, the next picture follows.
  */
 private class CameraSource(context: Context) : Source {
     private val manager = context.getSystemService(CameraManager::class.java)
@@ -206,14 +343,11 @@ private class CameraSource(context: Context) : Source {
     private var session: CameraCaptureSession? = null
     private val reader: ImageReader
     private var lastAt = 0L
-    private var map: IntArray? = null
-    private var chromaMap: IntArray? = null
-    private var mappedFor = ""
-    private val outW: Int
-    private val outH: Int
-    private val rotation: Int
-    private val srcW: Int
-    private val srcH: Int
+    private val display = DisplayTurn(context, handler)
+    private val front: Boolean
+    private val sensor: Int
+    private val upright: Upright
+    override val mirrored: Boolean get() = front
 
     init {
         val ids = manager.cameraIdList
@@ -223,19 +357,8 @@ private class CameraSource(context: Context) : Source {
                 CameraCharacteristics.LENS_FACING_FRONT
         } ?: ids[0]
         val about = manager.getCameraCharacteristics(id)
-        val front = about.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT
-        val sensor = about.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
-        val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
-        val turned = when (display?.rotation) {
-            Surface.ROTATION_90 -> 90
-            Surface.ROTATION_180 -> 180
-            Surface.ROTATION_270 -> 270
-            else -> 0
-        }
-        rotation = if (front) (sensor + turned) % 360 else (sensor - turned + 360) % 360
-        val upright = rotation % 180 != 0
-        outW = if (upright) HEIGHT else WIDTH
-        outH = if (upright) WIDTH else HEIGHT
+        front = about.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT
+        sensor = about.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
         val sizes = about.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)!!
             .getOutputSizes(ImageFormat.YUV_420_888)
         // The smallest that holds 640×360, as near to its shape as there is.
@@ -243,9 +366,8 @@ private class CameraSource(context: Context) : Source {
         val size = big.minWithOrNull(
             compareBy({ kotlin.math.abs(it.width * 9 - it.height * 16) > it.width / 8 }, { it.width * it.height }),
         ) ?: sizes.maxBy { it.width * it.height }
-        srcW = size.width
-        srcH = size.height
-        reader = ImageReader.newInstance(srcW, srcH, ImageFormat.YUV_420_888, 3)
+        upright = Upright(size.width, size.height, WIDTH, HEIGHT)
+        reader = ImageReader.newInstance(size.width, size.height, ImageFormat.YUV_420_888, 3)
         reader.setOnImageAvailableListener({ r ->
             val image = runCatching { r.acquireLatestImage() }.getOrNull() ?: return@setOnImageAvailableListener
             try {
@@ -297,52 +419,14 @@ private class CameraSource(context: Context) : Source {
         synchronized(lock) { lock.notifyAll() }
     }
 
-    /** For each place in the upright picture, the place it comes from in the camera's. */
-    private fun mapping(w: Int, h: Int, step: Int, stride: Int, pixel: Int): IntArray {
-        val (uw, uh) = if (rotation % 180 != 0) srcH / step to srcW / step else srcW / step to srcH / step
-        val ow = outW / step
-        val oh = outH / step
-        // Cut to the shape sent, from the middle.
-        val scale = minOf(uw.toFloat() / ow, uh.toFloat() / oh)
-        val x0 = (uw - ow * scale) / 2
-        val y0 = (uh - oh * scale) / 2
-        val sw = srcW / step
-        val sh = srcH / step
-        return IntArray(ow * oh) { i ->
-            val ux = (x0 + (i % ow) * scale).toInt().coerceIn(0, uw - 1)
-            val uy = (y0 + (i / ow) * scale).toInt().coerceIn(0, uh - 1)
-            val (sx, sy) = when (rotation) {
-                90 -> uy to sh - 1 - ux
-                180 -> sw - 1 - ux to sh - 1 - uy
-                270 -> sw - 1 - uy to ux
-                else -> ux to uy
-            }
-            sy.coerceIn(0, h - 1) * stride + sx.coerceIn(0, w - 1) * pixel
-        }
-    }
-
+    /** The camera's picture, upright as the phone is held now. */
     private fun convert(image: Image): Yuv {
-        val planes = image.planes
-        val key = "${planes[0].rowStride},${planes[1].rowStride},${planes[1].pixelStride}"
-        if (key != mappedFor) {
-            map = mapping(srcW, srcH, 1, planes[0].rowStride, planes[0].pixelStride)
-            chromaMap = mapping(srcW / 2, srcH / 2, 2, planes[1].rowStride, planes[1].pixelStride)
-            mappedFor = key
-        }
-        val f = Yuv(outW, outH)
-        val y = planes[0].buffer
-        val u = planes[1].buffer
-        val v = planes[2].buffer
-        val m = map!!
-        for (i in m.indices) f.data[i] = y.get(m[i])
-        val c = chromaMap!!
-        val q = outW * outH / 4
-        val base = outW * outH
-        for (i in c.indices) {
-            f.data[base + i] = u.get(c[i].coerceAtMost(u.limit() - 1))
-            f.data[base + q + i] = v.get(c[i].coerceAtMost(v.limit() - 1))
-        }
-        return f
+        val p = image.planes
+        val turn = uprightTurn(sensor, display.degrees, front)
+        return upright.convert(
+            turn, p[0].buffer, p[0].rowStride, p[0].pixelStride,
+            p[1].buffer, p[2].buffer, p[1].rowStride, p[1].pixelStride,
+        )
     }
 
     override fun next(ms: Long): Yuv? {
@@ -354,6 +438,7 @@ private class CameraSource(context: Context) : Source {
     }
 
     override fun close() {
+        display.close()
         runCatching { session?.close() }
         runCatching { device?.close() }
         runCatching { reader.close() }
@@ -535,19 +620,29 @@ private class Decoder {
     }
 }
 
-/** A small picture of what is sent, for the corner: a quarter each way, mirrored as a mirror is. */
-private fun preview(p: Yuv): Bitmap {
+/**
+ * The column of what is sent that column `x` of a self-view `w` wide shows:
+ * the other side's where it is a mirror (the front camera's), its own where not.
+ */
+internal fun selfViewColumn(x: Int, w: Int, mirrored: Boolean): Int = if (mirrored) w - 1 - x else x
+
+/**
+ * A small picture of what is sent, for the corner: a quarter each way,
+ * mirrored as a mirror is where it is the front camera's (`mirrored`).
+ */
+private fun preview(p: Yuv, mirrored: Boolean = true): Bitmap {
     val w = p.width / 4
     val h = p.height / 4
     val pixels = IntArray(w * h)
+    val col = { x: Int -> selfViewColumn(x, w, mirrored) }
     for (y in 0 until h) for (x in 0 until w) {
-        val l = p.data[(y * 4) * p.width + (w - 1 - x) * 4].toInt() and 0xff
+        val l = p.data[(y * 4) * p.width + col(x) * 4].toInt() and 0xff
         pixels[y * w + x] = (0xff shl 24) or (l shl 16) or (l shl 8) or l
     }
     // In colour: the chroma, a quarter as wide.
     val q = p.width * p.height / 4
     for (y in 0 until h) for (x in 0 until w) {
-        val ci = (y * 2) * (p.width / 2) + (w - 1 - x) * 2
+        val ci = (y * 2) * (p.width / 2) + col(x) * 2
         val cb = (p.data[p.width * p.height + ci].toInt() and 0xff) - 128
         val cr = (p.data[p.width * p.height + q + ci].toInt() and 0xff) - 128
         val c = 298 * ((pixels[y * w + x] and 0xff) - 16)
@@ -631,6 +726,11 @@ class CallVideo(
     /** The viewport last told, so that the same one is not told again and again. */
     private var told: Pair<Int, Int>? = null
     private val testing = File(files, "camera").exists()
+    /** The test picture taken as a front camera's that the phone turns (`camera` saying `turning`). */
+    private val turning = testing && runCatching { File(files, "camera").readText().contains("turning") }.getOrDefault(false)
+    /** How many times the pictures sent turned with the phone, and the last turn, for tests. */
+    private val turns = AtomicLong(0)
+    @Volatile private var turnNow = -1
     private val incoming = LinkedBlockingQueue<Packet>(512)
     /** Pictures given up on, by assemblers before this one. */
     @Volatile private var droppedBefore = 0
@@ -740,6 +840,24 @@ class CallVideo(
 
     private fun now() = System.nanoTime() / 1_000_000
 
+    private fun newSource(): Source = when {
+        turning -> TurningTestSource(context)
+        testing -> TestSource()
+        else -> CameraSource(context)
+    }
+
+    /**
+     * Whether `p` is turned otherwise than the pictures before it: the phone
+     * turned, and what is sent starts again from it, at a key picture.
+     */
+    private fun turned(p: Yuv?): Boolean {
+        if (p == null || p.turn == turnNow) return false
+        val first = turnNow < 0
+        turnNow = p.turn
+        if (!first) turns.incrementAndGet()
+        return !first
+    }
+
     private fun report() {
         val r = JSONObject().put("sent", sent.get()).put("shown", shown.get())
             .put("dropped", droppedBefore + assembler.dropped).put("camera", camera)
@@ -749,6 +867,7 @@ class CallVideo(
             .put("reticle", reticle.get()?.let { "%.3f:%.3f".format(it.width, it.height) } ?: JSONObject.NULL)
             .put("showing", showing).put("unshown", unshown.get()).put("they_take", theyTake)
             .put("theirs", lastTheirs.get() ?: JSONObject.NULL)
+            .put("turn", turnNow).put("turns", turns.get())
         if (group) {
             val of = JSONObject()
             for ((v, n) in shownOf) of.put(v, org.json.JSONArray(listOf(n[0], n[1])))
@@ -785,19 +904,26 @@ class CallVideo(
                 continue
             }
             try {
-                val s = source ?: (if (testing) TestSource() else CameraSource(context)).also { source = it }
-                val picture = s.next(100)?.let(::toSend)
+                val s = source ?: newSource().also { source = it }
+                val raw = s.next(100)
+                // Turned, the phone sends upright pictures of the new shape
+                // at once, from a key picture: a new encoder.
+                if (turned(raw)) {
+                    runCatching { encoder?.close() }
+                    encoder = null
+                }
+                val picture = raw?.let(::toSend)
                 // Shown here, but encoded and sent only while the other side
                 // takes video (`basics/video.md`): a new stream, from a key
                 // picture, each time they start.
                 if (!theyTake) {
                     runCatching { encoder?.close() }
                     encoder = null
-                    if (picture != null) mine.set(preview(picture))
+                    if (picture != null) mine.set(preview(picture, s.mirrored))
                     continue
                 }
                 if (picture != null) {
-                    mine.set(preview(picture))
+                    mine.set(preview(picture, s.mirrored))
                     if (encoder?.let { it.width != picture.width || it.height != picture.height } == true) {
                         encoder?.close()
                         encoder = null
@@ -866,9 +992,15 @@ class CallVideo(
                     continue
                 }
                 try {
-                    val s = source ?: (if (testing) TestSource() else CameraSource(context)).also { source = it }
-                    val picture = s.next(100)?.let(::toSend)
-                    if (picture != null) mine.set(preview(picture))
+                    val s = source ?: newSource().also { source = it }
+                    val raw = s.next(100)
+                    // Turned, each size starts again upright at its new shape, from a key picture.
+                    if (turned(raw)) {
+                        closeEncoder(0)
+                        closeEncoder(1)
+                    }
+                    val picture = raw?.let(::toSend)
+                    if (picture != null) mine.set(preview(picture, s.mirrored))
                     val (small, large) = asked
                     for (i in 0..1) {
                         val size = i + 1
