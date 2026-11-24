@@ -78,7 +78,7 @@ class HostingTest {
         assertTrue(h.can.isEmpty())
         assertTrue(h.devices.isEmpty())
         assertEquals("None of your devices can be reached.", h.whyNot)
-        assertEquals("Host Grandma", hostButton("Grandma"))
+        assertEquals("Offer to keep Grandma's messages", offerTitle("Grandma"))
         assertEquals("Grandma's trusted contacts will learn where these devices are.", hostTells("Grandma"))
     }
 

@@ -569,7 +569,7 @@ class ModelTest {
         assertEquals(null, pairingLine(null))
         assertEquals(null, pairingLine(fixture("""{"state":"showing","code":"4-anchor-harbor-quit"}""")))
         assertEquals(
-            "This device will join as an admin: it can add and remove your devices. Ana's laptop is adding it.",
+            "This device will be able to manage your other devices: add and remove them. Ana's laptop is adding it.",
             pairingLine(fixture("""{"state":"joining","admin":"Ana's laptop","power":"admin"}""")),
         )
         assertEquals(
@@ -580,7 +580,7 @@ class ModelTest {
             "Adding this device did not finish: No device typed the code in time; run `cardinal pair` again.",
             pairingLine(fixture("""{"state":"failed","error":"no device typed the code in time; run `cardinal pair` again"}""")),
         )
-        assertEquals("This device joined as an admin.", joinedLine(fixture("""{"state":"joined","power":"admin"}""")))
+        assertEquals("This device joined. It can manage your other devices.", joinedLine(fixture("""{"state":"joined","power":"admin"}""")))
         assertEquals(null, joinedLine(fixture("""{"state":"joining","power":"admin"}""")))
     }
 

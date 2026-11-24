@@ -1087,7 +1087,7 @@ fun pairingLine(p: Rec?): String? {
     val by = text("admin")?.let { " $it is adding it." } ?: ""
     return when (p.optString("state")) {
         "joining", "joined" -> when (text("power")) {
-            "admin" -> "This device will join as an admin: it can add and remove your devices.$by"
+            "admin" -> "This device will be able to manage your other devices: add and remove them.$by"
             "device" -> "This device will join as one of your devices. It cannot add or remove others.$by"
             else -> by.trim().ifEmpty { null }
         }
@@ -1099,14 +1099,14 @@ fun pairingLine(p: Rec?): String? {
 
 /** Once a new device has joined (`pair-status` `joined`), what it joined as. */
 fun joinedLine(p: Rec?): String? = when (p?.takeIf { it.optString("state") == "joined" }?.optString("power")) {
-    "admin" -> "This device joined as an admin."
+    "admin" -> "This device joined. It can manage your other devices."
     "device" -> "This device joined as one of your devices."
     else -> null
 }
 
-const val ADD_AS_ADMIN = "It can add and remove my devices too"
-const val ADD_AS_ADMIN_WHY = "An admin device manages your others, as this one does. Otherwise it is only " +
-    "one of your devices."
+const val ADD_AS_ADMIN = "Let it manage your other devices"
+const val ADD_AS_ADMIN_WHY = "Then it can add and remove your devices, as this one can. Leave it off for a " +
+    "device other people use too."
 
 const val BLUETOOTH = "Bluetooth: find people nearby with no network"
 const val BLUETOOTH_WHY = "Your own devices, and the people you trust, are found when they are in range, " +

@@ -30,6 +30,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -166,8 +168,6 @@ fun saidTo(said: Map<String, String>, who: String): String? =
 /** Said before offering: what hosting tells the people the contact trusts. */
 fun hostTells(name: String) = "$name's trusted contacts will learn where these devices are."
 
-fun hostButton(name: String) = "Host $name"
-
 /** What a hosting is, in a line. */
 fun hostedLine(h: Hosted): String {
     val on = if (h.devices.isEmpty()) "" else " on ${h.devices.joinToString(", ")}"
@@ -273,15 +273,20 @@ fun HostedCard(app: AppModel, h: Hosted) {
 }
 
 /**
- * In About a trusted contact: whether they host this person or offer to,
- * whether this person hosts them, and Host <name> with the devices that can.
+ * In Connection: whether they host this person or offer to, whether this
+ * person hosts them, and, opened from Details' "Offer to keep <name>'s
+ * messages…" ([AppModel.offering]), the devices that can, to offer. Where no
+ * device can, the service's reason.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun HostSection(app: AppModel, person: Person) {
     val all = app.hostings ?: return
     val theirs = all.theirsOf(person.id)
     val mine = all.mineOf(person.id)
     if (!person.trusted && theirs == null && mine == null) return
+    val offering = app.offering == person.id
+    if (theirs == null && mine == null && all.devices.isNotEmpty() && !offering) return
     Text("Hosting", fontWeight = FontWeight.Bold)
     theirs?.let { HostedCard(app, it) }
     if (mine != null) {
@@ -290,17 +295,14 @@ fun HostSection(app: AppModel, person: Person) {
         return
     }
     if (!person.trusted) return
-    var choosing by remember(person.id) { mutableStateOf(false) }
     if (all.devices.isEmpty()) {
-        OutlinedButton(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) { Text(hostButton(person.name)) }
         all.whyNot?.let { Dim(it) }
         return
     }
-    if (!choosing) {
-        OutlinedButton(onClick = { choosing = true }, modifier = Modifier.fillMaxWidth()) { Text(hostButton(person.name)) }
-        Dim("Your devices help others reach ${person.name}, and those reachable from outside your network keep messages for them while their devices are off.")
-        return
-    }
+    if (!offering) return
+    val place = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    LaunchedEffect(person.id) { place.bringIntoView() }
+    Text(offerTitle(person.name), Modifier.bringIntoViewRequester(place), style = MaterialTheme.typography.titleMedium)
     val names = all.devices.map { it.name }
     var chosen by remember(person.id, names) { mutableStateOf(names.toSet()) }
     for (d in all.devices) {
@@ -311,15 +313,21 @@ fun HostSection(app: AppModel, person: Person) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(
             onClick = {
-                choosing = false
+                app.offering = null
                 app.hostOffer(person.id, names.filter { it in chosen }, null, null)
             },
             enabled = chosen.isNotEmpty(),
             modifier = Modifier.weight(1f),
         ) { Text("Offer") }
-        OutlinedButton(onClick = { choosing = false }, modifier = Modifier.weight(1f)) { Text("Cancel") }
+        OutlinedButton(onClick = { app.offering = null }, modifier = Modifier.weight(1f)) { Text("Cancel") }
     }
 }
+
+/** The one way to offer: Details' row, and the title over the devices it opens in Connection. */
+fun offerTitle(name: String) = "Offer to keep $name's messages"
+
+/** Said under that row, greyed, where no device of this person's can keep anyone's messages now. */
+const val CANNOT_OFFER = "None of your devices can do this now. Leave one plugged in at home, on a network that isn't metered."
 
 // glossary: everyday
 /** Said where an offer to this person is shown away from its card. */

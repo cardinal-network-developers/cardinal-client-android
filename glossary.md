@@ -9,12 +9,16 @@ details" only, and `GlossaryTest` fails where an everyday string uses one.
 |---|---|
 | The list of conversations | Chats |
 | Start something | New chat: Invite someone · Use an invitation · New group |
+| Make an invitation | Invite someone (it makes one as it opens) · Share invitation · Copy · Show QR code · Show code |
+| A bad invitation | This isn't a Cardinal invitation. Ask them to send it again. |
+| How a device is in touch (Connection only) | Connected nearby, on this network · Connected directly · Connected through an always-on device · Not connected right now |
+| A device that manages the others | Let it manage your other devices (never "admin") |
 | The panel about a contact or group | Details |
 | Presence | Online · Not connected |
 | An unsent message | Waiting for Sam |
 | Stopping someone | Refuse |
 | Hosting, for the person hosted | Sam keeps your messages while you're offline |
-| Hosting, for the host | You keep Maria's messages · Offer to keep Maria's messages… |
+| Hosting, for the host | You keep Maria's messages · Offer to keep Maria's messages… (one place: Details) |
 | An always-on device | always-on device (in Connection and Settings only) |
 | A device | its name, never an id outside Technical details |
 | Calls | Answer · Decline · End call |
@@ -29,6 +33,8 @@ then why.
 - `^People$` the list is Chats
 - `Add someone` a page to start a chat is New chat
 - `Make an invitation` say Invite someone
+- `Get an invitation` reads as receiving one: Invite someone makes it
+- `(?i)admin device|(join|joined|added|as) an admin` of a device, say "manage your other devices" (a group's Admin role stays)
 - `^About \$` the panel is Details
 - `\bTrusted\b` presence says Online or Not connected
 - `Connected (directly|nearby|through)` presence says Online

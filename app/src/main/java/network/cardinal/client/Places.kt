@@ -414,7 +414,8 @@ private fun openNotifications(context: android.content.Context, id: String) {
 
 /** The always-on devices' summary in Details: how they are reached, in a line. */
 private fun connectionSummary(p: Person, h: Hostings?): String {
-    val how = if (p.trusted) "Directly" else "Through always-on devices only"
+    // The same words as Connection itself, and every other Cardinal window, use.
+    val how = p.connection
     val kept = h?.theirsOf(p.id)?.takeIf { it.accepted }?.let { "${p.name} keeps your messages" }
     return listOfNotNull(how, kept).joinToString(" · ")
 }
@@ -516,8 +517,19 @@ fun DetailsPage(app: AppModel, id: String, notes: SnackbarHostState) {
                 val mine = all.mineOf(person.id)
                 if (mine != null) {
                     GoRow(null, helpLine(mine)) { app.show(Screen.Connection(id)) }
+                } else if (person.trusted && all.devices.isEmpty()) {
+                    // Greyed, with why: no device of this person's can keep anyone's messages now.
+                    ListItem(
+                        headlineContent = { Text(offerTitle(person.name) + "…") },
+                        supportingContent = { Text(CANNOT_OFFER) },
+                        modifier = Modifier.alpha(0.6f).semantics { disabled() },
+                        colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                    )
                 } else if (person.trusted) {
-                    GoRow(null, "Offer to keep ${person.name}'s messages…") { app.show(Screen.Connection(id)) }
+                    GoRow(null, offerTitle(person.name) + "…") {
+                        app.offering = id
+                        app.show(Screen.Connection(id))
+                    }
                 }
             }
             if (app.met.isNotEmpty()) Quiet(app.met, Modifier.padding(horizontal = 16.dp))
@@ -1073,9 +1085,15 @@ fun InvitePage(app: AppModel, notes: SnackbarHostState) {
             )
             Quiet(INVITATION_LASTS)
             val made = app.invitation
+            // Opening Invite someone makes the invitation, as every Cardinal window does.
+            LaunchedEffect(Unit) {
+                if (app.invitation == null) app.makeInvitation(hostsOnly, address)
+            }
             if (made == null) {
-                Button(onClick = { app.makeInvitation(hostsOnly, address) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Get an invitation")
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                    Text("Making your invitation…", Modifier.weight(1f))
+                    TextButton(onClick = { app.makeInvitation(hostsOnly, address) }) { Text("Try again") }
                 }
             } else {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1086,7 +1104,7 @@ fun InvitePage(app: AppModel, notes: SnackbarHostState) {
                     }) {
                         Icon(Icons.Filled.Share, null, Modifier.size(18.dp))
                         Spacer(Modifier.size(8.dp))
-                        Text("Share…")
+                        Text("Share invitation")
                     }
                     OutlinedButton(onClick = {
                         val clip = context.getSystemService(ClipboardManager::class.java)
@@ -1109,7 +1127,7 @@ fun InvitePage(app: AppModel, notes: SnackbarHostState) {
                     supportingText = { Text("Left empty, your always-on device answers, or this one on this network if you have none.") },
                 )
                 if (made != null) {
-                    OutlinedButton(onClick = { app.makeInvitation(hostsOnly, address) }) { Text("Get a new invitation") }
+                    OutlinedButton(onClick = { app.makeInvitation(hostsOnly, address) }) { Text("Replace with a new invitation") }
                 }
             }
         }

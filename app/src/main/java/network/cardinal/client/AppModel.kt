@@ -528,6 +528,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             reachNow = null
             neighbour = null
         }
+        if (next !is Screen.Connection || next.id != offering) offering = null
         screen = next
         emptied = null
         if (next is Screen.Files) path = ""
@@ -864,6 +865,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      */
     var hostSaid by mutableStateOf(mapOf<String, String>())
         private set
+
+    /** Whose Connection shows the devices to offer to keep their messages on: opened from Details. */
+    var offering by mutableStateOf<String?>(null)
 
     /** Says yes to a contact's offer to host this person. */
     fun hostAccept(who: String) = waiting("accept $who") {
@@ -1989,7 +1993,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val req = request("pair-type", "code" to code.trim())
         if (admin) req.put("admin", true)
         val name = service.ask(req).optString("name")
-        note = if (admin) "$name is added, as an admin." else "$name is added."
+        note = if (admin) "$name is added. It can manage your other devices." else "$name is added."
     }
 
     fun beginSetup() = act {
