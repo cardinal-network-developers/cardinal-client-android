@@ -156,6 +156,22 @@ the offer lists them, with End on either side, and Change limits on the
 host's (`host-offer` again with the new numbers). Settings lists whom the
 person hosts and who hosts them, the same way.
 
+Each offer is also a card in the conversation with the host, at the offer
+(`HostCards.kt`). To the person offered: "<Host> offers to keep your mail
+on their always-on devices." with Accept, Decline and More info (the
+hosting as About shows it), then "<Host> keeps your mail" with More info,
+or "You declined <Host>'s offer", "Hosting ended". To the host: "You
+offered to keep <name>'s mail", then "<name> accepted", declined, or
+ended. Offered and accepted are what `hosting` says, the same on every
+device of both. `hosting` lists no hosting that has ended, nor when an
+offer was made, so each device keeps its own cards: one stands where that
+device first saw the offer, and one no longer listed is over, said as this
+device ended it or, ended elsewhere, as well as can be told ("<name>
+declined" to the host, "<Host>'s offer ended" to the one offered). A new
+offer is told of once on the Messages channel, "<Host> offers to keep
+your mail", opening the conversation; the foreground service asks
+`hosting` on each change for it.
+
 How a person is reached, under their name, says "Connected nearby, on this
 network" where the service says `nearby`. Where it says what they are told
 of the person's always-on devices (a person's `reach`), About them ends with
@@ -303,4 +319,8 @@ introductions and relay and no mailbox, and ends it; then Sam's device,
 plugged in and no host, hosts the phone the same way; then, reachable from
 outside, with a mailbox: each offer accepted with what Sam's devices see in
 full, an envelope from Ben left there while the phone is off and collected
-when it is back, then End.
+when it is back, then End. Each offer is a card in the conversation, told
+of in a notification: one declined from the card, one accepted from it;
+a second device of Grandma's, on this computer (paired through the
+emulator's 10.0.2.2 and an `adb reverse` of its port), sees each answer
+without doing anything.

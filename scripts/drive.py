@@ -22,7 +22,9 @@ plugged in, behind the emulator's NAT, it offers to host Sam with introductions 
 mailbox; then Sam's device, plugged in and not a host, offers the phone the same; then, a host
 reachable from outside, a mailbox too: each offer shown with the sentence of what Sam's devices
 see, an envelope from Ben left there while the phone is off and collected when it is back, then
-End. The full drive and the guardians' build the GTK client's read_qr example where they find
+End. Each offer is also a card in the conversation, told of in a notification: Decline from the
+card once, Accept from it once, and a second device of the phone's, on this computer, sees the
+answer without doing anything. The full drive and the guardians' build the GTK client's read_qr example where they find
 none (CLIENT_GTK, or READ_QR for one built already). DRIVE_VIDEO=1 goes straight to a video call. DRIVE_GROUP_VIDEO=1 goes straight to a group video call with three
 people on this computer (see phone_group_video). DRIVE_ROTATE=1 goes straight to a call in which
 the phone turns, its pictures received upright (see phone_rotate). DRIVE_NO_BLUETOOTH=1 keeps
@@ -4634,8 +4636,16 @@ def phone_hosting(sam, them, root):
     no mailbox, and Accept, then End. Then Sam's device, reachable from
     outside, offers a mailbox too: Ben, who knows the phone and not Sam,
     writes while the phone is off; the envelope waits at Sam's device and is
-    collected when the phone is back. The phone ends it."""
+    collected when the phone is back. The phone ends it.
+
+    Each offer is a card in the conversation too, at the offer, with a
+    notification: the phone's own reads You offered to keep Sam's mail,
+    then Sam accepted; Sam's first is declined from the card, and the next
+    accepted in About as before; the one with a mailbox is accepted from
+    the card, which then reads Sam keeps your mail. A second device of the
+    phone's person, on this computer, is told each answer by the phone."""
     ben = Person(root, "Ben")
+    second = Person(root, "Grandma2")
 
     def live(ask, mine):
         return [h for h in ask({"cmd": "hosting"}).get("hosting", [])
@@ -4660,6 +4670,42 @@ def phone_hosting(sam, them, root):
               seek(sees, 10))
         return offer
 
+    def to_chat():
+        to_people()
+        tap("Sam")
+        until(lambda: says("Message Sam"), "the conversation", 10)
+
+    def offer_told():
+        """Whether the phone tells of Sam's offer in a notification."""
+        return any("Sam offers to keep your mail" in n["body"] for n in notices())
+
+    def sams_offer_on_card(part):
+        """Sam offers with the phone on the list of people: told of, then a
+        card in the conversation with Accept, Decline and More info, which
+        says what Sam's devices would see."""
+        to_people()
+        said = sam.cli("hosting", "offer", them)
+        print("sam:", said.strip(), flush=True)
+        offer = until(lambda: live(phone_ask, False), "the phone hears of the offer", 40)[0]
+        check(f"{part}: the phone tells of the offer in a notification", until_true(offer_told, 30))
+        to_chat()
+        line = "Sam offers to keep your mail on their always-on devices."
+        check(f"{part}: the conversation shows the offer as a card", until_true(lambda: says(line), 20))
+        check(f"{part}: with Accept, Decline and More info",
+              says("Accept") and says("Decline") and says("More info"))
+        check(f"{part}: opening the conversation takes the notification away", until_true(lambda: not offer_told(), 15))
+        tap_exact("More info")
+        check(f"{part}: More info says what Sam's devices would see",
+              until_true(lambda: says("Sam offers to host you"), 10) and until_true(lambda: says(offer.get("sees", "?")[:60]), 10))
+        shot(f"hosting-card-{part.split()[0]}-more")
+        tap_exact("Close")
+        return offer
+
+    def second_sees(accepted):
+        """Whether the phone's other device has Sam's hosting as answered."""
+        theirs = [h for h in second.ask({"cmd": "hosting"}).get("hosting", []) if not h.get("mine")]
+        return (any(h.get("accepted") for h in theirs)) if accepted else not theirs
+
     def ends_from_about(line, part):
         seek(line)
         seek_tap("End", exact=True)
@@ -4668,6 +4714,27 @@ def phone_hosting(sam, them, root):
         check(f"{part}: and About Sam no longer says it", until_true(lambda: not says(line), 15))
 
     try:
+        # A second device of the phone's person, here: the phone types its
+        # code and reaches the port it is shown on through the emulator's
+        # 10.0.2.2, and, for its sessions after, reaches it through its port
+        # put back on the phone's own loopback, where this device says it
+        # listens.
+        adb("reverse", f"tcp:{second.port}", f"tcp:{second.port}")
+        shown = second.ask({"cmd": "pair-show", "device": "grandma-desktop"})
+        # The code is shown on a port of its own, for the pairing alone.
+        showing = next(a for a in shown["addrs"] if a.startswith("127.0.0.1:")).rsplit(":", 1)[1]
+        typed = {}
+        import threading
+        t = threading.Thread(target=lambda: typed.update(
+            phone_ask({"cmd": "pair-type", "code": shown["code"], "at": f"10.0.2.2:{showing}"}, wait=120)))
+        t.start()
+        t.join(150)
+        phone_id = phone_ask({"cmd": "status"}).get("identity")
+        paired = until_true(lambda: second.ask({"cmd": "status"}).get("identity") == phone_id, 60)
+        check("a second device of the phone's person, on this computer, pairs", paired or print("  typed:", typed))
+        # Unplugged, so that the phone alone is the device of Grandma's that can host.
+        second.ask({"cmd": "conditions", "plugged_in": False, "metered": False})
+
         ben.cli("init", "--yes", "--name", "Ben")
         code = ben.ask({"cmd": "invite", "address": f"10.0.2.2:{ben.port}", "name": "Ben"})["code"]
         phone_ask({"cmd": "accept", "code": code, "name": "Ben"})
@@ -4716,8 +4783,14 @@ def phone_hosting(sam, them, root):
               until_true(lambda: seek(f"You offered to host Sam on {dev['name']}", 8), 30))
         check("with what host-offer said the phone would see", seek(SEES_NO_MAILBOX, 10))
         shot("hosting-3-offered")
+        to_chat()
+        check("the conversation shows the phone's offer as a card",
+              until_true(lambda: says("You offered to keep Sam's mail"), 20))
         sam.cli("hosting", "accept", them)
         until(lambda: any(h.get("accepted") for h in live(phone_ask, True)), "the phone hosts Sam", 40)
+        check("Sam accepts: the card says so", until_true(lambda: says("Sam accepted"), 30))
+        shot("hosting-3b-card-accepted")
+        about_sam()
         check("Sam accepts: the phone hosts Sam", until_true(lambda: seek(f"You host Sam on {dev['name']}", 8), 30))
         to_settings()
         check("Settings lists whom the phone hosts, with the device serving and how it is reached",
@@ -4729,6 +4802,20 @@ def phone_hosting(sam, them, root):
 
         # Sam's device, plugged in and no host: it offers what it can.
         sam.ask({"cmd": "conditions", "plugged_in": True, "metered": False})
+        # Declined from its card.
+        sams_offer_on_card("declined from the card")
+        shot("hosting-card-1-offer")
+        check("the phone's other device has the offer too",
+              until_true(lambda: any(not h.get("mine") for h in second.ask({"cmd": "hosting"}).get("hosting", [])), 40))
+        tap_exact("Decline")
+        until(lambda: not live(sam.ask, True), "sam's offer declined", 30)
+        check("Decline on the card declines it at Sam's", True)
+        check("and the card says so", until_true(lambda: says("You declined Sam's offer"), 20)
+              and not says("More info"))
+        shot("hosting-card-2-declined")
+        check("the phone's other device has no hosting by Sam, doing nothing",
+              until_true(lambda: second_sees(False), 30))
+        about_sam()
         offered_by_sam(SEES_NO_MAILBOX, "a host behind a NAT")
         shot("hosting-5-offer-no-mailbox")
         seek_tap("Accept", exact=True)
@@ -4741,11 +4828,21 @@ def phone_hosting(sam, them, root):
         # Sam's device reachable: by the phone at 10.0.2.2, by Ben on this
         # computer's loopback. A mailbox too.
         sam.cli("host", "--address", f"10.0.2.2:{sam.port}", "--address", f"127.0.0.1:{sam.port}")
-        offered_by_sam(SEES, "a reachable host")
-        shot("hosting-7-offer")
-        seek_tap("Accept", exact=True)
+        sams_offer_on_card("accepted from the card")
+        shot("hosting-card-3-offer")
+        tap_exact("Accept")
         until(lambda: any(h.get("accepted") for h in live(sam.ask, True)), "sam hosts the phone", 30)
-        check("Accept on the phone: Sam hosts it", True)
+        check("Accept on the card: Sam hosts the phone", True)
+        check("and the card reads Sam keeps your mail, with More info and no buttons",
+              until_true(lambda: says("Sam keeps your mail"), 20) and says("More info")
+              and not says("Accept") and not says("Decline"))
+        shot("hosting-card-4-accepted")
+        check("the phone's other device sees it accepted, doing nothing", until_true(lambda: second_sees(True), 40)
+              or print("  the other device has:", second.ask({"cmd": "hosting"})))
+        # Off, so that Ben's message cannot reach the person on it, and waits at Sam's.
+        second.stop()
+        about_sam()
+        check("About Sam shows it, with what Sam's devices see", seek(SEES, 10))
         shown = until_true(lambda: seek("Sam hosts you", 8), 30)
         if not shown:
             print("the phone's hosting now:", phone_ask({"cmd": "hosting"}), flush=True)
@@ -4784,7 +4881,13 @@ def phone_hosting(sam, them, root):
         about_sam()
         ends_from_about("Sam hosts you", "a reachable host")
         shot("hosting-10-ended")
+        to_chat()
+        check("the conversation keeps each card, the last one saying Hosting ended",
+              until_true(lambda: seek("Hosting ended", 10), 20) and seek("You declined Sam's offer", 10))
+        shot("hosting-11-cards")
     finally:
+        adb("reverse", "--remove", f"tcp:{second.port}")
+        second.stop()
         ben.stop()
 
 
