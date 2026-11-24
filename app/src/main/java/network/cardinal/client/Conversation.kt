@@ -264,6 +264,8 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
+                                        // Online, Not connected: said when it changes.
+                                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                                     )
                                 }
                             }
@@ -1174,9 +1176,9 @@ fun HostingCard(app: AppModel, c: HostCard) {
         Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
             Text(
                 cardSystemLine(c),
-                Modifier.clip(RoundedCornerShape(8.dp))
+                Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
                     .clickable(enabled = hosted != null, onClickLabel = "More info") { more = true }
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
                 style = chat(MaterialTheme.typography.bodyMedium),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

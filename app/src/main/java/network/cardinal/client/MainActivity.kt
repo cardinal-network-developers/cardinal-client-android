@@ -160,6 +160,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -621,7 +622,17 @@ internal fun CallTitle(app: AppModel, name: String, big: Boolean) {
     Text(name, style = if (big) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge)
     if (app.ringsWithVideo) Text("Video call", color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(
-        callLine(app.callState, app.callSeconds) +
+        // Announced when the call's state changes, not with each second.
+        modifier = Modifier.semantics {
+            liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite
+            contentDescription = when (app.callState) {
+                "ringing" -> "Ringing"
+                "live" -> "On the call"
+                "" -> "Call ended"
+                else -> "Calling"
+            }
+        },
+        text = callLine(app.callState, app.callSeconds) +
             (app.callPeople?.takeIf { app.callState == "live" }?.let { " · " + pluralStringResource(R.plurals.on_the_call, it, it) } ?: ""),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -1917,8 +1928,17 @@ fun Setup(app: AppModel) {
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("Word number ${step.ask[1] + 1}") },
                     )
+                    // Why the words were not taken stays here, beside them, with what was typed.
+                    app.failed[SETUP]?.let {
+                        Text(
+                            sentence(it),
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+                        )
+                    }
                     Button(
                         onClick = { app.finishSetup(name, first, second) },
+                        enabled = app.pending != SETUP && first.isNotBlank() && second.isNotBlank(),
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Finish") }
                 }

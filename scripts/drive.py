@@ -3132,7 +3132,12 @@ def phone_group_video(sam, root):
             touch_only()
             check("and a touch brings it back", until(lambda: says("Leave call"), "the row back", 5))
             # Bo let go and everyone speaking: a grid of three side by side.
-            tap(f"Face of {bo_n}")
+            # On its side the controls fade in seconds, and a tap while they are
+            # faded only brings them back: the face is found first, then the
+            # controls brought back and the face tapped at once.
+            face = until(lambda: says(f"Face of {bo_n}"), "Bo's face", 10)[0]
+            touch_only()
+            adb("shell", "input", "tap", *face["at"])
             people["Ana"].speaking = people["Bo"].speaking = True
             until(lambda: drawn().get("mode") == "GRID" and not any(x["pinned"] for x in drawn()["faces"]),
                   "a grid of three on its side", 40)

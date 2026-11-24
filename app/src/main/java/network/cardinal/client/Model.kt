@@ -1052,7 +1052,7 @@ data class BluetoothState(
 }
 
 /** A message from the service as a sentence of its own. */
-private fun sentence(s: String): String =
+internal fun sentence(s: String): String =
     s.trim().replaceFirstChar { it.uppercaseChar() }.let { if (it.endsWith(".")) it else "$it." }
 
 /** The mode the two switches make: the second means nothing with the first off. */

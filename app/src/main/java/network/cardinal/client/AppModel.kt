@@ -2003,7 +2003,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * `name` is the person's, the name they give the people they invite. The
      * phone is named as its settings name it, which the service cannot read.
      */
-    fun finishSetup(name: String, first: String, second: String) = act {
+    fun finishSetup(name: String, first: String, second: String) = waiting(SETUP) {
         val answers = listOf(first, second)
         service.ask(
             request("setup-finish", "name" to name.trim(), "device" to phoneName(), "answers" to answers),
@@ -2338,8 +2338,9 @@ fun makeThumb(src: File, pdf: Boolean, to: File, most: Int) {
     part.renameTo(to)
 }
 
-/** What [AppModel.pending] and [AppModel.failed] call Connect. */
+/** What [AppModel.pending] and [AppModel.failed] call Connect, and Finish in setup. */
 const val CONNECT = "connect"
+const val SETUP = "setup"
 
 /** Why an invitation did not connect, as a sentence that says what to do. */
 fun invitationTrouble(said: String?): String {
