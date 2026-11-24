@@ -8,7 +8,7 @@ package network.cardinal.client
 /** Each request: its number, name, arguments and reply's fields. */
 internal const val REQUEST_ROWS = """
 | 1 | `hello` |  | 2 `api` uint, 3 `version` text |
-| 2 | `status` | 1 `after` uint, 2 `limit` uint | 2 `bluetooth` *bluetooth*, 3 `carrying_calls` uint, 4 `conditions` *conditions*, 5 `conflicts` uint, 6 `copies` *copies*, 7 `devices` [*device*], 8 `files_ready` bool, 9 `home` text, 10 `hosts` uint, 11 `identity` bytes, 12 `identity_id` bytes, 13 `inspection` *inspection*, 14 `left_behind` [text], 15 `listen` text, 16 `mount` text, 17 `mount_unavailable` text, 18 `mounted` text, 19 `moved_from` uint, 20 `name` text, 21 `network` *network*, 22 `not_saved` uint, 23 `not_saved_undone` uint, 24 `old` *old versions*, 25 `pairing` *pairing*, 26 `peers` [text], 27 `pending_changes` bool, 28 `progress` *progress*, 29 `read_markers` bool, 30 `removed` bool, 31 `retention` text, 32 `router` *router*, 33 `spaces` [*space*], 34 `uptime_s` uint, 35 `more` bool, 36 `next` uint, 37 `redial` *redial* |
+| 2 | `status` | 1 `after` uint, 2 `limit` uint | 2 `bluetooth` *bluetooth*, 3 `carrying_calls` uint, 4 `conditions` *conditions*, 5 `conflicts` uint, 6 `copies` *copies*, 7 `devices` [*device*], 8 `files_ready` bool, 9 `home` text, 10 `hosts` uint, 11 `identity` bytes, 12 `identity_id` bytes, 13 `inspection` *inspection*, 14 `left_behind` [text], 15 `listen` text, 16 `mount` text, 17 `mount_unavailable` text, 18 `mounted` text, 19 `moved_from` uint, 20 `name` text, 21 `network` *network*, 22 `not_saved` uint, 23 `not_saved_undone` uint, 24 `old` *old versions*, 25 `pairing` *pairing*, 26 `peers` [text], 27 `pending_changes` bool, 28 `progress` *progress*, 29 `read_markers` bool, 30 `removed` bool, 31 `retention` text, 32 `router` *router*, 33 `spaces` [*space*], 34 `uptime_s` uint, 35 `more` bool, 36 `next` uint, 37 `redial` *redial*, 38 `always_on` [text] |
 | 3 | `watch` | 1 `window` bool |  |
 | 4 | `stop` † |  |  |
 | 5 | `reload` † |  |  |
@@ -164,7 +164,7 @@ internal const val RECORD_ROWS = """
 | *attached log* | 1 `bytes` uint, 2 `entries` uint, 3 `id` bytes |
 | *attachment* | 1 `name` text, 2 `size` uint, 3 `type` text |
 | *bluetooth* | 1 `available` bool, 2 `channels_in` uint, 3 `error` text, 4 `mode` text, 5 `on` bool, 6 `psm` uint, 7 `radio` text, 8 `recognized` uint, 9 `seen` uint, 10 `why_not` text, 11 `windows` uint, 12 `too_old` bool |
-| *call* | 1 `frames` *frames*, 2 `group` bytes, 3 `id` bytes, 4 `linked` uint, 5 `name` text, 6 `offered` [bytes], 7 `people` uint, 8 `picture` text, 9 `seconds` uint, 10 `state` text, 11 `taken` [bytes], 12 `who` bytes, 13 `voices` [*voice*], 14 `they_take` [bytes] |
+| *call* | 1 `frames` *frames*, 2 `group` bytes, 3 `id` bytes, 4 `linked` uint, 5 `name` text, 6 `offered` [bytes], 7 `people` uint, 8 `picture` text, 9 `seconds` uint, 10 `state` text, 11 `taken` [bytes], 12 `who` bytes, 13 `voices` [*voice*], 14 `they_take` [bytes], 15 `camera` bool |
 | *call ended* | 1 `group` bytes, 2 `how` text, 3 `id` bytes, 4 `name` text, 5 `who` bytes |
 | *conditions* | 1 `helps` bool, 2 `metered` bool, 3 `plugged_in` bool |
 | *conflict* | 1 `copies` [text], 2 `delete_conflict` bool, 3 `path` text, 4 `versions` [*version*] |
@@ -254,7 +254,7 @@ internal const val RECORD_ROWS = """
 | *value* | 1 `cut` bool, 2 `fields` [*value field*], 3 `data` bytes, 4 `inner` *value*, 5 `items` [*value*], 6 `len` uint, 7 `n` uint, 8 `shape` *shape*, 9 `t` text, 10 `v` int or text, 11 `what` text, 12 `withheld` text |
 | *value field* | 1 `k` uint, 2 `v` *value* |
 | *version* | 1 `current` bool, 2 `device` text, 3 `here` bool, 4 `size` uint, 5 `time` uint, 6 `version` uint |
-| *voice* | 1 `contact` bool, 2 `identity` bytes, 3 `name` text, 4 `picture` text, 5 `voice` bytes, 6 `you` bool |
+| *voice* | 1 `contact` bool, 2 `identity` bytes, 3 `name` text, 4 `picture` text, 5 `voice` bytes, 6 `you` bool, 7 `camera` bool |
 | *weighed op* | 1 `bytes` uint, 2 `kind` kind, 3 `op` kind, 4 `reach` bool |
 | *weight* | 1 `aead` uint, 2 `ciphertext` uint, 3 `fields` uint, 4 `header` uint, 5 `ops` [*weighed op*], 6 `sealed` uint, 7 `signature` uint, 8 `wraps` uint |
 """
@@ -268,4 +268,5 @@ internal const val STREAM_ROWS = """
 | `call-media` | 4 | level | 1 `level` uint, 3 `from` bytes |
 | `call-media` | 5 | asked | 1 `small` bool, 2 `large` bool |
 | `call-media` | 6 | key | 3 `from` bytes, 4 `size` uint |
+| `call-media` | 7 | camera | 1 `camera` bool |
 """
