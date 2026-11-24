@@ -1898,7 +1898,9 @@ def their_box():
     x0, y0, x1, y1 = n[0]["box"]
     tops = [x["box"][1] for x in nodes if x["desc"] in ("End call", "Mute", "Unmute")]
     if tops:
-        y1 = min(y1, min(tops) - 220)
+        # Upright the call's name is above the buttons; on its side it is beside them.
+        upright = y1 - y0 > x1 - x0
+        y1 = min(y1, min(tops) - (220 if upright else 40))
     return x0, max(y0, 140), x1, y1
 
 
