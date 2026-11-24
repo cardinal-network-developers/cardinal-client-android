@@ -434,10 +434,13 @@ fun CallPage(app: AppModel) {
                     Spacer(Modifier.height(22.dp))
                     CallTitle(app, name, big = true)
                     // Nothing of theirs is sent here, or shown, until this
-                    // person says so: the page asks whenever the call can carry it.
-                    if (video != null && !app.videoShown) {
+                    // person says so: the page asks once their camera is on,
+                    // or, of a service that does not say, whenever the call
+                    // can carry it.
+                    val line = if (video != null) app.videoLine() else null
+                    if (line != null) {
                         Spacer(Modifier.height(16.dp))
-                        ShowVideoLine(hiddenVideoLine(name), app)
+                        ShowVideoLine(line, app)
                     }
                     Spacer(Modifier.weight(1f))
                     CallButtons(app, video)

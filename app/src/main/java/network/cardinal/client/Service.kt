@@ -174,6 +174,8 @@ object Frames {
     private val key = spec("key")
     private val keyFrom = key.arg("from")!!.n
     private val keySize = key.arg("size")!!.n
+    private val cam = spec("camera")
+    private val camOn = cam.arg("camera")!!.n
 
     /**
      * A frame that came: audio, of another format, or a receiver's viewport
@@ -212,6 +214,13 @@ object Frames {
     /** A key picture of `size` asked of a sender. */
     fun key(from: ByteArray, size: Int): ByteArray =
         Base.encode(Record().with(0, key.n).with(keyFrom, from).with(keySize, size.toLong()))
+
+    /**
+     * Whether this person's camera is on (`basics/video.md#cameras`): said
+     * when the connection opens and whenever it changes. A service from
+     * before it lets it go.
+     */
+    fun camera(on: Boolean): ByteArray = Base.encode(Record().with(0, cam.n).with(camOn, on))
 
     private fun bool(v: Any?) = v == true || v == 1L
 

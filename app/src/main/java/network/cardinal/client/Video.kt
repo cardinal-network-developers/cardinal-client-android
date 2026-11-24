@@ -665,10 +665,12 @@ private fun preview(p: Yuv, mirrored: Boolean = true): Bitmap {
  * encoded apart, each its own RTP stream; each sender's size coming in has a
  * decoder of its own, and the page says the level it asks of each sender.
  *
- * Receiving is by consent, once a call (`showing`): until the person says
- * Show video nothing of the others' is sent here, decoded or shown. Between
- * two the answer took voice alone, so the service is sent none; in a group no
- * sender is asked for any level. What comes anyway is only counted, for tests.
+ * Receiving is by consent (`showing`, and in a group `shownVoices`): until
+ * the person says Show video nothing of the others' is sent here, decoded or
+ * shown. Between two the answer took voice alone, so the service is sent
+ * none; in a group no sender is asked for any level. What comes anyway is
+ * only counted, for tests. Whether this person's camera is on is told to the
+ * service (`basics/video.md#cameras`), which tells the others.
  * Between two this person's camera, though it shows here, is encoded and sent
  * only while the other side takes video (`theyTake`).
  *
@@ -684,17 +686,55 @@ class CallVideo(
     val group: Boolean = false,
 ) {
     @Volatile private var stopping = false
-    /** Whether this person's camera is on. */
+    /** Camera words, said in turn off the window's thread. */
+    private val saying = java.util.concurrent.Executors.newSingleThreadExecutor()
+    /**
+     * Whether this person's camera is on: told to the service as it changes
+     * (`basics/video.md#cameras`), so that the others know.
+     */
     @Volatile var camera = false
-    /** Whether this person said Show video: the others' pictures are asked for and shown. */
+        set(on) {
+            val changed = field != on
+            field = on
+            if (changed) sayCamera()
+        }
+
+    /** Tells the service whether this person's camera is on, as it is now. */
+    fun sayCamera() {
+        if (stopping) return
+        runCatching { saying.execute { runCatching { write(Frames.camera(camera)) } } }
+    }
+
+    /**
+     * Whether this person said Show video: the others' pictures are asked for
+     * and shown; between two, and from a service that does not say whose
+     * camera is on, all of them.
+     */
     @Volatile var showing = false
         set(on) {
             field = on
             if (!on) {
                 theirs.set(null)
-                pictures.clear()
+                pictures.keys.retainAll(shownVoices)
             }
         }
+
+    /**
+     * In a group, the voices whose pictures are asked for and shown, where
+     * the service says whose camera is on: those said yes to, or taken while
+     * this person's camera was on, whose camera is on now.
+     */
+    @Volatile var shownVoices: Set<String> = emptySet()
+        set(voices) {
+            field = voices
+            if (!showing) pictures.keys.retainAll(voices)
+        }
+
+    /** Whether `voice`'s pictures are asked for and shown. */
+    fun shows(voice: String) = showing || voice in shownVoices
+
+    /** Whether anyone's pictures are asked for and shown. */
+    val showingAny: Boolean get() = showing || shownVoices.isNotEmpty()
     /**
      * Between two, whether the other side takes video (`call`'s
      * `they_take`): until it does, this person's camera is not encoded or
@@ -786,6 +826,7 @@ class CallVideo(
 
     fun stop() {
         stopping = true
+        saying.shutdown()
     }
 
     /**
@@ -865,7 +906,8 @@ class CallVideo(
             .put("told", told?.let { "${it.first}:${it.second}" } ?: JSONObject.NULL)
             .put("width", sentSize.first).put("height", sentSize.second)
             .put("reticle", reticle.get()?.let { "%.3f:%.3f".format(it.width, it.height) } ?: JSONObject.NULL)
-            .put("showing", showing).put("unshown", unshown.get()).put("they_take", theyTake)
+            .put("showing", showing).put("shown_voices", org.json.JSONArray(shownVoices.toList()))
+            .put("unshown", unshown.get()).put("they_take", theyTake)
             .put("theirs", lastTheirs.get() ?: JSONObject.NULL)
             .put("turn", turnNow).put("turns", turns.get())
         if (group) {
@@ -954,7 +996,7 @@ class CallVideo(
      * Hide video.
      */
     private fun sayLevels(said: MutableMap<String, Int>) {
-        val now = if (showing) levels.get() else emptyList()
+        val now = levels.get().filter { shows(it.first) }
         for ((voice, level) in toSay(said, now)) {
             val from = voice.hexBytes() ?: continue
             write(Frames.level(from, level))
@@ -1127,12 +1169,11 @@ class CallVideo(
                     (now - s.came > STREAM_GONE_MS).also { gone -> if (gone) s.decoder?.close() }
                 }
                 if (p == null) continue
-                if (!showing) {
-                    // Nothing is asked for until Show video; what comes anyway is let go.
+                if (!shows(p.from)) {
+                    // Nothing is asked of a sender until Show video; what comes anyway is let go.
                     unshown.incrementAndGet()
-                    for (s in streams.values) s.decoder?.close()
-                    streams.clear()
-                    sizeShown.clear()
+                    streams.entries.removeAll { (k, s) -> (k.first == p.from).also { if (it) s.decoder?.close() } }
+                    sizeShown.remove(p.from)
                     continue
                 }
                 val s = streams.getOrPut(p.from to p.size) { Stream() }
@@ -1155,7 +1196,7 @@ class CallVideo(
                             val had = sizeShown[p.from]
                             // A smaller size takes over from a larger one only once that stopped.
                             if (had != null && p.size < had.first && now - had.second < LARGER_FIRST_MS) continue
-                            if (!showing) break
+                            if (!shows(p.from)) break
                             sizeShown[p.from] = p.size to now
                             pictures[p.from] = b
                             lastTheirs.set("${b.width}x${b.height}")

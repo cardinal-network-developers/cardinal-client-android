@@ -315,6 +315,18 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var videoShown by mutableStateOf(false)
         private set
     /**
+     * Whose cameras are on, where the service says (`basics/video.md#cameras`):
+     * who is asked about and who shown. Null from a service that does not
+     * say, where the page asks as it did before.
+     */
+    private var cameras: Cameras? = null
+    /** Whether the service says whose camera is on in this call. */
+    var camerasSaid by mutableStateOf(false)
+        private set
+    /** The names of those sharing video and not shown, to be asked about. */
+    var sharing by mutableStateOf(listOf<String>())
+        private set
+    /**
      * Between two, a Show or Hide video said to the service and not yet
      * answered: another tap waits for it.
      */
@@ -623,6 +635,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             cameraOn = false
             cameraTrouble = null
             videoShown = false
+            cameras = null
+            camerasSaid = false
+            sharing = emptyList()
             ringsWithVideo = false
             clock?.cancel()
             clock = null
@@ -633,6 +648,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         if (call.optString("id") != callId) {
             videoShown = false
             answering = false
+            cameras = null
+            camerasSaid = false
+            sharing = emptyList()
         }
         callId = call.optString("id")
         callPicture = if (call.isNull("picture")) null else call.optString("picture")
@@ -660,6 +678,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             callVideo?.metered = metered
             // Between two, this person's camera goes only to a side taking video.
             if (!callInGroup) callVideo?.theyTake = theyTakeVideo(call.optList("they_take"), call.optList("taken"))
+            camerasFrom(call)
             if (clock == null) {
                 clock = viewModelScope.launch {
                     while (true) {
@@ -797,18 +816,38 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * once.
      */
     fun showVideo(on: Boolean) {
+        val c = cameras
         if (callInGroup || callVideo == null) {
-            shownOrHidden(on)
+            if (c == null) {
+                shownOrHidden(on)
+            } else {
+                if (on) c.yes() else c.hide()
+                applyCameras()
+            }
             return
         }
-        if (answering || videoShown == on) return
+        if (answering || (c == null && videoShown == on)) return
         answering = true
-        if (!on) shownOrHidden(false)
+        if (!on) {
+            if (c == null) {
+                shownOrHidden(false)
+            } else {
+                c.hide()
+                applyCameras()
+            }
+        }
         val call = callId
         viewModelScope.launch {
             try {
                 service.ask(withFormats(request("call-answer"), group = false, video = on))
-                if (on && callId == call) shownOrHidden(true)
+                if (on && callId == call) {
+                    if (c == null) {
+                        shownOrHidden(true)
+                    } else {
+                        c.yes()
+                        applyCameras()
+                    }
+                }
             } catch (e: ServiceError) {
                 note = e.message
             } catch (_: java.io.IOException) {
@@ -824,17 +863,70 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         callVideo?.showing = on
     }
 
+    /**
+     * Whose cameras are on, as a live call says: between two its `camera`,
+     * in a group each voice's. Nothing is changed by a service that does not
+     * say.
+     */
+    private fun camerasFrom(call: Rec) {
+        val voices = call.recs("voices")
+        val said = if (callInGroup) voices.any { it.has("camera") } else call.has("camera")
+        if (!said && cameras == null) return
+        val c = cameras ?: Cameras().also { cameras = it }
+        val on = if (callInGroup) {
+            voices.filter { it.optBoolean("camera") }.mapNotNullTo(LinkedHashSet()) { it.optString("voice").ifEmpty { null } }
+        } else {
+            if (call.optBoolean("camera")) setOf(Cameras.THEM) else emptySet()
+        }
+        c.update(on, cameraOn)
+        camerasSaid = true
+        applyCameras()
+    }
+
+    /** What [cameras] says, on the page and to the call's video. */
+    private fun applyCameras() {
+        val c = cameras ?: return
+        if (callInGroup) {
+            callVideo?.shownVoices = c.shown()
+            sharing = c.asking().map { callVoices[it]?.shown?.ifEmpty { null } ?: "Someone" }
+            videoShown = c.shown().isNotEmpty()
+        } else {
+            val shows = c.shows(Cameras.THEM)
+            callVideo?.showing = shows
+            sharing = if (Cameras.THEM in c.asking()) listOf(callName ?: "They") else emptyList()
+            videoShown = shows
+        }
+    }
+
+    /**
+     * The quiet line's words, if it asks: of those sharing video, where the
+     * service says whose camera is on; otherwise, as before, whenever
+     * nothing of theirs is shown.
+     */
+    fun videoLine(): String? = when {
+        camerasSaid -> sharingVideoLine(sharing)
+        videoShown -> null
+        callInGroup -> GROUP_VIDEO_HIDDEN
+        else -> hiddenVideoLine(callName.orEmpty())
+    }
+
     /** Turns this person's camera on for the call, or off. */
     fun setCamera(on: Boolean) {
         val video = callVideo ?: return
         video.camera = on
         cameraOn = on
+        // With this person's camera on, those sharing video are shown without
+        // asking: between two the service takes their video itself.
+        cameras?.own(on)
+        applyCameras()
     }
 
     /** The camera went wrong, and turned itself off: the page says so. */
     fun cameraFailed(why: String) {
         cameraOn = false
         cameraTrouble = why
+        cameras?.own(false)
+        applyCameras()
     }
 
     fun endCall() = act {

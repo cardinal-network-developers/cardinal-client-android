@@ -197,10 +197,12 @@ fun CompactControls(
 }
 
 /**
- * The quiet line that asks before anything of theirs is shown: between two
- * ("Video from Sam is hidden. Show?"), where nothing of theirs is sent here
- * until then, so whether they share is not known; in a group, where nothing
- * is asked of anyone until then, the same of the others.
+ * The quiet line that asks before anything of theirs is shown: once someone's
+ * camera comes on, where the service says ("Sam is sharing video. Show?");
+ * from a service that does not, between two ("Video from Sam is hidden.
+ * Show?"), where nothing of theirs is sent here until then, so whether they
+ * share is not known, and in a group, where nothing is asked of anyone until
+ * then, the same of the others.
  */
 @Composable
 fun ShowVideoLine(words: String, app: AppModel, modifier: Modifier = Modifier) {
@@ -217,6 +219,66 @@ fun hiddenVideoLine(name: String) = "Video from $name is hidden. Show?"
 
 /** The words of [ShowVideoLine] in a group. */
 const val GROUP_VIDEO_HIDDEN = "Video from the others is hidden. Show?"
+
+/**
+ * The words of [ShowVideoLine] where the service says whose camera is on
+ * (`basics/video.md#cameras`): of those sharing video and not shown.
+ */
+fun sharingVideoLine(names: List<String>): String? = when (names.size) {
+    0 -> null
+    1 -> "${names[0]} is sharing video. Show?"
+    else -> names.dropLast(1).joinToString(", ") + " and ${names.last()} are sharing video. Show?"
+}
+
+/**
+ * Whose video is asked about and whose is shown, from whose cameras are on
+ * (`basics/video.md#cameras`). Nothing is asked at the start of a call; a
+ * party whose camera comes on is asked about, or, while this person's own
+ * camera is on, shown without asking, as is everyone whose camera is on when
+ * this person's comes on. A party whose camera goes off is shown and asked
+ * about no more, though a yes to them stands for the call; Hide video takes
+ * back every yes, and those whose cameras are on are asked about again. A
+ * party is a voice in a group, and [THEM] between two.
+ */
+class Cameras {
+    private var on: Set<String> = emptySet()
+    private var own = false
+    private val taken = LinkedHashSet<String>()
+
+    /** Whose cameras are on now, as the call says, in the order it says them. */
+    fun update(now: Set<String>, ownOn: Boolean = own) {
+        if (ownOn) taken += if (own) now - on else now
+        on = now
+        own = ownOn
+    }
+
+    /** This person's own camera came on, or went off. */
+    fun own(ownOn: Boolean) = update(on, ownOn)
+
+    /** Those asked about: sharing video, and not shown. */
+    fun asking(): List<String> = on.filter { it !in taken }
+
+    /** Those shown: said yes to, or taken, with their camera on. */
+    fun shown(): Set<String> = on.filterTo(LinkedHashSet()) { it in taken }
+
+    /** Whether `party` is shown. */
+    fun shows(party: String) = party in taken && party in on
+
+    /** Show video: everyone asked about is shown. */
+    fun yes() {
+        taken += on
+    }
+
+    /** Hide video: nobody is shown. */
+    fun hide() {
+        taken.clear()
+    }
+
+    companion object {
+        /** The other side, on a call between two. */
+        const val THEM = "them"
+    }
+}
 
 /** Whether a list of formats a call names (as hex ids) has `format`. */
 fun names(formats: Items?, format: String): Boolean =

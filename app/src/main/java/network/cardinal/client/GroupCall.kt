@@ -60,7 +60,9 @@ import kotlin.math.roundToInt
  * corner of the large face, or in a grid the lowest right, with the reticle.
  *
  * Nothing of the others' is asked for or shown until the person says Show
- * video, once for everyone; Hide video goes back. Upright the call's buttons
+ * video: of those whose camera came on, where the service says, and without
+ * asking while this person's camera is on; otherwise once for everyone. Hide
+ * video goes back; a camera going off takes its picture away. Upright the call's buttons
  * are one slim row below the faces; on its side one compact row over their
  * bottom, fading when not touched, the name tags beneath it lifted clear.
  */
@@ -86,7 +88,7 @@ fun GroupCallPage(app: AppModel, video: CallVideo, name: String) {
                 video.levels.set(l.levels())
                 // The shape the largest face is drawn at is the viewport said,
                 // once their video is to be shown.
-                if (video.showing) l.largest()?.let { video.viewport(it.rect.w.roundToInt(), it.rect.h.roundToInt()) }
+                if (video.showingAny) l.largest()?.let { video.viewport(it.rect.w.roundToInt(), it.rect.h.roundToInt()) }
                 if (l != layout) layout = l
             }
             // The newest picture of each; those no longer on the call go.
@@ -100,7 +102,7 @@ fun GroupCallPage(app: AppModel, video: CallVideo, name: String) {
                 (fresh ?: HashMap(faces).also { fresh = it }).keys.retainAll(shown)
             }
             fresh?.let { faces = it }
-            if (!video.showing && faces.isNotEmpty()) faces = emptyMap()
+            if (faces.keys.any { !video.shows(it) }) faces = faces.filterKeys { video.shows(it) }
             mine = if (video.camera) video.mine.get()?.asImageBitmap() ?: mine else null
             reticle = video.reticle.get()
             video.trouble.getAndSet(null)?.let { app.cameraFailed(it) }
@@ -146,8 +148,8 @@ fun GroupCallPage(app: AppModel, video: CallVideo, name: String) {
                 // The faces take the screen; the row lies over their bottom.
                 Box(Modifier.fillMaxSize().padding(8.dp)) {
                     drawRoom(Modifier.fillMaxSize())
-                    if (!app.videoShown) {
-                        ShowVideoLine(GROUP_VIDEO_HIDDEN, app, Modifier.align(Alignment.TopCenter).padding(top = 8.dp))
+                    app.videoLine()?.let {
+                        ShowVideoLine(it, app, Modifier.align(Alignment.TopCenter).padding(top = 8.dp))
                     }
                     CompactControls(app, video, name, true, fading, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp))
                 }
@@ -158,7 +160,7 @@ fun GroupCallPage(app: AppModel, video: CallVideo, name: String) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     drawRoom(Modifier.weight(1f).fillMaxWidth())
-                    if (!app.videoShown) ShowVideoLine(GROUP_VIDEO_HIDDEN, app)
+                    app.videoLine()?.let { ShowVideoLine(it, app) }
                     CompactControls(app, video, name, false, fading)
                 }
             }

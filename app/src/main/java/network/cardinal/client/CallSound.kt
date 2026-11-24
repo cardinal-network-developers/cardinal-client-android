@@ -186,6 +186,8 @@ class CallSound(
         ServiceLink.send(socket, Api.encode(media))
         Api.reply(media, ServiceLink.receive(socket) ?: throw java.io.IOException("no answer"))
         socket.soTimeout = 0
+        // Whether this person's camera is on, said as the connection opens.
+        runCatching { send(Frames.camera(video?.camera == true)) }
         thread(name = "call-send") {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
             speak()
