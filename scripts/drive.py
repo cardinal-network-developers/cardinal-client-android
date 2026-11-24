@@ -2218,10 +2218,21 @@ def phone_rotate(sam, root, them):
         shutil.copy(ps[len(ps) // 2], OUT / f"android-rotate-camera-received-{i}-{size[0]}x{size[1]}.png")
 
 
+def camera_of_sam_now(*pattern):
+    """Sam's camera: GStreamer's test picture as VP8 in RTP, each packet after its length."""
+    return subprocess.Popen(
+        ["gst-launch-1.0", "-q", "videotestsrc", "is-live=true", *pattern, "!",
+         "video/x-raw,width=640,height=360,framerate=15/1", "!",
+         "vp8enc", "deadline=1", "target-bitrate=500000", "end-usage=cbr", "keyframe-max-dist=30", "!",
+         "rtpvp8pay", "mtu=1000", "pt=96", "!", "rtpstreampay", "!", "fdsink", "fd=1"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+
 def rung_with_video(sam, them):
     """Sam starts a call with video: the phone rings it as video, with Answer
     alone, which takes voice: nothing of Sam's video is sent to the phone
-    until it says Show video. Its camera stays off, and the quiet line asks
+    until it says Show video. Its camera stays off, and nothing is asked
+    while Sam's is off too; once Sam turns his on, the quiet line asks
     before anything is shown."""
     formats = ["voice 1", "video vp8 1"]
     adb("exec-out", "run-as", PACKAGE, "rm", "-f", "files/video.json")
@@ -2239,9 +2250,12 @@ def rung_with_video(sam, them):
     time.sleep(1.5)
     check("the phone's own camera is off when it answers", says("Camera") and not says("Camera off")
           and not says("Your camera"))
-    check("and the quiet line asks: \"Video from Sam is hidden. Show?\"", says("Video from Sam is hidden. Show?"))
+    check("with both cameras off, nothing is asked at the start of the call",
+          not says("sharing video") and not says("is hidden"))
     media = call_media(sam)
     media.settimeout(0.5)
+    # Sam turns his camera on: his window says so, and sends it.
+    media.send(cardinal_api.stream_message("call-media", "camera", camera=True))
     gst = subprocess.Popen(
         ["gst-launch-1.0", "-q", "videotestsrc", "is-live=true", "pattern=smpte", "!",
          "video/x-raw,width=640,height=360,framerate=15/1", "!",
@@ -2274,7 +2288,8 @@ def rung_with_video(sam, them):
     threading.Thread(target=send, daemon=True).start()
     threading.Thread(target=listen, daemon=True).start()
     try:
-        time.sleep(2)
+        check("Sam turns his camera on: the quiet line asks \"%s\"" % SHARING,
+              until_true(lambda: says(SHARING), 15))
         unasked = rate(phone_ask, "Sam")
         r = video_report()
         print(f"consent: Sam's camera on mid-call, the phone's service receives {unasked:.0f} bytes/s from Sam; "
@@ -2298,6 +2313,9 @@ def rung_with_video(sam, them):
     time.sleep(2)
 
 
+SHARING = "Sam is sharing video. Show?"
+
+
 def phone_video(sam, root, them=None):
     """A video call between the phone and Sam. Sam has no window: this script
     speaks for Sam, sending GStreamer's test picture as VP8 in RTP and keeping
@@ -2311,14 +2329,17 @@ def phone_video(sam, root, them=None):
     phone then sends only the middle of its picture, what Sam keeps, and its
     self-view shows that, in a rounded corner.
 
-    Consent (`basics/video.md`, Turning it off), on the services' own counts
-    (contact-status, bytes received): Sam answers with voice, as windows do,
-    and nothing of his video reaches the phone's service, though he sends it,
-    until the phone says Show video on the quiet line ("Video from Sam is
-    hidden. Show?"), a new answer taking video; then many times the bytes.
-    Hide video answers again with voice: back to voice alone. The phone's
-    camera, turned on, shows in its corner but is sent only once Sam takes
-    video too. Controls: one compact row over the picture, fading on its
+    Consent (`basics/video.md`, Turning it off and Cameras), on the services'
+    own counts (contact-status, bytes received): Sam answers with voice, as
+    windows do, and with both cameras off nothing is asked. Sam turns his
+    camera on and his service takes the phone's video itself; nothing of his
+    reaches the phone's service, though he sends it, until the phone says
+    Show video on the quiet line ("Sam is sharing video. Show?"), a new answer
+    taking video; then many times the bytes. Hide video answers again with
+    voice: back to voice alone, and the line asks again. Sam's camera off
+    takes his picture away, asking nothing. The phone's camera, turned on,
+    shows in its corner but is sent only to one taking video; on a call where
+    it is on, Sam's camera coming on is shown without asking. Controls: one compact row over the picture, fading on its
     side when not touched. Circles: Sam's green ball and the phone's orange
     disc stay round as shown and as sent, upright and turned, filled and
     whole, and the phone's own pictures sent back to it. A call Sam starts
@@ -2337,6 +2358,10 @@ def phone_video(sam, root, them=None):
     until(lambda: takes(phone_ask, "they_take"), "the phone is told what Sam takes", 10)
     check("Sam took voice: the phone is told so, and takes voice itself",
           takes(phone_ask, "they_take") == 1 and takes(phone_ask, "taken") == 1)
+    time.sleep(2)
+    check("with both cameras off, nothing is asked at the start of the call",
+          not says("sharing video") and not says("is hidden") and not says("Show video"))
+    shot("android-video-start-quiet")
 
     media = call_media(sam)
     media.settimeout(None)
@@ -2405,17 +2430,22 @@ def phone_video(sam, root, them=None):
                 return
             sent[0] += 1
 
+    # Sam's window says his camera is on: his service takes the phone's video itself.
+    media.send(cardinal_api.stream_message("call-media", "camera", camera=True))
     sender = threading.Thread(target=send, daemon=True)
     sender.start()
     try:
         # Nothing of Sam's reaches the phone until it says so: it asks.
-        until(lambda: says("Video from Sam is hidden. Show?"), "the phone asks before showing Sam's video", 30)
+        until(lambda: says(SHARING), "the phone asks before showing Sam's video", 30)
+        until(lambda: takes(sam.ask, "taken") == 2, "Sam's service takes video, his camera on", 10)
         until(lambda: sent[0] > 60, "Sam's camera goes", 20)
         before = rate(phone_ask, "Sam")
         r = video_report()
         print(f"consent: the phone's service receives {before:.0f} bytes/s from Sam before Show video "
               f"(Sam sent {sent[0]} packets); the phone says {r}", flush=True)
-        check("Sam sends his camera and the phone asks: \"Video from Sam is hidden. Show?\"", True)
+        check("Sam turns his camera on and the phone asks: \"%s\"" % SHARING, True)
+        check("and Sam's service, his camera on, takes the phone's video without asking him",
+              takes(sam.ask, "taken") == 2 and takes(phone_ask, "they_take") == 2)
         check("before Show video, none of Sam's video reaches the phone's service: voice alone",
               before < VOICE_ONLY)
         check("nor its window: nothing shown, decoded or even come", not says("Their camera")
@@ -2425,8 +2455,8 @@ def phone_video(sam, root, them=None):
         shot("android-video-0-asks")
         tap("Show video")
         until(lambda: takes(sam.ask, "they_take") == 2, "Sam is told the phone takes video", 10)
-        check("Show video is a new answer: the phone takes video, Sam still voice",
-              takes(phone_ask, "taken") == 2 and takes(sam.ask, "taken") == 1
+        check("Show video is a new answer: the phone takes video too",
+              takes(phone_ask, "taken") == 2 and not says("sharing video")
               and (sam.ask({"cmd": "call"})["call"] or {}).get("state") == "live")
         shown = until(lambda: video_report().get("shown", 0) > 30 and video_report(), "pictures on the phone", 30)
         after = rate(phone_ask, "Sam")
@@ -2466,19 +2496,8 @@ def phone_video(sam, root, them=None):
         quiet = counts["audio"] - start
         tap("Camera")
         until(lambda: says("Camera off"), "the camera on", 10)
-        # Sam takes voice alone still: the phone's camera shows only in its corner.
         until(lambda: says("Your camera"), "the self-view", 10)
-        time.sleep(2)
-        unasked = rate(sam.ask, them or "Android")
-        r = video_report()
-        print(f"consent: the phone's camera on, Sam's service receives {unasked:.0f} bytes/s from it "
-              f"before his Show video; the phone says {r}", flush=True)
-        check("the phone's camera is on, but Sam takes no video: none is encoded or sent",
-              r.get("they_take") is False and r.get("sent", 1) == 0 and counts["video"] == 0
-              and unasked < VOICE_ONLY)
-        # Sam says Show video: his answer again, taking video.
-        sam.ask({"cmd": "call-answer", "format_names": ["voice 1", "video vp8 1"]})
-        until(lambda: takes(phone_ask, "they_take") == 2, "the phone is told Sam takes video", 10)
+        # Sam's service took video when his camera came on: the phone's goes to him.
         until(lambda: counts["video"] > 0, "video from the phone", 20)
         # The window's report is written on its own beat, a moment after the first packets.
         check("once Sam takes video, the phone's camera goes to him",
@@ -2554,7 +2573,7 @@ def phone_video(sam, root, them=None):
         # Hide video goes back: their picture goes, the phone asks again,
         # and answers with voice, so that Sam's video stops coming.
         tap("Hide video")
-        until(lambda: not says("Their camera") and says("Video from Sam is hidden. Show?"), "the picture hidden", 10)
+        until(lambda: not says("Their camera") and says(SHARING), "the picture hidden", 10)
         until(lambda: takes(sam.ask, "they_take") == 1, "Sam is told the phone takes voice alone", 10)
         hidden = video_report().get("shown", 0)
         time.sleep(1)
@@ -2570,6 +2589,24 @@ def phone_video(sam, root, them=None):
         check("and Show video shows it again", until(lambda: says("Their camera"), "their picture again", 15))
 
         circles(media, gsts, camera_of_sam, sink, root, counts)
+
+        # Sam turns his camera off: his picture goes, and nothing is asked.
+        gsts[0] = camera_of_sam("pattern=smpte")
+        until(lambda: says("Their camera"), "Sam's picture before his camera goes off", 20)
+        gone, gsts[0] = gsts[0], None
+        gone.terminate()
+        media.send(cardinal_api.stream_message("call-media", "camera", camera=False))
+        check("Sam turns his camera off: his picture goes from the phone",
+              until_true(lambda: not says("Their camera"), 10))
+        time.sleep(2)
+        check("and the phone asks nothing", not says("sharing video") and not says("Show video")
+              and not says("Their camera"))
+        shot("android-video-their-camera-off")
+        # On again, the phone's yes stands: shown without asking.
+        gsts[0] = camera_of_sam("pattern=smpte")
+        media.send(cardinal_api.stream_message("call-media", "camera", camera=True))
+        check("on again, Sam's picture comes back without asking, the phone's yes standing",
+              until_true(lambda: says("Their camera"), 20) and not says("sharing video"))
     finally:
         stop[0] = True
         for gst in gsts:
@@ -2622,6 +2659,44 @@ def phone_video(sam, root, them=None):
           f"from it; the phone says {r}", flush=True)
     check("answered with voice, the phone's camera on: nothing encoded or sent, nothing reaches Sam",
           r.get("they_take") is False and r.get("sent", 1) == 0 and unasked < VOICE_ONLY)
+    check("with Sam's camera off, nothing is asked", not says("sharing video") and not says("Show video"))
+    # Sam turns his camera on: the phone's own is on, so it asks nothing and shows him,
+    # its service taking his video itself.
+    media = call_media(sam)
+    media.settimeout(0.5)
+    gst = camera_of_sam_now("pattern=smpte")
+    stop = [False]
+
+    def send():
+        while not stop[0]:
+            head = gst.stdout.read(2)
+            if len(head) < 2:
+                return
+            packet = gst.stdout.read(int.from_bytes(head, "big"))
+            try:
+                media.send(cardinal_api.stream_message("call-media", "frame", frame=packet, format=VIDEO_ID))
+            except OSError:
+                return
+    import threading
+    media.send(cardinal_api.stream_message("call-media", "camera", camera=True))
+    threading.Thread(target=send, daemon=True).start()
+    try:
+        taken = until_true(lambda: takes(phone_ask, "taken") == 2, 10)
+        shown = until_true(lambda: says("Their camera") and video_report().get("shown", 0) > 10, 30)
+        r = video_report()
+        print(f"the phone's camera on, Sam's comes on: the phone takes {takes(phone_ask, 'taken')} formats; "
+              f"the phone says {r}", flush=True)
+        check("the phone's camera on, Sam's camera coming on: its service takes his video itself", taken)
+        check("and the phone shows it without asking", shown and not says("sharing video"))
+        shot("android-video-own-camera-on")
+    finally:
+        stop[0] = True
+        gst.terminate()
+        try:
+            gst.wait(5)
+        except subprocess.TimeoutExpired:
+            gst.kill()
+        media.close()
     tap("Camera off")
     sam.ask({"cmd": "call-end"})
     until(lambda: says("Message Sam"), "the call ends on the phone", 15)
@@ -2687,6 +2762,8 @@ class OnTheCall:
         self.media.settimeout(None)
         self.lock = __import__("threading").Lock()
         self.say("viewport", width=view[0], height=view[1])
+        # Their camera is on (`basics/video.md#cameras`), sent at each size asked of it.
+        self.say("camera", camera=True)
         self.procs = []
         self.go(self.listen)
         audio = self.pipe(["audiotestsrc", "is-live=true", "wave=sine", f"freq={hz}", "volume=0.4", "!",
@@ -2829,9 +2906,10 @@ def phone_group_video(sam, root):
     the screen, one compact row of buttons over their bottom that fades when
     not touched. On a metered link, the phone asks for small at most.
 
-    Consent: until Show video the phone asks nobody for any level, so
-    nobody's pictures are sent to it, and says their video is hidden; Hide
-    video stops them again."""
+    Consent: each says their camera is on, and the phone asks of them ("Sam,
+    Ana and Bo are sharing video. Show?"); until Show video it asks nobody
+    for any level, so nobody's pictures are sent to it; Hide video stops
+    them again, and it asks again."""
     adb("exec-out", "run-as", PACKAGE, "touch", "files/tone")
     adb("exec-out", "run-as", PACKAGE, "touch", "files/camera")
     adb("exec-out", "run-as", PACKAGE, "rm", "-f", "files/video.json")
@@ -2881,7 +2959,8 @@ def phone_group_video(sam, root):
         names = set(on_phone.values())
 
         # Nothing asked of anyone until Show video.
-        until(lambda: says("Video from the others is hidden"), "the phone says their video is hidden", 20)
+        until(lambda: says("are sharing video. Show?"), "the phone asks of those sharing video", 20)
+        check("their cameras on, the phone asks: " + repr((says("sharing video") or [{}])[0].get("text")), True)
         time.sleep(8)
         r = video_report()
         print("before Show video:", {n: (p.asked, p.sent) for n, p in people.items()}, "the phone:",
@@ -3060,7 +3139,7 @@ def phone_group_video(sam, root):
               all(p.sent[1] == sent[n][1] and p.sent[2] == sent[n][2] for n, p in people.items()))
         check("its faces show no pictures, and it says their video is hidden",
               until(lambda: not any(x.get("picture") for x in drawn().get("faces") or []), "no pictures", 10)
-              and says("Video from the others is hidden"))
+              and says("sharing video"))
         shot("gv-android-7-hidden-again")
         tap("Show video")
         until(lambda: all(x.get("picture") for x in drawn().get("faces") or [{}]), "pictures again", 30)
