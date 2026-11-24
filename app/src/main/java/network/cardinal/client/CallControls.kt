@@ -43,7 +43,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -93,21 +97,34 @@ fun rememberFading(fades: Boolean): Fading {
     return f
 }
 
-/** One round button of the compact row, said by `words` to a screen reader (and a test). */
+/**
+ * One round button of the compact row, 48 dp, with a short word under it;
+ * said by `words` to a screen reader (and a test).
+ */
 @Composable
-private fun RoundButton(icon: ImageVector, words: String, side: Dp, onClick: () -> Unit, danger: Boolean = false) {
-    val m = Modifier.size(side).semantics { contentDescription = words }
-    if (danger) {
-        FilledIconButton(
-            onClick = onClick,
-            modifier = m,
-            colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = MaterialTheme.colorScheme.error,
-                contentColor = MaterialTheme.colorScheme.onError,
-            ),
-        ) { Icon(icon, null) }
-    } else {
-        FilledTonalIconButton(onClick = onClick, modifier = m) { Icon(icon, null) }
+private fun RoundButton(icon: ImageVector, words: String, label: String, side: Dp, onClick: () -> Unit, danger: Boolean = false) {
+    Column(
+        Modifier.width(side + 8.dp).clearAndSetSemantics {
+            contentDescription = words
+            role = Role.Button
+            onClick { onClick(); true }
+        },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        val m = Modifier.size(side)
+        if (danger) {
+            FilledIconButton(
+                onClick = onClick,
+                modifier = m,
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                ),
+            ) { Icon(icon, null) }
+        } else {
+            FilledTonalIconButton(onClick = onClick, modifier = m) { Icon(icon, null) }
+        }
+        Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -129,7 +146,7 @@ fun CompactControls(
     val toggleCamera = cameraToggle(app)
     // 48 dp at least, upright or on its side.
     val side = 48.dp
-    val gap = if (wide) 8.dp else 10.dp
+    val gap = 2.dp
     val who = app.callWho
     AnimatedVisibility(fading.shown, modifier, enter = fadeIn(), exit = fadeOut()) {
         Surface(
@@ -137,29 +154,32 @@ fun CompactControls(
             shape = RoundedCornerShape(if (wide) 28.dp else 24.dp),
         ) {
             val buttons = @Composable {
-                Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.Top) {
                     if (who != null) {
-                        RoundButton(Icons.Filled.FolderShared, "Shared files", side, { app.openShared(who, fromCall = true) })
+                        RoundButton(Icons.Filled.FolderShared, "Shared files", "Files", side, { app.openShared(who, fromCall = true) })
                     }
                     if (video != null) {
                         RoundButton(
                             if (app.cameraOn) Icons.Filled.VideocamOff else Icons.Filled.Videocam,
                             if (app.cameraOn) "Camera off" else "Camera",
+                            "Camera",
                             side,
                             toggleCamera,
                         )
-                        if (app.videoShown) RoundButton(Icons.Filled.VisibilityOff, "Hide video", side, { app.showVideo(false) })
+                        if (app.videoShown) RoundButton(Icons.Filled.VisibilityOff, "Hide video", "Hide", side, { app.showVideo(false) })
                     }
-                    RoundButton(if (app.muted) Icons.Filled.MicOff else Icons.Filled.Mic, if (app.muted) "Unmute" else "Mute", side, { app.toggleMute() })
+                    RoundButton(if (app.muted) Icons.Filled.MicOff else Icons.Filled.Mic, if (app.muted) "Unmute" else "Mute", if (app.muted) "Unmute" else "Mute", side, { app.toggleMute() })
                     RoundButton(
                         if (app.speaker) Icons.Filled.PhoneInTalk else Icons.Filled.Speaker,
                         if (app.speaker) "Speaker off" else "Speaker",
+                        "Speaker",
                         side,
                         { app.toggleSpeaker() },
                     )
                     RoundButton(
                         Icons.Filled.CallEnd,
                         if (app.callInGroup) "Leave call" else "End call",
+                        if (app.callInGroup) "Leave" else "End call",
                         side,
                         { app.endCall() },
                         danger = true,

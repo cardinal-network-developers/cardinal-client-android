@@ -516,16 +516,33 @@ fun CallPage(app: AppModel) {
                 Modifier.fillMaxSize().padding(inner).padding(if (picture != null) 12.dp else 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Spacer(Modifier.weight(1f))
-                if (picture == null) {
+                // Nothing of theirs is sent here, or shown, until this
+                // person says so: the page asks once their camera is on,
+                // or, of a service that does not say, whenever the call
+                // can carry it.
+                val line = if (picture == null && video != null) app.videoLine() else null
+                if (picture == null && wide) {
+                    // On its side the screen is short: who the call is with on
+                    // the left, the buttons, with their words, on the right.
+                    Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Avatar(name.take(1).uppercase(), 96, app.callPicture, seed = app.callConversation)
+                            Spacer(Modifier.height(12.dp))
+                            CallTitle(app, name, big = false)
+                            if (line != null) {
+                                Spacer(Modifier.height(12.dp))
+                                ShowVideoLine(line, app)
+                            }
+                        }
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            CallButtons(app, video)
+                        }
+                    }
+                } else if (picture == null) {
+                    Spacer(Modifier.weight(1f))
                     Avatar(name.take(1).uppercase(), 128, app.callPicture, seed = app.callConversation)
                     Spacer(Modifier.height(22.dp))
                     CallTitle(app, name, big = true)
-                    // Nothing of theirs is sent here, or shown, until this
-                    // person says so: the page asks once their camera is on,
-                    // or, of a service that does not say, whenever the call
-                    // can carry it.
-                    val line = if (video != null) app.videoLine() else null
                     if (line != null) {
                         Spacer(Modifier.height(16.dp))
                         ShowVideoLine(line, app)
@@ -534,9 +551,9 @@ fun CallPage(app: AppModel) {
                     CallButtons(app, video)
                     Spacer(Modifier.height(24.dp))
                 } else {
+                    Spacer(Modifier.weight(1f))
                     // Over the picture, one compact row at the bottom, on the
                     // page's colour so that it reads; on its side it fades.
-                    Spacer(Modifier.weight(1f))
                     CompactControls(app, video, name, wide, fading)
                 }
             }
@@ -619,7 +636,12 @@ internal fun SelfView(picture: ImageBitmap, ret: Crop?, modifier: Modifier, widt
 /** Who the call is with, and how it stands. */
 @Composable
 internal fun CallTitle(app: AppModel, name: String, big: Boolean) {
-    Text(name, style = if (big) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge)
+    Text(
+        name,
+        style = if (big) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
+        maxLines = 1,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+    )
     if (app.ringsWithVideo) Text("Video call", color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(
         // Announced when the call's state changes, not with each second.
@@ -670,19 +692,25 @@ private fun CallButtons(app: AppModel, video: CallVideo?) {
     val live = app.callState == "live"
     val toggleCamera = cameraToggle(app)
     val who = app.callWho
+    // At very large text the words alone fit; they shrink to one line, never wrap.
+    val roomy = androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.5f
     if (live) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
             if (who != null) {
-                OutlinedButton(onClick = { app.openShared(who, fromCall = true) }) {
-                    Icon(Icons.Filled.FolderShared, null)
-                    Spacer(Modifier.size(8.dp))
-                    Text("Shared files")
+                OutlinedButton(onClick = { app.openShared(who, fromCall = true) }, modifier = Modifier.weight(1f, fill = false).heightIn(min = 48.dp)) {
+                    if (roomy) {
+                        Icon(Icons.Filled.FolderShared, null)
+                        Spacer(Modifier.size(8.dp))
+                    }
+                    Text("Shared files", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
-            OutlinedButton(onClick = { app.stepAside() }) {
-                Icon(Icons.AutoMirrored.Filled.Chat, null)
-                Spacer(Modifier.size(8.dp))
-                Text("Messages")
+            OutlinedButton(onClick = { app.stepAside() }, modifier = Modifier.weight(1f, fill = false).heightIn(min = 48.dp)) {
+                if (roomy) {
+                    Icon(Icons.AutoMirrored.Filled.Chat, null)
+                    Spacer(Modifier.size(8.dp))
+                }
+                Text("Messages", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
         }
         Spacer(Modifier.height(24.dp))
@@ -694,54 +722,71 @@ private fun CallButtons(app: AppModel, video: CallVideo?) {
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.Top,
     ) {
+        val each = Modifier.weight(1f)
         if (ringing) {
-            LabelledButton(Icons.Filled.CallEnd, "Decline", danger = true) { app.endCall() }
-            LabelledButton(Icons.Filled.Call, "Answer", primary = true) { app.answer() }
+            LabelledButton(Icons.Filled.CallEnd, "Decline", each, danger = true) { app.endCall() }
+            LabelledButton(Icons.Filled.Call, "Answer", each, primary = true) { app.answer() }
             return@Row
         }
         if (live) {
-            LabelledButton(if (app.muted) Icons.Filled.MicOff else Icons.Filled.Mic, if (app.muted) "Unmute" else "Mute", on = app.muted) {
+            LabelledButton(if (app.muted) Icons.Filled.MicOff else Icons.Filled.Mic, if (app.muted) "Unmute" else "Mute", each, on = app.muted) {
                 app.toggleMute()
             }
-            if (video != null) {
-                LabelledButton(
-                    if (app.cameraOn) Icons.Filled.VideocamOff else Icons.Filled.Videocam,
-                    if (app.cameraOn) "Camera off" else "Camera",
-                    on = app.cameraOn,
-                    onClick = toggleCamera,
-                )
-            }
+            // Always there: a call that cannot carry video says so, greyed.
+            LabelledButton(
+                if (app.cameraOn) Icons.Filled.VideocamOff else Icons.Filled.Videocam,
+                if (app.cameraOn) "Camera off" else "Camera",
+                each,
+                on = app.cameraOn,
+                enabled = video != null,
+                why = VOICE_ONLY,
+                onClick = toggleCamera,
+            )
         }
         LabelledButton(
             if (app.speaker) Icons.Filled.VolumeUp else Icons.Filled.VolumeDown,
             if (app.speaker) "Speaker off" else "Speaker",
+            each,
             on = app.speaker,
         ) { app.toggleSpeaker() }
         Spacer(Modifier.width(8.dp))
-        LabelledButton(Icons.Filled.CallEnd, if (app.callInGroup) "Leave call" else "End call", danger = true) { app.endCall() }
+        LabelledButton(Icons.Filled.CallEnd, if (app.callInGroup) "Leave call" else "End call", each, danger = true) { app.endCall() }
     }
 }
 
-/** A round call button, 64 dp, with its words under it; the state shown by icon and words. */
+/** Why Camera is greyed on a call that cannot carry video. */
+const val VOICE_ONLY = "This call is voice only"
+
+/**
+ * A round call button, 64 dp, with its words under it on one line; the
+ * state shown by icon and words. Greyed, it says why to a screen reader.
+ */
 @Composable
 private fun LabelledButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     words: String,
+    modifier: Modifier = Modifier,
     danger: Boolean = false,
     primary: Boolean = false,
     on: Boolean = false,
+    enabled: Boolean = true,
+    why: String? = null,
     onClick: () -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
     val (bg, fg) = when {
+        !enabled -> c.onSurface.copy(alpha = 0.12f) to c.onSurface.copy(alpha = 0.38f)
         danger -> c.error to c.onError
         primary -> c.primary to c.onPrimary
         on -> c.inverseSurface to c.inverseOnSurface
         else -> c.secondaryContainer to c.onSecondaryContainer
     }
     Column(
-        Modifier.widthIn(min = 72.dp).clickable(role = Role.Button, onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = words }
+        modifier.widthIn(min = 64.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) {
+                contentDescription = words
+                if (!enabled && why != null) stateDescription = why
+            }
             .padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -749,7 +794,14 @@ private fun LabelledButton(
             Icon(icon, null, tint = fg, modifier = Modifier.size(28.dp))
         }
         Spacer(Modifier.height(6.dp))
-        Text(words, style = MaterialTheme.typography.labelMedium, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(
+            words,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (enabled) Color.Unspecified else c.onSurfaceVariant,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
     }
 }
 
