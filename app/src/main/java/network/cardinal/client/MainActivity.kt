@@ -703,7 +703,7 @@ private fun CallButtons(app: AppModel, video: CallVideo?) {
                         Icon(Icons.Filled.FolderShared, null)
                         Spacer(Modifier.size(8.dp))
                     }
-                    Text("Shared files", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text("Shared files", style = capped(MaterialTheme.typography.labelLarge, 1.5f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
             OutlinedButton(onClick = { app.stepAside() }, modifier = Modifier.weight(1f, fill = false).heightIn(min = 48.dp)) {
@@ -711,7 +711,7 @@ private fun CallButtons(app: AppModel, video: CallVideo?) {
                     Icon(Icons.AutoMirrored.Filled.Chat, null)
                     Spacer(Modifier.size(8.dp))
                 }
-                Text("Messages", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text("Messages", style = capped(MaterialTheme.typography.labelLarge, 1.5f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
         }
         Spacer(Modifier.height(24.dp))
@@ -753,6 +753,18 @@ private fun CallButtons(app: AppModel, video: CallVideo?) {
         Spacer(Modifier.width(8.dp))
         LabelledButton(Icons.Filled.CallEnd, if (app.callInGroup) "Leave call" else "End call", each, danger = true) { app.endCall() }
     }
+}
+
+/**
+ * A call control's words grow with the phone's text size up to `most` times,
+ * then stay: at the largest sizes they shrink to fit one line under their
+ * button rather than wrap or lose the words.
+ */
+@Composable
+private fun capped(style: androidx.compose.ui.text.TextStyle, most: Float = 1.3f): androidx.compose.ui.text.TextStyle {
+    val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    if (scale <= most) return style
+    return style.copy(fontSize = style.fontSize * (most / scale))
 }
 
 /** Why Camera is greyed on a call that cannot carry video. */
@@ -797,7 +809,7 @@ private fun LabelledButton(
         Spacer(Modifier.height(6.dp))
         Text(
             words,
-            style = MaterialTheme.typography.labelMedium,
+            style = capped(MaterialTheme.typography.labelMedium),
             color = if (enabled) Color.Unspecified else c.onSurfaceVariant,
             maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
