@@ -93,6 +93,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -251,6 +252,7 @@ fun ChatsPage(app: AppModel, notes: SnackbarHostState) {
             return@Scaffold
         }
         LazyColumn(contentPadding = inner) {
+            item(key = "offline") { OfflineLine() }
             // Once for each network the service asks of, quietly, and put aside with ✕.
             if (asking) item(key = "network") { NetworkRow(app) }
             app.notSaved?.let { said ->
@@ -1100,4 +1102,36 @@ fun InvitePage(app: AppModel, notes: SnackbarHostState) {
             }
         }
     }
+}
+
+/** Whether this phone has a network at all, as Android says, followed while shown. */
+@Composable
+fun rememberOnline(): Boolean {
+    val context = LocalContext.current
+    val connectivity = remember { context.getSystemService(android.net.ConnectivityManager::class.java) }
+    fun now() = connectivity?.activeNetwork?.let { connectivity.getNetworkCapabilities(it) }
+        ?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    var online by remember { mutableStateOf(now()) }
+    androidx.compose.runtime.DisposableEffect(connectivity) {
+        val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) { online = true }
+            override fun onLost(network: android.net.Network) { online = now() }
+        }
+        runCatching { connectivity?.registerDefaultNetworkCallback(callback) }
+        onDispose { runCatching { connectivity?.unregisterNetworkCallback(callback) } }
+    }
+    return online
+}
+
+/** A quiet line when the phone itself is offline: what is written goes once it is back. */
+@Composable
+fun OfflineLine() {
+    if (rememberOnline()) return
+    Text(
+        "You're offline: messages will send when you're back.",
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+            .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }

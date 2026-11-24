@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
@@ -314,6 +315,7 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
                     },
                 )
                 ChatLines(app, person)
+                OfflineLine()
             }
         },
         snackbarHost = { SnackbarHost(notes) },
@@ -448,7 +450,8 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
             CompositionLocalProvider(LocalChatScale provides scale) {
                 LazyColumn(
                     state = list,
-                    modifier = Modifier.fillMaxSize(),
+                    // On a wide screen, a column of a readable width, in the middle.
+                    modifier = Modifier.fillMaxHeight().widthIn(max = 720.dp).fillMaxWidth().align(Alignment.Center),
                     contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
                     reverseLayout = true,
                     verticalArrangement = Arrangement.Bottom,
@@ -745,7 +748,8 @@ private fun Composer(
         }
         val canSend = draft.isNotBlank() || app.attaching.isNotEmpty()
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+            Modifier.widthIn(max = 736.dp).fillMaxWidth().align(Alignment.CenterHorizontally)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
