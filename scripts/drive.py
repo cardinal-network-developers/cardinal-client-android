@@ -1018,7 +1018,7 @@ def phone_groups(sam, lea, root):
     o = offered(sam)[0]
     check("New group on the phone offers it to each person", o["name"] == "Family")
     for p in (sam, lea):
-        p.ask({"cmd": "group-join", "group": o["group"]})
+        join_group(p.ask, o["group"])
     g = o["group"]
     sam.ask({"cmd": "say", "group": g, "text": "hi from sam"})
     until(lambda: says("hi from sam"), "sam's message on the phone", 30)
@@ -1069,6 +1069,17 @@ def new_chat(what):
     """New chat, on Chats, and one of what it offers: Invite someone, Use an invitation, New group."""
     tap("New chat")
     tap_exact(what)
+
+
+def join_group(ask, group, reach=False):
+    """Joins a group offered through `ask` (a person's, or the phone's),
+    saying whether to share an always-on device with it: where the joiner
+    has one, the service refuses a join without that answer, and the group's
+    messages would then fail with nothing said. The answer is checked."""
+    said = ask({"cmd": "group-join", "group": group, "reach": reach})
+    if said.get("ok") is False:
+        raise TimeoutError(f"to join the group: {said}")
+    return said
 
 
 def details(name):
@@ -1660,10 +1671,10 @@ def main():
         adb("shell", "input", "keyevent", "4")
         to_people()
         new_chat("Invite someone")
-        tap("Get an invitation")
-        until(lambda: says("Share…"), "the invitation made", 15)
-        check("an invitation is offered to share, with the code itself kept back",
-              says("Share…") and not [n for n in screen() if n["text"].startswith("cardinal:")])
+        # Invite someone makes the invitation as it opens.
+        until(lambda: says("Share invitation"), "the invitation made", 20)
+        check("Invite someone makes an invitation as it opens, to share, with the code itself kept back",
+              says("Share invitation") and not says("Get an invitation") and not [n for n in screen() if n["text"].startswith("cardinal:")])
         tap_exact("Show code")
         made = until(lambda: [n["text"] for n in screen() if n["text"].startswith("cardinal:")], "an invitation", 15)
         tap("Show QR code")
@@ -2969,10 +2980,10 @@ def phone_group_video(sam, root):
         g = sam.ask({"cmd": "group-create", "name": "Family", "people": [phone_name, "Ana", "Bo"]})["group"]
         for p in (ana, bo):
             until(lambda: p.ask({"cmd": "groups"})["offers"], f"{p.name} is offered Family", 40)
-            p.ask({"cmd": "group-join", "group": g})
+            join_group(p.ask, g)
         until(lambda: any(o["group"] == g for o in phone_ask({"cmd": "groups"}).get("offers", [])),
               "the phone is offered Family", 40)
-        phone_ask({"cmd": "group-join", "group": g})
+        join_group(phone_ask, g)
         until(lambda: all(len(p.ask({"cmd": "group-members", "group": g})["members"]) == 4 for p in (sam, ana, bo))
               and len(phone_ask({"cmd": "group-members", "group": g}).get("members", [])) == 4,
               "everyone sees everyone", 60)
@@ -4538,10 +4549,53 @@ def phone_text_size(sam, them):
     check("Match the phone sets it back to 100%", until_true(lambda: text_size_kept() == 1.0, 5))
     adb("shell", "input", "keyevent", "4")
     time.sleep(0.5)
+    call_at_large_text(sam, them)
     # The conversation opened again, at its end, as the steps after it expect.
     to_people()
     tap("Sam")
     until(lambda: says("Message Sam"), "the conversation", 10)
+
+
+def call_at_large_text(sam, them):
+    """The call page at the phone's largest text (200%), upright and on its
+    side: every control stays, with its words on one line, and each is at
+    least 48 dp; a call that cannot carry video keeps Camera, greyed."""
+    per_dp = int(re.findall(r"\d+", adb("shell", "wm", "density"))[-1]) / 160
+    want = ("Shared files", "Messages", "Mute", "Camera", "Speaker", "End call")
+
+    def controls(part, tag):
+        time.sleep(1.5)
+        nodes = screen()
+        found = {w: next((n for n in nodes if w in (n["desc"], n["text"])), None) for w in want}
+        missing = [w for w, n in found.items() if n is None]
+        small = [w for w, n in found.items() if n and min(n["box"][2] - n["box"][0], n["box"][3] - n["box"][1]) < 48 * per_dp - 1]
+        print(f"  {part}:", {w: n and n["box"] for w, n in found.items()}, flush=True)
+        shot(f"android-call-{tag}")
+        check(f"{part}: every control stays, Camera too", not missing or print("  missing:", missing))
+        check(f"{part}: each at least 48 dp", not small or print("  small:", small))
+        # The round buttons carry their words under the circle: taller than the circle alone.
+        round_ = [found[w] for w in ("Mute", "Speaker", "End call") if found[w]]
+        check(f"{part}: the round buttons have their words under them",
+              round_ and all(n["box"][3] - n["box"][1] > 76 * per_dp for n in round_))
+
+    adb("shell", "settings", "put", "system", "font_scale", "2.0")
+    try:
+        sam.ask({"cmd": "call-start", "who": them})
+        until(lambda: says("Answer"), "the call rings", 30)
+        tap("Answer")
+        until(lambda: says("End call"), "the call is live", 20)
+        controls("at 200% text, upright", "200-upright")
+        turn(True)
+        controls("at 200% text, on its side", "200-side")
+        adb("shell", "settings", "put", "system", "font_scale", "1.0")
+        controls("on its side", "side")
+    finally:
+        turn(False)
+        adb("shell", "settings", "put", "system", "font_scale", "1.0")
+        time.sleep(1)
+        if says("End call"):
+            tap("End call")
+        time.sleep(2)
 
 
 def phone_notify(sam, them, root):
@@ -4643,7 +4697,7 @@ def notify_steps(sam, them, sam_id, called, of, on_sam, has, sams, unread, shade
     made = sam.ask({"cmd": "group-create", "name": "Walk", "people": [them]})
     g = made["group"]
     until(lambda: any(o["group"] == g for o in phone_ask({"cmd": "groups"}).get("offers", [])), "the group offered", 30)
-    phone_ask({"cmd": "group-join", "group": g})
+    join_group(phone_ask, g)
     sam.ask({"cmd": "say", "group": g, "text": "Meet at the gate"})
     group = until(lambda: has(GROUP_ID + g, "Meet at the gate"), "the group's notification", 30)[0]
     shot("notify-5-group-banner")
@@ -4772,7 +4826,7 @@ def notify_wakes(sam, them, sam_id, has):
 
 def phone_hosting(sam, them, root):
     """Hosting a trusted contact by capability (D87), with the phone as
-    Grandma. Unplugged, the phone cannot host, and Host Sam says why; plugged
+    Grandma. Unplugged, the phone cannot host, and Details says why; plugged
     in, behind the emulator's NAT, it lists itself as reached only through
     its own sessions, giving introductions and relay, with what it sees, and
     offers Sam that; Sam accepts, Settings lists the device serving, and the
@@ -4901,17 +4955,22 @@ def phone_hosting(sam, them, root):
         grandma = ben.ask({"cmd": "conversations"})["conversations"][0]["name"]
         ben_id = next(c for c in phone_ask({"cmd": "conversations"})["conversations"] if c["name"] == "Ben")["id"]
 
-        # Unplugged, the phone can host nobody: Host Sam is greyed, saying why.
+        # Unplugged, the phone can host nobody: Offer to keep Sam's messages… is greyed, saying why.
         phone_ask({"cmd": "conditions", "plugged_in": False, "metered": False})
         mine = phone_ask({"cmd": "hosting"})
         print("the phone's hosting, unplugged:", mine, flush=True)
         check("unplugged, the phone has no device that can host, and says why",
               not mine.get("devices") and mine.get("why_not"))
-        about_sam()
-        seek("Host Sam")
-        check("where no device of the phone's can host, Host Sam says why",
-              until_true(lambda: says(mine["why_not"]), 15))
+        to_chat()
+        details("Sam")
+        seek("Offer to keep Sam's messages…")
+        check("where no device of the phone's can keep messages, Details greys Offer to keep Sam's messages… and says why",
+              until_true(lambda: says("None of your devices can do this now"), 15))
         shot("hosting-1-cannot")
+        seek_tap("Connection", exact=True)
+        until(lambda: says("How your devices reach them"), "the connection", 10)
+        check("Connection has no button of its own to offer, and gives the service's reason",
+              seek(mine["why_not"], 15) and not says("Host Sam"))
 
         # Plugged in, the phone hosts as it can behind the emulator's NAT.
         phone_ask({"cmd": "conditions", "plugged_in": True, "metered": False})
@@ -4920,18 +4979,21 @@ def phone_hosting(sam, them, root):
         check("plugged in behind a NAT, the phone can host: introductions and relay, no mailbox",
               dev.get("outside") is False and dev.get("services") == ["rendezvous", "relay"]
               and dev.get("sees") == DEVICE_SEES_NO_MAILBOX)
-        # Greyed until About Sam asks again; opened, the list can run below
-        # the screen, so it is sought, not looked for.
+        # Greyed until Details asks again; opened, Connection's list can run
+        # below the screen, so it is sought, not looked for.
         opened = False
         for _ in range(6):
-            seek_tap("Host Sam", exact=True)
+            to_chat()
+            details("Sam")
+            seek_tap("Offer to keep Sam's messages…", exact=True)
             if seek("Sam's trusted contacts will learn where these devices are.", 20):
                 opened = True
                 break
-        check("Host Sam opens, once a device can host", opened)
+        check("Offer to keep Sam's messages… in Details opens the devices to offer, once a device can", opened)
+        check("the one way to offer: Connection has no Host Sam", not says("Host Sam"))
         listed = (seek(dev["name"], 10) and seek("Only through its own sessions", 10)
                   and seek("Gives: introductions, relay", 10) and seek(DEVICE_SEES_NO_MAILBOX, 10))
-        check("Host Sam lists the phone: reached only through its own sessions, what it gives and sees",
+        check("the offer lists the phone: reached only through its own sessions, what it gives and sees",
               listed)
         shot("hosting-2-choose")
         seek_tap("Offer", exact=True)
@@ -5094,10 +5156,10 @@ def phone_succession(sam, them, root):
                             if c["name"].lower().startswith("sam"))
         first = sam.ask({"cmd": "group-create", "name": "Choir", "people": [them, "Bo"]})["group"]
         until(lambda: any(o["group"] == first for o in bo.ask({"cmd": "groups"})["offers"]), "bo is offered Choir", 40)
-        bo.ask({"cmd": "group-join", "group": first})
+        join_group(bo.ask, first)
         until(lambda: any(o["group"] == first for o in phone_ask({"cmd": "groups"}).get("offers", [])),
               "the phone is offered Choir", 40)
-        phone_ask({"cmd": "group-join", "group": first})
+        join_group(phone_ask, first)
         bo.ask({"cmd": "say", "group": first, "text": "bo was here"})
         until(lambda: ("Bo", "bo was here") in texts_in(phone_ask, first), "the phone has bo's message", 40)
         to_people()
@@ -5202,7 +5264,7 @@ def phone_owns(sam, bo, sam_on_phone):
     for p in (sam, bo):
         until(lambda: any(o["group"] == band for o in p.ask({"cmd": "groups"})["offers"]),
               f"{p.name} is offered Band", 40)
-        p.ask({"cmd": "group-join", "group": band})
+        join_group(p.ask, band)
     until(lambda: group_of(phone_ask, "Band").get("members") == 3, "both are in Band", 40)
     to_people()
     tap_exact("Band")
