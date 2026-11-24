@@ -661,8 +661,7 @@ private fun preview(p: Yuv, mirrored: Boolean = true): Bitmap {
  * and kept as the newest picture for the call page.
  *
  * In a group (`basics/video.md#groups`) each size asked of this person's
- * camera, small and large, is cut to the union of the receivers' viewports and
- * encoded apart, each its own RTP stream; each sender's size coming in has a
+ * camera, small and large, is the whole picture, encoded apart, each its own RTP stream; each sender's size coming in has a
  * decoder of its own, and the page says the level it asks of each sender.
  *
  * Receiving is by consent (`showing`, and in a group `shownVoices`): until
@@ -761,7 +760,7 @@ class CallVideo(
      * the page to draw a reticle around; null where there is no such part.
      */
     val reticle = AtomicReference<Crop?>(null)
-    /** The size of the pictures last sent, cut to what any receiver sees. */
+    /** The size of the camera's pictures last sent: whole, whatever the receivers keep. */
     @Volatile private var sentSize = 0 to 0
     /** The viewport last told, so that the same one is not told again and again. */
     private var told: Pair<Int, Int>? = null
@@ -954,18 +953,19 @@ class CallVideo(
                     runCatching { encoder?.close() }
                     encoder = null
                 }
-                val picture = raw?.let(::toSend)
+                // Sent whole, whatever shape the other shows it in (`sent`).
+                val picture = raw?.let(::sent)
                 // Shown here, but encoded and sent only while the other side
                 // takes video (`basics/video.md`): a new stream, from a key
                 // picture, each time they start.
                 if (!theyTake) {
                     runCatching { encoder?.close() }
                     encoder = null
-                    if (picture != null) mine.set(preview(picture, s.mirrored))
+                    if (picture != null) mine.set(preview(kept(picture), s.mirrored))
                     continue
                 }
                 if (picture != null) {
-                    mine.set(preview(picture, s.mirrored))
+                    mine.set(preview(kept(picture), s.mirrored))
                     if (encoder?.let { it.width != picture.width || it.height != picture.height } == true) {
                         encoder?.close()
                         encoder = null
@@ -1005,9 +1005,10 @@ class CallVideo(
     }
 
     /**
-     * Sends this person's camera on a group call: each size asked of it, cut
-     * to the union of what its receivers keep and encoded apart, a key picture
-     * when one is asked for; and the level this phone asks of each sender.
+     * Sends this person's camera on a group call: each size asked of it, the
+     * whole picture (`sent`), encoded apart, a key picture when one is asked
+     * for; and the level this phone asks of each sender. Each receiver cuts
+     * what it shows.
      */
     private fun sendGroup() {
         var source: Source? = null
@@ -1041,8 +1042,8 @@ class CallVideo(
                         closeEncoder(0)
                         closeEncoder(1)
                     }
-                    val picture = raw?.let(::toSend)
-                    if (picture != null) mine.set(preview(picture, s.mirrored))
+                    val picture = raw?.let(::sent)
+                    if (picture != null) mine.set(preview(kept(picture), s.mirrored))
                     val (small, large) = asked
                     for (i in 0..1) {
                         val size = i + 1
@@ -1083,15 +1084,27 @@ class CallVideo(
     }
 
     /**
-     * The camera's picture cut to the union of what its receivers keep, which
-     * is all anyone sees, so that only that is encoded and the self-view shows
-     * just that; the whole picture while no receiver has said its viewport.
+     * What of the camera's picture is sent: all of it, whatever shape the
+     * receivers show it in, so that each can cut it to fill its view or show
+     * it whole, which a picture cut before it went could not be
+     * (`basics/video.md#viewports` lets a sender cut; this one never does).
+     * It is the camera's own size, no larger than 640 by 360.
      */
-    private fun toSend(p: Yuv): Yuv {
+    private fun sent(p: Yuv): Yuv {
+        sentSize = p.width to p.height
+        return p
+    }
+
+    /**
+     * The self-view: the picture cut to the union of what its receivers keep,
+     * which is all anyone sees unless they show it whole, with the reticle of
+     * what everyone sees; the whole picture while no receiver has said its
+     * viewport. Viewports are heard for this alone.
+     */
+    private fun kept(p: Yuv): Yuv {
         val crops = viewports.crops(p.width, p.height)
         val (x, y, w, h) = cropPixels(p.width, p.height, union(crops)).toList()
         reticle.set(network.cardinal.client.reticle(crops, Crop(w.toDouble() / p.width, h.toDouble() / p.height)))
-        sentSize = w to h
         return p.cut(x, y, w, h)
     }
 

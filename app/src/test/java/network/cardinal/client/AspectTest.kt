@@ -7,8 +7,9 @@ import org.junit.Test
 
 /**
  * A circle sent stays round: cut is fine, stretched is not. Pictures are
- * cut to the union of viewports, then made a size each way a multiple of 16;
- * the middle is cut to that size's shape before scaling.
+ * sent whole, then in a group made a size each way a multiple of 16; the
+ * middle is cut to that size's shape before scaling. (Older senders cut to
+ * the union of viewports first; those cuts are kept round too.)
  */
 class AspectTest {
     /** The width over the height of the white disc in `p`: its bright pixels' bounds. */
@@ -66,6 +67,27 @@ class AspectTest {
                 assertEquals("$vw:$vh at $size sent ${ew}x$eh: the disc's ratio $r", 1.0, r, 0.04)
             }
         }
+    }
+
+    @Test
+    fun a_group_sends_the_whole_picture_at_its_own_shape() {
+        // Held either way, both sizes are the camera's whole picture, in
+        // sixteens: within a few rows of its own shape, the disc round.
+        for ((cw, ch) in listOf(640 to 360, 360 to 640)) {
+            val p = Yuv(cw, ch).also {
+                java.util.Arrays.fill(it.data, 0, cw * ch, 16.toByte())
+                java.util.Arrays.fill(it.data, cw * ch, it.data.size, 128.toByte())
+                disc(it, cw / 2, ch / 2, 60)
+            }
+            for (size in listOf(Level.SMALL, Level.LARGE)) {
+                val (ew, eh) = encodedSize(size, cw, ch).let { (a, b) -> aligned(a) to aligned(b) }
+                assertTrue("$cw x $ch at $size: ${ew}x$eh is no larger", ew <= cw && eh <= ch)
+                assertEquals("$cw x $ch at $size: ${ew}x$eh", cw.toDouble() / ch, ew.toDouble() / eh, 0.05 * cw / ch)
+                assertEquals(1.0, discRatio(p.fit(ew, eh)), 0.04)
+            }
+        }
+        assertEquals(640 to 352, encodedSize(Level.LARGE, 640, 360).let { (a, b) -> aligned(a) to aligned(b) })
+        assertEquals(320 to 176, encodedSize(Level.SMALL, 640, 360).let { (a, b) -> aligned(a) to aligned(b) })
     }
 
     @Test

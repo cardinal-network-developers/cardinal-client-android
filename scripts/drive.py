@@ -1991,8 +1991,8 @@ def circles(media, gsts, camera_of_sam, sink, root, counts):
     """Whether a circle stays round (crop is fine, stretch is a bug), in each
     of the phone's pairings this computer can play: Sam's green ball, sent as
     the desktop sends, shown on the phone upright and turned, filling and
-    whole; the phone's orange disc, sent for a 9:16 receiver (208 by 360)
-    and a 16:9 one (640 by 360), decoded as the desktop decodes; and those
+    whole; the phone's orange disc, sent whole (640 by 360) for a 9:16
+    receiver and a 16:9 one, decoded as the desktop decodes; and those
     pictures of the phone's sent back to it, as another phone would."""
     old = gsts[0]
     gsts[0] = camera_of_sam("pattern=ball", "foreground-color=0xff00ff00", "background-color=0xff000000")
@@ -2026,8 +2026,8 @@ def circles(media, gsts, camera_of_sam, sink, root, counts):
     tap("Camera")
     until(lambda: says("Camera off"), "the camera on", 10)
     files = {}
-    size_of = {(9, 16): 208, (16, 9): 640}
-    for (vw, vh), size in (((9, 16), 208), ((16, 9), 640)):
+    size_of = {(9, 16): 640, (16, 9): 640}
+    for (vw, vh), size in size_of.items():
         media.send(cardinal_api.stream_message("call-media", "viewport", width=vw, height=vh))
         until(lambda: video_report().get("width") == size, f"the phone's pictures {size} wide", 20)
         f = Path(root) / f"to-{vw}x{vh}.rtp"
@@ -2049,6 +2049,8 @@ def circles(media, gsts, camera_of_sam, sink, root, counts):
               flush=True)
         round_check(f"the phone's disc sent for a {vw}:{vh} receiver ({'x'.join(map(str, sorted(sizes)[0])) if sizes else '?'}), "
                     "decoded as the desktop does", ratio)
+        check(f"what a {vw}:{vh} receiver decodes keeps the phone's whole 16:9: {sorted(sizes)}",
+              bool(sizes) and all(tuple(z) == (640, 360) for z in sizes))
         made = sorted((Path(root) / f"pictures-{vw}x{vh}").glob("*.png"))
         if made:
             shutil.copy(made[len(made) // 2], OUT / f"circle-5-android-sent-{vw}x{vh}.png")
@@ -2107,7 +2109,7 @@ def upright_scene(png):
 def phone_rotate(sam, root, them):
     """The phone turned mid-call (a designer's report: the laptop showed the
     phone's picture on its side): its pictures follow at once, upright for the
-    way it is held, cut to the receiver's viewport against the new shape, and
+    way it is held, whole whatever the receiver's viewport, and
     starting at a key picture. Sam is the desktop receiving, a laptop's 16:9
     window; what the phone sends is kept and decoded as the desktop decodes it.
 
@@ -2203,10 +2205,10 @@ def phone_rotate(sam, root, them):
         none of the old: the picture follows at once, from a key picture (a
         VP8 picture changes size only at one). Upright at first too."""
         print(f"{what}: key pictures {[(round(t - marks[0], 1), k) for t, k in keys]}", flush=True)
-        upright = lambda k: k[0] == 360 and k[1] < 220
+        upright = lambda k: k == (360, 640)
         side_on = lambda k: k == (640, 360)
         before = [k for t, k in keys if t < marks[0]]
-        check(f"{what}, upright at first: the middle of 360 by 640 for Sam's 16:9 ({before[:1]})",
+        check(f"{what}, upright at first: all of 360 by 640, though Sam's is 16:9 ({before[:1]})",
               bool(before) and all(upright(k) for k in before))
         for i, m in enumerate(marks):
             side = i % 2 == 0
@@ -2217,7 +2219,7 @@ def phone_rotate(sam, root, them):
             later_old = [k for t, k in stretch if first and t > first[0] and not want(k)]
             check(f"{what}, turned {'on its side' if side else 'upright'}: a key picture "
                   f"{first[1] if first else None} {round(first[0] - m, 1) if first else '?'} s after, "
-                  f"{'640 by 360' if side else 'the middle of 360 by 640'}, and none of the old shape after it",
+                  f"{'640 by 360' if side else '360 by 640'}, and none of the old shape after it",
                   first is not None and first[0] - m < 2.5 and not later_old)
 
     # The turning test picture.
@@ -2373,8 +2375,8 @@ def phone_video(sam, root, them=None):
 
     Viewports (`basics/video.md`): the phone says the shape of the area Sam's
     video fills, upright and turned; Sam says his is upright (9:16), and the
-    phone then sends only the middle of its picture, what Sam keeps, and its
-    self-view shows that, in a rounded corner.
+    phone's self-view shows the middle Sam keeps, in a rounded corner, while
+    it sends all of its picture, so that Sam could show it whole.
 
     Consent (`basics/video.md`, Turning it off and Cameras), on the services'
     own counts (contact-status, bytes received): Sam answers with voice, as
@@ -2534,7 +2536,7 @@ def phone_video(sam, root, them=None):
         time.sleep(CONTROLS_FADE + 1.5)
         check("upright they do not fade", says("End call"))
 
-        # Sam's window is a phone held upright: the phone sends what he keeps.
+        # Sam's window is a phone held upright: the phone's self-view shows what he keeps.
         media.send(cardinal_api.stream_message("call-media", "viewport", width=9, height=16))
 
         # The phone's sound with its camera off, to compare with it on.
@@ -2563,17 +2565,17 @@ def phone_video(sam, root, them=None):
         check("and its sound does not suffer", audio >= 0.9 * quiet)
         check("its own picture is in the corner", says("Your camera"))
         check("their picture still shows", video_report().get("shown", 0) > shown["shown"])
-        cut = until(lambda: video_report().get("width", 640) < 640 and video_report(), "a picture cut to Sam's", 15)
+        cut = until(lambda: video_report().get("viewports") == 1 and video_report(), "Sam's viewport heard", 15)
         print("the phone sends, for Sam's 9:16:", cut, flush=True)
-        check("the phone sends only the middle Sam keeps: 208 of 640 by 360",
-              (cut.get("width"), cut.get("height")) == (208, 360) and cut.get("viewports") == 1)
+        check("the phone sends all of its picture, whatever Sam's 9:16: 640 by 360",
+              (cut.get("width"), cut.get("height")) == (640, 360))
         check("with one receiver there is no reticle", cut.get("reticle") is None)
         shot("android-video-both")
         corner("android-video-portrait-pip")
         # Sam's service says his viewport again every five seconds; one not said
-        # for twelve is forgotten, so still being cut after fifteen means it was.
+        # for twelve is forgotten, so still heard after fifteen means it was.
         time.sleep(15)
-        check("Sam's viewport, said again, is still kept after 15 s", video_report().get("width") == 208)
+        check("Sam's viewport, said again, is still kept after 15 s", video_report().get("viewports") == 1)
 
         # Turned on its side.
         before = len(counts["viewports"])
@@ -2948,8 +2950,9 @@ def phone_group_video(sam, root):
     asked for large, the others small along the bottom, and the pictures
     come at those sizes. Bo tapped is pinned: large though Sam speaks. With
     the phone's camera on, Ana asks it for large and Bo and Sam for small:
-    it encodes both, cut to the union of their viewports, and its self-view
-    sits on Bo's corner with the reticle. Turned on its side, the faces take
+    it encodes both, each its whole picture at 16:9 whatever their viewports,
+    and its self-view, cut to the union of those, sits on Bo's corner with
+    the reticle. Turned on its side, the faces take
     the screen, one compact row of buttons over their bottom that fades when
     not touched. On a metered link, the phone asks for small at most.
 
@@ -3091,18 +3094,21 @@ def phone_group_video(sam, root):
         print("the phone, camera on:", {k: r.get(k) for k in ("asked", "sent_small", "sent_large", "width", "height",
                                                               "reticle", "viewports")}, flush=True)
         check("asked for both sizes, the phone encodes both", True)
-        # Ana's 16:10 is the widest any of them keeps: 9/10 of 640, all of 360.
-        check("cut to the union of three receivers' viewports: Ana's 576 of 640 by 360",
-              r.get("viewports") == 3 and (r.get("width"), r.get("height")) == (576, 360))
+        # Three receivers' viewports heard, for the self-view; what is sent is whole.
+        check("three receivers' viewports heard, and all of 640 by 360 sent, not their union",
+              r.get("viewports") == 3 and (r.get("width"), r.get("height")) == (640, 360))
         until(lambda: people["Ana"].keys[2] and people["Bo"].keys[1] and people["Sam"].keys[1],
               "key pictures of each size reach those who asked", 30)
         print("key pictures' shapes: Ana", people["Ana"].keys, "Bo", people["Bo"].keys, "Sam", people["Sam"].keys,
               "counts", {n: p.from_phone for n, p in people.items()}, flush=True)
-        # Large is all the cut has (576 by 352, in sixteens); small about 320 by 180's pixels at its shape.
-        check("Ana gets the phone's large, 576 wide; Bo and Sam its small, about 300",
-              people["Ana"].keys[2] == {(576, 352)}
-              and all(256 <= w <= 320 for w, _ in people["Bo"].keys[1] | people["Sam"].keys[1])
+        # Large is all the camera has (640 by 352, in sixteens); small 320 by 180's pixels, 320 by 176.
+        check("Ana gets the phone's large, 640 by 352; Bo and Sam its small, 320 by 176",
+              people["Ana"].keys[2] == {(640, 352)}
+              and people["Bo"].keys[1] | people["Sam"].keys[1] == {(320, 176)}
               and people["Bo"].from_phone[2] == 0 and people["Sam"].from_phone[2] == 0)
+        every = people["Ana"].keys[2] | people["Bo"].keys[1] | people["Sam"].keys[1]
+        check(f"each picture received keeps the camera's whole 16:9, whatever the faces' shapes ({sorted(every)})",
+              bool(every) and all(abs(w / h - 16 / 9) < 0.05 for w, h in every))
         made = video_report().get("keys_made", 0)
         people["Ana"].key_of_phone(2)
         until(lambda: video_report().get("keys_made", 0) > made, "a key picture made when asked", 10)
