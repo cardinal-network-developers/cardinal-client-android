@@ -629,7 +629,9 @@ fun ConnectionPage(app: AppModel, id: String, notes: SnackbarHostState) {
             }
             // Hosting them, or being hosted by them (D87).
             app.hostings?.let { all ->
-                if (person.trusted || all.mineOf(person.id) != null || all.theirsOf(person.id) != null) {
+                val any = all.mineOf(person.id) != null || all.theirsOf(person.id) != null
+                // Nothing to say unless there is a hosting, an offer being made, or a reason none can be.
+                if (any || person.trusted && (all.devices.isEmpty() || app.offering == person.id)) {
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
                     HostSection(app, person)
                 }
