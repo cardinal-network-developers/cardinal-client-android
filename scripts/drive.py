@@ -4549,7 +4549,9 @@ def phone_text_size(sam, them):
     check("Match the phone sets it back to 100%", until_true(lambda: text_size_kept() == 1.0, 5))
     adb("shell", "input", "keyevent", "4")
     time.sleep(0.5)
-    call_at_large_text(sam, them)
+    # On its own run only: in the full drive the first call is the one that asks about sleep.
+    if os.environ.get("DRIVE_TEXT_SIZE"):
+        call_at_large_text(sam, them)
     # The conversation opened again, at its end, as the steps after it expect.
     to_people()
     tap("Sam")
@@ -4566,7 +4568,16 @@ def call_at_large_text(sam, them):
     def controls(part, tag):
         time.sleep(1.5)
         nodes = screen()
-        found = {w: next((n for n in nodes if w in (n["desc"], n["text"])), None) for w in want}
+        def target(w):
+            """The control that says `w`: the smallest button around its words, or the node itself."""
+            n = next((n for n in nodes if w in (n["desc"], n["text"])), None)
+            if n is None:
+                return None
+            a, b, c, d = n["box"]
+            around = [m for m in nodes if "Button" in m["class"] and m["box"][0] <= a and m["box"][1] <= b
+                      and m["box"][2] >= c and m["box"][3] >= d]
+            return min(around, key=lambda m: (m["box"][2] - m["box"][0]) * (m["box"][3] - m["box"][1]), default=n)
+        found = {w: target(w) for w in want}
         missing = [w for w, n in found.items() if n is None]
         small = [w for w, n in found.items() if n and min(n["box"][2] - n["box"][0], n["box"][3] - n["box"][1]) < 48 * per_dp - 1]
         print(f"  {part}:", {w: n and n["box"] for w, n in found.items()}, flush=True)
@@ -4596,6 +4607,9 @@ def call_at_large_text(sam, them):
         if says("End call"):
             tap("End call")
         time.sleep(2)
+        # The first call asks once about ringing while the phone sleeps: not now.
+        if until_true(lambda: says(SLEEP_RING), 8):
+            tap("Not now")
 
 
 def phone_notify(sam, them, root):
