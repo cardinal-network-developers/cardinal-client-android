@@ -3869,8 +3869,8 @@ def phone_settings_seen():
         tap(READ_MARKERS)
         until(lambda: markers_on() is True, "read markers on", 10)
         check("and on", True)
-    adb("shell", "input", "keyevent", "4")
-    time.sleep(0.5)
+    # Back to Chats: a part of Settings goes back to Settings.
+    to_people()
 
 
 def sleep_line():
