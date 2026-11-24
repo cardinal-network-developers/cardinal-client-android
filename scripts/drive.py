@@ -89,7 +89,7 @@ QUICK = os.environ.get("DRIVE_QUICK")
 FULL = not any(os.environ.get(k) for k in (
     "DRIVE_QUICK", "DRIVE_SETTINGS", "DRIVE_KEYBOARD", "DRIVE_CLIP", "DRIVE_SHARE", "DRIVE_GUARDIANS",
     "DRIVE_SUCCESSION", "DRIVE_VIDEO", "DRIVE_GROUP_VIDEO", "DRIVE_BUSY", "DRIVE_ASLEEP", "DRIVE_NOTIFY",
-    "DRIVE_NAMES", "DRIVE_POLISH", "DRIVE_HOSTING", "DRIVE_ROTATE"))
+    "DRIVE_NAMES", "DRIVE_POLISH", "DRIVE_HOSTING", "DRIVE_ROTATE", "DRIVE_TEXT_SIZE"))
 HOSTING = os.environ.get("DRIVE_HOSTING")
 # What the node says the host's devices see (hosting.rs's SEES and the
 # rest), with a mailbox and without, and what one device without one sees.
@@ -710,6 +710,7 @@ def phone_polish(sam, them, root):
     adb("exec-out", "run-as", PACKAGE, "rm", "files/pick")
 
     # The conversation and the folder shared with Sam, both ways, and from a call.
+    tap_exact("More options")
     tap("Files shared with Samuel")
     until(lambda: says("Shared with Samuel"), "the shared folder", 15)
     shot("android-19b-shared-from-chat")
@@ -821,8 +822,7 @@ def phone_polish(sam, them, root):
     # Devices: this one, renamed. (A second device cannot be paired to the
     # emulator from this machine, behind the emulator's NAT; the desktop
     # window's test renames another device.)
-    tap("Devices")
-    until(lambda: says("Your devices"), "devices", 10)
+    to_devices()
     names = lambda: [d["name"] for d in phone_ask({"cmd": "devices"})["devices"]]
     was = names()[0]
     shot("android-27-devices")
@@ -1000,15 +1000,11 @@ def phone_groups(sam, lea, root):
     messages saying who wrote them, and an introduction waiting above the list
     that the phone says yes to."""
     adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
-    for _ in range(4):
-        if says("New group"):
-            break
-        adb("shell", "input", "keyevent", "4")
-        time.sleep(0.8)
+    to_people()
     # What the phone calls them by now: a step before renames Sam.
     called = {c["identity"]: c["name"] for c in phone_ask({"cmd": "contacts"})["contacts"]}
     names = sorted(called.values())
-    tap("New group")
+    new_chat("New group")
     until(lambda: says("Who is in it"), "the new group dialog", 10)
     type_in("Name", "Family")
     adb("shell", "input", "keyevent", "4")
@@ -1058,13 +1054,32 @@ def phone_groups(sam, lea, root):
 
 
 def to_people():
-    """Back to the list of people, from wherever the phone is."""
+    """Back to Chats, from wherever the phone is."""
     adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
-    for _ in range(5):
-        if says("New group"):
+    for _ in range(6):
+        if says("New chat"):
             return
         adb("shell", "input", "keyevent", "4")
         time.sleep(0.8)
+
+
+def new_chat(what):
+    """New chat, on Chats, and one of what it offers: Invite someone, Use an invitation, New group."""
+    tap("New chat")
+    tap_exact(what)
+
+
+def details(name):
+    """Details of a conversation, from the conversation."""
+    tap(f"Details for {name}")
+    until(lambda: says("Name you see") or says("Members"), "details", 10)
+
+
+def connection(name):
+    """Details › Connection, from the conversation."""
+    details(name)
+    seek_tap("Connection", exact=True)
+    until(lambda: says("How your devices reach them"), "the connection", 10)
 
 
 def phone_reach(sam, them, root, family, lea):
@@ -1164,7 +1179,7 @@ def phone_reach(sam, them, root, family, lea):
 
         # The same choice later, in About the group.
         tap_exact("Choir")
-        tap("About Choir")
+        tap("Details for Choir")
         until(lambda: says("Share my always-on device with this group"), "about the group", 20)
         shot("android-26-about-group")
         tap("Share my always-on device with this group")
@@ -1178,7 +1193,7 @@ def phone_reach(sam, them, root, family, lea):
             # The phone made Family, so it may try to take someone out.
             to_people()
             tap_exact("Family")
-            tap("About Family")
+            tap("Details for Family")
             # Taking someone out moves a group on, by its menu beside them:
             # DRIVE_SUCCESSION has it, and Family stays as it is here.
             until(lambda: says("What to do about"), "the members, with what may be done", 20)
@@ -1203,8 +1218,8 @@ def phone_reach(sam, them, root, family, lea):
         # What the phone calls Sam: renamed, in the long run.
         called = "Samuel" if family else "Sam"
         tap_exact(called)
-        tap(f"About {called}")
-        tap(f"Refuse {called}")
+        tap(f"Details for {called}")
+        seek_tap(f"Refuse {called}")
         tap_exact("Refuse")
         until(lambda: says("can still see your always-on device's address there."), "asked about Sam", 30)
         on_screen = [n["text"] for n in screen()]
@@ -1358,7 +1373,7 @@ def main():
         type_in(f"Word number {asks[1]}", words[asks[1]])
         shot("android-3-check")
         tap("Finish")
-        until(lambda: says("People"), "the people page", 20)
+        until(lambda: says("Chats") and says("New chat"), "Chats", 20)
         check("setup finishes, with no command line", True)
         kept = phone_ask({"cmd": "me"}).get("name")
         if kept != typed:
@@ -1373,7 +1388,9 @@ def main():
         sam_said = sam.cli("init", "--yes", "--name", "Sam")
         sam_words = {int(n): w for n, w in re.findall(r"\b(\d+)\.\s+([a-z]+)", sam_said)}
         code = sam.ask({"cmd": "invite", "address": f"10.0.2.2:{sam.port}", "name": "Sam"})["code"]
-        tap("Add someone")
+        check("with no chats, Chats says so and offers Invite someone",
+              says("No chats yet") and says("Invite someone"))
+        new_chat("Use an invitation")
         type_in("Paste what they sent you", code)
         shown = [n["text"] for n in screen() if n["text"].startswith("cardinal:")]
         check("the invitation reached the field intact", shown == [code])
@@ -1413,6 +1430,9 @@ def main():
         if os.environ.get("DRIVE_KEYBOARD"):
             phone_keyboard(sam, them)
             return finish()
+        if os.environ.get("DRIVE_TEXT_SIZE"):
+            phone_text_size(sam, them)
+            return finish()
         if os.environ.get("DRIVE_CLIP"):
             phone_clip()
             return finish()
@@ -1448,6 +1468,7 @@ def main():
             return finish()
         phone_keyboard(sam, them)
         phone_clip()
+        phone_text_size(sam, them)
         if os.environ.get("DRIVE_NOTIFY"):
             phone_notify(sam, them, root)
             return finish()
@@ -1508,7 +1529,10 @@ def main():
         check("an edit from the phone reaches the laptop", by_id(yes)["edited"] is True)
         shot("android-8c-edited")
         hold("yes, at noon")
-        tap("Delete for both of you")
+        tap("Delete for everyone")
+        check("Delete for everyone asks first, saying what Sam sees",
+              until_true(lambda: says("They see that a message was deleted."), 10))
+        tap_exact("Delete")
         until(lambda: by_id(yes) is None, "the delete", 15)
         check("taking a message back on the phone takes it from the laptop", True)
         if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
@@ -1521,7 +1545,8 @@ def main():
         sam.ask({"cmd": "say", "who": them, "text": "the notes", "attach": [str(notes)]})
         until(lambda: says("notes.txt"), "the file on the phone", 20)
         adb("exec-out", "run-as", PACKAGE, "touch", "files/save-here")
-        tap("Save")
+        hold("notes.txt")
+        tap_exact("Save")
         saved = lambda: adb("exec-out", "run-as", PACKAGE, "cat", "files/saved/notes.txt", timeout=20)
         until(lambda: len(saved()) == len(notes.read_bytes()), "the file saved on the phone", 20)
         check("a file sent to the phone is saved whole", saved().encode() == notes.read_bytes())
@@ -1582,20 +1607,18 @@ def main():
 
         # The end of About Sam, as the service says of him, and Settings;
         # then back to the conversation.
+        connection("Sam")
         nearby_said()
-        tap("About Sam")
-        until(lambda: says("How your devices reach them"), "about", 10)
         reach_now_said()
         about_hosts()
         phone_settings_seen()
         tap("Sam")
         until(lambda: says("Message Sam"), "the conversation", 10)
 
-        tap("About Sam")
-        until(lambda: says("How your devices reach them"), "about", 10)
+        details("Sam")
         shot("android-9-about")
         before = sam.ask({"cmd": "conversations"})["conversations"][0]["name"]
-        tap("What you call them")
+        tap("Name you see")
         adb("shell", "input", "keyevent", "123")  # to the end
         for _ in range(6):
             adb("shell", "input", "keyevent", "67")
@@ -1626,13 +1649,20 @@ def main():
         until(lambda: lea.ask({"cmd": "conversations"})["conversations"], "the link's invitation used", 40)
         check("an invitation opened as a link connects two people", True)
 
-        tap("Add someone")
+        to_people()
+        new_chat("Use an invitation")
         tap("Scan a QR code")
         until(lambda: says("Point the camera at the QR code they are showing you"), "the scanner", 30)
         # No screenshot here: the camera's scene is drawn in software, too slowly for one.
         check("the scanner opens, with the camera", True)
         adb("shell", "input", "keyevent", "4")
-        tap("Make an invitation")
+        to_people()
+        new_chat("Invite someone")
+        tap("Get an invitation")
+        until(lambda: says("Share…"), "the invitation made", 15)
+        check("an invitation is offered to share, with the code itself kept back",
+              says("Share…") and not [n for n in screen() if n["text"].startswith("cardinal:")])
+        tap_exact("Show code")
         made = until(lambda: [n["text"] for n in screen() if n["text"].startswith("cardinal:")], "an invitation", 15)
         tap("Show QR code")
         until(lambda: says("Hide QR code"), "the QR code", 10)
@@ -1640,9 +1670,9 @@ def main():
         check("the QR code on the phone holds the invitation shown", read_qr(OUT / "android-13-qr.png") == made)
         adb("shell", "input", "keyevent", "4")
         time.sleep(0.5)
-        tap("Devices")
-        until(lambda: says("Your devices"), "devices", 10)
+        to_devices()
         shot("android-10-devices")
+        to_people()
         tap("Files")
         time.sleep(0.8)
         shot("android-11-files")
@@ -3210,9 +3240,15 @@ def seek_tap(words, exact=False, secs=40):
 
 
 def to_devices():
-    to_people()
-    tap("Devices")
+    """Settings › Devices."""
+    to_settings()
+    tap_exact("Devices")
     until(lambda: says("Your devices"), "devices", 10)
+
+
+def to_recovery():
+    """Settings › Recovery: guardians, and the people this person guards."""
+    to_settings("Recovery")
 
 
 def until_true(f, secs):
@@ -3343,8 +3379,8 @@ def phone_guardians(sam, them, words, sam_words, root):
 
 def guardians_mine(sam, them, words, sam_on_phone, cy, cy_on_phone, phone_on_cy, di, di_on_phone,
                    phone_on_di, root, others):
-    """Your devices: asking, choosing with the words, a change that waits, and It is not me."""
-    to_devices()
+    """Recovery: asking, choosing with the words, a change that waits, and It is not me."""
+    to_recovery()
     check("the page says what guardians are, and asks for some",
           seek("If you lose every device and your 24 words") and seek("Ask someone to be a guardian…"))
     shot("android-guardians-1-none")
@@ -3434,7 +3470,7 @@ def guarding_change(g, g_words, g_on_phone, phone_on_g, cy):
     Sam: a recovery after a change of guardians is never asked, node gap.)"""
     g.ask({"cmd": "guardians-ask", "who": phone_on_g})
     until(lambda: g_on_phone in phone_ask({"cmd": "guarding"})["asked"], "the phone is asked", 60)
-    to_devices()
+    to_recovery()
     seek_tap(f"Accept guarding {g_on_phone}", exact=True)
     check(f"Accept on the page accepts guarding {g.name} too",
           until_true(lambda: g_on_phone in phone_ask({"cmd": "guarding"})["accepted"], 30))
@@ -3482,7 +3518,7 @@ def guarding_sam(sam, them, sam_words, sam_on_phone, cy, root, others):
     the warning, a recovery invitation, Never, Agree and Confirm with the words."""
     sam.ask({"cmd": "guardians-ask", "who": them})
     until(lambda: sam_on_phone in phone_ask({"cmd": "guarding"})["asked"], "the phone is asked", 60)
-    to_devices()
+    to_recovery()
     check("the page says Sam asked the phone to guard him",
           seek(f"{sam_on_phone} asked you to be their guardian."))
     shot("android-guarding-1-asked")
@@ -3518,7 +3554,7 @@ def guarding_sam(sam, them, sam_words, sam_on_phone, cy, root, others):
         whom it is for where the new device does not know yet."""
         code = invite_phone_here(new)
         to_people()
-        tap("Add someone")
+        new_chat("Use an invitation")
         type_in("Paste what they sent you", code)
         keyboard_away()
         tap("Connect")
@@ -3550,7 +3586,7 @@ def guarding_sam(sam, them, sam_words, sam_on_phone, cy, root, others):
         print("the new device says:", x.ask({"cmd": "recover"}), flush=True)
         print("the phone says:", phone_ask({"cmd": "guarding"}), flush=True)
     check("the phone sees that recovery", seen)
-    to_devices()
+    to_recovery()
     check("the page shows the five words the new device shows", seek(f"The new device shows “{fpx}”."))
     shot("android-guarding-7-recovery")
     seek_tap("Never confirm this one…")
@@ -3575,7 +3611,7 @@ def guarding_sam(sam, them, sam_words, sam_on_phone, cy, root, others):
     fp = new.ask({"cmd": "recover"})["fingerprint"]
     print("fingerprint", fp, flush=True)
     until(lambda: phone_guarding(sam_on_phone)["recoveries"][0]["fingerprint"] == fp, "the phone sees it", 60)
-    to_devices()
+    to_recovery()
     check("the page shows the second recovery's words", seek(f"The new device shows “{fp}”."))
     shot("android-guarding-9-second")
     seek_tap("Agree…", exact=True)
@@ -3683,7 +3719,7 @@ def recovering_on_phone(root):
         check("and how far it has come", says("Asked: a guardian's device proposed your recovery."))
         shot("android-recovering-2-read-these-words")
 
-        seek_tap("Make an invitation for a guardian here…")
+        seek_tap("Invite a guardian who is here…")
         until(lambda: says("For a guardian here with you"), "the invitation for a guardian here", 20)
         time.sleep(1)
         shot("android-recovering-3-for-a-guardian-here")
@@ -3730,7 +3766,7 @@ def recovering_on_phone(root):
         check("the device she lost is to pair again, by its name", seek(ana_device))
         shot("android-recovering-7-pair-again")
         seek_tap("Done", exact=True)
-        check("Done opens the app as Ana", until_true(lambda: says("New group") or says("Add someone"), 30))
+        check("Done opens the app as Ana", until_true(lambda: says("New chat"), 30))
         shot("android-recovering-8-back")
         check("Bo's service says Ana was recovered by guardians she chose",
               until_true(lambda: any(x["name"] == "Ana" and x.get("recovered")
@@ -3748,15 +3784,20 @@ BLUETOOTH_PERMISSIONS = ["android.permission.BLUETOOTH_SCAN", "android.permissio
                          "android.permission.BLUETOOTH_CONNECT"]
 
 
-def to_settings():
-    """Settings, from the gear at the top of People."""
+def to_settings(part=None):
+    """Settings, from the gear at the top of Chats, and one of its parts."""
     to_people()
     tap("Settings")
-    until(lambda: says("This network"), "settings", 10)
+    until(lambda: says("Conversations") and says("Devices"), "settings", 10)
+    if part:
+        seek_tap(part, exact=True)
+        # The list's own line under Conversations is gone once the part is shown.
+        until(lambda: not says("Text size, read receipts, history"), part, 10)
+        time.sleep(0.5)
 
 
 def nearby_said():
-    """Under Sam's name, "Connected nearby" where the service says `nearby`, and only there."""
+    """In Sam's Connection, "Connected nearby" where the service says `nearby`, and only there."""
     c = next(c for c in phone_ask({"cmd": "conversations"})["conversations"] if c["name"] == "Sam")
     check("the conversation says Connected nearby only where the service says nearby",
           bool(says("Connected nearby, on this network")) == bool(c.get("nearby")))
@@ -3777,7 +3818,7 @@ def about_hosts():
                                         or reach.get("named"))
     print("the service says of Sam: nearby", c.get("nearby"), "reach", reach, flush=True)
     for _ in range(3):
-        if says("Only you see the name and picture"):
+        if says("Your always-on devices") or says("Hosting"):
             break
         adb("shell", "input", "swipe", "540", "1800", "540", "700", "400")
         time.sleep(0.8)
@@ -3798,6 +3839,9 @@ def phone_settings_seen():
     print("the phone's network:", n, flush=True)
     to_settings()
     shot("android-settings")
+    check("Settings is in parts, Devices among them",
+          all(says(w) for w in ("Devices", "Conversations", "Notifications and calls", "Recovery")))
+    to_settings("Network")
     if not n.get("known"):
         check("where the phone cannot tell its network, Settings says so",
               says("This phone cannot tell which network it is on, so it never asks a router.")
@@ -3805,8 +3849,10 @@ def phone_settings_seen():
     else:
         check("Settings says the network the service sees", says("Its router: " + n["router"]))
     check("both router switches are there", says("Ask routers on my networks") and says("This device asks too"))
+    to_settings("Notifications and calls")
     sleep_line()
     check("Settings has Quiet message notifications", seek(QUIET_MESSAGES, 15))
+    to_settings("Conversations")
     if markers_on() is None:
         check("no read-marker switch where the service has none", not says(READ_MARKERS))
     else:
@@ -3848,7 +3894,7 @@ def sleep_line():
     check("Calls says a call cannot fill the screen only where Android says so",
           bool(says(FULL_SCREEN_NOT_ALLOWED)) == refused)
     for _ in range(5):
-        if says("This network"):
+        if says("Notifications and calls") or says(QUIET_MESSAGES):
             break
         adb("shell", "input", "swipe", "540", "700", "540", "1800", "300")
         time.sleep(0.8)
@@ -3880,7 +3926,7 @@ def phone_settings(sam, them):
     check("and the notice goes", not says("Is this your network?"))
     shot("android-settings-2-said-no")
 
-    to_settings()
+    to_settings("Network")
     shot("android-settings-3-page")
     check("Settings says which network this is",
           says("The network this phone is on is not yours.") and says("Its router: " + TEST_ROUTER))
@@ -3908,6 +3954,7 @@ def phone_settings(sam, them):
     phone_bluetooth()
     phone_storage()
 
+    to_settings("Conversations")
     if markers_on() is None:
         check("no read-marker switch where the service has none", not says(READ_MARKERS))
         return
@@ -3918,13 +3965,11 @@ def phone_settings(sam, them):
     shot("android-settings-4-read-markers-off")
     state = lambda text: next((m.get("state") for m in sam.ask({"cmd": "messages", "who": them})["messages"]
                                if m["text"] == text), None)
-    adb("shell", "input", "keyevent", "4")
-    time.sleep(0.5)
+    to_people()
     sam.cli("say", them, "did you read this?")
     until(lambda: says("did you read this?"), "Sam's message on the phone", 20)
     tap("Sam")
     until(lambda: says("Message Sam"), "the conversation", 10)
-    nearby_said()
     time.sleep(3)
     check("with them off, Sam does not see that the phone read it", state("did you read this?") != "read")
     # Read here all the same: the service keeps where the person read to
@@ -3935,11 +3980,10 @@ def phone_settings(sam, them):
     except TimeoutError:
         pass
     check("and the phone has nothing unread from him", unread() == 0)
-    to_settings()
+    to_settings("Conversations")
     tap(READ_MARKERS)
     until(lambda: markers_on() is True, "read markers on", 10)
-    adb("shell", "input", "keyevent", "4")
-    time.sleep(0.5)
+    to_people()
     sam.cli("say", them, "and this?")
     until(lambda: says("and this?"), "the second on the phone", 20)
     tap("Sam")
@@ -3955,6 +3999,7 @@ def phone_bluetooth():
     off while it is not; the second keeps it on with the window closed
     (`always`); and off again."""
     bt = lambda: phone_ask({"cmd": "bluetooth"})
+    to_settings("Network")
     to_bluetooth()
     b = bt()
     print("the phone's Bluetooth:", b, flush=True)
@@ -4007,7 +4052,7 @@ def phone_bluetooth():
 
 
 def to_storage():
-    """Settings scrolled to Storage, at the end of the page."""
+    """Settings › Conversations scrolled to its history, at the end of the page."""
     for _ in range(4):
         if says("Empty now on this phone"):
             break
@@ -4023,11 +4068,17 @@ def phone_storage():
     keep = lambda: (phone_ask({"cmd": "status"}).get("old") or {}).get("keep")
     used = phone_ask({"cmd": "space-usage"})["spaces"]
     print("the phone's spaces cost:", used, flush=True)
-    to_storage()
+    to_settings("Storage")
     check("Settings has Storage", bool(says("Storage")))
-    check("each space's files, history and log are said",
-          len([n for n in screen() if n["text"].startswith("Files ") and ", history " in n["text"]
-               and ", log " in n["text"]]) >= min(1, len(used)))
+    counted = lambda: len([n for n in screen() if n["text"].startswith("Files ") and ", history " in n["text"]
+                           and ", log " in n["text"]])
+    if counted() < min(1, len(used)) and says("Technical details"):
+        tap_exact("Technical details")
+        time.sleep(0.5)
+    check("each space's files, history and log are said", counted() >= min(1, len(used)))
+    shot("android-settings-storage-0")
+    to_settings("Conversations")
+    to_storage()
     check("how long history is kept, as the service says it",
           bool(says("This phone keeps history for " + keep() + ".")))
     shot("android-settings-storage-1")
@@ -4075,7 +4126,7 @@ def back_to_settings():
     adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
     time.sleep(1.5)
     if not until_true(lambda: says("This network") or says(BLUETOOTH), 5):
-        to_settings()
+        to_settings("Network")
     to_bluetooth()
 
 
@@ -4119,7 +4170,7 @@ def phone_clip():
     c = phone_ask({"cmd": "clip"})
     check("Copy to your devices in the share sheet copies what was shared", c.get("here") is True)
     time.sleep(1)
-    check("and leaves nothing on the screen", says("Message Sam") or says("People"))
+    check("and leaves nothing on the screen", says("Message Sam") or says("Chats"))
 
 
 def phone_share(sam, them):
@@ -4319,9 +4370,8 @@ def phone_names(sam, them, root, phone_name):
     used as his, and shown in the list."""
     adb("shell", "input", "keyevent", "4")
     time.sleep(1)
-    tap("Devices")
-    until(lambda: says("aria") and says("Your name: "), "the person's name on Your devices", 10)
-    check("Your devices shows the person's name, and the phone's", says(phone_name))
+    to_settings()
+    until(lambda: says("aria") and says("Your name: "), "the person's name in Settings", 10)
     shot("android-names-1-devices")
     tap("Change your name")
     until(lambda: says("Your name"), "the name asked", 10)
@@ -4331,26 +4381,24 @@ def phone_names(sam, them, root, phone_name):
     until(lambda: phone_ask({"cmd": "me"}).get("name") == "Mia", "the person's name changed", 15)
     check("Change sets the person's name, and not the phone's",
           [d["name"] for d in phone_ask({"cmd": "devices"})["devices"]] == [phone_name])
+    tap_exact("Devices")
+    check("Settings › Devices shows the phone's name", until_true(lambda: says(phone_name), 10))
+    to_people()
     sam_c = lambda: phone_ask({"cmd": "contacts"})["contacts"][0]
     check("Sam is heard as the name he gives himself", sam_c().get("suggested") == "Sam")
     phone_ask({"cmd": "contact", "who": sam_c()["identity"], "name": "Sammy"})
-    tap("People")
     picture = Path(root) / "sam.jpg"
     subprocess.run(["convert", "-size", "320x320", "gradient:#d13b2a-#2a6fdb", str(picture)],
                    check=True, timeout=20)
     sam.ask({"cmd": "say", "who": them, "text": "me", "attach": [str(picture)]})
     tap("Sammy")
     until(lambda: [n for n in screen() if n["desc"] == "sam.jpg"], "the picture shown", 30)
-    tap("About Sammy")
-    until(lambda: says("How your devices reach them"), "about", 10)
-    # Below the rest, at the end of the page.
-    adb("shell", "input", "swipe", "540", "1900", "540", "500", "400")
-    time.sleep(1)
+    details("Sammy")
     until(lambda: says("Their name: Sam"), "their own name said", 10)
     shot("android-names-2-about")
-    tap("Clear name")
+    seek_tap("Use their own name")
     until(lambda: sam_c().get("own") is False, "the name cleared", 15)
-    check("Clear name shows the name Sam gives himself, as his", sam_c()["name"] == "Sam")
+    check("Use their own name shows the name Sam gives himself, as his", sam_c()["name"] == "Sam")
     until(lambda: says("This is the name they gave themselves."), "said to be his", 10)
     shot("android-names-3-cleared")
     adb("shell", "input", "keyevent", "4")
@@ -4397,6 +4445,90 @@ def over_all(words):
     adb("shell", "uiautomator", "dump", "--windows", "/sdcard/ui.xml", timeout=20)
     xml = adb("shell", "cat", "/sdcard/ui.xml", timeout=20)
     return f'text="{words}"' in xml
+
+
+def pinch(at, start, end, steps=12):
+    """Two fingers about [at], [start] pixels apart, moved to [end] apart, one above the other, then lifted:
+    injected by the sharer's instrumentation, since the shell may not write to the touchscreen."""
+    out = adb("shell", "am", "instrument", "-w", "-e", "cx", at[0], "-e", "cy", at[1], "-e", "from", start,
+              "-e", "to", end, "-e", "steps", steps, "network.cardinal.sharer/.Pinch", timeout=60)
+    print("pinch:", out.strip().replace("\n", " ")[:160], flush=True)
+    return "pinched" in out
+
+
+def text_size_kept():
+    """The conversation text size as this phone keeps it (DataStore), or None before any is kept."""
+    raw = subprocess.run(["adb", "-s", SERIAL, "exec-out", "run-as", PACKAGE, "cat",
+                          "files/datastore/conversation.preferences_pb"], capture_output=True, timeout=20).stdout
+    i = raw.find(b"text_size")
+    if i < 0:
+        return None
+    import struct
+    j = raw.find(b"\x15", i)
+    return round(struct.unpack("<f", raw[j + 1:j + 5])[0], 2) if j > 0 else None
+
+
+def phone_text_size(sam, them):
+    """Conversation text size (design language §6): a pinch with two fingers on
+    the messages grows what is read, live, keeping the message under the fingers
+    where it was; it snaps to a stop, shows "Text size 130% · Reset", is kept
+    per device, and leaves the top bar as it is. Reset, and the ⋮ menu's Text
+    size…, change it without a pinch."""
+    to_people()
+    tap("Sam")
+    until(lambda: says("Message Sam"), "the conversation", 10)
+    # Enough to scroll, so that the message under the fingers can be kept there.
+    for i in range(10):
+        sam.ask({"cmd": "say", "who": them, "text": f"line {i + 1} of what came before"})
+    for t in ("one more line to read", "and another, a little longer, to see it wrap at a larger size"):
+        sam.cli("say", them, t)
+    until(lambda: says("and another, a little longer"), "the messages", 20)
+    keyboard_away()
+    time.sleep(1)
+    bubble = lambda words: next((n for n in screen() if words in n["desc"] or words in n["text"]), None)
+    title = lambda: next((n for n in screen() if n["text"].startswith("Sam") and n["box"][1] < 400), None)
+    before, bar = bubble("one more line to read"), title()
+    print("before the pinch:", before and before["box"], bar and bar["box"], flush=True)
+    adb("install", "-r", SHARER, timeout=120)
+    if not before:
+        return
+    check("two fingers pinch on the messages", pinch(before["at"], 200, 300))
+    nodes = screen()
+    pill = [n for n in nodes if n["text"].startswith("Text size ")]
+    check("a pinch shows the pill with the size, and Reset", bool(pill) and any(n["text"] == "Reset" for n in nodes))
+    shot("android-text-size-1-pinched")
+    after = next((n for n in nodes if "one more line to read" in n["desc"] or "one more line to read" in n["text"]), None)
+    print("after the pinch:", after and after["box"], pill and pill[0]["text"], flush=True)
+    grown = after and (after["box"][3] - after["box"][1]) > (before["box"][3] - before["box"][1]) * 1.15
+    check("the pinch grows the messages", bool(grown))
+    bar2 = title()
+    check("and not the top bar", bar and bar2 and bar2["box"][3] - bar2["box"][1] == bar["box"][3] - bar["box"][1])
+    if after:
+        moved = abs(after["box"][1] - before["box"][1])
+        print("the message under the fingers moved", moved, "px", flush=True)
+        check("the message under the fingers stays about where it was", moved < 120)
+    until_true(lambda: (text_size_kept() or 1) > 1.01, 5)
+    kept = text_size_kept()
+    print("kept on the phone:", kept, flush=True)
+    check("the size snaps to a stop and is kept on the phone",
+          kept in (1.15, 1.3, 1.6, 2.0) and pill and pill[0]["text"].startswith(f"Text size {round(kept * 100)}%"))
+    # The pill shows for three seconds: Reset is tapped where it was, right after a small pinch.
+    reset = next((n for n in nodes if n["text"] == "Reset"), None)
+    if reset:
+        pinch(bubble("one more line to read")["at"], 300, 320)
+        adb("shell", "input", "tap", *reset["at"])
+    check("Reset goes back to 100%", until_true(lambda: text_size_kept() == 1.0, 5))
+    pinch(bubble("one more line to read")["at"], 520, 200)
+    check("a pinch in makes it smaller", until_true(lambda: (text_size_kept() or 1) < 1, 5))
+    tap_exact("More options")
+    tap("Text size…")
+    check("Text size… in the menu opens the size without a pinch, with Match the phone",
+          until_true(lambda: says("Text size in conversations") and says("Match the phone (100%)"), 10))
+    shot("android-text-size-2-sheet")
+    tap("Match the phone (100%)")
+    check("Match the phone sets it back to 100%", until_true(lambda: text_size_kept() == 1.0, 5))
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(0.5)
 
 
 def phone_notify(sam, them, root):
@@ -4652,22 +4784,21 @@ def phone_hosting(sam, them, root):
                 if bool(h.get("mine")) == mine and not h.get("ended")]
 
     def about_sam():
-        to_people()
-        tap("Sam")
-        until(lambda: says("Message Sam"), "the conversation", 10)
-        tap("About Sam")
-        until(lambda: says("How your devices reach them"), "about", 10)
+        to_chat()
+        connection("Sam")
 
     def offered_by_sam(sees, part):
-        """Sam's offer as the phone shows it, accepted: True where all was said."""
+        """Sam's offer as the phone shows it in Connection, where it is not answered: it is on its card."""
         said = sam.cli("hosting", "offer", them)
         print("sam:", said.strip(), flush=True)
         offer = until(lambda: live(phone_ask, False), "the phone hears of the offer", 40)[0]
         print("the offer at the phone:", offer, flush=True)
         check(f"{part}: the phone's service says what Sam's devices would see", offer.get("sees") == sees)
-        until(lambda: seek("Sam offers to host you", 8), "the offer in About Sam", 30)
-        check(f"{part}: About Sam shows the offer, with what Sam's devices would see, in full",
+        until(lambda: seek("Sam offers to host you", 8), "the offer in Connection", 30)
+        check(f"{part}: Connection shows the offer, with what Sam's devices would see, in full",
               seek(sees, 10))
+        check(f"{part}: and no Accept there: it is answered on its card",
+              seek("Answer it on its card in your conversation.", 10) and not says("Accept"))
         return offer
 
     def to_chat():
@@ -4677,7 +4808,7 @@ def phone_hosting(sam, them, root):
 
     def offer_told():
         """Whether the phone tells of Sam's offer in a notification."""
-        return any("Sam offers to keep your mail" in n["body"] for n in notices())
+        return any("Sam offers to keep your messages" in n["body"] for n in notices())
 
     def sams_offer_on_card(part):
         """Sam offers with the phone on the list of people: told of, then a
@@ -4688,17 +4819,29 @@ def phone_hosting(sam, them, root):
         print("sam:", said.strip(), flush=True)
         offer = until(lambda: live(phone_ask, False), "the phone hears of the offer", 40)[0]
         check(f"{part}: the phone tells of the offer in a notification", until_true(offer_told, 30))
+        time.sleep(1)
+        check(f"{part}: Chats shows it only as the conversation's newest line, with nothing to answer there",
+              until_true(lambda: says("Sam offers to keep your messages while you're offline."), 15)
+              and not says("Accept") and not says("Decline"))
         to_chat()
-        line = "Sam offers to keep your mail on their always-on devices."
+        line = "Sam offers to keep your messages while you're offline."
         check(f"{part}: the conversation shows the offer as a card", until_true(lambda: says(line), 20))
-        check(f"{part}: with Accept, Decline and More info",
-              says("Accept") and says("Decline") and says("More info"))
+        check(f"{part}: with Accept, Decline and More info, the first two named for Sam",
+              says("Accept Sam's offer") and says("Decline Sam's offer") and says("More info"))
+        check(f"{part}: only the newest offer is live: one card with buttons",
+              len([n for n in screen() if n["desc"] == "Accept Sam's offer" or n["text"] == "Accept"]) == 1)
         check(f"{part}: opening the conversation takes the notification away", until_true(lambda: not offer_told(), 15))
         tap_exact("More info")
-        check(f"{part}: More info says what Sam's devices would see",
-              until_true(lambda: says("Sam offers to host you"), 10) and until_true(lambda: says(offer.get("sees", "?")[:60]), 10))
+        check(f"{part}: More info says what it is in a sentence, and names Sam's device",
+              until_true(lambda: says("Sam offers to keep your messages"), 10)
+              and says("pass them on when it is back") and says("devices that keep them"))
+        check(f"{part}: with no actions of its own", not says("Accept") and not says("Decline"))
+        tap_exact("What Sam can see")
+        check(f"{part}: What Sam can see says what Sam's devices would see",
+              until_true(lambda: says(offer.get("sees", "?")[:60]), 10))
         shot(f"hosting-card-{part.split()[0]}-more")
         tap_exact("Close")
+        until(lambda: says(line), "the card again", 10)
         return offer
 
     def second_sees(accepted):
@@ -4708,10 +4851,10 @@ def phone_hosting(sam, them, root):
 
     def ends_from_about(line, part):
         seek(line)
-        seek_tap("End", exact=True)
+        seek_tap("End hosting", exact=True)
         until(lambda: not live(sam.ask, True) and not live(sam.ask, False), "sam's hosting ended", 30)
-        check(f"{part}: End on the phone ends it at Sam's", True)
-        check(f"{part}: and About Sam no longer says it", until_true(lambda: not says(line), 15))
+        check(f"{part}: End hosting in Connection ends it at Sam's", True)
+        check(f"{part}: and Connection no longer says it", until_true(lambda: not says(line), 15))
 
     try:
         # A second device of the phone's person, here: the phone types its
@@ -4779,22 +4922,22 @@ def phone_hosting(sam, them, root):
         offer = until(lambda: live(sam.ask, False), "sam hears of the phone's offer", 40)[0]
         check("the phone's offer reaches Sam, on the phone, with no mailbox",
               offer.get("sees") == SEES_NO_MAILBOX or print("  sam has:", offer))
-        check("About Sam says the offer stands, on the phone",
+        check("Connection says the offer stands, on the phone",
               until_true(lambda: seek(f"You offered to host Sam on {dev['name']}", 8), 30))
         check("with what host-offer said the phone would see", seek(SEES_NO_MAILBOX, 10))
         shot("hosting-3-offered")
         to_chat()
-        check("the conversation shows the phone's offer as a card",
-              until_true(lambda: says("You offered to keep Sam's mail"), 20))
+        check("the conversation shows the phone's offer, waiting",
+              until_true(lambda: says("You offered to keep Sam's messages · Waiting"), 20))
         sam.cli("hosting", "accept", them)
         until(lambda: any(h.get("accepted") for h in live(phone_ask, True)), "the phone hosts Sam", 40)
-        check("Sam accepts: the card says so", until_true(lambda: says("Sam accepted"), 30))
+        check("Sam accepts: the line says so, with its time", until_true(lambda: says("Sam accepted · "), 30))
         shot("hosting-3b-card-accepted")
         about_sam()
         check("Sam accepts: the phone hosts Sam", until_true(lambda: seek(f"You host Sam on {dev['name']}", 8), 30))
-        to_settings()
-        check("Settings lists whom the phone hosts, with the device serving and how it is reached",
-              seek("You host Sam", 20) and seek("Only through its own sessions", 10))
+        to_settings("Helping others")
+        check("Settings › Helping others lists whom the phone keeps messages for, with the device serving",
+              seek("You keep Sam's messages", 20) and seek(dev["name"], 10) and not says("Accept"))
         shot("hosting-4-settings-host")
         about_sam()
         ends_from_about("You host Sam", "the phone as host")
@@ -4807,20 +4950,24 @@ def phone_hosting(sam, them, root):
         shot("hosting-card-1-offer")
         check("the phone's other device has the offer too",
               until_true(lambda: any(not h.get("mine") for h in second.ask({"cmd": "hosting"}).get("hosting", [])), 40))
-        tap_exact("Decline")
+        tap("Decline Sam's offer")
         until(lambda: not live(sam.ask, True), "sam's offer declined", 30)
         check("Decline on the card declines it at Sam's", True)
-        check("and the card says so", until_true(lambda: says("You declined Sam's offer"), 20)
-              and not says("More info"))
+        check("and the card becomes a line with its time, and no buttons",
+              until_true(lambda: says("You declined Sam's offer · "), 20) and not says("More info"))
         shot("hosting-card-2-declined")
         check("the phone's other device has no hosting by Sam, doing nothing",
               until_true(lambda: second_sees(False), 30))
         about_sam()
         offered_by_sam(SEES_NO_MAILBOX, "a host behind a NAT")
         shot("hosting-5-offer-no-mailbox")
-        seek_tap("Accept", exact=True)
+        to_chat()
+        tap("Accept Sam's offer")
         until(lambda: any(h.get("accepted") for h in live(sam.ask, True)), "sam hosts the phone", 30)
-        check("a host behind a NAT: About Sam says Sam hosts you, the device reached only through its sessions",
+        check("a host behind a NAT: the card becomes a line, Sam keeps your messages",
+              until_true(lambda: says("✓ Sam keeps your messages"), 20))
+        about_sam()
+        check("and Connection says Sam hosts you, the device reached only through its sessions",
               until_true(lambda: seek("Sam hosts you", 8), 30) and seek("Only through its own sessions", 10))
         shot("hosting-6-hosted-no-mailbox")
         ends_from_about("Sam hosts you", "a host behind a NAT")
@@ -4830,11 +4977,11 @@ def phone_hosting(sam, them, root):
         sam.cli("host", "--address", f"10.0.2.2:{sam.port}", "--address", f"127.0.0.1:{sam.port}")
         sams_offer_on_card("accepted from the card")
         shot("hosting-card-3-offer")
-        tap_exact("Accept")
+        tap("Accept Sam's offer")
         until(lambda: any(h.get("accepted") for h in live(sam.ask, True)), "sam hosts the phone", 30)
         check("Accept on the card: Sam hosts the phone", True)
-        check("and the card reads Sam keeps your mail, with More info and no buttons",
-              until_true(lambda: says("Sam keeps your mail"), 20) and says("More info")
+        check("and the card becomes a line, Sam keeps your messages, with its time and no buttons",
+              until_true(lambda: says("✓ Sam keeps your messages · "), 20)
               and not says("Accept") and not says("Decline"))
         shot("hosting-card-4-accepted")
         check("the phone's other device sees it accepted, doing nothing", until_true(lambda: second_sees(True), 40)
@@ -4842,12 +4989,12 @@ def phone_hosting(sam, them, root):
         # Off, so that Ben's message cannot reach the person on it, and waits at Sam's.
         second.stop()
         about_sam()
-        check("About Sam shows it, with what Sam's devices see", seek(SEES, 10))
+        check("Connection shows it, with what Sam's devices see", seek(SEES, 10))
         shown = until_true(lambda: seek("Sam hosts you", 8), 30)
         if not shown:
             print("the phone's hosting now:", phone_ask({"cmd": "hosting"}), flush=True)
             print(adb("logcat", "-d", "-s", "Cardinal:I", timeout=20)[-1500:], flush=True)
-        check("and About Sam says so, with End", shown and seek("End", 10))
+        check("and Connection says so, with End hosting", shown and seek("End hosting", 10))
         check("with Sam's device reachable from outside, giving a mailbox",
               seek("Reachable from outside", 10) and seek("Gives: mailbox, introductions, relay", 10))
         shot("hosting-8-hosted")
@@ -4870,21 +5017,29 @@ def phone_hosting(sam, them, root):
         got = lambda: [m["text"] for m in phone_ask({"cmd": "messages", "who": ben_id}).get("messages", [])]
         until(lambda: "while you were away" in got(), "the phone collects it", 90)
         check("back on, the phone collects the envelope", True)
-        log = adb("exec-out", "run-as", PACKAGE, "cat", "files/service.log", timeout=30)
-        print("collected:", [l for l in log.splitlines() if "envelopes left with" in l][-3:], flush=True)
-        check("from its host's mailbox", "envelopes left with" in log or until_true(lambda: waiting() == 0, 30))
+        # The service says it is taking them in before it does: waited for, not read once.
+        log = lambda: adb("exec-out", "run-as", PACKAGE, "cat", "files/service.log", timeout=30)
+        taking = until_true(lambda: "taking in envelopes left with" in log(), 60)
+        print("collected:", [l for l in log().splitlines() if "envelopes left with" in l][-3:], flush=True)
+        check("from its host's mailbox", taking or until_true(lambda: waiting() == 0, 30))
 
         # Settings lists it; End from About Sam ends it on both sides.
-        to_settings()
-        check("Settings lists who hosts the phone", seek("Sam hosts you", 20))
+        to_settings("Helping others")
+        check("Settings › Helping others lists who keeps the phone's messages", seek("Sam keeps your messages", 20))
         shot("hosting-9-settings")
         about_sam()
         ends_from_about("Sam hosts you", "a reachable host")
         shot("hosting-10-ended")
         to_chat()
-        check("the conversation keeps each card, the last one saying Hosting ended",
-              until_true(lambda: seek("Hosting ended", 10), 20) and seek("You declined Sam's offer", 10))
+        check("the conversation keeps each offer as a line with its time, the last saying it ended",
+              until_true(lambda: seek("You stopped Sam keeping your messages · ", 10), 20)
+              and seek("You declined Sam's offer · ", 10))
+        check("and none is live: no card has buttons", not says("Accept") and not says("Decline"))
         shot("hosting-11-cards")
+        # Every device of both places them the same: after the message the service names.
+        placed = [h.get("after") for h in phone_ask({"cmd": "hosting"}).get("hosting", [])]
+        check("hosting gives each offer's place and times", all(h.get("offered_at") for h in phone_ask({"cmd": "hosting"}).get("hosting", []))
+              and len(placed) >= 4)
     finally:
         adb("reverse", "--remove", f"tcp:{second.port}")
         second.stop()
@@ -4966,8 +5121,8 @@ def phone_succession(sam, them, root):
               not any(t == "still here" for _, t in texts_in(bo.ask, first)))
         check("Bo's Choir has ended, saying why",
               until_true(lambda: "left out" in (group_of(bo.ask, "Choir").get("ended") or ""), 40))
-        tap("About Choir")
-        until(lambda: says("Members"), "About Choir", 15)
+        tap("Details for Choir")
+        until(lambda: says("Members"), "Details of Choir", 15)
         check("About the group shows Bo taken out", until_true(lambda: says("Taken out of the group: Bo"), 15))
         check("and the phone, a member, has nothing to do about the others",
               not says("What to do about"))
@@ -5035,8 +5190,8 @@ def phone_owns(sam, bo, sam_on_phone):
     to_people()
     tap_exact("Band")
     until(lambda: says("Message Band"), "Band on the phone", 15)
-    tap("About Band")
-    until(lambda: says("Members"), "About Band", 15)
+    tap("Details for Band")
+    until(lambda: says("Members"), "Details of Band", 15)
     until(lambda: says(f"What to do about {bo_on_phone}"), "the members, with what may be done", 20)
     shot("succession-6-members")
     tap(f"What to do about {bo_on_phone}")
@@ -5058,7 +5213,7 @@ def phone_owns(sam, bo, sam_on_phone):
     second = g.get("group")
     check("the page says Bo is out, and stays on About Band",
           until_true(lambda: says(f"{bo_on_phone} is out of Band. It carries on without them."), 10)
-          and says("About Band"))
+          and says("Details") and says("Band"))
     check("About Band, followed to its new id, shows Bo taken out",
           until_true(lambda: says(f"Taken out of the group: {bo_on_phone}"), 20))
     check("the phone, its owner, is not told it moved it", not says("moved Band on"))
