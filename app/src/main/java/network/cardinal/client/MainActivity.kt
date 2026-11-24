@@ -16,6 +16,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -168,6 +169,8 @@ class MainActivity : ComponentActivity() {
     private val shown by lazy { WindowOpen(CardinalService.socketPath(this)) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The splash, in the window's own colour, until the first frame.
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val asks = mutableListOf(Manifest.permission.RECORD_AUDIO)

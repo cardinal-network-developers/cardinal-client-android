@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The window behind the app before Compose draws: the surface of each theme, so there is no flash. -->
+    <color name="window">#FFFBFE</color>
+    <!-- Cardinal red: the icon, the splash's mark, the fallback seed. -->
+    <color name="cardinal_red">#B3261E</color>
+</resources>

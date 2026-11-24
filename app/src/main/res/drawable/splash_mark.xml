@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The splash's mark: the icon's C in a red circle, inside the 72 dp of a 108 dp splash icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="@color/cardinal_red"
+        android:pathData="M54,22a32,32 0 1,1 0,64a32,32 0 1,1 0,-64z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M54,38a16,16 0 1,0 11.3,27.3l-3.65,-3.65a10.85,10.85 0 1,1 0,-15.3l3.65,-3.65A16,16 0 0,0 54,38z" />
+</vector>
