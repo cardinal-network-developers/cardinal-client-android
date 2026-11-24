@@ -391,12 +391,16 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** A video call asked for: the camera goes on once it is live. */
     private var wantCamera = false
 
-    /** "Is this your network?" put aside here for the network it asked of, until it asks of another. */
-    var networkPutAside by mutableStateOf<String?>(null)
+    /** "Is this your network?" put aside on this phone for the network it asked of: never asked here again. */
+    var networkPutAside by mutableStateOf(
+        application.getSharedPreferences("network", 0).getString("put-aside", null),
+    )
         private set
 
     fun putNetworkAside() {
-        networkPutAside = network.line + (network.router ?: "")
+        val which = network.line + (network.router ?: "")
+        networkPutAside = which
+        getApplication<Application>().getSharedPreferences("network", 0).edit().putString("put-aside", which).apply()
     }
 
     init {
