@@ -167,7 +167,7 @@ def screen():
             a, b, c, d = map(int, m)
             nodes.append({"text": n.get("text", ""), "desc": n.get("content-desc", ""),
                           "at": ((a + c) // 2, (b + d) // 2), "box": (a, b, c, d),
-                          "class": n.get("class", ""), "enabled": n.get("enabled") != "false"})
+                          "class": n.get("class", "")})
     # An emulator without a graphics card is slow to start its own screens,
     # and says so over everything else. That is not what is being tested.
     if any("isn't responding" in n["text"] for n in nodes):
@@ -1112,11 +1112,12 @@ def phone_d89(sam, lea, root):
     until(lambda: says("Who looks after Test Group?"), "who looks after it", 20)
     check("an owner leaving is asked who looks after the group first", True)
     on = lambda w: next((n for n in screen() if n["text"] == w), None)
+    warned = lambda: [n["text"] for n in screen() if n["text"].startswith("Your devices have been passing messages between")]
     shot("android-d89-2-who-looks-after")
-    check("and cannot go on before choosing someone", on("Continue") is not None and not on("Continue")["enabled"])
+    tap_exact("Continue")
+    check("and cannot go on before choosing someone", bool(says("Who looks after Test Group?")) and not warned())
     tap_exact("Lea")
     tap_exact("Continue")
-    warned = lambda: [n["text"] for n in screen() if n["text"].startswith("Your devices have been passing messages between")]
     said = until(warned, "the warning of whom the phone passed messages between", 20)[0]
     check("then is warned, naming the two, that they may not reach each other",
           said in [f"Your devices have been passing messages between {a} and {b}, and neither has shared an always-on device with "

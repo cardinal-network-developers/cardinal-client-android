@@ -17,7 +17,8 @@ class LeavingTest {
         )
         assertEquals("{0: 74, 1: h'aa', 2: [h'0b', h'0c'], 3: 1}", Base.render(Base.decode(Api.encode(req))))
         assertEquals("{0: 86, 1: h'aa'}", Base.render(Base.decode(Api.encode(request("group-leaving", "group" to Id("aa"))))))
-        assertEquals("{0: 87, 1: h'aa'}", Base.render(Base.decode(Api.encode(request("group-rejoin", "group" to Id("aa"))))))
+        // Rejoin names the group by its id in text, which node d89 finds it by.
+        assertEquals("{0: 87, 1: \"aabbccdd\"}", Base.render(Base.decode(Api.encode(request("group-rejoin", "group" to "aabbccdd")))))
         // Nothing chosen and no warning: only the group goes.
         val plain = request("group-leave", "group" to Id("aa"), "admins" to null, "anyway" to null)
         assertEquals("{0: 74, 1: h'aa'}", Base.render(Base.decode(Api.encode(plain))))

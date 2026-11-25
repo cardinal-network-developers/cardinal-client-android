@@ -1329,7 +1329,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** Back in a group this person owns or was an admin of and left (`group-rejoin`). */
     fun rejoinGroup(r: Rejoin) = act {
-        val back = service.ask(request("group-rejoin", "group" to Id(r.group)))
+        // As its id in text: node d89's group-rejoin finds a group by the
+        // text it is given, and does not take an id given as bytes.
+        val back = service.ask(request("group-rejoin", "group" to r.group))
         note = "You are back in " + back.optString("name").ifEmpty { r.name }
     }
 
