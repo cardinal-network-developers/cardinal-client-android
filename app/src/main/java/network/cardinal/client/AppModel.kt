@@ -358,9 +358,6 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * answered: another tap waits for it.
      */
     private var answering = false
-    /** A call between two ringing here that offers video: it rings as video. */
-    var ringsWithVideo by mutableStateOf(false)
-        private set
     private var clock: Job? = null
 
     /** The conversation text size on this device ([TextSize]): 1 is as the phone says. */
@@ -728,7 +725,6 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             cameras = null
             camerasSaid = false
             sharing = emptyList()
-            ringsWithVideo = false
             clock?.cancel()
             clock = null
             return
@@ -752,7 +748,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         callPeople = if (call.isNull("people")) null else call.optInt("people")
         callVoices = voicesFrom(call).takeIf { it != callVoices } ?: callVoices
         val offered = call.optList("offered")
-        ringsWithVideo = !callInGroup && callState == "ringing" && videoHere && names(offered, VIDEO_FORMAT_ID)
+        // A ring that offers video rings as any other: a client that can do
+        // video always offers it, so that either side can turn a camera on
+        // later, and offering is not asking.
         if (callState == "live") {
             if (sound == null) {
                 val app = getApplication<Application>()

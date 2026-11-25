@@ -643,7 +643,6 @@ internal fun CallTitle(app: AppModel, name: String, big: Boolean) {
         maxLines = 1,
         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
     )
-    if (app.ringsWithVideo) Text("Video call", color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(
         // Announced when the call's state changes, not with each second.
         modifier = Modifier.semantics {

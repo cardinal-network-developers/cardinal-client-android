@@ -2674,17 +2674,18 @@ def camera_of_sam_now(*pattern):
 
 
 def rung_with_video(sam, them):
-    """Sam starts a call with video: the phone rings it as video, with Answer
-    alone, which takes voice: nothing of Sam's video is sent to the phone
+    """Sam starts a call offering video: the phone rings it as any call, with
+    Answer alone, which takes voice: nothing of Sam's video is sent to the phone
     until it says Show video. Its camera stays off, and nothing is asked
     while Sam's is off too; once Sam turns his on, the quiet line asks
     before anything is shown."""
     formats = ["voice 1", "video vp8 1"]
     adb("exec-out", "run-as", PACKAGE, "rm", "-f", "files/video.json")
     sam.ask({"cmd": "call-start", "who": them, "format_names": formats})
-    until(lambda: says("Video call"), "the phone rings with video", 25)
-    check("a call Sam starts with video rings on the phone as video, with Answer alone",
-          says("Answer") and not says("Answer with voice"))
+    until(lambda: says("Is calling you"), "the phone rings", 25)
+    check("a call Sam starts offering video rings as any call: 'Is calling you', nothing of video, Answer alone",
+          says("Answer") and not says("Answer with voice") and not says("with video")
+          and not any(n["text"] == "Video call" for n in screen()))
     shot("android-video-ring")
     tap("Answer")
     until(lambda: says("End call"), "the call goes live", 15)
@@ -2788,7 +2789,7 @@ def phone_video(sam, root, them=None):
     side when not touched. Circles: Sam's green ball and the phone's orange
     disc stay round as shown and as sent, upright and turned, filled and
     whole, and the phone's own pictures sent back to it. A call Sam starts
-    with video rings as video, and Answer takes voice alone."""
+    offering video rings as any call, and Answer takes voice alone."""
     adb("exec-out", "run-as", PACKAGE, "touch", "files/tone")
     adb("exec-out", "run-as", PACKAGE, "touch", "files/camera")
     adb("exec-out", "run-as", PACKAGE, "rm", "-f", "files/video.json")
