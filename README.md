@@ -339,6 +339,12 @@ phone's QR code off a screenshot with `read_qr` from `../client-gtk`
 and finds where cargo puts it; `READ_QR` names one already built. The emulator's camera shows a scene
 of its own, so the scanner is opened but never reads a code there.
 The photo is taken by the emulator's camera app, on its virtual scene.
+`DRIVE_ONLY=<part>` drives one part of the full drive alone after the setup
+(`desktop_call`, `video`, `files` and the rest of `ONLY_PARTS` in the script); in the full
+drive a part that times out is a failure and the drive goes on to the next.
+The call with the Linux window gives the window a session bus of its own, so it
+shows at once where the desktop portal cannot start, and clicks Answer where the
+window says it is (`CARDINAL_UI_BUTTONS`).
 `CARDINAL_TMP` says where the daemons' homes are made (`/tmp` if not given),
 and `DRIVE_QUICK=1` leaves out everything between the first message and what a
 group is told of an always-on device. `DRIVE_GROUP=1` goes straight to groups and to leaving one and coming back (D89). `DRIVE_SUCCESSION=1` goes straight to groups that move on, with the phone

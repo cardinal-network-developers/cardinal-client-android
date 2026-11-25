@@ -56,6 +56,11 @@ files, history and log, history kept for days typed and for ever, and
 Empty now on this phone), and read markers off (Sam
 does not see the phone read) and on. DRIVE_NO_DESKTOP=1 leaves out the call from the desktop window,
 for a computer without ../client-gtk built or a display.
+
+DRIVE_ONLY=<part> sets the phone up, connects it to Sam, and drives that one
+part of the full drive alone: one of ONLY_PARTS (desktop_call, video,
+files, ...). In the full drive a part that times out is a failure, and the
+drive goes on to the next part.
 """
 import json
 import os
@@ -94,7 +99,11 @@ QUICK = os.environ.get("DRIVE_QUICK")
 FULL = not any(os.environ.get(k) for k in (
     "DRIVE_QUICK", "DRIVE_SETTINGS", "DRIVE_KEYBOARD", "DRIVE_CLIP", "DRIVE_SHARE", "DRIVE_GUARDIANS",
     "DRIVE_SUCCESSION", "DRIVE_VIDEO", "DRIVE_GROUP_VIDEO", "DRIVE_BUSY", "DRIVE_ASLEEP", "DRIVE_NOTIFY",
-    "DRIVE_NAMES", "DRIVE_POLISH", "DRIVE_HOSTING", "DRIVE_ROTATE", "DRIVE_TEXT_SIZE", "DRIVE_GROUP"))
+    "DRIVE_NAMES", "DRIVE_POLISH", "DRIVE_HOSTING", "DRIVE_ROTATE", "DRIVE_TEXT_SIZE", "DRIVE_GROUP",
+    "DRIVE_ONLY"))
+# The parts of the full drive DRIVE_ONLY can name, each run after the setup.
+ONLY_PARTS = ("keyboard", "clip", "text_size", "video", "desktop_call", "ring_asleep",
+              "moves_asleep", "wakes", "files", "system_files", "helps", "notify", "refused")
 HOSTING = os.environ.get("DRIVE_HOSTING")
 # What the node says the host's devices see (hosting.rs's SEES and the
 # rest), with a mailbox and without, and what one device without one sees.
@@ -136,6 +145,23 @@ def until(f, what, secs=30):
             return v
         time.sleep(0.25)
     raise TimeoutError(what)
+
+
+def part(name, f, *args):
+    """One part of the drive. One that times out is a failure, and the drive
+    goes on: the phone taken back to its list, no call left ringing."""
+    try:
+        return f(*args)
+    except TimeoutError as e:
+        check(f"timed out in {name}: {e}", False)
+        shot(f"android-timed-out-{name}")
+        try:
+            print(adb("exec-out", "run-as", PACKAGE, "tail", "-20", "files/service.log", timeout=10))
+            phone_ask({"cmd": "call-end"})
+            to_people()
+        except Exception as again:
+            print(f"after {name}: {again}", flush=True)
+        return None
 
 
 def adb(*args, timeout=30, check_rc=False):
@@ -317,35 +343,75 @@ def desktop_call(sam, root):
     gtk = HERE.parent / "client-gtk/target/debug/cardinal-gtk"
     display = ":94"
     report = Path(root) / "desktop.json"
+    buttons = Path(root) / "desktop-buttons.json"
+    # The window on a session bus of its own, with nothing on it to start.
+    # On a session with no desktop (a test account, over ssh) GTK's start
+    # asks the session bus for the desktop portal, which cannot start there:
+    # the window waits 25 s for that to fail before it shows.
+    bus = Path(root) / "bus"
+    (Path(root) / "bus.conf").write_text(
+        f"<busconfig><type>session</type><listen>unix:path={bus}</listen>"
+        '<policy context="default"><allow send_destination="*" eavesdrop="true"/>'
+        '<allow eavesdrop="true"/><allow own="*"/></policy></busconfig>')
+    dbus = subprocess.Popen(["dbus-daemon", "--nofork", "--config-file", str(Path(root) / "bus.conf")],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     xvfb = subprocess.Popen(["Xvfb", display, "-screen", "0", "1120x720x24", "-nolisten", "tcp"],
                             stderr=subprocess.DEVNULL)
-    time.sleep(0.6)
-    env = {**os.environ, "DISPLAY": display, "GDK_BACKEND": "x11", "GSK_RENDERER": "cairo",
-           "CARDINAL_SOCKET": str(sam.sock), "NO_AT_BRIDGE": "1", "GTK_THEME": "Yaru",
-           # The window keeps its own notes and pictures: not in a person's own.
-           "XDG_DATA_HOME": str(Path(root) / "data"), "XDG_CACHE_HOME": str(Path(root) / "cache"),
-           "CARDINAL_UI_AUDIO": f"tone:660:{report}"}
-    env.pop("WAYLAND_DISPLAY", None)
-    client = subprocess.Popen([str(gtk)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    client = None
     try:
+        until(bus.exists, "the window's own session bus", 10)
+        time.sleep(0.6)
+        env = {**os.environ, "DISPLAY": display, "GDK_BACKEND": "x11", "GSK_RENDERER": "cairo",
+               "CARDINAL_SOCKET": str(sam.sock), "NO_AT_BRIDGE": "1", "GTK_THEME": "Yaru",
+               "DBUS_SESSION_BUS_ADDRESS": f"unix:path={bus}",
+               # The window keeps its own notes and pictures: not in a person's own.
+               "XDG_DATA_HOME": str(Path(root) / "data"), "XDG_CACHE_HOME": str(Path(root) / "cache"),
+               # It says where its call's buttons are, as for its own drives.
+               "CARDINAL_UI_BUTTONS": str(buttons),
+               "CARDINAL_UI_AUDIO": f"tone:660:{report}"}
+        env.pop("WAYLAND_DISPLAY", None)
+        client = subprocess.Popen([str(gtk)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # The phone's tone in, its microphone out, as the first call sets it
+        # (and DRIVE_ONLY=desktop_call has had no first call).
+        adb("exec-out", "run-as", PACKAGE, "touch", "files/tone")
         time.sleep(1.8)
         tap("Call Sam")
         until(lambda: sam.ask({"cmd": "call"})["call"], "the desktop rings", 15)
         tools = HERE.parent / ".tools/root"
-        live = lambda: (sam.ask({"cmd": "call"})["call"] or {}).get("state") == "live"
-        # Beside a busy emulator the window can be slow to draw the call, so
-        # the click is tried again until it lands.
-        for _ in range(4):
-            time.sleep(0.8)
-            subprocess.run([str(tools / "usr/bin/xdotool"), "mousemove", "644", "432", "click", "1"],
+
+        def xdo(*args):
+            subprocess.run([str(tools / "usr/bin/xdotool"), *map(str, args)],
                            env={**env, "LD_LIBRARY_PATH": str(tools / "usr/lib/x86_64-linux-gnu")},
                            capture_output=True, timeout=10)
+
+        def answer():
+            try:
+                b = json.loads(buttons.read_text()).get("answer")
+            except (OSError, ValueError):
+                return None
+            return b and (round(b[0] + b[2] / 2), round(b[1] + b[3] / 2))
+
+        live = lambda: (sam.ask({"cmd": "call"})["call"] or {}).get("state") == "live"
+        # Answer where the window says it draws it, moved to first as a
+        # person would; beside a busy emulator the click is tried again.
+        for _ in range(4):
+            try:
+                at = until(answer, "the desktop's Answer button", 20)
+            except TimeoutError:
+                break
+            xdo("mousemove", at[0] + 3, at[1] + 2)
+            time.sleep(0.15)
+            xdo("mousemove", *at)
+            time.sleep(0.5)
+            xdo("click", 1)
             try:
                 until(live, "the desktop answers", 4)
                 break
             except TimeoutError:
-                subprocess.run(["import", "-display", display, "-window", "root",
-                                str(OUT / "android-desktop-not-answered.png")], timeout=20)
+                pass
+        if not live():
+            subprocess.run(["import", "-display", display, "-window", "root",
+                            str(OUT / "android-desktop-not-answered.png")], timeout=20)
         check("the desktop answers a call from the phone", live())
         time.sleep(6)
         sam.ask({"cmd": "call-end"})
@@ -364,12 +430,14 @@ def desktop_call(sam, root):
         check("sound crossed both ways with little loss",
               desk["frames"] > 200 and heard["frames"] > 200 and desk["lost"] + heard["lost"] < 12)
     finally:
-        client.terminate()
-        try:
-            client.wait(5)
-        except subprocess.TimeoutExpired:
-            client.kill()
+        if client:
+            client.terminate()
+            try:
+                client.wait(5)
+            except subprocess.TimeoutExpired:
+                client.kill()
         xvfb.terminate()
+        dbus.terminate()
 
 
 def awake():
@@ -1439,6 +1507,9 @@ def phone_refused():
 
 
 def main():
+    only = os.environ.get("DRIVE_ONLY")
+    if only and only not in ONLY_PARTS:
+        raise SystemExit(f"DRIVE_ONLY is one of: {', '.join(ONLY_PARTS)}")
     root = tempfile.mkdtemp(prefix="ca", dir=TMP)
     emu, sam, lea = None, None, None
     try:
@@ -1562,6 +1633,24 @@ def main():
         check("the phone says it was sent", True)
         shot("android-8-sent")
 
+        if only:
+            parts = {
+                "keyboard": lambda: phone_keyboard(sam, them),
+                "clip": phone_clip,
+                "text_size": lambda: phone_text_size(sam, them),
+                "video": lambda: phone_video(sam, Path(root), them),
+                "desktop_call": lambda: desktop_call(sam, root),
+                "ring_asleep": lambda: ring_asleep(sam, them),
+                "moves_asleep": lambda: moves_asleep(sam),
+                "wakes": phone_wakes,
+                "files": lambda: phone_files(sam, them, root),
+                "system_files": lambda: system_files(sam, them),
+                "helps": phone_helps,
+                "notify": lambda: phone_notify(sam, them, root),
+                "refused": phone_refused,
+            }
+            part(only, parts[only])
+            return finish()
         if os.environ.get("DRIVE_KEYBOARD"):
             phone_keyboard(sam, them)
             return finish()
@@ -1612,9 +1701,9 @@ def main():
             phone_groups(sam, lea, root)
             phone_d89(sam, lea, root)
             return finish()
-        phone_keyboard(sam, them)
-        phone_clip()
-        phone_text_size(sam, them)
+        part("keyboard", phone_keyboard, sam, them)
+        part("clip", phone_clip)
+        part("text_size", phone_text_size, sam, them)
         if os.environ.get("DRIVE_NOTIFY"):
             phone_notify(sam, them, root)
             return finish()
@@ -1742,14 +1831,14 @@ def main():
         until(lambda: says("Message Sam"), "the call ends on the phone", 15)
         check("hanging up on one side ends it on the other", True)
 
-        phone_video(sam, Path(root), them)
+        part("video", phone_video, sam, Path(root), them)
         if os.environ.get("DRIVE_NO_DESKTOP"):
             print("the call from the desktop window is left out (DRIVE_NO_DESKTOP)", flush=True)
         else:
-            desktop_call(sam, root)
-        ring_asleep(sam, them)
-        moves_asleep(sam)
-        phone_wakes()
+            part("desktop_call", desktop_call, sam, root)
+        part("ring_asleep", ring_asleep, sam, them)
+        part("moves_asleep", moves_asleep, sam)
+        part("wakes", phone_wakes)
 
         # The end of About Sam, as the service says of him, and Settings;
         # then back to the conversation.
@@ -1822,15 +1911,15 @@ def main():
         tap("Files")
         time.sleep(0.8)
         shot("android-11-files")
-        phone_files(sam, them, root)
-        phone_polish(sam, them, root)
-        system_files(sam, them)
-        family = phone_groups(sam, lea, root)
-        phone_d89(sam, lea, root)
-        phone_helps()
-        phone_notify(sam, them, root)
-        phone_reach(sam, them, root, family, lea)
-        phone_refused()
+        part("files", phone_files, sam, them, root)
+        part("polish", phone_polish, sam, them, root)
+        part("system_files", system_files, sam, them)
+        family = part("groups", phone_groups, sam, lea, root)
+        part("d89", phone_d89, sam, lea, root)
+        part("helps", phone_helps)
+        part("notify", phone_notify, sam, them, root)
+        part("reach", phone_reach, sam, them, root, family, lea)
+        part("refused", phone_refused)
     except TimeoutError as e:
         check(f"timed out: {e}", False)
         shot("android-timed-out")
