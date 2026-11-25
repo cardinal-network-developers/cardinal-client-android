@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.FolderShared
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.QrCode
@@ -191,9 +192,19 @@ private fun DangerRow(words: String, onClick: () -> Unit) {
 fun ChatsPage(app: AppModel, notes: SnackbarHostState, chosen: String? = null) {
     var making by remember { mutableStateOf(false) }
     var starting by remember { mutableStateOf(false) }
+    var calling by remember { mutableStateOf(false) }
     if (making) {
         PickPeople(app, "New group", "Make group", named = true, one = false, app.trusted(),
             onDone = { name, who -> app.newGroup(name, who) }, onCancel = { making = false })
+    }
+    if (calling) {
+        PickPeople(app, NEW_GROUP_CALL, "Call", named = false, one = false, app.trusted(),
+            onDone = { _, who -> app.newGroupCall(who) }, onCancel = { calling = false },
+            least = 2, says = "Pick two or more people.")
+    }
+    // Remove from calls: the leave of a call group, from its row.
+    app.leaving?.takeIf { app.screen !is Screen.About }?.let { ask ->
+        app.calls.firstOrNull { it.group == ask.group }?.person?.let { g -> LeaveQuestions(app, g, ask) }
     }
     Scaffold(
         topBar = {
@@ -237,13 +248,23 @@ fun ChatsPage(app: AppModel, notes: SnackbarHostState, chosen: String? = null) {
                             making = true
                         },
                     )
+                    if (app.api >= CALL_GROUPS_API) {
+                        DropdownMenuItem(
+                            text = { Text(NEW_GROUP_CALL) },
+                            leadingIcon = { Icon(Icons.Filled.Call, null) },
+                            onClick = {
+                                starting = false
+                                calling = true
+                            },
+                        )
+                    }
                 }
             }
         },
     ) { inner ->
         val n = app.network
         val asking = n.ask && app.networkPutAside != n.line + (n.router ?: "")
-        if (app.people.isEmpty() && app.waiting.isEmpty() && app.rejoin.isEmpty() && app.notSaved == null && !asking) {
+        if (app.people.isEmpty() && app.calls.isEmpty() && app.waiting.isEmpty() && app.rejoin.isEmpty() && app.notSaved == null && !asking) {
             Column(
                 Modifier.padding(inner).fillMaxSize().padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -279,7 +300,12 @@ fun ChatsPage(app: AppModel, notes: SnackbarHostState, chosen: String? = null) {
             if (app.keptChanges.isNotEmpty()) item(key = "kept changes") { KeptChangesCard(app, app.keptChanges) }
             items(app.newDevices, key = { "new " + it.key }) { d -> NewDeviceCard(app, d) }
             items(app.waiting, key = { it.line }) { w -> RequestRow(app, w) }
-            items(app.people, key = { it.id }) { person -> ChatRow(app, person, person.id == chosen) }
+            items(app.chats, key = { it.id }) { person -> ChatRow(app, person, person.id == chosen) }
+            // Groups made for a call, under Calls: the most recent call first.
+            if (app.calls.isNotEmpty()) {
+                item(key = "calls") { Heading(CALLS_HEADING, Modifier.padding(horizontal = 16.dp)) }
+                items(app.calls, key = { "call " + it.group }) { g -> CallRow(app, g, g.id == chosen) }
+            }
             // Groups this person left and may come back to, small, at the end (D89).
             if (app.rejoin.isNotEmpty()) {
                 item(key = "groups you left") {
@@ -296,6 +322,88 @@ fun ChatsPage(app: AppModel, notes: SnackbarHostState, chosen: String? = null) {
             }
         }
     }
+}
+
+/**
+ * A group made for a call, under Calls: who, when its last call ended here
+ * and how, and a button that calls the group again; opening it opens the
+ * group's conversation. One offered has Join and No thanks, as any offered
+ * group has, and its row says a missed call was missed.
+ */
+@Composable
+private fun CallRow(app: AppModel, g: CallGroup, chosen: Boolean = false) {
+    val shown = app.callShownName(g)
+    val line = callRowLine(g)
+    val offer = g.offer
+    if (offer != null) {
+        Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(shown.take(1).uppercase(), seed = g.id, group = true)
+                    Spacer(Modifier.size(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(shown, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Quiet(line)
+                    }
+                }
+                // What the offer asks besides, such as the always-on device question.
+                for (more in offer.lines.drop(1)) Text(more)
+                val answers: @Composable (Modifier) -> Unit = { each ->
+                    offer.answers.forEachIndexed { i, a ->
+                        if (i == 0) {
+                            Button(onClick = { app.answer(offer, a) }, modifier = each) { Text(a.words) }
+                        } else {
+                            OutlinedButton(onClick = { app.answer(offer, a) }, modifier = each) { Text(a.words) }
+                        }
+                    }
+                }
+                if (offer.answers.size > 2) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { answers(Modifier.fillMaxWidth()) }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { answers(Modifier) }
+                }
+            }
+        }
+        return
+    }
+    val person = g.person ?: return
+    var menu by remember { mutableStateOf(false) }
+    val unread = person.unread > 0
+    ListItem(
+        modifier = Modifier.clickable { app.show(Screen.Chat(g.id)) }.semantics { selected = chosen },
+        colors = if (chosen) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else ListItemDefaults.colors(),
+        leadingContent = { Avatar(shown.take(1).uppercase(), seed = g.id, group = true) },
+        headlineContent = {
+            Text(shown, fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        },
+        supportingContent = {
+            Text(
+                line,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = if (g.lastCall?.how == "missed") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (unread) Badge(person.unread)
+                if (person.open) {
+                    IconButton(onClick = { app.callAgain(g) }) { Icon(Icons.Filled.Call, "Call $shown") }
+                }
+                Box {
+                    IconButton(onClick = { menu = true }) {
+                        Icon(Icons.Filled.MoreVert, "More for $shown")
+                    }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text(REMOVE_FROM_CALLS) }, onClick = {
+                            menu = false
+                            app.askLeave(person)
+                        })
+                    }
+                }
+            }
+        },
+    )
 }
 
 /** One conversation in Chats: picture, name, the last thing said, when, and how many unread. */
@@ -661,6 +769,8 @@ fun ConnectionPage(app: AppModel, id: String, notes: SnackbarHostState) {
 @Composable
 fun GroupDetails(app: AppModel, group: Person, notes: SnackbarHostState) {
     var adding by remember { mutableStateOf(false) }
+    var keeping by remember { mutableStateOf(false) }
+    if (keeping) KeepDialog(app, group) { keeping = false }
     if (adding) {
         val inside = app.members.map { it.name }.toSet()
         PickPeople(app, "Add people to ${group.name}", "Add people", named = false, one = false,
@@ -700,7 +810,8 @@ fun GroupDetails(app: AppModel, group: Person, notes: SnackbarHostState) {
                         }
                         val roles = if (m.you) emptyList() else rolesOffered(mine, m.role)
                         val out = mayTakeOut(mine, m.role, m.you)
-                        if (out || roles.isNotEmpty()) MemberMenu(app, group, m, out, roles)
+                        val admin = mayMakeAdmin(mine, m.role, m.you)
+                        if (out || roles.isNotEmpty() || admin) MemberMenu(app, group, m, out, roles, admin)
                     }
                 }
                 // Beneath them, who was taken out when it moved on, and who has left.
@@ -724,6 +835,11 @@ fun GroupDetails(app: AppModel, group: Person, notes: SnackbarHostState) {
                     if (group.reach.waiting) Quiet(waitingLine(group.name))
                 }
             }
+            // A group made for a call is kept as an ordinary one by its owner and admins (D92).
+            if (group.open && app.isCallGroup(group.id) && mayAddPeople(app.myRole)) {
+                HorizontalDivider()
+                GoRow(Icons.Filled.GroupAdd, KEEP_THIS_GROUP, "List it with your groups, for everyone in it") { keeping = true }
+            }
             if (group.open) {
                 HorizontalDivider()
                 DangerRow("Leave group…") { app.askLeave(group) }
@@ -731,6 +847,29 @@ fun GroupDetails(app: AppModel, group: Person, notes: SnackbarHostState) {
         }
     }
     app.leaving?.takeIf { it.group == group.group }?.let { LeaveQuestions(app, group, it) }
+}
+
+/** Keep this group: a name, pre-filled with the one it holds, and that it cannot be undone. */
+@Composable
+private fun KeepDialog(app: AppModel, group: Person, dismiss: () -> Unit) {
+    var name by remember { mutableStateOf(app.storedName(group.id).ifEmpty { group.name }) }
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(KEEP_THIS_GROUP) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
+                Text(KEEP_SAYS)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank(), onClick = {
+                dismiss()
+                app.keepGroup(group.id, name)
+            }) { Text(KEEP_IT) }
+        },
+        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
+    )
 }
 
 /**
@@ -754,6 +893,7 @@ private fun LeaveQuestions(app: AppModel, group: Person, ask: LeaveAsk) {
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(whoLooksAfterWhy(ask.name))
+                    if (ask.holds) Text(CALL_GROUP_HOLDS)
                     Spacer(Modifier.size(8.dp))
                     for (m in mayLookAfter(app.members)) {
                         Check(m.name, m.id in chosen) { on -> chosen = if (on) chosen + m.id else chosen - m.id }
@@ -771,7 +911,7 @@ private fun LeaveQuestions(app: AppModel, group: Person, ask: LeaveAsk) {
         warning != null -> AlertDialog(
             onDismissRequest = cancel,
             title = { Text("Leave ${ask.name}?") },
-            text = { Text(warning) },
+            text = { Text(warning + if (ask.holds) " $CALL_GROUP_HOLDS" else "") },
             confirmButton = { TextButton(onClick = leave, colors = red) { Text(LEAVE_ANYWAY) } },
             dismissButton = { TextButton(onClick = cancel) { Text("Cancel") } },
         )
@@ -781,7 +921,8 @@ private fun LeaveQuestions(app: AppModel, group: Person, ask: LeaveAsk) {
             text = {
                 Text(
                     "You stop getting its messages, and the others see that you left. " +
-                        if (group.admin) "You can come back from $GROUPS_YOU_LEFT, at the end of Chats." else "Only someone in it can add you again.",
+                        (if (group.admin) "You can come back from $GROUPS_YOU_LEFT, at the end of Chats." else "Only someone in it can add you again.") +
+                        (if (ask.holds) " $CALL_GROUP_HOLDS" else ""),
                 )
             },
             confirmButton = { TextButton(onClick = leave, colors = red) { Text("Leave") } },

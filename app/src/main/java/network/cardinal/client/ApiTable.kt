@@ -44,7 +44,7 @@ internal const val REQUEST_ROWS = """
 | 48 | `introduction-accept` | 1 `id` ref | 2 `name` text, 3 `recovery_of` bytes |
 | 49 | `introduction-decline` | 1 `id` ref |  |
 | 70 | `groups` | 1 `after` uint, 2 `limit` uint | 2 `groups` [*group*], 3 `offers` [*offer*], 4 `more` bool, 5 `next` uint, 6 `rejoin` [*rejoin*] |
-| 71 | `group-create` | 1 `name` text, 2 `people` [ref] | 2 `group` bytes, 3 `name` text |
+| 71 | `group-create` | 1 `name` text, 2 `people` [ref], 3 `for_call` bool, 4 `history` bool | 2 `group` bytes, 3 `name` text |
 | 72 | `group-join` | 1 `group` ref, 2 `reach` bool | 2 `group` bytes, 3 `name` text, 4 `shared` bool, 5 `waiting` bool |
 | 73 | `group-decline` | 1 `group` ref |  |
 | 74 | `group-leave` | 1 `group` ref, 2 `admins` [ref], 3 `anyway` bool | 2 `admins` [text] |
@@ -52,18 +52,18 @@ internal const val REQUEST_ROWS = """
 | 76 | `group-add` | 1 `group` ref, 2 `people` [ref], 3 `shown` text |  |
 | 77 | `group-remove` | 1 `group` ref, 2 `who` ref | 2 `group` bytes, 3 `left_out` [bytes], 4 `was` bytes |
 | 78 | `group-members` | 1 `group` ref, 2 `after` uint, 3 `limit` uint | 2 `group` bytes, 3 `members` [*member*], 4 `name` text, 5 `more` bool, 6 `next` uint |
-| 79 | `group-set` | 1 `group` ref, 2 `name` text, 3 `introductions` bool |  |
+| 79 | `group-set` | 1 `group` ref, 2 `name` text, 3 `introductions` bool, 4 `for_call` bool |  |
 | 80 | `group-member` | 1 `group` ref, 2 `who` ref, 3 `shown` text, 4 `introduce` bool |  |
 | 81 | `group-connect` | 1 `group` ref, 2 `who` ref, 3 `note` text | 2 `asked` bool |
-| 82 | `group-role` † | 1 `group` ref, 2 `who` ref, 3 `role` text | 2 `group` bytes, 3 `was` bytes |
+| 82 | `group-role` | 1 `group` ref, 2 `who` ref, 3 `role` text | 2 `group` bytes, 3 `was` bytes |
 | 83 | `group-post-again` † | 1 `group` ref | 2 `posted` uint |
 | 84 | `group-moved-seen` † | 1 `group` ref |  |
 | 85 | `group-confirm-move` | 1 `group` ref, 2 `moves` [bytes], 3 `to` [bytes] | 2 `kept` uint |
 | 86 | `group-leaving` | 1 `group` ref | 2 `admins` [text], 3 `choose_admin` bool, 4 `group` bytes, 5 `name` text, 6 `relayed_for` [*relayed for*] |
 | 87 | `group-rejoin` | 1 `group` ref | 2 `group` bytes, 3 `name` text |
 | 100 | `call` |  | 2 `call` *call*, 3 `ended` *call ended* |
-| 101 | `call-start` | 1 `who` ref, 2 `group` ref, 3 `formats` [bytes], 4 `format_names` [text] |  |
-| 102 | `call-answer` | 1 `formats` [bytes], 2 `format_names` [text] |  |
+| 101 | `call-start` | 1 `who` ref, 2 `group` ref, 3 `formats` [bytes], 4 `format_names` [text], 5 `ring` [ref] |  |
+| 102 | `call-answer` | 1 `formats` [bytes], 2 `format_names` [text], 3 `reach` bool |  |
 | 103 | `call-end` |  |  |
 | 104 | `call-media` |  |  |
 | 105 | `clip-copy` | 1 `text` text | 2 `devices` uint |
@@ -168,8 +168,8 @@ internal const val RECORD_ROWS = """
 | *attached log* | 1 `bytes` uint, 2 `entries` uint, 3 `id` bytes |
 | *attachment* | 1 `name` text, 2 `size` uint, 3 `type` text |
 | *bluetooth* | 1 `available` bool, 2 `channels_in` uint, 3 `error` text, 4 `mode` text, 5 `on` bool, 6 `psm` uint, 7 `radio` text, 8 `recognized` uint, 9 `seen` uint, 10 `why_not` text, 11 `windows` uint, 12 `too_old` bool |
-| *call* | 1 `frames` *frames*, 2 `group` bytes, 3 `id` bytes, 4 `linked` uint, 5 `name` text, 6 `offered` [bytes], 7 `people` uint, 8 `picture` text, 9 `seconds` uint, 10 `state` text, 11 `taken` [bytes], 12 `who` bytes, 13 `voices` [*voice*], 14 `they_take` [bytes], 15 `camera` bool |
-| *call ended* | 1 `group` bytes, 2 `how` text, 3 `id` bytes, 4 `name` text, 5 `who` bytes |
+| *call* | 1 `frames` *frames*, 2 `group` bytes, 3 `id` bytes, 4 `linked` uint, 5 `name` text, 6 `offered` [bytes], 7 `people` uint, 8 `picture` text, 9 `seconds` uint, 10 `state` text, 11 `taken` [bytes], 12 `who` bytes, 13 `voices` [*voice*], 14 `they_take` [bytes], 15 `camera` bool, 16 `caller` *member*, 17 `admins` [*member*], 18 `joins` bool, 19 `reach` *group reach*, 20 `for_call` bool |
+| *call ended* | 1 `group` bytes, 2 `how` text, 3 `id` bytes, 4 `name` text, 5 `who` bytes, 6 `at` uint |
 | *conditions* | 1 `helps` bool, 2 `metered` bool, 3 `plugged_in` bool |
 | *conflict* | 1 `copies` [text], 2 `delete_conflict` bool, 3 `path` text, 4 `versions` [*version*] |
 | *contact* | 1 `category` text, 2 `connected` bool, 3 `identity` bytes, 4 `introductions` bool, 5 `met` *met*, 6 `name` text, 7 `nearby` bool, 8 `own` bool, 9 `picture` text, 10 `recovered` text, 11 `refused` bool, 12 `relayed` bool, 13 `suggested` text, 14 `trusted` bool, 15 `recovered_seen` uint, 16 `recovered_new_guardians` bool, 17 `recovered_delay` uint, 18 `unreadable` text |
@@ -187,7 +187,7 @@ internal const val RECORD_ROWS = """
 | *fetch* | 1 `latency_ms` uint, 2 `rate` uint, 3 `received` uint, 4 `replies` uint |
 | *file* | 1 `added_by` text, 2 `category` bool, 3 `folder` bool, 4 `mine` bool, 5 `name` text, 6 `size` uint, 7 `time` uint, 8 `versions` uint, 9 `who` bytes, 10 `group` bytes |
 | *frames* | 1 `in` uint, 2 `new` uint |
-| *group* | 1 `admin` bool, 2 `did_not_stand` [bytes], 3 `did_not_stand_changes` [*group change*], 4 `ended` text, 5 `group` bytes, 6 `held_back` uint, 7 `introductions` bool, 8 `last` *last message*, 9 `members` uint, 10 `moved` *group change*, 11 `name` text, 12 `not_posted` uint, 13 `public` bool, 14 `reach` *group reach*, 15 `role` text, 16 `unread` uint, 17 `was` bytes, 18 `confirm` [bytes], 19 `to_confirm` [*group change*] |
+| *group* | 1 `admin` bool, 2 `did_not_stand` [bytes], 3 `did_not_stand_changes` [*group change*], 4 `ended` text, 5 `group` bytes, 6 `held_back` uint, 7 `introductions` bool, 8 `last` *last message*, 9 `members` uint, 10 `moved` *group change*, 11 `name` text, 12 `not_posted` uint, 13 `public` bool, 14 `reach` *group reach*, 15 `role` text, 16 `unread` uint, 17 `was` bytes, 18 `confirm` [bytes], 19 `to_confirm` [*group change*], 20 `for_call` bool, 21 `last_call` *call ended* |
 | *group change* | 1 `at` uint, 2 `by` text, 3 `group` bytes, 4 `roles` [*role change*], 5 `seen` uint, 6 `taken_out` [text], 7 `device` text, 8 `to` bytes |
 | *group reach* | 1 `added` [text], 2 `ask` bool, 3 `public` bool, 4 `said_no` bool, 5 `set` bool, 6 `shared` bool, 7 `waiting` bool, 8 `what` [text], 9 `who` [text], 10 `named` [text] |
 | *group shown* | 1 `group` bytes, 2 `name` text, 3 `what` [text] |
@@ -219,7 +219,7 @@ internal const val RECORD_ROWS = """
 | *node field* | 1 `conflict` bool, 2 `k` uint, 3 `values` [*node value*] |
 | *node history* | 1 `accepted` bool, 2 `author` bytes, 3 `bytes` uint, 4 `entry` bytes, 5 `index` uint, 6 `op` uint, 7 `time` uint, 8 `valid` bool |
 | *node value* | 1 `entry` bytes, 2 `op` uint, 3 `v` *value* |
-| *offer* | 1 `from` text, 2 `group` bytes, 3 `members` uint, 4 `name` text, 5 `public` bool, 6 `reach` *group reach* |
+| *offer* | 1 `from` text, 2 `group` bytes, 3 `members` uint, 4 `name` text, 5 `public` bool, 6 `reach` *group reach*, 7 `for_call` bool, 8 `last_call` *call ended* |
 | *old versions* | 1 `at` uint, 2 `bytes` uint, 3 `keep` text, 4 `only_here` *only here*, 5 `unchecked` bool |
 | *only here* | 1 `bytes` uint, 2 `files` uint |
 | *op* | 1 `bytes` uint, 2 `creates` bytes, 3 `index` uint, 4 `kind` kind, 5 `op` *value*, 6 `reach` bool |

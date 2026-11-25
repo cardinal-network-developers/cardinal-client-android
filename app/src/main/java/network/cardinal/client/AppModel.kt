@@ -87,6 +87,20 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var people by mutableStateOf(emptyList<Person>())
         private set
 
+    /** What `hello` said of the service's interface: below 3, nothing of groups made for a call is shown. */
+    var api by mutableStateOf(API_OLDEST)
+        private set
+
+    /** Groups made for a call, joined or offered, as Calls lists them: the most recent call first. */
+    var calls by mutableStateOf(emptyList<CallGroup>())
+        private set
+
+    /** Chats: people and groups, without the groups made for a call, which are under Calls. */
+    val chats: List<Person> get() = people.filter { p -> calls.none { it.id == p.id } }
+
+    /** This person's role in each group they are in, by its id. */
+    private var groupRoles = mapOf<String, String>()
+
     /** Groups someone added this person to, and introductions, until answered. */
     var waiting by mutableStateOf(emptyList<Waiting>())
         private set
@@ -561,10 +575,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun load() {
         try {
-            if (service.ask(request("hello")).optInt("api") != API) {
+            val said = service.ask(request("hello")).optInt("api")
+            if (said !in API_OLDEST..API) {
                 away = "Cardinal on this phone is a different version."
                 return
             }
+            api = said
             val status = service.ask(request("status"))
             // Back with guardians' help, the person is shown their new
             // words before anything else, though the phone is theirs again.
@@ -597,8 +613,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             val them = list(service.ask(request("conversations")), "conversations", ::personFrom)
             val groups = service.ask(request("groups"))
             // Groups and people together, the most recent first.
-            val theirs = list(groups, "groups", ::groupFrom)
+            val made = list(groups, "groups", ::groupFrom)
             rejoin = list(groups, "rejoin", ::rejoinFrom)
+            groupRoles = groups.recs("groups").associate { it.getString("group") to it.optString("role") }
+            // Groups made for a call are listed under Calls, and shown by
+            // their members' names as this person names them.
+            calls = if (api >= CALL_GROUPS_API) loadCalls(groups, made, them) else emptyList()
+            val shownAs = calls.associate { it.id to callShownName(it) }
+            val theirs = made.map { g -> shownAs[g.id]?.let { g.copy(name = it) } ?: g }
             people = (them + theirs).sortedByDescending { it.lastTime ?: 0L }
             callingBack?.let { id ->
                 callingBack = null
@@ -606,7 +628,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             }
             // What waits above everything: groups offered, then someone new
             // who can see where the always-on device is, then introductions.
-            waiting = listOfNotNull(stillSees) + list(groups, "offers", ::offerFrom) +
+            val offers = groups.recs("offers").filter { api < CALL_GROUPS_API || !it.optBoolean("for_call") }
+            waiting = listOfNotNull(stillSees) + offers.map(::offerFrom) +
                 theirs.mapNotNull(::addedFrom) +
                 list(service.ask(request("introductions")), "introductions", ::introductionFrom)
             // A group on show that moved on is on show under its new id,
@@ -712,6 +735,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             callWho = null
             callGroup = null
             callVoices = emptyMap()
+            groupCallFrom(null)
             callAside = false
             wantCamera = false
             callState = ""
@@ -747,6 +771,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         callGroup = if (callInGroup) call.optString("group") else null
         callPeople = if (call.isNull("people")) null else call.optInt("people")
         callVoices = voicesFrom(call).takeIf { it != callVoices } ?: callVoices
+        groupCallFrom(call)
         val offered = call.optList("offered")
         // A ring that offers video rings as any other: a client that can do
         // video always offers it, so that either side can turn a camera on
@@ -1237,6 +1262,216 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun trusted(but: Set<String> = emptySet()): List<Person> =
         people.filter { !it.isGroup && it.trusted && it.name !in but }
 
+    /** The members of each call group, as last asked, by group: with what they were asked for. */
+    private val callMembersSeen = mutableMapOf<String, Pair<String, List<Member>>>()
+
+    /**
+     * The groups made for a call, joined or offered, each with its members
+     * as `group-members` names them, asked again only where how many are
+     * in it, or this person's names for their contacts, changed. An offered
+     * group that has not opened yet has none to give: it is shown by the
+     * name it holds.
+     */
+    private suspend fun loadCalls(groups: Rec, made: List<Person>, them: List<Person>): List<CallGroup> {
+        val names = them.joinToString("\u0000") { it.id + "=" + it.name }.hashCode()
+        val out = mutableListOf<CallGroup>()
+        for (g in groups.recs("groups").filter { it.optBoolean("for_call") }) {
+            val id = g.getString("group")
+            out += CallGroup(
+                id, g.optString("name"), lastCallFrom(g.optRec("last_call")),
+                person = made.firstOrNull { it.group == id }, role = g.optString("role"),
+            )
+            membersOf(id, "${g.optInt("members")}/$names")
+        }
+        for (o in groups.recs("offers").filter { it.optBoolean("for_call") }) {
+            val id = o.getString("group")
+            out += CallGroup(
+                id, o.optString("name"), lastCallFrom(o.optRec("last_call")),
+                offer = offerFrom(o), from = o.optString("from"),
+            )
+            membersOf(id, "${o.optInt("members")}/$names")
+        }
+        callMembersSeen.keys.retainAll(out.map { it.group }.toSet())
+        return callsInOrder(out)
+    }
+
+    private suspend fun membersOf(group: String, asked: String?): List<Member> {
+        if (asked != null) callMembersSeen[group]?.takeIf { it.first == asked }?.let { return it.second }
+        val all = try {
+            list(service.ask(request("group-members", "group" to Id(group))), "members", ::memberFrom)
+        } catch (_: ServiceError) {
+            emptyList()
+        }
+        if (all.isNotEmpty()) callMembersSeen[group] = (asked ?: "") to all
+        return all
+    }
+
+    /** How a call group is shown: its members' names as this person names them, or the name it holds. */
+    fun callShownName(g: CallGroup): String =
+        callMembersSeen[g.group]?.second?.takeIf { it.isNotEmpty() }?.let(::callGroupShown) ?: g.stored
+
+    /** The call group of exactly these contacts and this person: one there is, or one made for the call. */
+    private suspend fun callGroupOf(chosen: List<Person>): String {
+        val joined = calls.filter { !it.offered }.map { it to membersOf(it.group, null) }
+        findCallGroup(joined, chosen.map { it.id }.toSet())?.let { return it.group }
+        val mine = service.ask(request("me")).optString("name")
+        val made = service.ask(
+            request(
+                "group-create", "name" to callGroupName(mine, chosen.map(::suggestedName)),
+                "people" to chosen.map { Id(it.id) }, "for_call" to true,
+            ),
+        )
+        return made.getString("group")
+    }
+
+    /** The contacts picked by what this person calls them. */
+    private fun picked(who: List<String>): List<Person> = who.mapNotNull { n -> trusted().firstOrNull { it.name == n } }
+
+    /**
+     * New group call: two or more contacts, called in the call group of
+     * exactly them and this person, which is made where there is none.
+     */
+    fun newGroupCall(who: List<String>) = act {
+        if (api < CALL_GROUPS_API) return@act
+        val chosen = picked(who)
+        if (chosen.size < 2) return@act
+        val g = callGroupOf(chosen)
+        service.ask(request("call-start", "group" to Id(g)))
+    }
+
+    /** Calls a group again, from its row under Calls. */
+    fun callAgain(g: CallGroup) = act {
+        service.ask(request("call-start", "group" to Id(g.group)))
+    }
+
+    /**
+     * Add people, on a call between two, once the person said yes to what
+     * it does: the call group of everyone is found or made, this call ends,
+     * and the group is rung, the one on this call too.
+     */
+    fun widenCall(who: List<String>) = act {
+        if (api < CALL_GROUPS_API) return@act
+        val with = callWho ?: return@act
+        val other = people.firstOrNull { !it.isGroup && sameWho(with, it.id) } ?: return@act
+        val chosen = listOf(other) + picked(who).filter { it.id != other.id }
+        val g = callGroupOf(chosen)
+        service.ask(request("call-end"))
+        service.ask(request("call-start", "group" to Id(g)))
+    }
+
+    /**
+     * Add people, on a group call: they are added to the group, which is
+     * offered to them, and rung into this call, and nobody else is.
+     */
+    fun addToCall(who: List<String>) = act {
+        val g = callGroup ?: return@act
+        val chosen = picked(who)
+        if (chosen.isEmpty()) return@act
+        service.ask(request("group-add", "group" to Id(g), "people" to chosen.map { Id(it.id) }))
+        service.ask(request("call-start", "group" to Id(g), "ring" to chosen.map { Id(it.id) }))
+        callMembersFor = null
+    }
+
+    /** Ring, beside a member who is not on the call: rings them into it. */
+    fun ringMember(m: Member) = act {
+        val g = callGroup ?: return@act
+        service.ask(request("call-start", "group" to Id(g), "ring" to listOf(Id(m.id))))
+        note = "Ringing ${m.name}"
+    }
+
+    /** Keep this group: the call group becomes an ordinary one, for everyone, under [name]. */
+    fun keepGroup(id: String, name: String) = act {
+        service.ask(request("group-set", target(id), "name" to name.trim().ifEmpty { null }, "for_call" to false))
+        note = "${name.trim()} is listed with your groups now."
+    }
+
+    /** The name a call group holds, to keep it under. */
+    fun storedName(id: String): String = calls.firstOrNull { it.id == id }?.stored.orEmpty()
+
+    /** Whether the group with this conversation id is one made for a call. */
+    fun isCallGroup(id: String) = calls.any { it.id == id }
+
+    /** This person's role in a group, as `groups` says it. */
+    fun roleIn(group: String?): String = group?.let { groupRoles[it] }.orEmpty()
+
+    /** The ringing call in a group: what its screen says. Null otherwise. */
+    var ring by mutableStateOf<Ring?>(null)
+        private set
+
+    /** Who looks after the group the call is in, by this person's names: owner first. */
+    var callAdmins by mutableStateOf(emptyList<String>())
+        private set
+
+    /** The members of the group the call is in, this person left out, for its list of people. */
+    var callMembers by mutableStateOf(emptyList<Member>())
+        private set
+
+    /** The identities heard on the group call, as hex. */
+    var onTheCall by mutableStateOf(emptySet<String>())
+        private set
+
+    /** The call group's members were asked for this call; asked again for each new call, and while the list is open. */
+    private var callMembersFor: String? = null
+
+    /** The list of people on a group call is open: its members are asked each time the call is. */
+    var callPeopleOpen by mutableStateOf(false)
+
+    /** The call's sheet on show: picking people to add, what adding does, the people in the group. */
+    var callSheet by mutableStateOf(CallSheet.NONE)
+
+    /** Those picked to add to the call, by what this person calls them. */
+    var callPicked by mutableStateOf(emptyList<String>())
+
+    /** What a group call says of itself: who rang, who looks after it, whether answering joins it. */
+    private suspend fun groupCallFrom(call: Rec?) {
+        val g = call?.takeIf { !it.isNull("group") }?.optString("group")
+        if (call == null || g == null) {
+            ring = null
+            callAdmins = emptyList()
+            callMembers = emptyList()
+            onTheCall = emptySet()
+            callMembersFor = null
+            callPeopleOpen = false
+            callSheet = CallSheet.NONE
+            return
+        }
+        val id = call.optString("id")
+        if (callMembersFor != id || callPeopleOpen) {
+            val all = membersOf(g, null)
+            if (all.isNotEmpty()) {
+                callMembers = all.filter { !it.you && !it.left && !it.takenOut }
+                callMembersFor = id
+            }
+        }
+        onTheCall = call.recs("voices").mapNotNull { it.optString("identity").lowercase().ifEmpty { null } }.toSet()
+        callAdmins = call.recs("admins").map { it.optString("name") }
+        // A call group is shown by its members, as everywhere.
+        if (call.optBoolean("for_call") && callMembers.isNotEmpty()) {
+            callName = callGroupShown(callMembers)
+        }
+        if (callState != "ringing") {
+            ring = null
+            return
+        }
+        val caller = call.optRec("caller")
+        val callerId = caller?.optString("id")?.lowercase()
+        ring = Ring(
+            shown = callName.orEmpty(),
+            caller = caller?.optString("name")?.ifEmpty { null },
+            others = callMembers.filter { it.id.lowercase() != callerId }.map { it.name },
+            admins = callAdmins,
+            joins = call.optBoolean("joins"),
+            reach = reachFrom(call.optRec("reach")),
+        )
+    }
+
+    /** Answers a ringing call; in a group only offered, with the person's answer about their hosts where asked. */
+    fun answerRing(reach: Boolean?) = act {
+        val req = withFormats(request("call-answer"), callInGroup, video = false)
+        if (reach != null) req.put("reach", reach)
+        service.ask(req)
+    }
+
     fun newGroup(name: String, who: List<String>) = act {
         val made = service.ask(request("group-create", "name" to name.trim(), "people" to who))
         refresh()
@@ -1292,11 +1527,24 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         private set
 
     fun askLeave(group: Person) = act {
-        leaving = try {
+        val asked = try {
             leaveAskFrom(service.ask(request("group-leaving", target(group.id))), group.group ?: "", group.name)
         } catch (_: ServiceError) {
             LeaveAsk(group.group ?: "", group.name)
         }
+        // A call group is named as it is shown, and leaving one that holds
+        // messages or files says that they go with it.
+        leaving = if (isCallGroup(group.id)) {
+            asked.copy(name = group.name, holds = group.lastTime != null || holdsFiles(group.id))
+        } else {
+            asked
+        }
+    }
+
+    /** Whether a group's folder holds anything. */
+    private suspend fun holdsFiles(id: String): Boolean {
+        val at = sharedFolder(id) ?: return false
+        return list(service.ask(request("files", "path" to at)), "files", ::fileFrom).isNotEmpty()
     }
 
     fun stopLeaving() {

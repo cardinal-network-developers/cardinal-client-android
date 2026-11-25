@@ -199,7 +199,8 @@ class SuccessionTest {
         assertEquals("Left the group: Cy", leftLine(all))
         assertNull(takenOutMembersLine(membersShown(all)))
         assertEquals("You · Reader", memberLabel(all[0]))
-        assertEquals("Ana · Admin", memberLabel(all[1]))
+        // Who looks after a group: Owner, Admin, beside a member's name (clients.md).
+        assertEquals("Ana · Owner", memberLabel(all[1]))
         assertEquals("reader", roleIn(all, Moves()))
         // Nothing may be done in a group that ended for this person.
         assertEquals("", roleIn(all, Moves(ended = "you were left out")))

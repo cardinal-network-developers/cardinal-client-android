@@ -82,6 +82,8 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.FolderShared
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.statusBars
@@ -433,6 +435,7 @@ fun CallPage(app: AppModel) {
     // Back steps aside to the conversation, with the "On a call" strip; the call goes on.
     BackHandler { app.stepAside() }
     // A group call with video: its faces (`basics/video.md#groups`).
+    CallSheets(app)
     val groupVideo = app.callVideo?.takeIf { it.group && app.callState == "live" }
     if (groupVideo != null) return GroupCallPage(app, groupVideo, name)
     val ringing = app.callState == "ringing"
@@ -530,6 +533,7 @@ fun CallPage(app: AppModel) {
                             Avatar(name.take(1).uppercase(), 96, app.callPicture, seed = app.callConversation)
                             Spacer(Modifier.height(12.dp))
                             CallTitle(app, name, big = false)
+                            RingLines(app)
                             if (line != null) {
                                 Spacer(Modifier.height(12.dp))
                                 ShowVideoLine(line, app)
@@ -544,6 +548,7 @@ fun CallPage(app: AppModel) {
                     Avatar(name.take(1).uppercase(), 128, app.callPicture, seed = app.callConversation)
                     Spacer(Modifier.height(22.dp))
                     CallTitle(app, name, big = true)
+                    RingLines(app)
                     if (line != null) {
                         Spacer(Modifier.height(16.dp))
                         ShowVideoLine(line, app)
@@ -654,11 +659,30 @@ internal fun CallTitle(app: AppModel, name: String, big: Boolean) {
                 else -> "Calling"
             }
         },
-        text = callLine(app.callState, app.callSeconds) +
+        text = (if (app.callState == "ringing" && app.ring != null) GROUP_CALL else callLine(app.callState, app.callSeconds)) +
             (app.callPeople?.takeIf { app.callState == "live" }?.let { " · " + pluralStringResource(R.plurals.on_the_call, it, it) } ?: ""),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     app.cameraTrouble?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+}
+
+/**
+ * Under the name of a group call that rings: who is calling, who else is
+ * in it, who looks after it, and that answering adds this person to it,
+ * with the question about their always-on device where the service asks.
+ */
+@Composable
+internal fun RingLines(app: AppModel) {
+    val r = app.ring ?: return
+    Spacer(Modifier.height(8.dp))
+    for (line in ringLines(r).drop(1)) {
+        Text(
+            line,
+            Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+    }
 }
 
 /** Turns the camera on, asking for it first where it is not yet allowed, or off. */
@@ -695,6 +719,21 @@ private fun CallButtons(app: AppModel, video: CallVideo?) {
     val who = app.callWho ?: app.callGroup?.let { GROUP_ID + it }
     // At very large text the words alone fit; they shrink to one line, never wrap.
     val roomy = androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.5f
+    if (ringing && ringAnswers(app.ring).size > 1) {
+        // Answering joins a group, and the service asks about the
+        // always-on device first: its two answers, and Decline.
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((words, reach) in ringAnswers(app.ring)) {
+                Button(onClick = { app.answerRing(reach) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(words) }
+            }
+            OutlinedButton(
+                onClick = { app.endCall() },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            ) { Text("Decline") }
+        }
+        return
+    }
     if (live) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
             if (who != null) {
@@ -714,6 +753,17 @@ private fun CallButtons(app: AppModel, video: CallVideo?) {
                 Text("Messages", style = capped(MaterialTheme.typography.labelLarge, 1.5f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
         }
+        // Add people between two; the group's people on a group call.
+        if (app.api >= CALL_GROUPS_API) {
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(onClick = { openCallPeople(app) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                if (roomy) {
+                    Icon(if (app.callInGroup) Icons.Filled.Group else Icons.Filled.PersonAdd, null)
+                    Spacer(Modifier.size(8.dp))
+                }
+                Text(callPeopleWords(app), style = capped(MaterialTheme.typography.labelLarge, 1.5f), maxLines = 1)
+            }
+        }
         Spacer(Modifier.height(24.dp))
     }
     // Answer takes voice alone, a ring with video too: their video comes
@@ -726,7 +776,7 @@ private fun CallButtons(app: AppModel, video: CallVideo?) {
         val each = Modifier.weight(1f)
         if (ringing) {
             LabelledButton(Icons.Filled.CallEnd, "Decline", each, danger = true) { app.endCall() }
-            LabelledButton(Icons.Filled.Call, "Answer", each, primary = true) { app.answer() }
+            LabelledButton(Icons.Filled.Call, "Answer", each, primary = true) { app.answerRing(null) }
             return@Row
         }
         if (live) {
@@ -1304,12 +1354,18 @@ fun Check(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
  * it, or change their role, each asked first, saying what it does.
  */
 @Composable
-fun MemberMenu(app: AppModel, group: Person, m: Member, out: Boolean, roles: List<String>) {
+fun MemberMenu(app: AppModel, group: Person, m: Member, out: Boolean, roles: List<String>, admin: Boolean = false) {
     var open by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf<String?>(null) }
     Box {
         IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, "What to do about ${m.name}") }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (admin) {
+                DropdownMenuItem(text = { Text(MAKE_ADMIN) }, onClick = {
+                    open = false
+                    asking = "admin"
+                })
+            }
             if (roles.isNotEmpty()) {
                 DropdownMenuItem(text = { Text(CHANGE_ROLE_ITEM) }, onClick = {
                     open = false
@@ -1325,10 +1381,22 @@ fun MemberMenu(app: AppModel, group: Person, m: Member, out: Boolean, roles: Lis
         }
     }
     when (asking) {
+        "admin" -> AlertDialog(
+            onDismissRequest = { asking = null },
+            title = { Text(makeAdminTitle(m.name, group.name)) },
+            text = { Text(MAKE_ADMIN_SAYS) },
+            confirmButton = {
+                TextButton(onClick = {
+                    asking = null
+                    app.changeRole(group.id, group.name, m.name, "admin")
+                }) { Text(MAKE_ADMIN) }
+            },
+            dismissButton = { TextButton(onClick = { asking = null }) { Text("Cancel") } },
+        )
         "out" -> AlertDialog(
             onDismissRequest = { asking = null },
             title = { Text(takeOutTitle(m.name, group.name)) },
-            text = { Text(takeOutSays(m.name, group.name)) },
+            text = { Text(takeOutSays(m.name, group.name) + " " + REPLACES_THE_GROUP) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -1353,7 +1421,7 @@ fun MemberMenu(app: AppModel, group: Person, m: Member, out: Boolean, roles: Lis
                         }
                         if ("reader" in roles) {
                             Text(
-                                LOWER_ROLE_SAYS,
+                                LOWER_ROLE_SAYS + " " + REPLACES_THE_GROUP,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1389,6 +1457,10 @@ fun PickPeople(
     people: List<Person>,
     onDone: (String, List<String>) -> Unit,
     onCancel: () -> Unit,
+    /** How many must be picked at least. */
+    least: Int = 1,
+    /** Said above the people, where there is no name to give. */
+    says: String? = null,
 ) {
     var name by remember { mutableStateOf("") }
     var chosen by remember { mutableStateOf(setOf<String>()) }
@@ -1397,6 +1469,7 @@ fun PickPeople(
         title = { Text(title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                says?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 if (named) {
                     OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
                     Spacer(Modifier.size(8.dp))
@@ -1413,7 +1486,7 @@ fun PickPeople(
         },
         confirmButton = {
             TextButton(
-                enabled = chosen.isNotEmpty() && (!named || name.isNotBlank()),
+                enabled = chosen.size >= least && (!named || name.isNotBlank()),
                 onClick = {
                     onCancel()
                     onDone(name, chosen.toList())

@@ -328,7 +328,12 @@ class CardinalService : Service() {
             missedOrNot(call, state, reply?.optRec("ended"))
             // A copy on another of the person's devices (a service before 0.1.18 has none).
             if (alive) runCatching { Notices.clip(this, link.ask(request("clip"))) }
-            if (state == "ringing" && who != null) ring(who) else stopRinging()
+            if (state == "ringing" && who != null && call != null) {
+                val (title, text) = ringWords(link, call, who)
+                ring(title, text)
+            } else {
+                stopRinging()
+            }
             val calling = state == "live" || state == "calling"
             if (calling != onCall) {
                 onCall = calling
@@ -379,10 +384,30 @@ class CardinalService : Service() {
         Notices.missed(this, was)
     }
 
+    /**
+     * What a ring's notification says: who, and how. In a group, that it is
+     * a group call and who is calling, where the service says; a group made
+     * for a call is named by its members as this person names them.
+     */
+    private suspend fun ringWords(link: ServiceLink, call: Rec, name: String): Pair<String, String> {
+        if (call.isNull("group")) return name to "Is calling you"
+        val caller = call.optRec("caller")?.optString("name")?.ifEmpty { null }
+        val title = if (call.optBoolean("for_call")) {
+            runCatching {
+                callGroupShown(
+                    link.ask(request("group-members", "group" to Id(call.optString("group")))).recs("members").map(::memberFrom),
+                )
+            }.getOrNull() ?: name
+        } else {
+            name
+        }
+        return title to ringNoticeText(caller)
+    }
+
     /** Rings as a phone call does: over the lock screen, turning it on, until answered. */
-    private fun ring(who: String) {
-        if (ringing == who) return
-        ringing = who
+    private fun ring(who: String, text: String = "Is calling you") {
+        if (ringing == who + "\u0000" + text) return
+        ringing = who + "\u0000" + text
         val notes = getSystemService(NotificationManager::class.java)
         val tone = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
@@ -404,12 +429,14 @@ class CardinalService : Service() {
         val builder = Notification.Builder(this, CALLS)
             .setSmallIcon(android.R.drawable.sym_call_incoming)
             .setContentTitle(who)
-            .setContentText("Is calling you")
+            .setContentText(text)
             .setCategory(Notification.CATEGORY_CALL)
             .setOngoing(true)
             .setFullScreenIntent(open, true)
             .setContentIntent(open)
         if (Build.VERSION.SDK_INT >= 31) {
+            // The call style shows this name over the text: the group, and
+            // the text says it is a group call and who is calling.
             val person = android.app.Person.Builder().setName(who).setImportant(true).build()
             builder.setStyle(Notification.CallStyle.forIncomingCall(person, decline, answer))
         } else {

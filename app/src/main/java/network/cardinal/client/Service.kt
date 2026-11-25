@@ -9,8 +9,15 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 
-/** The interface this client was written for (`hello`'s `api`). */
-const val API = 2
+/**
+ * The interface this client was written for (`hello`'s `api`): 3, and it
+ * works with a service that says 2, hiding what that one does not have
+ * (groups made for a call, ringing some of a group).
+ */
+const val API = 3
+
+/** The earliest interface this client works with. */
+const val API_OLDEST = 2
 
 /**
  * The service said no: its words, and its error's number ([Api.FAILED] and

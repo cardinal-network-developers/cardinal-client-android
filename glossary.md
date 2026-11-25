@@ -8,7 +8,8 @@ details" only, and `GlossaryTest` fails where an everyday string uses one.
 | Concept | Say |
 |---|---|
 | The list of conversations | Chats |
-| Start something | New chat: Invite someone · Use an invitation · New group |
+| Start something | New chat: Invite someone · Use an invitation · New group · New group call |
+| A group made for a call | listed under Calls by its members' names · Remove from calls · Keep this group |
 | Make an invitation | Invite someone (it makes one as it opens) · Share invitation · Copy · Show QR code · Show code |
 | A bad invitation | This isn't a Cardinal invitation. Ask them to send it again. |
 | How a device is in touch (Connection only) | Connected nearby, on this network · Connected directly · Connected through an always-on device · Not connected right now |

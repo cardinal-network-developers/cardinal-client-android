@@ -322,7 +322,8 @@ fun readerLine(group: String) = "You can read $group, and not write in it."
 
 /** A member's name with their role, as listed in About the group. */
 fun memberLabel(m: Member) = when (m.role) {
-    "owner", "admin" -> "${m.name} · Admin"
+    "owner" -> "${m.name} · Owner"
+    "admin" -> "${m.name} · Admin"
     "reader" -> "${m.name} · Reader"
     else -> m.name
 }
