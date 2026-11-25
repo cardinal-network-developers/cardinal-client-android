@@ -168,11 +168,12 @@ fun clipIsNews(clip: Rec?, told: Pair<String, String>?): Pair<String, String>? {
 
 /**
  * Whether the service says call [id] ended by being answered or declined on
- * another of this person's devices: `ended` in its `call` reply, with that
+ * another of this person's devices, or declined here by declining its group
+ * while it rang (`group-decline`): `ended` in its `call` reply, with that
  * call's [endedId] and [how]. Then it was not missed here.
  */
 fun takenElsewhere(id: String, endedId: String?, how: String?): Boolean =
-    endedId == id && (how == "answered_elsewhere" || how == "declined_elsewhere")
+    endedId == id && (how == "answered_elsewhere" || how == "declined_elsewhere" || how == "declined")
 
 /** The channel a message is told of on: the alerting one unless the person asked for quiet. */
 fun messagesChannel(quiet: Boolean) = if (quiet) Notices.QUIET else Notices.CHANNEL

@@ -939,7 +939,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * sent here until this person says Show video (`basics/video.md`,
      * Turning it off), which answers again.
      */
-    fun answer() = answerRing(null)
+    fun answer() = answering(null, shown = false)
 
     /**
      * What a call between two is started with: voice, and video where this
@@ -1467,13 +1467,18 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Answers a ringing call; in a group only offered, with the person's answer about their hosts where asked. */
-    fun answerRing(reach: Boolean?) = act {
-        // Asked afresh, since Answer on the notification may come before
-        // the window has looked: where answering joins the group, the
-        // answer says so (`join`), and only there.
+    fun answerRing(reach: Boolean?) = answering(reach, shown = true)
+
+    /**
+     * Answers. `join` goes only where answering joins the group and the
+     * ringing screen said so ([shown], with [ring] saying it joins): Answer
+     * on the notification says nothing of it, and the service then answers
+     * with the sentence, which the window shows over the ringing screen.
+     */
+    private fun answering(reach: Boolean?, shown: Boolean) = act {
         val ringing = service.ask(request("call")).optRec("call")
         val req = withFormats(request("call-answer"), ringing?.isNull("group") == false, video = false)
-        if (ringing?.optBoolean("joins") == true) req.put("join", true)
+        if (shown && ring?.joins == true && ringing?.optBoolean("joins") == true) req.put("join", true)
         if (reach != null) req.put("reach", reach)
         service.ask(req)
     }
@@ -1540,8 +1545,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
         // A call group is named as it is shown, and leaving one that holds
         // messages or files says that they go with it.
-        leaving = if (isCallGroup(group.id)) {
-            asked.copy(name = group.name, holds = group.lastTime != null || holdsFiles(group.id))
+        val call = calls.firstOrNull { it.id == group.id }
+        leaving = if (call != null) {
+            asked.copy(name = callShownName(call), holds = group.lastTime != null || holdsFiles(group.id))
         } else {
             asked
         }

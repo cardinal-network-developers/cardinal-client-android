@@ -137,6 +137,8 @@ class NotifyTest {
         assertTrue(takenElsewhere("c1", "c1", "answered_elsewhere"))
         assertTrue(takenElsewhere("c1", "c1", "declined_elsewhere"))
         assertFalse(takenElsewhere("c1", "c1", "missed"))
+        // A group declined while its call rang, here: not a missed call either.
+        assertTrue(takenElsewhere("c1", "c1", "declined"))
         assertFalse(takenElsewhere("c1", "c0", "answered_elsewhere"))
         assertFalse(takenElsewhere("c1", null, null))
     }

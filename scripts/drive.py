@@ -2112,6 +2112,20 @@ def call_people(ctx):
     return bo, cy, dee
 
 
+def seek_exact(words, secs=40):
+    """Scrolls until something says exactly this, and taps it."""
+    end, n = time.time() + secs, 0
+    while time.time() < end:
+        if any(words in (x["text"], x["desc"]) for x in screen()):
+            tap_exact(words)
+            return
+        a, b = ("1700", "900") if (n // 8) % 2 == 0 else ("900", "1700")
+        adb("shell", "input", "swipe", "540", a, "540", b, "300")
+        n += 1
+        time.sleep(0.6)
+    raise TimeoutError(f"to see exactly {words!r}")
+
+
 def call_of(ask):
     return (ask({"cmd": "call"}).get("call") or {})
 
@@ -2425,7 +2439,7 @@ def phone_keep_group(ctx):
     g = made_for_a_call([bo, dee])
     shown = shown_of(phone_ask, g)
     to_people()
-    seek_tap(shown, exact=True)
+    seek_exact(shown)
     details(shown)
     seek_tap("Keep this group", exact=True)
     until(lambda: says("This cannot be undone."), "the keep dialog", 15)
@@ -2500,8 +2514,10 @@ def phone_calls_list(ctx):
     shot("android-cg-13-remove-from-calls")
     if says(f"Who looks after {shown}?"):
         tap_exact("Bo")
-        tap_exact("Leave")
-    else:
+        tap_exact("Leave") if says("Leave") else tap_exact("Continue")
+    if says("Leave anyway"):
+        tap_exact("Leave anyway")
+    elif says(f"Leave {shown}?"):
         tap_exact("Leave")
     until(lambda: not joined_in(phone_ask, third), "the phone left it", 30)
     check("and leaves it", True)
@@ -2516,7 +2532,7 @@ def phone_make_admin(ctx):
     g = made_for_a_call([bo, dee])
     shown = shown_of(phone_ask, g)
     to_people()
-    seek_tap(shown, exact=True)
+    seek_exact(shown)
     details(shown)
     until(lambda: says("What to do about Bo"), "the members", 20)
     tap("What to do about Bo")
