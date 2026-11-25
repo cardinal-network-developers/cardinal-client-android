@@ -1769,8 +1769,14 @@ def phone_setup(root, session):
     sam_said = sam.cli("init", "--yes", "--name", "Sam")
     sam_words = {int(n): w for n, w in re.findall(r"\b(\d+)\.\s+([a-z]+)", sam_said)}
     code = sam.ask({"cmd": "invite", "address": f"10.0.2.2:{sam.port}", "name": "Sam"})["code"]
-    check("with no chats, Chats says so and offers Invite someone",
-          says("No chats yet") and says("Invite someone"))
+    if "settings" in session:
+        # The router the settings session names brings "Is this your
+        # network?", which takes the empty list's place (Places.kt).
+        check("with no chats and the network asked about, Chats asks it",
+              until_true(lambda: says("Is this your network?"), 20) and not says("No chats yet"))
+    else:
+        check("with no chats, Chats says so and offers Invite someone",
+              says("No chats yet") and says("Invite someone"))
     new_chat("Use an invitation")
     type_in("Paste what they sent you", code)
     shown = [n["text"] for n in screen() if n["text"].startswith("cardinal:")]
@@ -2059,6 +2065,12 @@ def polish_ready(ctx):
     it: where phone_polish starts, whatever came before."""
     sam, them, root = ctx["sam"], ctx["them"], ctx["root"]
     as_samuel()
+    # Polish judges the order of its own files on one screen: files an
+    # earlier part left at the top of the folder (file_history's) would push
+    # some off it.
+    for f in phone_ask({"cmd": "files"}).get("files", []):
+        if not f.get("folder"):
+            phone_ask({"cmd": "remove", "path": f["name"]})
     adb("exec-out", "run-as", PACKAGE, "touch", "files/opened")
     adb("exec-out", "run-as", PACKAGE, "touch", "files/tone")
     picture = Path(root) / "photo.jpg"
