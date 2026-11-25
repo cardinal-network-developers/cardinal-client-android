@@ -43,11 +43,11 @@ internal const val REQUEST_ROWS = """
 | 47 | `introduce` | 1 `who` ref, 2 `to` ref, 3 `note` text |  |
 | 48 | `introduction-accept` | 1 `id` ref | 2 `name` text, 3 `recovery_of` bytes |
 | 49 | `introduction-decline` | 1 `id` ref |  |
-| 70 | `groups` | 1 `after` uint, 2 `limit` uint | 2 `groups` [*group*], 3 `offers` [*offer*], 4 `more` bool, 5 `next` uint |
+| 70 | `groups` | 1 `after` uint, 2 `limit` uint | 2 `groups` [*group*], 3 `offers` [*offer*], 4 `more` bool, 5 `next` uint, 6 `rejoin` [*rejoin*] |
 | 71 | `group-create` | 1 `name` text, 2 `people` [ref] | 2 `group` bytes, 3 `name` text |
 | 72 | `group-join` | 1 `group` ref, 2 `reach` bool | 2 `group` bytes, 3 `name` text, 4 `shared` bool, 5 `waiting` bool |
 | 73 | `group-decline` | 1 `group` ref |  |
-| 74 | `group-leave` | 1 `group` ref |  |
+| 74 | `group-leave` | 1 `group` ref, 2 `admins` [ref], 3 `anyway` bool | 2 `admins` [text] |
 | 75 | `group-reach` | 1 `group` ref, 2 `share` bool, 3 `host` text | 2 `shared` bool, 3 `waiting` bool, 4 `taken_out` bool |
 | 76 | `group-add` | 1 `group` ref, 2 `people` [ref], 3 `shown` text |  |
 | 77 | `group-remove` | 1 `group` ref, 2 `who` ref | 2 `group` bytes, 3 `left_out` [bytes], 4 `was` bytes |
@@ -59,6 +59,8 @@ internal const val REQUEST_ROWS = """
 | 83 | `group-post-again` † | 1 `group` ref | 2 `posted` uint |
 | 84 | `group-moved-seen` † | 1 `group` ref |  |
 | 85 | `group-confirm-move` | 1 `group` ref, 2 `moves` [bytes], 3 `to` [bytes] | 2 `kept` uint |
+| 86 | `group-leaving` | 1 `group` ref | 2 `admins` [text], 3 `choose_admin` bool, 4 `group` bytes, 5 `name` text, 6 `relayed_for` [*relayed for*] |
+| 87 | `group-rejoin` | 1 `group` ref | 2 `group` bytes, 3 `name` text |
 | 100 | `call` |  | 2 `call` *call*, 3 `ended` *call ended* |
 | 101 | `call-start` | 1 `who` ref, 2 `group` ref, 3 `formats` [bytes], 4 `format_names` [text] |  |
 | 102 | `call-answer` | 1 `formats` [bytes], 2 `format_names` [text] |  |
@@ -74,7 +76,7 @@ internal const val REQUEST_ROWS = """
 | 125 | `put` | 1 `from` text, 2 `to` text | 2 `path` text |
 | 126 | `save` | 1 `path` text, 2 `to` text | 2 `path` text, 3 `size` uint |
 | 127 | `write` | 1 `from` text, 2 `path` text | 2 `path` text |
-| 128 | `share` | 1 `who` ref, 2 `paths` [text], 3 `text` text | 2 `message` bool, 3 `path` text |
+| 128 | `share` | 1 `who` ref, 2 `paths` [text], 3 `text` text, 4 `group` ref | 2 `message` bool, 3 `path` text |
 | 129 | `mount` † | 1 `path` text | 2 `path` text |
 | 130 | `unmount` † |  |  |
 | 131 | `flush` † |  | 2 `entries` uint |
@@ -204,7 +206,7 @@ internal const val RECORD_ROWS = """
 | *last message* | 1 `from` text, 2 `mine` bool, 3 `text` text, 4 `time` uint |
 | *link key* | 1 `len` uint, 2 `x25519` bytes |
 | *lost device* | 1 `key` bytes, 2 `name` text, 3 `set_aside` uint |
-| *member* | 1 `contact` bool, 2 `id` bytes, 3 `introduce` bool, 4 `left` bool, 5 `name` text, 6 `own` bool, 7 `picture` text, 8 `role` text, 9 `shown` text, 10 `suggested` text, 11 `taken_out` bool, 12 `you` bool |
+| *member* | 1 `contact` bool, 2 `id` bytes, 3 `introduce` bool, 4 `left` bool, 5 `name` text, 6 `own` bool, 7 `picture` text, 8 `role` text, 9 `shown` text, 10 `suggested` text, 11 `taken_out` bool, 12 `you` bool, 13 `reach` text, 14 `reaches_you` bool, 15 `through` text |
 | *message* | 1 `attachments` [*attachment*], 2 `edited` bool, 3 `from` text, 4 `id` bytes, 5 `mine` bool, 6 `picture` text, 7 `reactions` [*reaction*], 8 `read_by` uint, 9 `reply_to` bytes, 10 `state` text, 11 `text` text, 12 `time` uint |
 | *met* | 1 `by` text, 2 `group` text, 3 `how` text, 4 `via` text |
 | *nearby* | 1 `they_give_secret` bool, 2 `you_give_secret` bool |
@@ -230,6 +232,8 @@ internal const val RECORD_ROWS = """
 | *reaction* | 1 `count` uint, 2 `mine` bool, 3 `text` text |
 | *recovery* | 1 `caution` text, 2 `confirm_from_ms` uint, 3 `confirmed` uint, 4 `confirmed_by_me` bool, 5 `endorsed` uint, 6 `endorsed_by_me` bool, 7 `fingerprint` text, 8 `id` bytes, 9 `in_effect` bool, 10 `keeps_keys` bool, 11 `objected` bool, 12 `pending` bool |
 | *redial* | 1 `alone` bool, 2 `helps` bool, 3 `sparing` *sparing* |
+| *rejoin* | 1 `group` bytes, 2 `members` uint, 3 `name` text |
+| *relayed for* | 1 `a` text, 2 `a_id` bytes, 3 `b` text, 4 `b_id` bytes |
 | *role change* | 1 `from` text, 2 `name` text, 3 `to` text |
 | *root* | 1 `children` uint, 2 `id` bytes |
 | *router* | 1 `error` text, 2 `everywhere` bool, 3 `external` text, 4 `named` [text], 5 `network` *network*, 6 `on` bool, 7 `protocol` text, 8 `seconds_left` uint, 9 `this_device` bool |

@@ -601,6 +601,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             val groups = service.ask(request("groups"))
             // Groups and people together, the most recent first.
             val theirs = list(groups, "groups", ::groupFrom)
+            rejoin = list(groups, "rejoin", ::rejoinFrom)
             people = (them + theirs).sortedByDescending { it.lastTime ?: 0L }
             callingBack?.let { id ->
                 callingBack = null
@@ -1284,9 +1285,52 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         service.ask(request("group-confirm-move", target(id), "moves" to moves.map(::Id)))
     }
 
-    fun leaveGroup(id: String) = act {
-        service.ask(request("group-leave", target(id)))
+    /**
+     * What leaving the group on show would leave behind (`group-leaving`),
+     * asked before Leave group… asks anything (D89). A service that cannot
+     * say leaves only the plain question.
+     */
+    var leaving by mutableStateOf<LeaveAsk?>(null)
+        private set
+
+    fun askLeave(group: Person) = act {
+        leaving = try {
+            leaveAskFrom(service.ask(request("group-leaving", target(group.id))), group.group ?: "", group.name)
+        } catch (_: ServiceError) {
+            LeaveAsk(group.group ?: "", group.name)
+        }
+    }
+
+    fun stopLeaving() {
+        leaving = null
+    }
+
+    /**
+     * Leaves a group, making those chosen its admins in the entry that
+     * leaves, and past the warning of whom this phone passed messages
+     * between where the person said Leave anyway.
+     */
+    fun leaveGroup(id: String, admins: List<String> = emptyList(), anyway: Boolean = false) = act {
+        leaving = null
+        val reply = service.ask(
+            request(
+                "group-leave", target(id),
+                "admins" to admins.takeIf { it.isNotEmpty() }?.map(::Id),
+                "anyway" to (if (anyway) true else null),
+            ),
+        )
+        reply.texts("admins").takeIf { it.isNotEmpty() }?.let { note = andList(it) + " look after it now" }
         show(Screen.People)
+    }
+
+    /** The groups this person left and may come back to (`groups`' rejoin). */
+    var rejoin by mutableStateOf(emptyList<Rejoin>())
+        private set
+
+    /** Back in a group this person owns or was an admin of and left (`group-rejoin`). */
+    fun rejoinGroup(r: Rejoin) = act {
+        val back = service.ask(request("group-rejoin", "group" to Id(r.group)))
+        note = "You are back in " + back.optString("name").ifEmpty { r.name }
     }
 
     fun askToMeet(id: String, shown: String) = act {

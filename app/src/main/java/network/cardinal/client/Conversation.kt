@@ -706,6 +706,17 @@ private fun Composer(
             .navigationBarsPadding()
             .imePadding(),
     ) {
+        // Whom nothing connects this person with, quietly, above where they write (D89).
+        if (person.isGroup) {
+            for (line in noRouteLines(app.members, person.name)) {
+                Text(
+                    line,
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         val doing = editing?.let { "Editing your message" }
             ?: replying?.let { "Replying to: " + it.text.take(60) }
         if (doing != null) {

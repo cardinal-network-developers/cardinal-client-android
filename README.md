@@ -271,6 +271,24 @@ reader sees, in place of the field, that they can read the group and not
 write in it. The words are the Linux window's, and plain functions
 (Succession.kt), tested in SuccessionTest.
 
+Leave group… asks the service first what leaving would leave behind
+(`group-leaving`, D89). Where an owner would leave others with no admin
+(`choose_admin`), it asks "Who looks after Garden club?" with the members to
+tick, and goes on only with one chosen; where the phone has been passing
+messages between two members who share no always-on device there
+(`relayed_for`), it says so by name, that they may not reach each other,
+with Leave anyway; otherwise it asks plainly. It then sends `group-leave`
+with those chosen (`admins`) and `anyway`. In About a group, each member says
+how what the person writes gets to them (`reach`: directly, through their
+always-on device, through another member, or not at all), and the
+conversation says quietly, above the entry, "You can't reach Kids right now:
+nobody in Garden club connects you." of each member nothing connects the
+phone with (`none`, or `reaches_you` false the other way). The groups the
+person left and may come back to (`groups`' `rejoin`) are at the end of
+Chats under Groups you left, each with Rejoin (`group-rejoin`). The words
+are plain functions (Leaving.kt), tested in LeavingTest; the spec's word
+"host" is "always-on device" here, as the glossary says.
+
 Bluetooth (`carriers/ble.md`, D74) is optional, in Settings: two switches,
 "Bluetooth: find people nearby with no network" and "Also while Cardinal is
 closed", for the service's three modes, `off`, `open` (on while Cardinal is
@@ -323,7 +341,7 @@ of its own, so the scanner is opened but never reads a code there.
 The photo is taken by the emulator's camera app, on its virtual scene.
 `CARDINAL_TMP` says where the daemons' homes are made (`/tmp` if not given),
 and `DRIVE_QUICK=1` leaves out everything between the first message and what a
-group is told of an always-on device. `DRIVE_SUCCESSION=1` goes straight to groups that move on, with the phone
+group is told of an always-on device. `DRIVE_GROUP=1` goes straight to groups and to leaving one and coming back (D89). `DRIVE_SUCCESSION=1` goes straight to groups that move on, with the phone
 as one member and Sam and Bo here: Sam takes Bo out, and the phone follows
 and keeps talking; Sam lowers the phone to a reader, then takes it out, and
 its Choir has ended; then the phone's own group, worked by taps. `DRIVE_NOTIFY=1` goes straight to

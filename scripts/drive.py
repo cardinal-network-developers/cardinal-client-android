@@ -11,6 +11,11 @@ to what a group is told of an always-on device and to data another version
 wrote, leaving out everything between. DRIVE_POLISH=1 goes straight to the
 polish: pictures, the "+", Files, a conversation's files, devices renamed.
 DRIVE_SHARE=1 goes straight to Share with someone in the share sheet.
+DRIVE_GROUP=1 goes straight to groups (phone_groups) and to leaving one and
+coming back (D89, phone_d89): who looks after it, the warning of whom the
+phone passed messages between, Groups you left with Rejoin, each member's
+reach in words, and the line above the entry where nothing connects the phone
+with someone.
 DRIVE_KEYBOARD=1 goes straight to the place kept in a conversation as the
 keyboard opens and the box written in grows. DRIVE_NAMES=1 goes straight to names (D71): the person's name and the
 phone's, a contact's name cleared to their own, and a picture from the
@@ -89,7 +94,7 @@ QUICK = os.environ.get("DRIVE_QUICK")
 FULL = not any(os.environ.get(k) for k in (
     "DRIVE_QUICK", "DRIVE_SETTINGS", "DRIVE_KEYBOARD", "DRIVE_CLIP", "DRIVE_SHARE", "DRIVE_GUARDIANS",
     "DRIVE_SUCCESSION", "DRIVE_VIDEO", "DRIVE_GROUP_VIDEO", "DRIVE_BUSY", "DRIVE_ASLEEP", "DRIVE_NOTIFY",
-    "DRIVE_NAMES", "DRIVE_POLISH", "DRIVE_HOSTING", "DRIVE_ROTATE", "DRIVE_TEXT_SIZE"))
+    "DRIVE_NAMES", "DRIVE_POLISH", "DRIVE_HOSTING", "DRIVE_ROTATE", "DRIVE_TEXT_SIZE", "DRIVE_GROUP"))
 HOSTING = os.environ.get("DRIVE_HOSTING")
 # What the node says the host's devices see (hosting.rs's SEES and the
 # rest), with a mailbox and without, and what one device without one sees.
@@ -162,7 +167,7 @@ def screen():
             a, b, c, d = map(int, m)
             nodes.append({"text": n.get("text", ""), "desc": n.get("content-desc", ""),
                           "at": ((a + c) // 2, (b + d) // 2), "box": (a, b, c, d),
-                          "class": n.get("class", "")})
+                          "class": n.get("class", ""), "enabled": n.get("enabled") != "false"})
     # An emulator without a graphics card is slow to start its own screens,
     # and says so over everything else. That is not what is being tested.
     if any("isn't responding" in n["text"] for n in nodes):
@@ -1072,6 +1077,105 @@ def phone_groups(sam, lea, root):
     return g
 
 
+def phone_d89(sam, lea, root):
+    """D89, with the phone as the owner of a Test Group with Sam and Lea,
+    its person's contacts and not each other's, who name no host there, so
+    what either writes reaches the other through the phone. Leave group…
+    asks who looks after it, and needs one chosen; then says the phone has
+    been passing messages between them, with Leave anyway; Lea is its admin
+    after. Groups you left, at the end of Chats, has Rejoin, which brings the
+    phone back. Each member is said, in About the group, to be reached in
+    words. Then Lea leaves a Grove she owns, with the phone and Noa, whom the
+    phone does not know: the conversation says quietly, above the entry,
+    that the phone can't reach Noa, and About the group says so of Noa."""
+    called = {c["name"] for c in phone_ask({"cmd": "contacts"})["contacts"]}
+    sam_here = next(n for n in called if n.startswith("Sam"))
+    g = phone_ask({"cmd": "group-create", "name": "Test Group", "people": [sam_here, "Lea"]})["group"]
+    for p in (sam, lea):
+        until(lambda: any(o["group"] == g for o in p.ask({"cmd": "groups"})["offers"]), f"{p.name} is offered Test Group", 40)
+        join_group(p.ask, g)
+    sam.ask({"cmd": "say", "group": g, "text": "hi lea"})
+    until(lambda: any(t == "hi lea" for _, t in texts_in(lea.ask, g)), "sam's message reaches lea through the phone", 60)
+    lea.ask({"cmd": "say", "group": g, "text": "hi sam"})
+    until(lambda: any(t == "hi sam" for _, t in texts_in(sam.ask, g)), "and lea's reaches sam", 60)
+    check("Sam and Lea, not each other's contacts, talk in Test Group through the phone", True)
+
+    to_people()
+    tap_exact("Test Group")
+    details("Test Group")
+    until(lambda: says("Reached directly"), "how each member is reached", 20)
+    check("About the group says in words how each member is reached",
+          len([n for n in screen() if n["text"] == "Reached directly"]) == 2)
+    shot("android-d89-1-reached")
+
+    seek_tap("Leave group…", exact=True)
+    until(lambda: says("Who looks after Test Group?"), "who looks after it", 20)
+    check("an owner leaving is asked who looks after the group first", True)
+    on = lambda w: next((n for n in screen() if n["text"] == w), None)
+    shot("android-d89-2-who-looks-after")
+    check("and cannot go on before choosing someone", on("Continue") is not None and not on("Continue")["enabled"])
+    tap_exact("Lea")
+    tap_exact("Continue")
+    warned = lambda: [n["text"] for n in screen() if n["text"].startswith("Your devices have been passing messages between")]
+    said = until(warned, "the warning of whom the phone passed messages between", 20)[0]
+    check("then is warned, naming the two, that they may not reach each other",
+          said in [f"Your devices have been passing messages between {a} and {b}, and neither has shared an always-on device with "
+                   "Test Group. They may not reach each other once you leave." for a, b in (("Sam", "Lea"), ("Lea", "Sam"))])
+    check("with Leave anyway", bool(on("Leave anyway")))
+    shot("android-d89-3-warning")
+    tap_exact("Leave anyway")
+    rejoin = lambda: phone_ask({"cmd": "groups"}).get("rejoin", [])
+    until(lambda: any(r["group"] == g for r in rejoin()), "the phone has left", 30)
+    until(lambda: role_in(lea.ask, g, "You") == "admin", "lea is its admin", 40)
+    check("Leave anyway leaves, and the one chosen looks after it", True)
+
+    to_people()
+    until(lambda: says("Groups you left"), "Groups you left on Chats", 20)
+    seek("Rejoin", 20)
+    check("Groups you left lists Test Group, with Rejoin",
+          bool(says("Groups you left")) and any(n["text"] == "Test Group" for n in screen()))
+    shot("android-d89-4-groups-you-left")
+    tap_exact("Rejoin")
+    until(lambda: not any(r["group"] == g for r in rejoin()) and group_of(phone_ask, "Test Group"), "the phone back in it", 40)
+    until(lambda: not next((m for m in sam.ask({"cmd": "group-members", "group": g})["members"]
+                            if m["role"] == "owner"), {"left": True}).get("left"), "sam sees the phone back", 40)
+    check("Rejoin brings the phone back, its owner still", not says("Groups you left"))
+
+    noa = Person(root, "Noa")
+    try:
+        noa.cli("init", "--yes", "--name", "Noa")
+        code = lea.ask({"cmd": "invite", "address": f"127.0.0.1:{lea.port}", "name": "Lea"})["code"]
+        noa.cli("accept", code, "--name", "Lea")
+        until(lambda: any(c["name"] == "Noa" for c in lea.ask({"cmd": "contacts"})["contacts"]), "lea knows noa", 30)
+        phone = next(c["name"] for c in lea.ask({"cmd": "contacts"})["contacts"] if c["name"] not in ("Noa", "Kim"))
+        grove = lea.ask({"cmd": "group-create", "name": "Grove", "people": [phone, "Noa"]})["group"]
+        until(lambda: any(o["group"] == grove for o in phone_ask({"cmd": "groups"}).get("offers", [])), "the phone is offered Grove", 40)
+        join_group(phone_ask, grove)
+        until(lambda: any(o["group"] == grove for o in noa.ask({"cmd": "groups"})["offers"]), "noa is offered Grove", 40)
+        join_group(noa.ask, grove)
+        left = lea.ask({"cmd": "group-leave", "group": grove, "admins": [phone], "anyway": True})
+        if left.get("ok") is False:
+            raise TimeoutError(f"lea to leave Grove: {left}")
+        reach = lambda: next((m.get("reach") for m in phone_ask({"cmd": "group-members", "group": grove}).get("members", [])
+                              if m["name"] == "Noa"), None)
+        until(lambda: reach() == "none", "the phone sees nothing connects it with noa", 60)
+        to_people()
+        tap_exact("Grove")
+        line = "You can't reach Noa right now: nobody in Grove connects you."
+        until(lambda: says(line), "the line above the entry", 30)
+        entry = next((n for n in screen() if n["text"] == "Message Grove" or n["desc"] == "Message Grove"), None)
+        quiet = says(line)[0]
+        check("the conversation says quietly, above the entry, whom nothing connects the phone with",
+              entry is None or quiet["at"][1] < entry["at"][1])
+        shot("android-d89-5-cannot-reach")
+        details("Grove")
+        until(lambda: says("Not reachable: nobody in the group connects you"), "noa's reach in words", 20)
+        check("and About the group says so of them", True)
+        shot("android-d89-6-not-reachable")
+    finally:
+        noa.stop()
+
+
 def to_people():
     """Back to Chats, from wherever the phone is."""
     adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
@@ -1496,6 +1600,17 @@ def main():
         if os.environ.get("DRIVE_ASLEEP"):
             asleep_timing(sam, them)
             return finish()
+        if os.environ.get("DRIVE_GROUP"):
+            # Straight to groups, and leaving one and coming back (D89), with
+            # Lea connected as the full drive connects her, by an invitation.
+            lea = Person(root, "Lea")
+            lea.cli("init", "--yes", "--name", "Lea")
+            code = lea.ask({"cmd": "invite", "address": f"10.0.2.2:{lea.port}", "name": "Lea"})["code"]
+            phone_ask({"cmd": "accept", "code": code, "name": "Lea"})
+            until(lambda: lea.ask({"cmd": "conversations"})["conversations"], "lea connects", 40)
+            phone_groups(sam, lea, root)
+            phone_d89(sam, lea, root)
+            return finish()
         phone_keyboard(sam, them)
         phone_clip()
         phone_text_size(sam, them)
@@ -1710,6 +1825,7 @@ def main():
         phone_polish(sam, them, root)
         system_files(sam, them)
         family = phone_groups(sam, lea, root)
+        phone_d89(sam, lea, root)
         phone_helps()
         phone_notify(sam, them, root)
         phone_reach(sam, them, root, family, lea)

@@ -243,7 +243,7 @@ fun ChatsPage(app: AppModel, notes: SnackbarHostState, chosen: String? = null) {
     ) { inner ->
         val n = app.network
         val asking = n.ask && app.networkPutAside != n.line + (n.router ?: "")
-        if (app.people.isEmpty() && app.waiting.isEmpty() && app.notSaved == null && !asking) {
+        if (app.people.isEmpty() && app.waiting.isEmpty() && app.rejoin.isEmpty() && app.notSaved == null && !asking) {
             Column(
                 Modifier.padding(inner).fillMaxSize().padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -280,6 +280,20 @@ fun ChatsPage(app: AppModel, notes: SnackbarHostState, chosen: String? = null) {
             items(app.newDevices, key = { "new " + it.key }) { d -> NewDeviceCard(app, d) }
             items(app.waiting, key = { it.line }) { w -> RequestRow(app, w) }
             items(app.people, key = { it.id }) { person -> ChatRow(app, person, person.id == chosen) }
+            // Groups this person left and may come back to, small, at the end (D89).
+            if (app.rejoin.isNotEmpty()) {
+                item(key = "groups you left") {
+                    Heading(GROUPS_YOU_LEFT, Modifier.padding(horizontal = 16.dp))
+                }
+                items(app.rejoin, key = { "left " + it.group }) { r ->
+                    ListItem(
+                        leadingContent = { Avatar(r.name.take(1).uppercase(), seed = GROUP_ID + r.group, group = true) },
+                        headlineContent = { Text(r.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        supportingContent = { Text(peopleWord(r.members), color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                        trailingContent = { TextButton(onClick = { app.rejoinGroup(r) }) { Text(REJOIN) } },
+                    )
+                }
+            }
         }
     }
 }
@@ -647,7 +661,6 @@ fun ConnectionPage(app: AppModel, id: String, notes: SnackbarHostState) {
 @Composable
 fun GroupDetails(app: AppModel, group: Person, notes: SnackbarHostState) {
     var adding by remember { mutableStateOf(false) }
-    var leaving by remember { mutableStateOf(false) }
     if (adding) {
         val inside = app.members.map { it.name }.toSet()
         PickPeople(app, "Add people to ${group.name}", "Add people", named = false, one = false,
@@ -678,7 +691,10 @@ fun GroupDetails(app: AppModel, group: Person, notes: SnackbarHostState) {
                     Row(Modifier.heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                         Avatar(m.name.take(1).uppercase(), 40, m.picture)
                         Spacer(Modifier.size(12.dp))
-                        Text(memberLabel(m), Modifier.weight(1f))
+                        Column(Modifier.weight(1f)) {
+                            Text(memberLabel(m))
+                            reachWords(m)?.let { Quiet(it) }
+                        }
                         if (!m.you && !m.contact && group.open) {
                             TextButton(onClick = { app.askToMeet(group.id, m.shown ?: m.name) }) { Text("Ask to meet") }
                         }
@@ -710,25 +726,66 @@ fun GroupDetails(app: AppModel, group: Person, notes: SnackbarHostState) {
             }
             if (group.open) {
                 HorizontalDivider()
-                DangerRow("Leave group…") { leaving = true }
+                DangerRow("Leave group…") { app.askLeave(group) }
             }
         }
     }
-    if (leaving) {
-        AlertDialog(
-            onDismissRequest = { leaving = false },
-            title = { Text("Leave ${group.name}?") },
-            text = { Text("You stop getting its messages, and the others see that you left. Only someone in it can add you again.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        leaving = false
-                        app.leaveGroup(group.id)
-                    },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) { Text("Leave") }
+    app.leaving?.takeIf { it.group == group.group }?.let { LeaveQuestions(app, group, it) }
+}
+
+/**
+ * Leave group…, asked in the order D89 gives: who looks after it, where an
+ * owner would leave nobody who does; then, where this phone has been passing
+ * messages between two members who name no host there, that they may not
+ * reach each other, with Leave anyway; otherwise the plain question.
+ */
+@Composable
+private fun LeaveQuestions(app: AppModel, group: Person, ask: LeaveAsk) {
+    var chosen by remember(ask) { mutableStateOf(setOf<String>()) }
+    var choosing by remember(ask) { mutableStateOf(ask.chooseAdmin) }
+    val warning = relayedLine(ask.relayedFor, ask.name)
+    val leave = { app.leaveGroup(group.id, chosen.toList(), anyway = warning != null) }
+    val cancel = { app.stopLeaving() }
+    val red = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+    when {
+        choosing -> AlertDialog(
+            onDismissRequest = cancel,
+            title = { Text(whoLooksAfter(ask.name)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(whoLooksAfterWhy(ask.name))
+                    Spacer(Modifier.size(8.dp))
+                    for (m in mayLookAfter(app.members)) {
+                        Check(m.name, m.id in chosen) { on -> chosen = if (on) chosen + m.id else chosen - m.id }
+                    }
+                }
             },
-            dismissButton = { TextButton(onClick = { leaving = false }) { Text("Cancel") } },
+            confirmButton = {
+                // At least one: the service makes those chosen admins in the leave.
+                TextButton(onClick = { if (warning != null) choosing = false else leave() }, enabled = chosen.isNotEmpty()) {
+                    Text(if (warning != null) "Continue" else "Leave")
+                }
+            },
+            dismissButton = { TextButton(onClick = cancel) { Text("Cancel") } },
+        )
+        warning != null -> AlertDialog(
+            onDismissRequest = cancel,
+            title = { Text("Leave ${ask.name}?") },
+            text = { Text(warning) },
+            confirmButton = { TextButton(onClick = leave, colors = red) { Text(LEAVE_ANYWAY) } },
+            dismissButton = { TextButton(onClick = cancel) { Text("Cancel") } },
+        )
+        else -> AlertDialog(
+            onDismissRequest = cancel,
+            title = { Text("Leave ${ask.name}?") },
+            text = {
+                Text(
+                    "You stop getting its messages, and the others see that you left. " +
+                        if (group.admin) "You can come back from $GROUPS_YOU_LEFT, at the end of Chats." else "Only someone in it can add you again.",
+                )
+            },
+            confirmButton = { TextButton(onClick = leave, colors = red) { Text("Leave") } },
+            dismissButton = { TextButton(onClick = cancel) { Text("Cancel") } },
         )
     }
 }

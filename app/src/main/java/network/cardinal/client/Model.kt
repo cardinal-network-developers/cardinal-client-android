@@ -516,6 +516,14 @@ data class Member(
     val role: String = "member",
     /** Taken out of the group when it moved on: still listed, by the name the others saw. */
     val takenOut: Boolean = false,
+    /** Their id, as the service gives it. */
+    val id: String = "",
+    /** How what this person writes gets to them (D89): contact, host, through, none; null where not said. */
+    val reach: String? = null,
+    /** The member it goes through, for `through`. */
+    val through: String? = null,
+    /** Whether anything could carry what they write here; null where not said. */
+    val reachesYou: Boolean? = null,
 )
 
 fun memberFrom(m: Rec) = Member(
@@ -528,6 +536,10 @@ fun memberFrom(m: Rec) = Member(
     contact = m.optBoolean("contact"),
     admin = m.optString("role") in setOf("owner", "admin"),
     left = m.optBoolean("left"),
+    id = m.optString("id"),
+    reach = m.optString("reach").ifEmpty { null },
+    through = m.optString("through").ifEmpty { null },
+    reachesYou = if (m.has("reaches_you")) m.optBoolean("reaches_you") else null,
 )
 
 /**
