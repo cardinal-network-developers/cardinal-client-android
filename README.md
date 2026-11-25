@@ -352,22 +352,30 @@ phone's QR code off a screenshot with `read_qr` from `../client-gtk`
 and finds where cargo puts it; `READ_QR` names one already built. The emulator's camera shows a scene
 of its own, so the scanner is opened but never reads a code there.
 The photo is taken by the emulator's camera app, on its virtual scene.
-`DRIVE_ONLY=<part>` drives one part of the full drive alone after the setup
-(`desktop_call`, `video`, `files` and the rest of `ONLY_PARTS` in the script); in the full
-drive a part that times out is a failure and the drive goes on to the next.
+`scripts/drive.py --list` prints the drive's parts with their area words
+(the node's: basics, files, groups, recovery, contacts, reach, calls,
+settings, apps). `DRIVE_ONLY=files,polish` drives those parts, and
+`DRIVE_AREA=groups` the parts of an area, each after the setup (the smoke:
+setup, an invitation, a message each way; `DRIVE_ONLY=setup` runs it alone).
+Each part sets up what it needs, so it runs alone as well as in the full
+drive. Each prints `TIME <part> <seconds>`, and the run ends with a table.
+A part that times out or stops is a failure and the drive goes on to the
+next. With neither set the run is the release run, where a part that
+cannot run here fails, saying why; otherwise it is said as a skip. An
+emulator that does not boot, tried twice, is said as such and the drive
+exits 3, no test of the app having run.
 The call with the Linux window gives the window a session bus of its own, so it
 shows at once where the desktop portal cannot start, and clicks Answer where the
 window says it is (`CARDINAL_UI_BUTTONS`).
 `CARDINAL_TMP` says where the daemons' homes are made (`/tmp` if not given),
-and `DRIVE_QUICK=1` leaves out everything between the first message and what a
-group is told of an always-on device. `DRIVE_GROUP=1` goes straight to groups and to leaving one and coming back (D89). `DRIVE_SUCCESSION=1` goes straight to groups that move on, with the phone
+and `DRIVE_ONLY=groups,d89` drives groups and leaving one and coming back (D89). `DRIVE_ONLY=succession` drives groups that move on, with the phone
 as one member and Sam and Bo here: Sam takes Bo out, and the phone follows
 and keeps talking; Sam lowers the phone to a reader, then takes it out, and
-its Choir has ended; then the phone's own group, worked by taps. `DRIVE_NOTIFY=1` goes straight to
+its Choir has ended; then the phone's own group, worked by taps. `DRIVE_ONLY=notify` drives
 notifications: with the app in the background, Sam's messages, a group's,
 Reply and Mark as read worked in the notification shade, a message waking
 the screen, Quiet message notifications in Settings, and a missed call.
-`DRIVE_HOSTING=1` sets the phone up as Grandma: unplugged, it cannot host,
+`DRIVE_ONLY=hosting` sets the phone up as Grandma: unplugged, it cannot host,
 and says why; plugged in behind the emulator's NAT, it offers Sam
 introductions and relay and no mailbox, and ends it; then Sam's device,
 plugged in and no host, hosts the phone the same way; then, reachable from

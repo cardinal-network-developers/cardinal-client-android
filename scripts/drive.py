@@ -6,46 +6,65 @@ tree a screen reader uses, and results are judged by the daemon's state.
 Touches nothing of a person's own: the emulator runs read-only, and the daemon
 has its own home under a temporary directory (in CARDINAL_TMP, or /tmp).
 
-DRIVE_QUICK=1 sets the phone up, connects it to one person, and goes straight
-to what a group is told of an always-on device and to data another version
-wrote, leaving out everything between. DRIVE_POLISH=1 goes straight to the
-polish: pictures, the "+", Files, a conversation's files, devices renamed.
-DRIVE_SHARE=1 goes straight to Share with someone in the share sheet.
-DRIVE_GROUP=1 goes straight to groups (phone_groups) and to leaving one and
-coming back (D89, phone_d89): who looks after it, the warning of whom the
-phone passed messages between, Groups you left with Rejoin, each member's
-reach in words, and the line above the entry where nothing connects the phone
-with someone.
-DRIVE_KEYBOARD=1 goes straight to the place kept in a conversation as the
-keyboard opens and the box written in grows. DRIVE_NAMES=1 goes straight to names (D71): the person's name and the
+    scripts/drive.py --list           the parts, with their areas, running nothing
+    scripts/drive.py                  every part: the release run
+    DRIVE_ONLY=files,polish scripts/drive.py     just those parts
+    DRIVE_AREA=groups,calls scripts/drive.py     the parts of those areas
+
+The areas are the node's words (scripts/test-tier in the node): basics,
+files, groups, recovery, contacts, reach, calls, settings, apps. Every
+session starts with the setup, which is the smoke: the app put on afresh,
+set up with its 24 words, connected to Sam by an invitation, and a message
+each way. Most parts then run one after another in one session, in the
+order of PARTS; a part marked `own` gets a session of its own. Each part
+sets up what it needs (Sam called Samuel, Lea connected, Files open), so
+that it runs alone as well as after the others. Each part ends with a line
+`TIME <part> <seconds>`, and the run with a table. A part that times out or
+stops is a failure, and the drive goes on to the next.
+
+With no DRIVE_ONLY and no DRIVE_AREA the run is a release run, which does
+not pass by skipping: a part that cannot run here (no GStreamer, no desktop
+window built, no QR reader) fails, saying why. Otherwise it is said as a
+skip. An emulator that does not boot (tried twice) is said as such, and the
+drive exits 3: no test of the app ran.
+
+Some of the parts:
+- groups and d89: a group made on the phone and joined, and leaving one and
+coming back (D89): who looks after it, the warning of whom the phone passed
+messages between, Groups you left with Rejoin, each member's reach in
+words, and the line above the entry where nothing connects the phone with
+someone.
+- keyboard: the place kept in a conversation as the keyboard opens and the
+box written in grows. names: names (D71): the person's name and the
 phone's, a contact's name cleared to their own, and a picture from the
-conversation used as theirs. DRIVE_NOTIFY=1 goes straight to notifications:
-new messages told of with the app in the background, Reply and Mark as read
-on them, a message waking the screen and told of quietly by the Settings switch, and a missed call.
-DRIVE_HOSTING=1 goes straight to hosting (D87): the phone, unplugged, cannot host and says why;
+conversation used as theirs. notify: notifications: new messages told of
+with the app in the background, Reply and Mark as read on them, a message
+waking the screen and told of quietly by the Settings switch, and a missed
+call.
+- hosting (D87): the phone, unplugged, cannot host and says why;
 plugged in, behind the emulator's NAT, it offers to host Sam with introductions and relay and no
 mailbox; then Sam's device, plugged in and not a host, offers the phone the same; then, a host
 reachable from outside, a mailbox too: each offer shown with the sentence of what Sam's devices
 see, an envelope from Ben left there while the phone is off and collected when it is back, then
 End. Each offer is also a card in the conversation, told of in a notification: Decline from the
 card once, Accept from it once, and a second device of the phone's, on this computer, sees the
-answer without doing anything. The full drive and the guardians' build the GTK client's read_qr example where they find
-none (CLIENT_GTK, or READ_QR for one built already). DRIVE_VIDEO=1 goes straight to a video call. DRIVE_GROUP_VIDEO=1 goes straight to a group video call with three
-people on this computer (see phone_group_video). DRIVE_ROTATE=1 goes straight to a call in which
-the phone turns, its pictures received upright (see phone_rotate). DRIVE_NO_BLUETOOTH=1 keeps
-the phone off the emulators' shared Bluetooth, for a run beside another;
-EMULATOR_PORT chooses the emulator's port (5554). DRIVE_GUARDIANS=1 goes straight to guardians
-(D77-D80): the phone asks Sam and Cy, chooses them with its words, asks to change them (the
+answer without doing anything.
+- invitations and guardians build the GTK client's read_qr example where
+they find none (CLIENT_GTK, or READ_QR for one built already).
+- video: a video call. group_video: a group video call with three people on
+this computer (see phone_group_video). rotate: a call in which the phone
+turns, its pictures received upright (see phone_rotate).
+- guardians (D77-D80): the phone asks Sam and Cy, chooses them with its words, asks to change them (the
 change waits) and says It is not me; it accepts guarding Sam on the page, confirms his change
 after the warning, shows a recovery invitation as a QR code, takes up a new device's invitation
 saying whom it is for, says Never to one recovery and agrees and confirms another with the five
 words; then, installed afresh, it brings Ana back from the welcome page through Bo and Eve, who
 are strangers, with no host: new words, and her device to pair again. DRIVE_GUARD_FROM=guarding
 or recovering starts at the second or third part.
-DRIVE_SUCCESSION=1 goes straight to groups that move on: Sam takes Bo out of Choir and the phone
+- succession: groups that move on: Sam takes Bo out of Choir and the phone
 follows, says who moved it and keeps talking; the phone lowered to a reader; the phone taken out
 sees Choir ended; then Take out of the group… and Change role… by taps in the phone's own group.
-DRIVE_SETTINGS=1 goes straight to "Is this your network?" and Settings: the
+- settings: "Is this your network?" and Settings: the
 phone's service is told its router is one hardware address (a `test-router`
 file), and a router asked is on loopback, so no real router is asked; the
 notice answered No, the network marked and unmarked, routers off and on for
@@ -54,13 +73,13 @@ for by its dialog, on while the window is shown, also while it is closed,
 and off, judged by the service's `bluetooth`), Storage (each space's
 files, history and log, history kept for days typed and for ever, and
 Empty now on this phone), and read markers off (Sam
-does not see the phone read) and on. DRIVE_NO_DESKTOP=1 leaves out the call from the desktop window,
-for a computer without ../client-gtk built or a display.
+does not see the phone read) and on.
+- desktop_call needs ../client-gtk built and Xvfb.
 
-DRIVE_ONLY=<part> sets the phone up, connects it to Sam, and drives that one
-part of the full drive alone: one of ONLY_PARTS (desktop_call, video,
-files, ...). In the full drive a part that times out is a failure, and the
-drive goes on to the next part.
+DRIVE_NO_BLUETOOTH=1 keeps the phone off the emulators' shared Bluetooth,
+for a run beside another; EMULATOR_PORT chooses the emulator's port (5554).
+The older switches (DRIVE_GUARDIANS=1 and the rest) are gone: each is a
+part's name for DRIVE_ONLY, and setting one says which.
 """
 import json
 import os
@@ -94,18 +113,6 @@ PACKAGE = "network.cardinal.client"
 GROUP_ID = "g:"
 OUT = Path(os.environ.get("DRIVE_SHOTS", HERE / "shots"))
 TMP = os.environ.get("CARDINAL_TMP", "/tmp")
-QUICK = os.environ.get("DRIVE_QUICK")
-# The whole drive, which alone asks after the first call (first_call_asks).
-FULL = not any(os.environ.get(k) for k in (
-    "DRIVE_QUICK", "DRIVE_SETTINGS", "DRIVE_KEYBOARD", "DRIVE_CLIP", "DRIVE_SHARE", "DRIVE_GUARDIANS",
-    "DRIVE_SUCCESSION", "DRIVE_VIDEO", "DRIVE_GROUP_VIDEO", "DRIVE_BUSY", "DRIVE_ASLEEP", "DRIVE_NOTIFY",
-    "DRIVE_NAMES", "DRIVE_POLISH", "DRIVE_HOSTING", "DRIVE_ROTATE", "DRIVE_TEXT_SIZE", "DRIVE_GROUP",
-    "DRIVE_ONLY"))
-# The parts of the full drive DRIVE_ONLY can name, each run after the setup.
-ONLY_PARTS = ("keyboard", "clip", "text_size", "video", "desktop_call", "ring_asleep",
-              "moves_asleep", "wakes", "files", "system_files", "helps", "notify", "refused",
-              "file_history")
-HOSTING = os.environ.get("DRIVE_HOSTING")
 # What the node says the host's devices see (hosting.rs's SEES and the
 # rest), with a mailbox and without, and what one device without one sees.
 SEES = ("The host's devices see who leaves you envelopes, when, and how big, "
@@ -146,23 +153,6 @@ def until(f, what, secs=30):
             return v
         time.sleep(0.25)
     raise TimeoutError(what)
-
-
-def part(name, f, *args):
-    """One part of the drive. One that times out is a failure, and the drive
-    goes on: the phone taken back to its list, no call left ringing."""
-    try:
-        return f(*args)
-    except TimeoutError as e:
-        check(f"timed out in {name}: {e}", False)
-        shot(f"android-timed-out-{name}")
-        try:
-            print(adb("exec-out", "run-as", PACKAGE, "tail", "-20", "files/service.log", timeout=10))
-            phone_ask({"cmd": "call-end"})
-            to_people()
-        except Exception as again:
-            print(f"after {name}: {again}", flush=True)
-        return None
 
 
 def adb(*args, timeout=30, check_rc=False):
@@ -300,6 +290,18 @@ def shot(name):
             print("no screenshot: the emulator took too long", flush=True)
 
 
+# Every service started for a person, so that a session's end stops what a
+# part that stopped half-way left running.
+LIVE = []
+
+
+def stop_people():
+    while LIVE:
+        p = LIVE.pop()
+        if p.proc.poll() is None:
+            p.stop()
+
+
 class Person:
     def __init__(self, root, name):
         s = socket.socket()
@@ -319,6 +321,7 @@ class Person:
             [BIN, "daemon", "--no-discovery", "--listen", f"127.0.0.1:{self.port}",
              "--mount", str(self.home / "files")],
             env=self.env, stdout=open(self.home / "log", "wb"), stderr=subprocess.STDOUT)
+        LIVE.append(self)
         until(self.sock.exists, f"{name} starts")
 
     def cli(self, *args):
@@ -752,8 +755,13 @@ def phone_file_history(sam, them, root):
     tap("Close")
 
     # Versions in the folder shared with Sam: Sam writes a second.
-    sams = next(f["name"] for f in phone_ask({"cmd": "files", "path": "People"})["files"])
-    mine_at_sam = next(f["name"] for f in sam.ask({"cmd": "files", "path": "People"})["files"])
+    # Sam's folder, by what the phone calls him: People holds a folder for
+    # each person the phone knows (Lea's too, in the full drive), and the
+    # first listed was not always his.
+    sams = sam_called()
+    until(lambda: sams in [f["name"] for f in phone_ask({"cmd": "files", "path": "People"})["files"]],
+          f"People/{sams} on the phone", 20)
+    mine_at_sam = them
     shared = f"People/{sams}"
     put("s.txt", "our list\\n", shared)
     until(lambda: "s.txt" in [f["name"] for f in sam.ask({"cmd": "files", "path": f"People/{mine_at_sam}"})["files"]],
@@ -1064,19 +1072,19 @@ def phone_polish(sam, them, root):
     adb("shell", "input", "keyevent", "4")
 
     # A group's folder, in Groups (D88): its heading, and its conversation.
-    phone_ask({"cmd": "group-create", "name": "Family", "people": ["Samuel"]})
+    phone_ask({"cmd": "group-create", "name": "Picnic", "people": ["Samuel"]})
     until(lambda: "Groups" in files(), "Groups in the one folder", 20)
     adb("shell", "input", "keyevent", "4")
     tap("Files")
     tap_exact("Groups")
     until(lambda: says("A folder for each group you're in"), "the heading of Groups", 15)
     check("Groups says it holds a folder for each group", True)
-    tap_exact("Family")
-    until(lambda: says("Shared with everyone in Family"), "the heading of Family's folder", 15)
+    tap_exact("Picnic")
+    until(lambda: says("Shared with everyone in Picnic"), "the heading of Picnic's folder", 15)
     shot("android-26b-group-folder")
     check("a group's folder is shared with everyone in it", True)
-    tap("Open conversation with Family")
-    until(lambda: says("Message Family"), "Family's conversation", 15)
+    tap("Open conversation with Picnic")
+    until(lambda: says("Message Picnic"), "Picnic's conversation", 15)
     check("Open conversation in a group's folder opens the group's", True)
     adb("shell", "input", "keyevent", "4")
 
@@ -1275,9 +1283,13 @@ def phone_groups(sam, lea, root):
     shot("android-20-new-group")
     tap("Make group")
     offered = lambda p: p.ask({"cmd": "groups"})["offers"]
-    until(lambda: offered(sam) and offered(lea), "both are offered it", 30)
-    o = offered(sam)[0]
-    check("New group on the phone offers it to each person", o["name"] == "Family")
+    # The group just made is the one offered to both: Sam may hold an offer
+    # of another group of the same name, and offers come in id order.
+    both = lambda: [o for o in offered(sam) if o["name"] == "Family"
+                    and any(x["group"] == o["group"] for x in offered(lea))]
+    until(both, "both are offered it", 30)
+    o = both()[0]
+    check("New group on the phone offers it to each person", len(both()) == 1)
     for p in (sam, lea):
         join_group(p.ask, o["group"])
     g = o["group"]
@@ -1589,8 +1601,8 @@ def phone_reach(sam, them, root, family, lea):
         # refused on the phone, and Stop sharing it there empties it.
         phone_ask({"cmd": "group-reach", "group": choir, "share": True})
         until(lambda: told("Choir")["reach"]["shared"] is True, "Choir is shown the address again", 20)
-        # What the phone calls Sam: renamed, in the long run.
-        called = "Samuel" if family else "Sam"
+        # What the phone calls Sam: Samuel, where the details part ran.
+        called = sam_called()
         tap_exact(called)
         tap(f"Details for {called}")
         seek_tap(f"Refuse {called}")
@@ -1677,440 +1689,677 @@ def phone_refused():
     shot("android-32-started-again")
 
 
-def main():
-    only = os.environ.get("DRIVE_ONLY")
-    if only and only not in ONLY_PARTS:
-        raise SystemExit(f"DRIVE_ONLY is one of: {', '.join(ONLY_PARTS)}")
-    root = tempfile.mkdtemp(prefix="ca", dir=TMP)
-    emu, sam, lea = None, None, None
+def phone_setup(root, session):
+    """The smoke: the app put on afresh, set up with the 24 words, connected
+    to Sam by an invitation pasted in, and a message each way. Every
+    session starts with it; what it leaves is the conversation with Sam."""
+    adb("shell", "settings", "put", "global", "window_animation_scale", "0")
+    adb("shell", "settings", "put", "global", "transition_animation_scale", "0")
+    adb("shell", "settings", "put", "global", "animator_duration_scale", "0")
+    # A message's banner would lie over what is tapped: banners are shown
+    # only where they are under test.
+    adb("shell", "settings", "put", "global", "heads_up_notifications_enabled", "0")
+    adb("uninstall", PACKAGE, timeout=30)
+    adb("install", "-g", "-r", APK, timeout=120)
+    no_bluetooth()
+    phone_asker()
+    # The first call asks once to ring while the phone sleeps (D86): asked
+    # of where the call part runs, said to be asked already otherwise.
+    adb("exec-out", "run-as", PACKAGE, "mkdir", "-p", "files")
+    if "call" not in session:
+        adb("exec-out", "run-as", PACKAGE, "touch", "files/asked-sleep")
+    if "settings" in session:
+        # Before the service first starts: the router it is to see.
+        adb("exec-out", "run-as", PACKAGE, "mkdir", "-p", "files")
+        adb("exec-out", f"echo {TEST_ROUTER} | run-as {PACKAGE} sh -c 'cat > files/test-router'")
+        told = adb("exec-out", "run-as", PACKAGE, "cat", "files/test-router").strip()
+        print("the router the phone's service is to see:", repr(told), flush=True)
+        # Bluetooth's permissions are to be asked for by Settings, as on
+        # a phone the app was just put on: the emulator's radio is netsim's.
+        for perm in BLUETOOTH_PERMISSIONS:
+            adb("shell", "pm", "revoke", PACKAGE, perm)
+        adb("shell", "cmd", "bluetooth_manager", "enable")
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+    until(lambda: says("Welcome to Cardinal"), "the welcome page", 40)
+    check("the service starts inside the app, and asks for setup", True)
+    shot("android-1-welcome")
+
+    type_in("What should people call you?", "Grandma" if "hosting" in session else "Maria")
+    # What the field holds, as typed: the emulator's keyboard now and
+    # then doubles a first letter, which is not under test.
+    typed = next((n["text"] for n in screen() if n["text"].endswith(("aria", "randma"))), "Maria")
+    tap("This is my first device")
+    until(lambda: says("Write these 24 words down"), "the words", 15)
+    nodes = screen()
+    words = {}
+    for n in nodes:
+        m = re.match(r"(\d+)\. (\w+)$", n["text"])
+        if m:
+            words[int(m[1])] = m[2]
+    check("the 24 words are shown", len(words) == 24)
+    shot("android-2-words")
+    tap("I have written them down")
+    until(lambda: says("Check your words"), "the check", 10)
+    asks = [int(m) for n in screen() for m in re.findall(r"Word number (\d+)", n["text"])]
+    type_in(f"Word number {asks[0]}", words[asks[0]])
+    type_in(f"Word number {asks[1]}", words[asks[1]])
+    shot("android-3-check")
+    tap("Finish")
+    until(lambda: says("Chats") and says("New chat"), "Chats", 20)
+    check("setup finishes, with no command line", True)
+    kept = phone_ask({"cmd": "me"}).get("name")
+    if kept != typed:
+        print(f"typed {typed!r}, the service keeps {kept!r}", flush=True)
+    check("the name typed is the person's", kept == typed)
+    phone_name = adb("shell", "settings", "get", "global", "device_name").strip()
+    called = [d["name"] for d in phone_ask({"cmd": "devices"}).get("devices", [])]
+    check(f"and the phone is named as its settings name it ({phone_name})", called == [phone_name])
+    shot("android-4-people")
+
+    sam = Person(root, "Sam")
+    sam_said = sam.cli("init", "--yes", "--name", "Sam")
+    sam_words = {int(n): w for n, w in re.findall(r"\b(\d+)\.\s+([a-z]+)", sam_said)}
+    code = sam.ask({"cmd": "invite", "address": f"10.0.2.2:{sam.port}", "name": "Sam"})["code"]
+    check("with no chats, Chats says so and offers Invite someone",
+          says("No chats yet") and says("Invite someone"))
+    new_chat("Use an invitation")
+    type_in("Paste what they sent you", code)
+    shown = [n["text"] for n in screen() if n["text"].startswith("cardinal:")]
+    check("the invitation reached the field intact", shown == [code])
+    keyboard_away()
+    shot("android-5-accept")
+    tap("Connect")
+    time.sleep(1.5)
+    shot("android-5b-connecting")
+    print("on screen:", [n["text"] for n in screen() if n["text"]][:12], flush=True)
+    until(lambda: sam.ask({"cmd": "conversations"})["conversations"], "the phone connects", 40)
+    check("the phone connects to a daemon by invitation", True)
+    until(lambda: says("Sam"), "Sam on the list", 15)
+    shot("android-6-listed")
+
+    them = sam.ask({"cmd": "conversations"})["conversations"][0]["name"]
+    sam.cli("say", them, "Hello from the laptop")
+    until(lambda: says("Hello from the laptop"), "the message on the phone", 30)
+    check("a message arrives on the phone with nobody asking", True)
+    tap("Sam")
+    until(lambda: says("Message Sam"), "the conversation", 10)
+    until(lambda: sam.ask({"cmd": "messages", "who": them})["messages"][0]["state"] == "read",
+          "read travels back", 20)
+    check("opening it tells the other side it was read", True)
+    shot("android-7-chat")
+
+    type_in("Message Sam", "Hello from the phone")
+    tap("Send")
+    keyboard_away()
+    until(lambda: any(m["text"] == "Hello from the phone"
+                      for m in sam.ask({"cmd": "messages", "who": them})["messages"]),
+          "the reply reaches the laptop", 20)
+    check("a message typed on the phone reaches the laptop", True)
+    until(lambda: says("Sent"), "the phone says sent", 10)
+    check("the phone says it was sent", True)
+    shot("android-8-sent")
+
+    return {"root": root, "sam": sam, "them": them, "words": words, "sam_words": sam_words,
+            "phone_name": phone_name, "lea": None, "family": None, "asked_sleep": "call" not in session}
+
+
+def phone_messages(ctx):
+    """What can be done with a message, by long presses; and files each way
+    in the conversation."""
+    sam, them, root = ctx["sam"], ctx["them"], ctx["root"]
+    # What can be done with a message, by long presses on the phone.
+    theirs_now = lambda: sam.ask({"cmd": "messages", "who": them})["messages"]
+    by_id = lambda i: next((m for m in theirs_now() if m["id"] == i), None)
+    sam.cli("say", them, "lunch?")
+    until(lambda: says("lunch?"), "lunch on the phone", 20)
+    lunch = theirs_now()[-1]["id"]
+
+    def hold(words):
+        n = until(lambda: says(words), f"to see {words!r}", 10)[0]
+        adb("shell", "input", "swipe", *n["at"], *n["at"], "900")
+        time.sleep(0.8)
+
+    hold("lunch?")
+    shot("android-8b-menu")
+    tap("👍")
+    until(lambda: any(r["text"] == "👍" for r in by_id(lunch)["reactions"]), "the reaction", 15)
+    check("a reaction from the phone reaches the laptop", True)
+    hold("lunch?")
+    tap("Reply")
+    adb("shell", "input", "text", "yes")
+    tap("Send")
+    until(lambda: theirs_now()[-1]["text"] == "yes", "the reply", 15)
+    check("a reply from the phone names what it answers", theirs_now()[-1]["reply_to"] == lunch)
+    yes = theirs_now()[-1]["id"]
+    hold("yes")
+    tap("Edit")
+    adb("shell", "input", "keyevent", "123")
+    adb("shell", "input", "text", "',%sat%snoon'")
+    tap("Send")
+    until(lambda: (by_id(yes) or {}).get("text") == "yes, at noon", "the edit", 15)
+    check("an edit from the phone reaches the laptop", by_id(yes)["edited"] is True)
+    shot("android-8c-edited")
+    hold("yes, at noon")
+    tap("Delete for everyone")
+    check("Delete for everyone asks first, saying what Sam sees",
+          until_true(lambda: says("They see that a message was deleted."), 10))
+    tap_exact("Delete")
+    until(lambda: by_id(yes) is None, "the delete", 15)
+    check("taking a message back on the phone takes it from the laptop", True)
+    if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
+        adb("shell", "input", "keyevent", "4")
+
+    # Files, each way. The phone's pickers are the system's, so flag files
+    # in the app's folder stand in for them.
+    notes = Path(root) / "notes.txt"
+    notes.write_bytes(b"what we said\n" * 5000)
+    sam.ask({"cmd": "say", "who": them, "text": "the notes", "attach": [str(notes)]})
+    until(lambda: says("notes.txt"), "the file on the phone", 20)
+    adb("exec-out", "run-as", PACKAGE, "touch", "files/save-here")
+    hold("notes.txt")
+    tap_exact("Save")
+    saved = lambda: adb("exec-out", "run-as", PACKAGE, "cat", "files/saved/notes.txt", timeout=20)
+    until(lambda: len(saved()) == len(notes.read_bytes()), "the file saved on the phone", 20)
+    check("a file sent to the phone is saved whole", saved().encode() == notes.read_bytes())
+    home = f"/data/user/0/{PACKAGE}/files"
+    made = f"head -c 200000 /dev/urandom > files/plans.bin; echo {home}/plans.bin > files/pick"
+    adb("shell", f"run-as {PACKAGE} sh -c '{made}'")
+    tap("Add a photo or file")
+    tap_exact("File")
+    until(lambda: says("Sending with your message"), "the file to send", 10)
+    type_in("Message Sam", "the plans")
+    tap("Send")
+    if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
+        adb("shell", "input", "keyevent", "4")
+    sent = lambda: [m for m in theirs_now() if m["text"] == "the plans" and m["attachments"]]
+    until(sent, "the plans on the laptop", 20)
+    got = Path(root) / "got.bin"
+    sam.ask({"cmd": "save-attachment", "who": them, "id": sent()[0]["id"], "index": 0, "to": str(got)})
+    phone_copy = subprocess.run(["adb", "-s", SERIAL, "exec-out", "run-as", PACKAGE, "cat", "files/plans.bin"],
+                                capture_output=True, timeout=20).stdout
+    check("a file attached on the phone reaches the laptop whole", got.read_bytes() == phone_copy)
+    shot("android-8d-files")
+
+
+
+def phone_call(ctx):
+    """A call, with a tone each way and no sound hardware."""
+    sam = ctx["sam"]
+    # A call, with a tone each way and no sound hardware. Sam has no window
+    # here: this script speaks for Sam, in the way a client does.
+    adb("exec-out", "run-as", PACKAGE, "touch", "files/tone")
+    tap("Call Sam")
+    until(lambda: sam.ask({"cmd": "call"})["call"], "the phone rings Sam", 15)
+    check("the phone can ring someone", True)
+    shot("android-call-calling")
+    sam.ask({"cmd": "call-answer"})
+    until(lambda: says("End call"), "the call goes live", 15)
+    time.sleep(1)
+    check("an answered call goes live on the phone", True)
+    media = call_media(sam)
+    media.settimeout(8)
+    got = 0
+    end = time.time() + 5
+    while time.time() < end:
+        if (cardinal_api.read_stream("call-media", cardinal_api.receive(media)) or ("",))[0] == "audio":
+            got += 1
+    media.close()
+    print("frames from the phone:", got, flush=True)
+    check("sound from the phone reaches the laptop", got > 150)
+    shot("android-call-live")
+    sam.ask({"cmd": "call-end"})
+    if not ctx["asked_sleep"]:
+        first_call_asks()
+        ctx["asked_sleep"] = True
+    until(lambda: says("Message Sam"), "the call ends on the phone", 15)
+    check("hanging up on one side ends it on the other", True)
+
+
+
+def phone_details(ctx):
+    """The end of About Sam, as the service says of him, and Settings; then
+    About Sam: renaming him Samuel, as the parts after it call him."""
+    sam = ctx["sam"]
+    # The end of About Sam, as the service says of him, and Settings;
+    # then back to the conversation.
+    connection("Sam")
+    nearby_said()
+    reach_now_said()
+    about_hosts()
+    phone_settings_seen()
+    tap("Sam")
+    until(lambda: says("Message Sam"), "the conversation", 10)
+
+    details("Sam")
+    shot("android-9-about")
+    before = sam.ask({"cmd": "conversations"})["conversations"][0]["name"]
+    tap("Name you see")
+    adb("shell", "input", "keyevent", "123")  # to the end
+    for _ in range(6):
+        adb("shell", "input", "keyevent", "67")
+    adb("shell", "input", "text", "Samuel")
+    tap("Rename")
+    named = lambda: [c["name"] for c in phone_ask({"cmd": "contacts"}).get("contacts", [])]
+    until(lambda: named() == ["Samuel"], "the rename", 15)
+    check("renaming someone is kept by the service", True)
+    told = sam.ask({"cmd": "conversations"})["conversations"][0]["name"]
+    check("the one renamed is told nothing", told == before)
+    shot("android-9b-renamed")
+    if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
+        adb("shell", "input", "keyevent", "4")
+    adb("shell", "input", "keyevent", "4")
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(0.5)
+
+
+
+def phone_invitations(ctx):
+    """A `cardinal:` link fills in the field and connects Lea; the scanner;
+    Invite someone, with its QR code read off the screen; Your devices."""
+    root = ctx["root"]
+    # A `cardinal:` link from anywhere fills in the field, and no more.
+    lea = ctx["lea"] = Person(root, "Lea")
+    lea.cli("init", "--yes", "--name", "Lea")
+    code = lea.ask({"cmd": "invite", "address": f"10.0.2.2:{lea.port}", "name": "Lea"})["code"]
+    adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", code)
+    until(lambda: [n for n in screen() if n["text"] == code], "the link in the field", 20)
+    check("a link fills in the invitation", True)
+    check("a link connects nobody by itself", not lea.ask({"cmd": "conversations"})["conversations"])
+    shot("android-12-link")
+    tap("Connect")
+    until(lambda: lea.ask({"cmd": "conversations"})["conversations"], "the link's invitation used", 40)
+    check("an invitation opened as a link connects two people", True)
+
+    to_people()
+    new_chat("Use an invitation")
+    tap("Scan a QR code")
+    until(lambda: says("Point the camera at the QR code they are showing you"), "the scanner", 30)
+    # No screenshot here: the camera's scene is drawn in software, too slowly for one.
+    check("the scanner opens, with the camera", True)
+    adb("shell", "input", "keyevent", "4")
+    to_people()
+    new_chat("Invite someone")
+    # Invite someone makes the invitation as it opens.
+    until(lambda: says("Share invitation"), "the invitation made", 20)
+    check("Invite someone makes an invitation as it opens, to share, with the code itself kept back",
+          says("Share invitation") and not says("Get an invitation") and not [n for n in screen() if n["text"].startswith("cardinal:")])
+    tap_exact("Show code")
+    made = until(lambda: [n["text"] for n in screen() if n["text"].startswith("cardinal:")], "an invitation", 15)
+    tap("Show QR code")
+    until(lambda: says("Hide QR code"), "the QR code", 10)
+    shot("android-13-qr")
+    check("the QR code on the phone holds the invitation shown", read_qr(OUT / "android-13-qr.png") == made)
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(0.5)
+    to_devices()
+    shot("android-10-devices")
+    to_people()
+
+
+
+def sam_called():
+    """What the phone calls Sam now: Sam, or Samuel once the details part renamed him."""
+    return next((c["name"] for c in phone_ask({"cmd": "contacts"}).get("contacts", [])
+                 if c["name"].startswith("Sam")), "Sam")
+
+
+def to_sam():
+    """The conversation with Sam, from wherever the phone is: where every
+    part that starts in it starts."""
+    to_people()
+    name = sam_called()
+    tap_exact(name)
+    until(lambda: says(f"Message {name}"), "the conversation with Sam", 15)
+
+
+def as_samuel():
+    """Sam renamed Samuel on the phone, as the details part leaves him, for
+    the parts that name him so."""
+    if sam_called() == "Samuel":
+        return
+    sam_id = next(c["id"] for c in phone_ask({"cmd": "conversations"})["conversations"]
+                  if c["name"].startswith("Sam"))
+    phone_ask({"cmd": "contact", "who": sam_id, "name": "Samuel"})
+    until(lambda: sam_called() == "Samuel", "Sam renamed Samuel", 15)
+
+
+def with_lea(ctx):
+    """Lea, connected to the phone: by the link of the invitations part, or
+    here by an invitation the phone takes up."""
+    if ctx["lea"] is None:
+        lea = ctx["lea"] = Person(ctx["root"], "Lea")
+        lea.cli("init", "--yes", "--name", "Lea")
+        code = lea.ask({"cmd": "invite", "address": f"10.0.2.2:{lea.port}", "name": "Lea"})["code"]
+        phone_ask({"cmd": "accept", "code": code, "name": "Lea"})
+        until(lambda: lea.ask({"cmd": "conversations"})["conversations"], "lea connects", 40)
+    return ctx["lea"]
+
+
+def files_ready(ctx):
+    """Files, open, with Sam called Samuel: where phone_files starts."""
+    as_samuel()
+    to_people()
+    tap("Files")
+    time.sleep(0.8)
+    shot("android-11-files")
+    phone_files(ctx["sam"], ctx["them"], ctx["root"])
+
+
+def polish_ready(ctx):
+    """The conversation with Samuel, a picture from him the last thing in
+    it: where phone_polish starts, whatever came before."""
+    sam, them, root = ctx["sam"], ctx["them"], ctx["root"]
+    as_samuel()
+    adb("exec-out", "run-as", PACKAGE, "touch", "files/opened")
+    adb("exec-out", "run-as", PACKAGE, "touch", "files/tone")
+    picture = Path(root) / "photo.jpg"
+    subprocess.run(["convert", "-size", "320x200", "gradient:#2a6fdb-#f2a541", str(picture)],
+                   check=True, timeout=20)
+    sam.ask({"cmd": "say", "who": them, "text": "a picture", "attach": [str(picture)]})
+    to_people()
+    tap_exact("Samuel")
+    until(lambda: [n for n in screen() if n["desc"] == "photo.jpg"], "the picture shown", 30)
+    phone_polish(sam, them, root)
+
+
+def system_files_ready(ctx):
+    """note.txt in the folder shared with Samuel, as phone_files leaves it."""
+    sam, them, root = ctx["sam"], ctx["them"], ctx["root"]
+    as_samuel()
+    if "note.txt" not in [f["name"] for f in sam.ask({"cmd": "files", "path": f"People/{them}"})["files"]]:
+        note = Path(root) / "note.txt"
+        note.write_text("hello\n")
+        sam.ask({"cmd": "put", "from": str(note), "to": f"People/{them}"})
+        until(lambda: "note.txt" in [f["name"] for f in phone_ask({"cmd": "files", "path": "People/Samuel"})
+                                     .get("files", [])], "note.txt on the phone", 30)
+    system_files(sam, them)
+
+
+def groups_ready(ctx):
+    ctx["family"] = phone_groups(ctx["sam"], with_lea(ctx), ctx["root"])
+
+
+class Part:
+    def __init__(self, name, areas, run, own=False, needs=()):
+        self.name, self.areas, self.run, self.own, self.needs = name, areas, run, own, needs
+
+
+def in_chat(f):
+    """A part that starts in the conversation with Sam."""
+    def run(ctx):
+        to_sam()
+        f(ctx)
+    return run
+
+
+# Every part of the drive, in the order a release run drives them. Those
+# not `own` run one after another in one session, after its setup; each
+# `own` part runs in a session of its own, the app put on afresh. Each
+# part sets up what it needs, so that any of them runs alone. The areas
+# are the node's words (scripts/test-tier in the node).
+PARTS = [
+    Part("messages", ("basics",), in_chat(phone_messages)),
+    Part("call", ("calls",), in_chat(phone_call)),
+    Part("keyboard", ("basics",), in_chat(lambda c: phone_keyboard(c["sam"], c["them"]))),
+    Part("clip", ("basics",), in_chat(lambda c: phone_clip())),
+    Part("text_size", ("basics", "calls"), in_chat(lambda c: phone_text_size(c["sam"], c["them"]))),
+    Part("video", ("calls",), in_chat(lambda c: phone_video(c["sam"], Path(c["root"]), c["them"])), needs=("gst",)),
+    Part("desktop_call", ("calls",), in_chat(lambda c: desktop_call(c["sam"], c["root"])), needs=("gtk",)),
+    Part("ring_asleep", ("calls",), in_chat(lambda c: ring_asleep(c["sam"], c["them"]))),
+    Part("moves_asleep", ("reach",), in_chat(lambda c: moves_asleep(c["sam"]))),
+    Part("wakes", ("reach",), in_chat(lambda c: phone_wakes())),
+    Part("details", ("contacts", "settings"), in_chat(phone_details)),
+    Part("invitations", ("contacts",), phone_invitations, needs=("read_qr",)),
+    Part("files", ("files",), files_ready),
+    Part("file_history", ("files",), lambda c: phone_file_history(c["sam"], c["them"], c["root"])),
+    Part("polish", ("files", "basics"), polish_ready),
+    Part("system_files", ("files",), system_files_ready),
+    Part("groups", ("groups",), groups_ready),
+    Part("d89", ("groups",), lambda c: phone_d89(c["sam"], with_lea(c), c["root"])),
+    Part("helps", ("reach",), lambda c: phone_helps()),
+    Part("notify", ("basics",), lambda c: phone_notify(c["sam"], c["them"], c["root"])),
+    Part("reach", ("groups", "reach"), lambda c: phone_reach(c["sam"], c["them"], c["root"], c["family"], c["lea"])),
+    # Last of its session: it leaves the phone on setup again.
+    Part("refused", ("basics",), lambda c: phone_refused()),
+    Part("guardians", ("recovery",), own=True, needs=("read_qr",),
+         run=lambda c: phone_guardians(c["sam"], c["them"], c["words"], c["sam_words"], c["root"])),
+    Part("succession", ("groups",), own=True, run=lambda c: phone_succession(c["sam"], c["them"], c["root"])),
+    Part("hosting", ("reach",), own=True, run=lambda c: phone_hosting(c["sam"], c["them"], c["root"])),
+    Part("settings", ("settings", "reach"), own=True, run=lambda c: phone_settings(c["sam"], c["them"])),
+    Part("names", ("basics", "contacts"), own=True,
+         run=lambda c: phone_names(c["sam"], c["them"], c["root"], c["phone_name"])),
+    Part("share", ("files",), own=True, needs=("sharer",), run=lambda c: phone_share(c["sam"], c["them"])),
+    Part("group_video", ("calls", "groups"), own=True, needs=("gst",),
+         run=lambda c: phone_group_video(c["sam"], Path(c["root"]))),
+    Part("rotate", ("calls",), own=True, needs=("gst",),
+         run=lambda c: phone_rotate(c["sam"], Path(c["root"]), c["them"])),
+    Part("busy", ("calls",), own=True, run=lambda c: phone_busy(c["sam"], c["root"])),
+    Part("asleep", ("calls",), own=True, run=lambda c: asleep_timing(c["sam"], c["them"])),
+]
+AREAS = ("basics", "files", "groups", "recovery", "contacts", "reach", "calls", "settings", "apps")
+# The switches before DRIVE_ONLY, each now a part's name.
+OLD_SWITCHES = {"DRIVE_KEYBOARD": "keyboard", "DRIVE_CLIP": "clip", "DRIVE_TEXT_SIZE": "text_size",
+                "DRIVE_SHARE": "share", "DRIVE_GUARDIANS": "guardians", "DRIVE_SUCCESSION": "succession",
+                "DRIVE_HOSTING": "hosting", "DRIVE_SETTINGS": "settings", "DRIVE_VIDEO": "video",
+                "DRIVE_GROUP_VIDEO": "group_video", "DRIVE_ROTATE": "rotate", "DRIVE_BUSY": "busy",
+                "DRIVE_ASLEEP": "asleep", "DRIVE_GROUP": "groups,d89", "DRIVE_NOTIFY": "notify",
+                "DRIVE_NAMES": "names", "DRIVE_POLISH": "polish", "DRIVE_QUICK": "reach,refused",
+                "DRIVE_NO_DESKTOP": "(left out by naming the parts wanted)"}
+ROWS = []
+
+
+def chosen():
+    """The parts asked for, and whether this is a release run (all of them)."""
+    for k, v in OLD_SWITCHES.items():
+        if os.environ.get(k):
+            raise SystemExit(f"{k} is gone: use DRIVE_ONLY={v} (scripts/drive.py --list)")
+    words = lambda var: [w.strip() for w in os.environ.get(var, "").split(",") if w.strip()]
+    only, areas = words("DRIVE_ONLY"), words("DRIVE_AREA")
+    names = ["setup"] + [p.name for p in PARTS]
+    for n in only:
+        if n not in names:
+            raise SystemExit(f"DRIVE_ONLY: no part {n!r} (parts: {', '.join(names)})")
+    for a in areas:
+        if a not in AREAS:
+            raise SystemExit(f"DRIVE_AREA: no area {a!r} (areas: {', '.join(AREAS)})")
+    if not only and not areas:
+        return PARTS, True
+    return [p for p in PARTS if p.name in only or set(p.areas) & set(areas)], False
+
+
+def cannot_run(p):
+    """Why a part cannot run on this computer, or None."""
+    for need in p.needs:
+        if need == "gst" and not shutil.which("gst-launch-1.0"):
+            return "no gst-launch-1.0"
+        if need == "gtk":
+            gtk = HERE.parent / "client-gtk/target/debug/cardinal-gtk"
+            if not gtk.exists():
+                return f"no desktop window at {gtk}"
+            if not shutil.which("Xvfb") or not shutil.which("dbus-daemon"):
+                return "no Xvfb or dbus-daemon for the desktop window"
+        if need == "read_qr" and not READ_QR and not (CLIENT_GTK / "examples/read_qr.rs").exists():
+            return f"no QR reader: {CLIENT_GTK} has no examples/read_qr.rs (CLIENT_GTK or READ_QR)"
+        if need == "sharer" and not Path(SHARER).exists():
+            return f"no {SHARER} (./gradlew :sharer:assembleDebug)"
+    return None
+
+
+def row(name, secs, passed, failed, state, why=""):
+    ROWS.append((name, secs, passed, failed, state, why))
+    print(f"TIME {name} {secs:.0f}", flush=True)
+    if state != "ok":
+        print(f"{state} {name}: {why}", flush=True)
+
+
+def recover(name):
+    """After a part stopped: the phone taken back to its list, no call left ringing."""
+    shot(f"android-timed-out-{name}")
     try:
-        if FULL or os.environ.get("DRIVE_GUARDIANS"):
-            qr_reader()
-        running = SERIAL in subprocess.run(["adb", "devices"], capture_output=True, text=True).stdout
-        emu = None if running else subprocess.Popen(
+        print(adb("exec-out", "run-as", PACKAGE, "tail", "-20", "files/service.log", timeout=10))
+        phone_ask({"cmd": "call-end"})
+        to_people()
+    except Exception as again:
+        print(f"after {name}: {again}", flush=True)
+
+
+def run_part(p, ctx):
+    """One part. One that times out or stops is a failure, and the drive
+    goes on to the next."""
+    print(f"=== {p.name} ({','.join(p.areas)})", flush=True)
+    before, t0, why = len(results), time.monotonic(), ""
+    try:
+        p.run(ctx)
+    except TimeoutError as e:
+        why = f"timed out: {e}"
+        check(f"timed out in {p.name}: {e}", False)
+        recover(p.name)
+    except (Exception, SystemExit) as e:
+        why = f"stopped: {type(e).__name__}: {e}"
+        check(f"stopped in {p.name}: {type(e).__name__}: {e}", False)
+        recover(p.name)
+    mine = results[before:]
+    failed = [w for w, ok in mine if not ok]
+    if failed and not why:
+        why = f"{len(failed)} failed, the first: {failed[0]}"
+    if not mine:
+        why = "no checks made"
+    row(p.name, time.monotonic() - t0, len(mine) - len(failed), len(failed),
+        "FAIL" if why else "ok", why)
+
+
+class NoPhone(Exception):
+    """The emulator did not come up: no test of the app has run."""
+
+
+def boot(root):
+    """The emulator, started read-only where none is running, and booted;
+    a second try where the first does not boot. None when one was running."""
+    if SERIAL in subprocess.run(["adb", "devices"], capture_output=True, text=True, timeout=30).stdout:
+        until(lambda: adb("shell", "getprop", "sys.boot_completed").strip() == "1", "the running phone boots", 240)
+        return None
+    for attempt in (1, 2):
+        emu = subprocess.Popen(
             [str(SDK / "emulator/emulator"), "-avd", AVD, "-port", PORT, "-no-window", "-no-audio", "-no-boot-anim",
              "-gpu", "swiftshader_indirect", "-read-only", "-no-snapshot", "-no-metrics",
              # Never a real camera: the emulator's own test scene, if anything opens one.
              "-camera-front", "emulated", "-camera-back", "emulated",
              "-memory", os.environ.get("EMULATOR_MEMORY", "4096"), "-cores", "4"],
-            stdout=open(Path(root) / "emu.log", "wb"), stderr=subprocess.STDOUT,
+            stdout=open(Path(root) / f"emu-{attempt}.log", "wb"), stderr=subprocess.STDOUT,
             env={**os.environ, "ANDROID_SDK_ROOT": str(SDK), "ANDROID_HOME": str(SDK)})
         t0 = time.time()
-        until(lambda: adb("shell", "getprop", "sys.boot_completed").strip() == "1", "the phone boots", 240)
-        print(f"booted in {time.time() - t0:.0f} s", flush=True)
-        adb("shell", "settings", "put", "global", "window_animation_scale", "0")
-        adb("shell", "settings", "put", "global", "transition_animation_scale", "0")
-        adb("shell", "settings", "put", "global", "animator_duration_scale", "0")
-        # A message's banner would lie over what is tapped: banners are shown
-        # only where they are under test.
-        adb("shell", "settings", "put", "global", "heads_up_notifications_enabled", "0")
-        adb("uninstall", PACKAGE, timeout=30)
-        adb("install", "-g", "-r", APK, timeout=120)
-        no_bluetooth()
-        phone_asker()
-        # The first call asks once to ring while the phone sleeps (D86): asked
-        # of in the full drive, said to be asked already in the others.
-        adb("exec-out", "run-as", PACKAGE, "mkdir", "-p", "files")
-        if not FULL:
-            adb("exec-out", "run-as", PACKAGE, "touch", "files/asked-sleep")
-        if os.environ.get("DRIVE_SETTINGS"):
-            # Before the service first starts: the router it is to see.
-            adb("exec-out", "run-as", PACKAGE, "mkdir", "-p", "files")
-            adb("exec-out", f"echo {TEST_ROUTER} | run-as {PACKAGE} sh -c 'cat > files/test-router'")
-            told = adb("exec-out", "run-as", PACKAGE, "cat", "files/test-router").strip()
-            print("the router the phone's service is to see:", repr(told), flush=True)
-            # Bluetooth's permissions are to be asked for by Settings, as on
-            # a phone the app was just put on: the emulator's radio is netsim's.
-            for perm in BLUETOOTH_PERMISSIONS:
-                adb("shell", "pm", "revoke", PACKAGE, perm)
-            adb("shell", "cmd", "bluetooth_manager", "enable")
-        adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
-        until(lambda: says("Welcome to Cardinal"), "the welcome page", 40)
-        check("the service starts inside the app, and asks for setup", True)
-        shot("android-1-welcome")
+        try:
+            until(lambda: emu.poll() is not None or
+                  adb("shell", "getprop", "sys.boot_completed").strip() == "1", "the phone boots", 240)
+        except TimeoutError:
+            pass
+        if emu.poll() is None and adb("shell", "getprop", "sys.boot_completed").strip() == "1":
+            print(f"booted in {time.time() - t0:.0f} s", flush=True)
+            return emu
+        said = (Path(root) / f"emu-{attempt}.log").read_text(errors="replace")[-1500:]
+        print(f"the emulator did not boot (try {attempt}, {time.time() - t0:.0f} s, "
+              f"{'exited ' + str(emu.returncode) if emu.poll() is not None else 'still starting'}):\n{said}",
+              flush=True)
+        stop_emulator(emu)
+    raise NoPhone("the emulator did not boot, twice, in 240 s each")
 
-        type_in("What should people call you?", "Grandma" if HOSTING else "Maria")
-        # What the field holds, as typed: the emulator's keyboard now and
-        # then doubles a first letter, which is not under test.
-        typed = next((n["text"] for n in screen() if n["text"].endswith(("aria", "randma"))), "Maria")
-        tap("This is my first device")
-        until(lambda: says("Write these 24 words down"), "the words", 15)
-        nodes = screen()
-        words = {}
-        for n in nodes:
-            m = re.match(r"(\d+)\. (\w+)$", n["text"])
-            if m:
-                words[int(m[1])] = m[2]
-        check("the 24 words are shown", len(words) == 24)
-        shot("android-2-words")
-        tap("I have written them down")
-        until(lambda: says("Check your words"), "the check", 10)
-        asks = [int(m) for n in screen() for m in re.findall(r"Word number (\d+)", n["text"])]
-        type_in(f"Word number {asks[0]}", words[asks[0]])
-        type_in(f"Word number {asks[1]}", words[asks[1]])
-        shot("android-3-check")
-        tap("Finish")
-        until(lambda: says("Chats") and says("New chat"), "Chats", 20)
-        check("setup finishes, with no command line", True)
-        kept = phone_ask({"cmd": "me"}).get("name")
-        if kept != typed:
-            print(f"typed {typed!r}, the service keeps {kept!r}", flush=True)
-        check("the name typed is the person's", kept == typed)
-        phone_name = adb("shell", "settings", "get", "global", "device_name").strip()
-        called = [d["name"] for d in phone_ask({"cmd": "devices"}).get("devices", [])]
-        check(f"and the phone is named as its settings name it ({phone_name})", called == [phone_name])
-        shot("android-4-people")
 
-        sam = Person(root, "Sam")
-        sam_said = sam.cli("init", "--yes", "--name", "Sam")
-        sam_words = {int(n): w for n, w in re.findall(r"\b(\d+)\.\s+([a-z]+)", sam_said)}
-        code = sam.ask({"cmd": "invite", "address": f"10.0.2.2:{sam.port}", "name": "Sam"})["code"]
-        check("with no chats, Chats says so and offers Invite someone",
-              says("No chats yet") and says("Invite someone"))
-        new_chat("Use an invitation")
-        type_in("Paste what they sent you", code)
-        shown = [n["text"] for n in screen() if n["text"].startswith("cardinal:")]
-        check("the invitation reached the field intact", shown == [code])
-        keyboard_away()
-        shot("android-5-accept")
-        tap("Connect")
-        time.sleep(1.5)
-        shot("android-5b-connecting")
-        print("on screen:", [n["text"] for n in screen() if n["text"]][:12], flush=True)
-        until(lambda: sam.ask({"cmd": "conversations"})["conversations"], "the phone connects", 40)
-        check("the phone connects to a daemon by invitation", True)
-        until(lambda: says("Sam"), "Sam on the list", 15)
-        shot("android-6-listed")
+def stop_emulator(emu):
+    if emu is None:
+        return
+    adb("emu", "kill", timeout=15)
+    try:
+        emu.wait(20)
+    except subprocess.TimeoutExpired:
+        emu.kill()
+        emu.wait(10)
 
-        them = sam.ask({"cmd": "conversations"})["conversations"][0]["name"]
-        sam.cli("say", them, "Hello from the laptop")
-        until(lambda: says("Hello from the laptop"), "the message on the phone", 30)
-        check("a message arrives on the phone with nobody asking", True)
-        tap("Sam")
-        until(lambda: says("Message Sam"), "the conversation", 10)
-        until(lambda: sam.ask({"cmd": "messages", "who": them})["messages"][0]["state"] == "read",
-              "read travels back", 20)
-        check("opening it tells the other side it was read", True)
-        shot("android-7-chat")
 
-        type_in("Message Sam", "Hello from the phone")
-        tap("Send")
-        keyboard_away()
-        until(lambda: any(m["text"] == "Hello from the phone"
-                          for m in sam.ask({"cmd": "messages", "who": them})["messages"]),
-              "the reply reaches the laptop", 20)
-        check("a message typed on the phone reaches the laptop", True)
-        until(lambda: says("Sent"), "the phone says sent", 10)
-        check("the phone says it was sent", True)
-        shot("android-8-sent")
-
-        if only:
-            parts = {
-                "keyboard": lambda: phone_keyboard(sam, them),
-                "clip": phone_clip,
-                "text_size": lambda: phone_text_size(sam, them),
-                "video": lambda: phone_video(sam, Path(root), them),
-                "desktop_call": lambda: desktop_call(sam, root),
-                "ring_asleep": lambda: ring_asleep(sam, them),
-                "moves_asleep": lambda: moves_asleep(sam),
-                "wakes": phone_wakes,
-                "files": lambda: phone_files(sam, them, root),
-                "system_files": lambda: system_files(sam, them),
-                "helps": phone_helps,
-                "notify": lambda: phone_notify(sam, them, root),
-                "refused": phone_refused,
-                "file_history": lambda: phone_file_history(sam, them, root),
-            }
-            part(only, parts[only])
-            return finish()
-        if os.environ.get("DRIVE_KEYBOARD"):
-            phone_keyboard(sam, them)
-            return finish()
-        if os.environ.get("DRIVE_TEXT_SIZE"):
-            phone_text_size(sam, them)
-            return finish()
-        if os.environ.get("DRIVE_CLIP"):
-            phone_clip()
-            return finish()
-        if os.environ.get("DRIVE_SHARE"):
-            phone_share(sam, them)
-            return finish()
-        if os.environ.get("DRIVE_GUARDIANS"):
-            phone_guardians(sam, them, words, sam_words, root)
-            return finish()
-        if os.environ.get("DRIVE_SUCCESSION"):
-            phone_succession(sam, them, root)
-            return finish()
-        if HOSTING:
-            phone_hosting(sam, them, root)
-            return finish()
-        if os.environ.get("DRIVE_SETTINGS"):
-            phone_settings(sam, them)
-            return finish()
-        if os.environ.get("DRIVE_VIDEO"):
-            phone_video(sam, Path(root), them)
-            return finish()
-        if os.environ.get("DRIVE_GROUP_VIDEO"):
-            phone_group_video(sam, Path(root))
-            return finish()
-        if os.environ.get("DRIVE_ROTATE"):
-            phone_rotate(sam, Path(root), them)
-            return finish()
-        if os.environ.get("DRIVE_BUSY"):
-            phone_busy(sam, root)
-            return finish()
-        if os.environ.get("DRIVE_ASLEEP"):
-            asleep_timing(sam, them)
-            return finish()
-        if os.environ.get("DRIVE_GROUP"):
-            # Straight to groups, and leaving one and coming back (D89), with
-            # Lea connected as the full drive connects her, by an invitation.
-            lea = Person(root, "Lea")
-            lea.cli("init", "--yes", "--name", "Lea")
-            code = lea.ask({"cmd": "invite", "address": f"10.0.2.2:{lea.port}", "name": "Lea"})["code"]
-            phone_ask({"cmd": "accept", "code": code, "name": "Lea"})
-            until(lambda: lea.ask({"cmd": "conversations"})["conversations"], "lea connects", 40)
-            phone_groups(sam, lea, root)
-            phone_d89(sam, lea, root)
-            return finish()
-        part("keyboard", phone_keyboard, sam, them)
-        part("clip", phone_clip)
-        part("text_size", phone_text_size, sam, them)
-        if os.environ.get("DRIVE_NOTIFY"):
-            phone_notify(sam, them, root)
-            return finish()
-        if os.environ.get("DRIVE_NAMES"):
-            phone_names(sam, them, root, phone_name)
-            return finish()
-        if os.environ.get("DRIVE_POLISH"):
-            # Straight to what came with the polish, set up as phone_files leaves it.
-            sam_id = phone_ask({"cmd": "conversations"})["conversations"][0]["id"]
-            phone_ask({"cmd": "contact", "who": sam_id, "name": "Samuel"})
-            adb("exec-out", "run-as", PACKAGE, "touch", "files/opened")
-            adb("exec-out", "run-as", PACKAGE, "touch", "files/tone")
-            picture = Path(root) / "photo.jpg"
-            subprocess.run(["convert", "-size", "320x200", "gradient:#2a6fdb-#f2a541", str(picture)],
-                           check=True, timeout=20)
-            sam.ask({"cmd": "say", "who": them, "text": "a picture", "attach": [str(picture)]})
-            adb("shell", "input", "keyevent", "4")
-            time.sleep(1)
-            tap("Samuel")
-            until(lambda: [n for n in screen() if n["desc"] == "photo.jpg"], "the picture shown", 30)
-            phone_polish(sam, them, root)
-            return finish()
-        if QUICK:
-            phone_reach(sam, them, root, None, None)
-            phone_refused()
-            return finish()
-
-        # What can be done with a message, by long presses on the phone.
-        theirs_now = lambda: sam.ask({"cmd": "messages", "who": them})["messages"]
-        by_id = lambda i: next((m for m in theirs_now() if m["id"] == i), None)
-        sam.cli("say", them, "lunch?")
-        until(lambda: says("lunch?"), "lunch on the phone", 20)
-        lunch = theirs_now()[-1]["id"]
-
-        def hold(words):
-            n = until(lambda: says(words), f"to see {words!r}", 10)[0]
-            adb("shell", "input", "swipe", *n["at"], *n["at"], "900")
-            time.sleep(0.8)
-
-        hold("lunch?")
-        shot("android-8b-menu")
-        tap("👍")
-        until(lambda: any(r["text"] == "👍" for r in by_id(lunch)["reactions"]), "the reaction", 15)
-        check("a reaction from the phone reaches the laptop", True)
-        hold("lunch?")
-        tap("Reply")
-        adb("shell", "input", "text", "yes")
-        tap("Send")
-        until(lambda: theirs_now()[-1]["text"] == "yes", "the reply", 15)
-        check("a reply from the phone names what it answers", theirs_now()[-1]["reply_to"] == lunch)
-        yes = theirs_now()[-1]["id"]
-        hold("yes")
-        tap("Edit")
-        adb("shell", "input", "keyevent", "123")
-        adb("shell", "input", "text", "',%sat%snoon'")
-        tap("Send")
-        until(lambda: (by_id(yes) or {}).get("text") == "yes, at noon", "the edit", 15)
-        check("an edit from the phone reaches the laptop", by_id(yes)["edited"] is True)
-        shot("android-8c-edited")
-        hold("yes, at noon")
-        tap("Delete for everyone")
-        check("Delete for everyone asks first, saying what Sam sees",
-              until_true(lambda: says("They see that a message was deleted."), 10))
-        tap_exact("Delete")
-        until(lambda: by_id(yes) is None, "the delete", 15)
-        check("taking a message back on the phone takes it from the laptop", True)
-        if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
-            adb("shell", "input", "keyevent", "4")
-
-        # Files, each way. The phone's pickers are the system's, so flag files
-        # in the app's folder stand in for them.
-        notes = Path(root) / "notes.txt"
-        notes.write_bytes(b"what we said\n" * 5000)
-        sam.ask({"cmd": "say", "who": them, "text": "the notes", "attach": [str(notes)]})
-        until(lambda: says("notes.txt"), "the file on the phone", 20)
-        adb("exec-out", "run-as", PACKAGE, "touch", "files/save-here")
-        hold("notes.txt")
-        tap_exact("Save")
-        saved = lambda: adb("exec-out", "run-as", PACKAGE, "cat", "files/saved/notes.txt", timeout=20)
-        until(lambda: len(saved()) == len(notes.read_bytes()), "the file saved on the phone", 20)
-        check("a file sent to the phone is saved whole", saved().encode() == notes.read_bytes())
-        home = f"/data/user/0/{PACKAGE}/files"
-        made = f"head -c 200000 /dev/urandom > files/plans.bin; echo {home}/plans.bin > files/pick"
-        adb("shell", f"run-as {PACKAGE} sh -c '{made}'")
-        tap("Add a photo or file")
-        tap_exact("File")
-        until(lambda: says("Sending with your message"), "the file to send", 10)
-        type_in("Message Sam", "the plans")
-        tap("Send")
-        if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
-            adb("shell", "input", "keyevent", "4")
-        sent = lambda: [m for m in theirs_now() if m["text"] == "the plans" and m["attachments"]]
-        until(sent, "the plans on the laptop", 20)
-        got = Path(root) / "got.bin"
-        sam.ask({"cmd": "save-attachment", "who": them, "id": sent()[0]["id"], "index": 0, "to": str(got)})
-        phone_copy = subprocess.run(["adb", "-s", SERIAL, "exec-out", "run-as", PACKAGE, "cat", "files/plans.bin"],
-                                    capture_output=True, timeout=20).stdout
-        check("a file attached on the phone reaches the laptop whole", got.read_bytes() == phone_copy)
-        shot("android-8d-files")
-
-        # A call, with a tone each way and no sound hardware. Sam has no window
-        # here: this script speaks for Sam, in the way a client does.
-        adb("exec-out", "run-as", PACKAGE, "touch", "files/tone")
-        tap("Call Sam")
-        until(lambda: sam.ask({"cmd": "call"})["call"], "the phone rings Sam", 15)
-        check("the phone can ring someone", True)
-        shot("android-call-calling")
-        sam.ask({"cmd": "call-answer"})
-        until(lambda: says("End call"), "the call goes live", 15)
-        time.sleep(1)
-        check("an answered call goes live on the phone", True)
-        media = call_media(sam)
-        media.settimeout(8)
-        got = 0
-        end = time.time() + 5
-        while time.time() < end:
-            if (cardinal_api.read_stream("call-media", cardinal_api.receive(media)) or ("",))[0] == "audio":
-                got += 1
-        media.close()
-        print("frames from the phone:", got, flush=True)
-        check("sound from the phone reaches the laptop", got > 150)
-        shot("android-call-live")
-        sam.ask({"cmd": "call-end"})
-        first_call_asks()
-        until(lambda: says("Message Sam"), "the call ends on the phone", 15)
-        check("hanging up on one side ends it on the other", True)
-
-        part("video", phone_video, sam, Path(root), them)
-        if os.environ.get("DRIVE_NO_DESKTOP"):
-            print("the call from the desktop window is left out (DRIVE_NO_DESKTOP)", flush=True)
+def main():
+    parts, release = chosen()
+    if "--list" in sys.argv[1:]:
+        print(f"{'setup':<14} {'basics':<18} {'every session':<15} the smoke; DRIVE_ONLY=setup runs it alone")
+        for p in parts:
+            print(f"{p.name:<14} {','.join(p.areas):<18} {'own session' if p.own else 'shared session':<15}"
+                  + (f" needs {', '.join(p.needs)}" if p.needs else ""))
+        return 0
+    if sys.argv[1:]:
+        raise SystemExit(__doc__.strip())
+    print(f"drive: {len(parts)} parts{' (release run)' if release else ''}: {', '.join(p.name for p in parts)}",
+          flush=True)
+    print(f"uptime: {subprocess.run(['uptime'], capture_output=True, text=True).stdout.strip()}", flush=True)
+    runnable = []
+    for p in parts:
+        why = cannot_run(p)
+        if why:
+            row(p.name, 0, 0, 0, "FAIL" if release else "SKIP", f"cannot run here: {why}")
         else:
-            part("desktop_call", desktop_call, sam, root)
-        part("ring_asleep", ring_asleep, sam, them)
-        part("moves_asleep", moves_asleep, sam)
-        part("wakes", phone_wakes)
-
-        # The end of About Sam, as the service says of him, and Settings;
-        # then back to the conversation.
-        connection("Sam")
-        nearby_said()
-        reach_now_said()
-        about_hosts()
-        phone_settings_seen()
-        tap("Sam")
-        until(lambda: says("Message Sam"), "the conversation", 10)
-
-        details("Sam")
-        shot("android-9-about")
-        before = sam.ask({"cmd": "conversations"})["conversations"][0]["name"]
-        tap("Name you see")
-        adb("shell", "input", "keyevent", "123")  # to the end
-        for _ in range(6):
-            adb("shell", "input", "keyevent", "67")
-        adb("shell", "input", "text", "Samuel")
-        tap("Rename")
-        named = lambda: [c["name"] for c in phone_ask({"cmd": "contacts"}).get("contacts", [])]
-        until(lambda: named() == ["Samuel"], "the rename", 15)
-        check("renaming someone is kept by the service", True)
-        told = sam.ask({"cmd": "conversations"})["conversations"][0]["name"]
-        check("the one renamed is told nothing", told == before)
-        shot("android-9b-renamed")
-        if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
-            adb("shell", "input", "keyevent", "4")
-        adb("shell", "input", "keyevent", "4")
-        adb("shell", "input", "keyevent", "4")
-        time.sleep(0.5)
-
-        # A `cardinal:` link from anywhere fills in the field, and no more.
-        lea = Person(root, "Lea")
-        lea.cli("init", "--yes", "--name", "Lea")
-        code = lea.ask({"cmd": "invite", "address": f"10.0.2.2:{lea.port}", "name": "Lea"})["code"]
-        adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", code)
-        until(lambda: [n for n in screen() if n["text"] == code], "the link in the field", 20)
-        check("a link fills in the invitation", True)
-        check("a link connects nobody by itself", not lea.ask({"cmd": "conversations"})["conversations"])
-        shot("android-12-link")
-        tap("Connect")
-        until(lambda: lea.ask({"cmd": "conversations"})["conversations"], "the link's invitation used", 40)
-        check("an invitation opened as a link connects two people", True)
-
-        to_people()
-        new_chat("Use an invitation")
-        tap("Scan a QR code")
-        until(lambda: says("Point the camera at the QR code they are showing you"), "the scanner", 30)
-        # No screenshot here: the camera's scene is drawn in software, too slowly for one.
-        check("the scanner opens, with the camera", True)
-        adb("shell", "input", "keyevent", "4")
-        to_people()
-        new_chat("Invite someone")
-        # Invite someone makes the invitation as it opens.
-        until(lambda: says("Share invitation"), "the invitation made", 20)
-        check("Invite someone makes an invitation as it opens, to share, with the code itself kept back",
-              says("Share invitation") and not says("Get an invitation") and not [n for n in screen() if n["text"].startswith("cardinal:")])
-        tap_exact("Show code")
-        made = until(lambda: [n["text"] for n in screen() if n["text"].startswith("cardinal:")], "an invitation", 15)
-        tap("Show QR code")
-        until(lambda: says("Hide QR code"), "the QR code", 10)
-        shot("android-13-qr")
-        check("the QR code on the phone holds the invitation shown", read_qr(OUT / "android-13-qr.png") == made)
-        adb("shell", "input", "keyevent", "4")
-        time.sleep(0.5)
-        to_devices()
-        shot("android-10-devices")
-        to_people()
-        tap("Files")
-        time.sleep(0.8)
-        shot("android-11-files")
-        part("files", phone_files, sam, them, root)
-        part("file_history", phone_file_history, sam, them, root)
-        part("polish", phone_polish, sam, them, root)
-        part("system_files", system_files, sam, them)
-        family = part("groups", phone_groups, sam, lea, root)
-        part("d89", phone_d89, sam, lea, root)
-        part("helps", phone_helps)
-        part("notify", phone_notify, sam, them, root)
-        part("reach", phone_reach, sam, them, root, family, lea)
-        part("refused", phone_refused)
-    except TimeoutError as e:
-        check(f"timed out: {e}", False)
-        shot("android-timed-out")
-        print(adb("exec-out", "run-as", PACKAGE, "tail", "-20", "files/service.log", timeout=10))
-        if sam:
-            print("--- sam\n" + (sam.home / "log").read_text(errors="replace")[-1500:])
-    finally:
-        for p in (sam, lea):
-            if p:
-                p.stop()
-        if emu:
-            adb("emu", "kill", timeout=15)
+            runnable.append(p)
+    shared = [p for p in runnable if not p.own]
+    sessions = ([shared] if shared else []) + [[p] for p in runnable if p.own]
+    if not sessions and "setup" in os.environ.get("DRIVE_ONLY", "").split(","):
+        sessions = [[]]
+    began = time.monotonic()
+    root = tempfile.mkdtemp(prefix="ca", dir=TMP)
+    emu = None
+    try:
+        if any("read_qr" in p.needs for p in runnable):
+            qr_reader()
+        try:
+            emu = boot(root)
+        except NoPhone as e:
+            print(f"ENVIRONMENT: {e}. No part ran: this is not a failure of the app.", flush=True)
+            for p in runnable:
+                row(p.name, 0, 0, 0, "FAIL", "not run: the emulator did not come up")
+            finish(began)
+            return 3
+        for session in sessions:
+            names = [p.name for p in session]
+            where = Path(tempfile.mkdtemp(prefix="s", dir=root))
+            t0 = time.monotonic()
+            before = len(results)
             try:
-                emu.wait(20)
-            except subprocess.TimeoutExpired:
-                emu.kill()
+                ctx = phone_setup(where, names)
+            except (Exception, SystemExit) as e:
+                check(f"setup for {', '.join(names)}: {type(e).__name__}: {e}", False)
+                shot("android-setup-stopped")
+                mine = results[before:]
+                row("setup", time.monotonic() - t0, sum(ok for _, ok in mine), sum(not ok for _, ok in mine),
+                    "FAIL", f"{type(e).__name__}: {e}")
+                for p in session:
+                    row(p.name, 0, 0, 0, "FAIL", "not run: its setup failed")
+                stop_people()
+                continue
+            mine = results[before:]
+            row("setup", time.monotonic() - t0, sum(ok for _, ok in mine), sum(not ok for _, ok in mine),
+                "ok" if all(ok for _, ok in mine) else "FAIL", "")
+            try:
+                for p in session:
+                    run_part(p, ctx)
+            finally:
+                stop_people()
+    finally:
+        stop_people()
+        stop_emulator(emu)
         shutil.rmtree(root, ignore_errors=True)
-    return finish()
+    return finish(began)
+
+
+def finish(began=None):
+    print("\npart              s   checks   result")
+    for name, secs, passed, failed, state, why in ROWS:
+        print(f"{name:<14} {secs:>5.0f}  {passed:>4}/{failed:<3}  {state}" + (f"  {why}" if why else ""))
+    parts = [r for r in ROWS if r[0] != "setup"]
+    bad = [r for r in ROWS if r[4] == "FAIL"]
+    skipped = [r for r in ROWS if r[4] == "SKIP"]
+    failed = [w for w, ok in results if not ok]
+    print(f"\n{len(parts) - len([r for r in parts if r[4] != 'ok'])} parts passed, "
+          f"{len([r for r in parts if r[4] == 'FAIL'])} failed, {len(skipped)} skipped"
+          + (f"; {time.monotonic() - began:.0f} s" if began else ""))
+    print(f"uptime: {subprocess.run(['uptime'], capture_output=True, text=True).stdout.strip()}", flush=True)
+    print(f"{len(results) - len(failed)} passed, {len(failed)} failed")
+    return 1 if bad or not results else 0
+
 
 
 def pixel(picture, x, y):
@@ -4954,13 +5203,11 @@ def phone_text_size(sam, them):
     check("Match the phone sets it back to 100%", until_true(lambda: text_size_kept() == 1.0, 5))
     adb("shell", "input", "keyevent", "4")
     time.sleep(0.5)
-    # On its own run only: in the full drive the first call is the one that asks about sleep.
-    if os.environ.get("DRIVE_TEXT_SIZE"):
-        call_at_large_text(sam, them)
+    # A call at large text. Where the call part runs it comes after it, so
+    # that the call part's is the first call, which asks about sleep.
+    call_at_large_text(sam, them)
     # The conversation opened again, at its end, as the steps after it expect.
-    to_people()
-    tap("Sam")
-    until(lambda: says("Message Sam"), "the conversation", 10)
+    to_sam()
 
 
 def call_at_large_text(sam, them):
@@ -5740,12 +5987,6 @@ def phone_owns(sam, bo, sam_on_phone):
     shot("succession-11-reader")
     no = sam.ask({"cmd": "say", "group": third, "text": "may I?"})
     check("Sam, a reader, is refused", no.get("ok") is False)
-
-
-def finish():
-    failed = [w for w, ok in results if not ok]
-    print(f"{len(results) - len(failed)} passed, {len(failed)} failed")
-    return 1 if failed or not results else 0
 
 
 if __name__ == "__main__":
