@@ -1085,9 +1085,9 @@ def phone_d89(sam, lea, root):
     been passing messages between them, with Leave anyway; Lea is its admin
     after. Groups you left, at the end of Chats, has Rejoin, which brings the
     phone back. Each member is said, in About the group, to be reached in
-    words. Then Lea leaves a Grove she owns, with the phone and Noa, whom the
+    words. Then Lea leaves a Grove she owns, with the phone and Ivy, whom the
     phone does not know: the conversation says quietly, above the entry,
-    that the phone can't reach Noa, and About the group says so of Noa."""
+    that the phone can't reach Ivy, and About the group says so of Ivy."""
     called = {c["name"] for c in phone_ask({"cmd": "contacts"})["contacts"]}
     sam_here = next(n for n in called if n.startswith("Sam"))
     g = phone_ask({"cmd": "group-create", "name": "Test Group", "people": [sam_here, "Lea"]})["group"]
@@ -1121,7 +1121,7 @@ def phone_d89(sam, lea, root):
     said = until(warned, "the warning of whom the phone passed messages between", 20)[0]
     check("then is warned, naming the two, that they may not reach each other",
           said in [f"Your devices have been passing messages between {a} and {b}, and neither has shared an always-on device with "
-                   "Test Group. They may not reach each other once you leave." for a, b in (("Sam", "Lea"), ("Lea", "Sam"))])
+                   "Test Group. They may not reach each other once you leave." for a, b in ((sam_here, "Lea"), ("Lea", sam_here))])
     check("with Leave anyway", bool(on("Leave anyway")))
     shot("android-d89-3-warning")
     tap_exact("Leave anyway")
@@ -1142,27 +1142,27 @@ def phone_d89(sam, lea, root):
                             if m["role"] == "owner"), {"left": True}).get("left"), "sam sees the phone back", 40)
     check("Rejoin brings the phone back, its owner still", not says("Groups you left"))
 
-    noa = Person(root, "Noa")
+    ivy = Person(root, "Ivy")
     try:
-        noa.cli("init", "--yes", "--name", "Noa")
+        ivy.cli("init", "--yes", "--name", "Ivy")
         code = lea.ask({"cmd": "invite", "address": f"127.0.0.1:{lea.port}", "name": "Lea"})["code"]
-        noa.cli("accept", code, "--name", "Lea")
-        until(lambda: any(c["name"] == "Noa" for c in lea.ask({"cmd": "contacts"})["contacts"]), "lea knows noa", 30)
-        phone = next(c["name"] for c in lea.ask({"cmd": "contacts"})["contacts"] if c["name"] not in ("Noa", "Kim"))
-        grove = lea.ask({"cmd": "group-create", "name": "Grove", "people": [phone, "Noa"]})["group"]
+        ivy.cli("accept", code, "--name", "Lea")
+        until(lambda: any(c["name"] == "Ivy" for c in lea.ask({"cmd": "contacts"})["contacts"]), "lea knows ivy", 30)
+        phone = next(c["name"] for c in lea.ask({"cmd": "contacts"})["contacts"] if c["name"] not in ("Ivy", "Kim"))
+        grove = lea.ask({"cmd": "group-create", "name": "Grove", "people": [phone, "Ivy"]})["group"]
         until(lambda: any(o["group"] == grove for o in phone_ask({"cmd": "groups"}).get("offers", [])), "the phone is offered Grove", 40)
         join_group(phone_ask, grove)
-        until(lambda: any(o["group"] == grove for o in noa.ask({"cmd": "groups"})["offers"]), "noa is offered Grove", 40)
-        join_group(noa.ask, grove)
+        until(lambda: any(o["group"] == grove for o in ivy.ask({"cmd": "groups"})["offers"]), "ivy is offered Grove", 40)
+        join_group(ivy.ask, grove)
         left = lea.ask({"cmd": "group-leave", "group": grove, "admins": [phone], "anyway": True})
         if left.get("ok") is False:
             raise TimeoutError(f"lea to leave Grove: {left}")
         reach = lambda: next((m.get("reach") for m in phone_ask({"cmd": "group-members", "group": grove}).get("members", [])
-                              if m["name"] == "Noa"), None)
-        until(lambda: reach() == "none", "the phone sees nothing connects it with noa", 60)
+                              if m["name"] == "Ivy"), None)
+        until(lambda: reach() == "none", "the phone sees nothing connects it with ivy", 60)
         to_people()
         tap_exact("Grove")
-        line = "You can't reach Noa right now: nobody in Grove connects you."
+        line = "You can't reach Ivy right now: nobody in Grove connects you."
         until(lambda: says(line), "the line above the entry", 30)
         entry = next((n for n in screen() if n["text"] == "Message Grove" or n["desc"] == "Message Grove"), None)
         quiet = says(line)[0]
@@ -1170,11 +1170,11 @@ def phone_d89(sam, lea, root):
               entry is None or quiet["at"][1] < entry["at"][1])
         shot("android-d89-5-cannot-reach")
         details("Grove")
-        until(lambda: says("Not reachable: nobody in the group connects you"), "noa's reach in words", 20)
+        until(lambda: says("Not reachable: nobody in the group connects you"), "ivy's reach in words", 20)
         check("and About the group says so of them", True)
         shot("android-d89-6-not-reachable")
     finally:
-        noa.stop()
+        ivy.stop()
 
 
 def to_people():
