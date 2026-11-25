@@ -1804,8 +1804,12 @@ def phone_setup(root, session):
     shot("android-7-chat")
 
     type_in("Message Sam", "Hello from the phone")
-    tap("Send")
+    # The keyboard away first: Send is found where it is, not where it was
+    # while the keyboard was closing and the bar moved down (a tap that
+    # went to nothing, under load).
     keyboard_away()
+    time.sleep(0.5)
+    tap("Send")
     until(lambda: any(m["text"] == "Hello from the phone"
                       for m in sam.ask({"cmd": "messages", "who": them})["messages"]),
           "the reply reaches the laptop", 20)
@@ -2784,6 +2788,7 @@ def stop_emulator(emu):
 
 
 def main():
+    global OUT
     parts, release = chosen()
     if "--list" in sys.argv[1:]:
         print(f"{'setup':<14} {'basics':<18} {'every session':<15} the smoke; DRIVE_ONLY=setup runs it alone")
@@ -2821,8 +2826,11 @@ def main():
                 row(p.name, 0, 0, 0, "FAIL", "not run: the emulator did not come up")
             finish(began)
             return 3
+        base = OUT
         for session in sessions:
             names = [p.name for p in session]
+            # Each session's screenshots apart: they share names.
+            OUT = base / (session[0].name if len(session) == 1 and session[0].own else "shared")
             where = Path(tempfile.mkdtemp(prefix="s", dir=root))
             t0 = time.monotonic()
             before = len(results)
