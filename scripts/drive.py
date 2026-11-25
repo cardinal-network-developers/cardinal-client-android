@@ -2527,8 +2527,10 @@ def phone_calls_list(ctx):
     hang_up(bo, cy)
     to_people()
     shown = shown_of(phone_ask, third)
-    seek(f"More for {shown}", 20)
-    tap_exact(f"More for {shown}")
+    # The last of the rows: at the end of Chats.
+    for _ in range(8):
+        adb("shell", "input", "swipe", "540", "1700", "540", "500", "300")
+    seek_exact(f"More for {shown}", 60)
     tap_exact("Remove from calls")
     until(lambda: says(f"Leave {shown}?") or says(f"Who looks after {shown}?"), "the leave asked", 15)
     check("Remove from calls asks as leaving any group does", True)
