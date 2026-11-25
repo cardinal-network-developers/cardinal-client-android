@@ -75,6 +75,15 @@ files, history and log, history kept for days typed and for ever, and
 Empty now on this phone), and read markers off (Sam
 does not see the phone read) and on.
 - desktop_call needs ../client-gtk built and Xvfb.
+- groups made for a call (D92-D94), with Bo, Cy (who names an always-on
+device of her own) and Dee on this computer: group_call (New group call,
+each answering, Cy asked about her always-on device first, the same group
+called again), group_ring (the ringing screen and notification of a call
+group only offered, Decline leaving the offer, Answer joining, Add people
+greyed for a member), call_add_two (Add people on a call between two),
+call_add_group (Who is in it, Ring, Add people on a group call),
+keep_group, calls_list (the order, the call button, Remove from calls) and
+make_admin.
 
 DRIVE_NO_BLUETOOTH=1 keeps the phone off the emulators' shared Bluetooth,
 for a run beside another; EMULATOR_PORT chooses the emulator's port (5554).
@@ -2079,6 +2088,429 @@ def groups_ready(ctx):
     ctx["family"] = phone_groups(ctx["sam"], with_lea(ctx), ctx["root"])
 
 
+# Groups made for a call (D92-D94). Bo, Cy and Dee are the phone's contacts
+# and not each other's; Cy names an always-on device of her own, so that
+# joining a group with people she has not connected with asks her first.
+
+def call_people(ctx):
+    """Bo, Cy and Dee, connected to the phone by its taking up their
+    invitations; Cy a host of her own. The phone's calls use a tone."""
+    if ctx.get("bo"):
+        return ctx["bo"], ctx["cy"], ctx["dee"]
+    made = []
+    for name in ("Bo", "Cy", "Dee"):
+        p = Person(ctx["root"], name)
+        p.cli("init", "--yes", "--name", name)
+        code = p.ask({"cmd": "invite", "address": f"10.0.2.2:{p.port}", "name": name})["code"]
+        phone_ask({"cmd": "accept", "code": code, "name": name})
+        until(lambda: p.ask({"cmd": "conversations"})["conversations"], f"{name} connects", 40)
+        made.append(p)
+    bo, cy, dee = made
+    cy.cli("host", "--address", f"127.0.0.1:{cy.port}")
+    adb("exec-out", "run-as", PACKAGE, "touch", "files/tone")
+    ctx["bo"], ctx["cy"], ctx["dee"] = bo, cy, dee
+    return bo, cy, dee
+
+
+def call_of(ask):
+    return (ask({"cmd": "call"}).get("call") or {})
+
+
+def offer_in(ask, g):
+    return next((o for o in ask({"cmd": "groups"}).get("offers", []) if o["group"] == g), None)
+
+
+def joined_in(ask, g):
+    return next((x for x in ask({"cmd": "groups"}).get("groups", []) if x["group"] == g), None)
+
+
+def phone_is_called(p):
+    """What `p` calls the phone's person."""
+    return next(c["name"] for c in p.ask({"cmd": "contacts"})["contacts"] if c["name"] not in ("Bo", "Cy", "Dee"))
+
+
+def made_for_a_call(people):
+    """A call group the phone owns, with `people` joined; its id."""
+    g = phone_ask({"cmd": "group-create", "name": "Made for a test", "people": [p.name for p in people],
+                   "for_call": True})["group"]
+    for p in people:
+        until(lambda: offer_in(p.ask, g), f"{p.name} is offered it", 40)
+        join_group(p.ask, g)
+    until(lambda: all(not m.get("left") and m.get("role") for m in
+                      phone_ask({"cmd": "group-members", "group": g}).get("members", [])) and
+          len(phone_ask({"cmd": "group-members", "group": g}).get("members", [])) == len(people) + 1,
+          "everyone in it", 40)
+    return g
+
+
+class Speaking:
+    """Someone on this computer speaking on their call, with no window: Opus
+    silence, a valid packet of 20 ms, sent every 20 ms on their call-media
+    connection, so that the phone hears a voice from their device and names
+    it; what comes back is read and dropped."""
+
+    def __init__(self, p):
+        import threading
+        self.media = call_media(p)
+        self.stop = False
+        threading.Thread(target=self.run, daemon=True).start()
+        threading.Thread(target=self.drain, daemon=True).start()
+
+    def run(self):
+        n = 0
+        while not self.stop:
+            n += 1
+            try:
+                self.media.send(cardinal_api.stream_message("call-media", "audio", audio=n.to_bytes(4, "big") + b"\xf8\xff\xfe"))
+            except OSError:
+                return
+            time.sleep(0.02)
+
+    def drain(self):
+        while not self.stop:
+            try:
+                if not self.media.recv(65536):
+                    return
+            except OSError:
+                return
+
+    def end(self):
+        self.stop = True
+        time.sleep(0.1)
+        self.media.close()
+
+
+def shown_of(ask, g):
+    """How the window shows a call group: its members but the person, by the
+    person's names for them; up to three, else two and how many others."""
+    others = [m["name"] for m in ask({"cmd": "group-members", "group": g}).get("members", [])
+              if not m.get("you") and not m.get("left") and not m.get("taken_out")]
+    if not others:
+        return "Just you"
+    return ", ".join(others) if len(others) <= 3 else ", ".join(others[:2]) + f" and {len(others) - 2} others"
+
+
+def hang_up(*people):
+    for p in people:
+        if call_of(p.ask):
+            p.ask({"cmd": "call-end"})
+    if call_of(phone_ask):
+        phone_ask({"cmd": "call-end"})
+    until(lambda: not call_of(phone_ask), "the phone's call over", 20)
+
+
+def phone_group_call(ctx):
+    """New group call with Bo and Cy: a group made for the call, named by
+    the names they and the phone's person suggest, rings them both; each
+    answers, which joins it: Bo with nothing to ask, Cy only once she says
+    whether to share her always-on device. New group call with the same
+    two again calls the same group."""
+    bo, cy, _ = call_people(ctx)
+    to_people()
+    before = {g["group"] for g in phone_ask({"cmd": "groups"}).get("groups", [])}
+    new_chat("New group call")
+    until(lambda: says("Pick two or more people."), "the picker", 10)
+    tap_exact("Bo")
+    tap_exact("Cy")
+    shot("android-cg-1-new-group-call")
+    tap_exact("Call")
+    fresh = lambda: [g for g in phone_ask({"cmd": "groups"}).get("groups", []) if g["group"] not in before]
+    made = until(fresh, "the call group made", 30)[0]
+    g = made["group"]
+    me = phone_ask({"cmd": "me"})["name"]
+    check("New group call makes a group made for a call", made.get("for_call") is True)
+    check("named by the names they suggest, the person's first", made["name"] == f"{me}, Bo, Cy")
+    until(lambda: call_of(bo.ask).get("state") == "ringing" and call_of(cy.ask).get("state") == "ringing",
+          "Bo and Cy ring", 40)
+    rung = call_of(bo.ask)
+    check("and rings them both, each only offered it, so answering joins it",
+          rung.get("group") == g and rung.get("joins") is True and call_of(cy.ask).get("joins") is True)
+    check("saying who is calling", (rung.get("caller") or {}).get("name") == phone_is_called(bo))
+    check("Bo, with no always-on device, is not asked", not (rung.get("reach") or {}).get("ask"))
+    said = bo.ask({"cmd": "call-answer"})
+    check("Bo answers", said.get("ok") is True)
+    until(lambda: call_of(bo.ask).get("state") == "live" and joined_in(bo.ask, g), "Bo joined and on the call", 30)
+    check("and answering joined him to the group", True)
+    asked = call_of(cy.ask).get("reach") or {}
+    check("Cy, with an always-on device and Bo a stranger, is asked first", asked.get("ask") is True)
+    refused = cy.ask({"cmd": "call-answer"})
+    check("an answer without her answer about it fails with the question, still ringing",
+          refused.get("ok") is False and call_of(cy.ask).get("state") == "ringing" and not joined_in(cy.ask, g))
+    cy.ask({"cmd": "call-answer", "reach": False})
+    until(lambda: joined_in(cy.ask, g) and call_of(cy.ask).get("state") == "live", "Cy joined and on the call", 30)
+    check("with it she joins, and is on the call", True)
+    until(lambda: call_of(phone_ask).get("state") == "live", "the phone live", 20)
+    shot("android-cg-2-group-call-live")
+    tap("Leave call")
+    until(lambda: not call_of(phone_ask), "the phone leaves the call", 20)
+    check("Leave call leaves it", True)
+    hang_up(bo, cy)
+
+    to_people()
+    new_chat("New group call")
+    tap_exact("Bo")
+    tap_exact("Cy")
+    tap_exact("Call")
+    until(lambda: call_of(phone_ask).get("group"), "the phone calls", 20)
+    check("New group call with the same two calls the same group",
+          call_of(phone_ask)["group"] == g and len(fresh()) == 1)
+    hang_up(bo, cy)
+
+
+def phone_group_ring(ctx):
+    """A group call rings the phone in a call group Bo made with it and Cy,
+    which it was only offered: the screen says it is a group call, Bo is
+    calling, Cy is in it, Bo looks after it, and that answering adds the
+    phone to it; the notification says so. Decline leaves the offer, and
+    under Calls says it; Answer to the next ring joins. On it, the phone,
+    a member, cannot add people, and is told who can."""
+    bo, cy, _ = call_people(ctx)
+    to_people()
+    phone = phone_is_called(bo)
+    g = bo.ask({"cmd": "group-create", "name": f"Bo, {phone}, Cy", "people": [phone, "Cy"], "for_call": True})["group"]
+    until(lambda: offer_in(phone_ask, g), "the phone is offered it", 40)
+    check("an offered call group is not shown above the list", not says(f"Bo added you to"))
+    bo.ask({"cmd": "call-start", "group": g})
+    until(lambda: call_of(phone_ask).get("state") == "ringing", "the phone rings", 40)
+    until(lambda: says("Bo is calling"), "who is calling, on the screen", 20)
+    lines = ["Group call", "Bo is calling", "With Cy", "Looked after by Bo", "Answering adds you to Bo, Cy."]
+    shown = [n["text"] for n in screen()]
+    print("ringing:", shown, flush=True)
+    for line in lines:
+        check(f"the ringing screen says {line!r}", line in shown)
+    check("named by its members, as the phone names them", "Bo, Cy" in shown)
+    check("with Decline and Answer, asking nothing more", "Answer" in shown and "Decline" in shown
+          and "Answer and share it" not in shown)
+    shot("android-cg-3-ringing")
+    notes = adb("shell", "dumpsys", "notification", "--noredact", timeout=40)
+    check("the ring's notification says it is a group call and who is calling", "Group call · Bo is calling" in notes)
+    adb("shell", "cmd", "statusbar", "expand-notifications")
+    time.sleep(2)
+    shot("android-cg-4-ringing-notification")
+    adb("shell", "cmd", "statusbar", "collapse")
+    time.sleep(1)
+    tap_exact("Decline")
+    until(lambda: not call_of(phone_ask), "the ring stops", 20)
+    check("Decline says no to the call and leaves the offer",
+          offer_in(phone_ask, g) is not None and not joined_in(phone_ask, g))
+    check("which says how it ended", (offer_in(phone_ask, g).get("last_call") or {}).get("how") == "declined")
+    hang_up(bo)
+    to_people()
+    check("the offer is under Calls", seek("Bo, Cy", 20) and bool(says("Calls")))
+    shot("android-cg-5-offered-under-calls")
+
+    bo.ask({"cmd": "call-start", "group": g})
+    until(lambda: call_of(phone_ask).get("state") == "ringing", "the phone rings again", 40)
+    tap_exact("Answer")
+    until(lambda: joined_in(phone_ask, g) and call_of(phone_ask).get("state") == "live", "the phone joins", 30)
+    check("Answer joins the group, and the call", True)
+    until(lambda: call_of(bo.ask).get("state") == "live", "Bo live", 20)
+    tap("Who is in it")
+    until(lambda: says("Only Bo can add people."), "who can add people", 20)
+    add = next((n for n in screen() if n["text"] == "Add people"), None)
+    check("a member cannot add people, and is told who can", add is not None)
+    shot("android-cg-6-not-an-admin")
+    tap_exact("Close")
+    hang_up(bo, cy)
+
+
+def phone_call_add_two(ctx):
+    """Add people on a call between two: the phone calls Bo, adds Cy; it is
+    told first what will happen; then the call with Bo ends and the call
+    group of the three rings Bo and Cy."""
+    bo, cy, _ = call_people(ctx)
+    to_people()
+    tap_exact("Bo")
+    tap("Call Bo")
+    until(lambda: call_of(bo.ask).get("state") == "ringing", "Bo rings", 20)
+    bo.ask({"cmd": "call-answer"})
+    until(lambda: call_of(phone_ask).get("state") == "live", "the call live", 20)
+    first = call_of(phone_ask)["id"]
+    tap("Add people")
+    until(lambda: says("Who should join you and Bo?"), "the picker", 15)
+    tap_exact("Cy")
+    tap_exact("Next")
+    said = "A group call with Bo and Cy is started, and this call ends. Everyone, Bo included, is rung and joins by answering."
+    until(lambda: says("Start a group call?"), "what will happen", 15)
+    check("before anything is done, it says what will happen", bool(says(said)))
+    check("and nothing has: the call with Bo goes on", call_of(phone_ask).get("id") == first)
+    shot("android-cg-7-add-people-two")
+    tap_exact("Start group call")
+    until(lambda: call_of(phone_ask).get("group"), "the phone calls the group", 30)
+    g = call_of(phone_ask)["group"]
+    group = joined_in(phone_ask, g)
+    names = sorted(m["name"] for m in phone_ask({"cmd": "group-members", "group": g})["members"] if not m.get("you"))
+    check("it calls the call group of the three", group.get("for_call") is True and names == ["Bo", "Cy"])
+    until(lambda: call_of(bo.ask).get("group") == g and call_of(bo.ask).get("state") == "ringing", "Bo rung in it", 40)
+    check("the call between two ended, and Bo is rung in the group", call_of(bo.ask).get("id") != first)
+    until(lambda: call_of(cy.ask).get("state") == "ringing", "Cy rung", 40)
+    check("and so is Cy", True)
+    bo.ask({"cmd": "call-answer"})
+    cy.ask({"cmd": "call-answer", "reach": False})
+    until(lambda: call_of(bo.ask).get("state") == "live" and call_of(cy.ask).get("state") == "live", "both answer", 30)
+    check("each joins by answering", True)
+    hang_up(bo, cy)
+
+
+def phone_call_add_group(ctx):
+    """On a group call the phone owns, Who is in it: Bo on the call, Cy not,
+    with Ring, which rings her alone; then Add people adds Dee, saying
+    first that she can read what the group holds, and rings only her."""
+    bo, cy, dee = call_people(ctx)
+    g = made_for_a_call([bo, cy])
+    phone_ask({"cmd": "call-start", "group": g})
+    until(lambda: call_of(bo.ask).get("state") == "ringing" and call_of(cy.ask).get("state") == "ringing", "both rung", 40)
+    bo.ask({"cmd": "call-answer"})
+    cy.ask({"cmd": "call-end"})
+    until(lambda: call_of(phone_ask).get("state") == "live" and not call_of(cy.ask), "Bo on it, Cy not", 30)
+    talk = Speaking(bo)
+    bo_id = next(c["identity"] for c in phone_ask({"cmd": "contacts"})["contacts"] if c["name"] == "Bo")
+    until(lambda: any(v.get("identity") == bo_id for v in call_of(phone_ask).get("voices", [])), "the phone hears Bo", 30)
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+    tap("Who is in it")
+    until(lambda: says("On the call"), "who is on the call", 30)
+    rows = screen()
+    check("the list says who is on the call, and has Ring beside a contact who is not",
+          any(n["text"] == "Ring" for n in rows) and any(n["text"] == "On the call" for n in rows))
+    shot("android-cg-8-who-is-in-it")
+    tap_exact("Ring")
+    until(lambda: call_of(cy.ask).get("state") == "ringing", "Cy rung", 30)
+    check("Ring rings her into the call, and nobody else", call_of(bo.ask).get("state") == "live")
+    cy.ask({"cmd": "call-end"})
+    until(lambda: not call_of(cy.ask), "Cy says no", 10)
+    tap_exact("Add people")
+    tap_exact("Dee")
+    tap_exact("Next")
+    until(lambda: says("Add Dee to"), "what adding says", 15)
+    check("before adding, it says she can read what the group already holds",
+          bool(says("can read what Bo, Cy already holds: its messages and files")))
+    shot("android-cg-9-add-people-group")
+    tap_exact("Add and ring")
+    until(lambda: offer_in(dee.ask, g) or joined_in(dee.ask, g), "Dee offered the group", 40)
+    until(lambda: call_of(dee.ask).get("state") == "ringing", "Dee rung", 40)
+    check("Add people adds her and rings her into the call, as one offered", call_of(dee.ask).get("joins") is True)
+    check("ringing nobody else", call_of(bo.ask).get("state") == "live" and not call_of(cy.ask))
+    dee.ask({"cmd": "call-answer"})
+    until(lambda: call_of(dee.ask).get("state") == "live" and joined_in(dee.ask, g), "Dee on the call", 30)
+    check("and she joins by answering", True)
+    talk.end()
+    hang_up(bo, cy, dee)
+
+
+def phone_keep_group(ctx):
+    """Keep this group, in a call group's Details: a name, and it is an
+    ordinary group for everyone, listed with groups, for good."""
+    bo, _, dee = call_people(ctx)
+    g = made_for_a_call([bo, dee])
+    to_people()
+    seek_tap("Bo, Dee", exact=True)
+    details("Bo, Dee")
+    seek_tap("Keep this group", exact=True)
+    until(lambda: says("This cannot be undone."), "the keep dialog", 15)
+    check("it says that it cannot be undone", True)
+    check("and asks for a name, the one it holds", any(n["text"] == "Made for a test" for n in screen()))
+    tap_exact("Made for a test")
+    adb("shell", "input", "keyevent", "123")
+    for _ in range(20):
+        adb("shell", "input", "keyevent", "67")
+    adb("shell", "input", "text", "Walkers")
+    shot("android-cg-10-keep")
+    tap_exact("Keep")
+    until(lambda: joined_in(phone_ask, g).get("for_call") is False, "kept", 20)
+    check("Keep this group makes it ordinary, with the name given", joined_in(phone_ask, g)["name"] == "Walkers")
+    until(lambda: joined_in(bo.ask, g) and joined_in(bo.ask, g).get("for_call") is False, "kept for Bo", 30)
+    check("for everyone in it", True)
+    to_people()
+    calls = says("Calls")
+    walkers = says("Walkers")
+    check("it is listed with groups, not under Calls",
+          walkers and (not calls or walkers[0]["at"][1] < calls[0]["at"][1]))
+    shot("android-cg-11-kept")
+
+
+def phone_calls_list(ctx):
+    """Calls: the call groups, most recent call first, one with no call
+    here last, below the people and groups; the call button calls the
+    group again; Remove from calls leaves it, as any group is left."""
+    bo, cy, dee = call_people(ctx)
+    first = made_for_a_call([bo, cy])
+    second = made_for_a_call([cy, dee])
+    third = made_for_a_call([bo, dee])
+    for g in (first, second):
+        phone_ask({"cmd": "call-start", "group": g})
+        time.sleep(2)
+        phone_ask({"cmd": "call-end"})
+        hang_up(bo, cy, dee)
+        until(lambda: (joined_in(phone_ask, g).get("last_call") or {}).get("at"), "the call kept", 20)
+        time.sleep(1.2)
+    calls = [x for x in phone_ask({"cmd": "groups"})["groups"] if x.get("for_call")]
+    calls.sort(key=lambda x: (not (x.get("last_call") or {}).get("at"), -((x.get("last_call") or {}).get("at") or 0)))
+    ids = [x["group"] for x in calls]
+    check("the service's last calls put the second first, the first next, the one with none after",
+          ids.index(second) < ids.index(first) < ids.index(third))
+    expected = [shown_of(phone_ask, x) for x in ids]
+    to_people()
+    for _ in range(8):
+        adb("shell", "input", "swipe", "540", "1700", "540", "500", "300")
+    time.sleep(1)
+    nodes = screen()
+    rows = [n["desc"][len("More for "):] for n in sorted(nodes, key=lambda n: n["at"][1]) if n["desc"].startswith("More for ")]
+    heading = next((n["at"][1] for n in nodes if n["text"] == "Calls"), None)
+    print("calls on screen:", rows, "expected:", expected, "heading at:", heading, flush=True)
+    within = any(expected[i:i + len(rows)] == rows for i in range(len(expected) - len(rows) + 1))
+    check("Calls lists call groups, most recent call first, those with none here last", len(rows) >= 3 and within)
+    first_row = min((n["at"][1] for n in nodes if n["desc"].startswith("More for ")), default=None)
+    check("under its heading, below the chats", heading is None or (first_row is not None and heading < first_row))
+    check("each row says how its call ended", any(n["text"].startswith("Cancelled") for n in nodes))
+    shot("android-cg-12-calls")
+    tap("Call Bo, Cy")
+    until(lambda: call_of(phone_ask).get("group") == first, "the row calls the group again", 20)
+    check("the call button calls the group again", True)
+    hang_up(bo, cy)
+    to_people()
+    seek("Bo, Dee", 20)
+    tap("More for Bo, Dee")
+    tap_exact("Remove from calls")
+    until(lambda: says("Leave Bo, Dee?") or says("Who looks after Bo, Dee?"), "the leave asked", 15)
+    check("Remove from calls asks as leaving any group does", True)
+    shot("android-cg-13-remove-from-calls")
+    if says("Who looks after Bo, Dee?"):
+        tap_exact("Bo")
+        tap_exact("Leave")
+    else:
+        tap_exact("Leave")
+    until(lambda: not joined_in(phone_ask, third), "the phone left it", 30)
+    check("and leaves it", True)
+
+
+def phone_make_admin(ctx):
+    """Make admin, beside a member in About the group: said first what an
+    admin may do and that it cannot be taken back without replacing the
+    group; then the member is an admin, for everyone; the owner shown as
+    Owner, the admin as Admin."""
+    bo, _, dee = call_people(ctx)
+    g = made_for_a_call([bo, dee])
+    to_people()
+    seek_tap("Bo, Dee", exact=True)
+    details("Bo, Dee")
+    until(lambda: says("What to do about Bo"), "the members", 20)
+    tap("What to do about Bo")
+    tap_exact("Make admin")
+    until(lambda: says("An admin can add people."), "what it does", 15)
+    check("Make admin says what an admin can do, and that it cannot be taken back without replacing the group",
+          bool(says("This cannot be taken back without replacing the group.")))
+    shot("android-cg-14-make-admin")
+    tap_exact("Make admin")
+    until(lambda: role_in(bo.ask, g, "You") == "admin", "Bo an admin", 30)
+    check("Make admin makes them an admin", True)
+    until(lambda: next((m["role"] for m in dee.ask({"cmd": "group-members", "group": g})["members"]
+                        if m["name"] == "Bo"), None) == "admin", "Dee sees it", 30)
+    check("and the others see it", True)
+    until(lambda: says("Bo · Admin"), "the role beside the name", 20)
+    check("beside the names: Owner, Admin", bool(says("Bo · Admin")) and bool(says("· Owner")))
+    shot("android-cg-15-member-roles")
+
+
 class Part:
     def __init__(self, name, areas, run, own=False, needs=()):
         self.name, self.areas, self.run, self.own, self.needs = name, areas, run, own, needs
@@ -2119,6 +2551,13 @@ PARTS = [
     Part("helps", ("reach",), lambda c: phone_helps()),
     Part("notify", ("basics",), lambda c: phone_notify(c["sam"], c["them"], c["root"])),
     Part("reach", ("groups", "reach"), lambda c: phone_reach(c["sam"], c["them"], c["root"], c["family"], c["lea"])),
+    Part("group_call", ("calls", "groups"), phone_group_call),
+    Part("group_ring", ("calls", "groups"), phone_group_ring),
+    Part("call_add_two", ("calls", "groups"), phone_call_add_two),
+    Part("call_add_group", ("calls", "groups"), phone_call_add_group),
+    Part("keep_group", ("groups", "calls"), phone_keep_group),
+    Part("calls_list", ("calls", "groups"), phone_calls_list),
+    Part("make_admin", ("groups",), phone_make_admin),
     # Last of its session: it leaves the phone on setup again.
     Part("refused", ("basics",), lambda c: phone_refused()),
     Part("guardians", ("recovery",), own=True, needs=("read_qr",),

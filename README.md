@@ -256,6 +256,39 @@ each with what it did and the service's `undo` sentence, an Undo
 (`recover-undo`) where `can_undo`, and one Dismiss for those shown
 (`recover-kept-seen`).
 
+A call with more than two people is a call in a group made for it (D92 to
+D94), and all of this is shown only by a service whose `hello` says `api` 3.
+New chat › New group call picks two or more contacts and calls the call
+group whose members who have not left are exactly them and the person
+(`for_call`, by `group-members`), or makes one (`group-create` `for_call`)
+named by the names they suggest for themselves, the person's own first,
+never a petname. Call groups are not among the chats: they are under Calls
+at the end of Chats, most recent `last_call` first and those with none on
+this phone last, each shown by its members as the person names them ("Bo,
+Cy", "Bo, Cy and 2 others"), with how and when its last call ended, a call
+button, and Remove from calls (the usual Leave group…, which says that its
+messages and files go with it). One offered is there too, with Join and No
+thanks ("Missed group call from Ana" where it was missed). The app never
+leaves a call group by itself. A group call that rings says Group call,
+who is calling where the service says (`caller`), who else is in it, who
+looks after it (`admins`), and, where answering joins the group (`joins`),
+that it does; where the service asks about the always-on device
+(`reach.ask`), Answer and share it and Answer without sharing it send
+`call-answer` `reach`. Its notification says "Group call · Ana is calling".
+On a call between two, Add people picks contacts, says in one sheet that
+a group call with everyone is started, this call ends and everyone is rung,
+and then finds or makes the call group, ends the call and rings it. On a
+group call, Who is in it lists the members, each On the call (a voice heard
+from them) or with Ring for a contact (`call-start` `ring`), and Add people,
+greyed for a member with who can add people, adds contacts who are not in
+it after saying they can read what the group holds, and rings only them. A
+call group's Details has Keep this group for its owner and admins
+(`group-set` `name` and `for_call` false, in one request). Make admin is
+beside a member for the owner and admins; Owner and Admin are said beside
+names. `DRIVE_AREA=calls` drives these among the calls (`group_call`,
+`group_ring`, `call_add_two`, `call_add_group`, `keep_group`, `calls_list`,
+`make_admin`).
+
 Nobody is taken out of a group in place: its owner moves it on, to one that
 carries on without them, and everyone else's devices follow by themselves.
 In About a group, the menu beside a member has Take out of the group… (for
