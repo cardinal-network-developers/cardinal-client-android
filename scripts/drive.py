@@ -2140,7 +2140,7 @@ def joined_in(ask, g):
 
 def phone_is_called(p):
     """What `p` calls the phone's person."""
-    return next(c["name"] for c in p.ask({"cmd": "contacts"})["contacts"] if c["name"] not in ("Bo", "Cy", "Dee"))
+    return next(c["name"] for c in p.ask({"cmd": "contacts"})["contacts"] if c["name"] not in ("Bo", "Cy", "Dee", "Ann"))
 
 
 def made_for_a_call(people):
@@ -2296,6 +2296,11 @@ def phone_group_ring(ctx):
         code = ann.ask({"cmd": "invite", "address": f"127.0.0.1:{ann.port}", "name": "Ann"})["code"]
         bo.cli("accept", code, "--name", "Ann")
         until(lambda: ann.ask({"cmd": "conversations"})["conversations"], "Ann meets Bo", 40)
+    # The phone, behind the emulator's NAT, is reached by Bo only on a
+    # session it opened: a message to him opens one, for the offer to come by.
+    phone_ask({"cmd": "say", "who": "Bo", "text": "call me"})
+    until(lambda: any(m["text"] == "call me" for m in bo.ask({"cmd": "messages", "who": phone_is_called(bo)})
+                      .get("messages", [])), "the phone's message reaches Bo", 40)
     to_people()
     phone = phone_is_called(bo)
     made = bo.ask({"cmd": "group-create", "name": f"Bo, {phone}, Ann", "people": [phone, "Ann"], "for_call": True})
