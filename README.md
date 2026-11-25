@@ -55,6 +55,19 @@ where the phone keeps all of the person's files, so that showing a folder
 fetches nothing. Moving is by a long press and Move to…, with a folder
 picker; Files has no dragging.
 
+Versions… is on every file in Files, in People and Groups too (`history`,
+`restore`): newest first, each saying who wrote it by name ("By Bo", the
+version's `by`), or else on which of the person's devices, never an id. The
+one there now has Open; an earlier one has Open too, which copies it out
+with `save` and its `version` under the file's own name into the app's
+cache (the conversation's folder where the file is shared), changing
+nothing in the folder, and Restore. Recently deleted, in Files' More menu
+(not in People or Groups), lists what `deleted` gives, with when, by whom
+and its size, each with Restore (`undelete`, naming its id only where two
+of a name were deleted there); what comes back beside another of its name
+is said where it shows: "Restored as a (2).txt". The words are the GTK
+client's; `DRIVE_ONLY=file_history` drives them alone.
+
 Share with someone, in any app's share sheet, asks who: files with a message
 (or words shared with them) are sent in a message, which also puts the files
 in the folder shared with that person; files with neither are copied into

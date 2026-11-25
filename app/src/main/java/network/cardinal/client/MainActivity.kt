@@ -1437,6 +1437,9 @@ fun FilesPage(app: AppModel, notes: SnackbarHostState) {
     var naming by remember { mutableStateOf(false) }
     var sorting by remember { mutableStateOf(false) }
     var savingAs by remember { mutableStateOf<String?>(null) }
+    var versionsOf by remember { mutableStateOf<FileEntry?>(null) }
+    var more by remember { mutableStateOf(false) }
+    var deletedShown by remember { mutableStateOf(false) }
     // One of this person's own pictures, as whose picture is asked.
     var picturing by remember { mutableStateOf<String?>(null) }
     picturing?.let { at ->
@@ -1488,6 +1491,15 @@ fun FilesPage(app: AppModel, notes: SnackbarHostState) {
                 if (named.exists()) app.addPath(named.readText().trim()) else adding.launch("*/*")
             }) { Icon(Icons.Filled.UploadFile, "Add files") }
             IconButton(onClick = { naming = true }) { Icon(Icons.Filled.CreateNewFolder, "New folder") }
+            Box {
+                IconButton(onClick = { more = true }) { Icon(Icons.Filled.MoreVert, "More") }
+                DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                    DropdownMenuItem(text = { Text("Recently deleted") }, onClick = {
+                        more = false
+                        deletedShown = true
+                    })
+                }
+            }
         }
     }
     val shown = shownFiles(app.files, app.sort, search)
@@ -1584,6 +1596,7 @@ fun FilesPage(app: AppModel, notes: SnackbarHostState) {
                                             item("Use as picture for…") { picturing = at }
                                         }
                                     }
+                                    if (offersVersions(f, app.place)) item("Versions…") { versionsOf = f }
                                     item("Share with…") { sharing = f }
                                     item("Move to…") { moving = at }
                                     item("Rename") { renaming = f }
@@ -1625,6 +1638,13 @@ fun FilesPage(app: AppModel, notes: SnackbarHostState) {
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )
+    }
+    versionsOf?.let { f ->
+        val chat = app.place.conversation.takeIf { app.place.shared }
+        VersionsDialog(app, joined(app.path, f.name), f.name, chat) { versionsOf = null }
+    }
+    if (deletedShown) {
+        DeletedDialog(app, app.path) { deletedShown = false }
     }
     sharing?.let { f ->
         ShareDialog(app, f.name, { sharing = null }) { who, name, text ->

@@ -74,15 +74,15 @@ internal const val REQUEST_ROWS = """
 | 123 | `remove` | 1 `path` text | 2 `path` text |
 | 124 | `copy` | 1 `from` text, 2 `to` text | 2 `path` text |
 | 125 | `put` | 1 `from` text, 2 `to` text | 2 `path` text |
-| 126 | `save` | 1 `path` text, 2 `to` text | 2 `path` text, 3 `size` uint |
+| 126 | `save` | 1 `path` text, 2 `to` text, 3 `version` uint | 2 `path` text, 3 `size` uint |
 | 127 | `write` | 1 `from` text, 2 `path` text | 2 `path` text |
 | 128 | `share` | 1 `who` ref, 2 `paths` [text], 3 `text` text, 4 `group` ref | 2 `message` bool, 3 `path` text |
 | 129 | `mount` † | 1 `path` text | 2 `path` text |
 | 130 | `unmount` † |  |  |
 | 131 | `flush` † |  | 2 `entries` uint |
 | 132 | `conflicts` † | 1 `after` uint, 2 `limit` uint | 2 `conflicts` [*conflict*], 3 `more` bool, 4 `next` uint |
-| 133 | `history` † | 1 `path` text, 2 `after` uint, 3 `limit` uint | 2 `path` text, 3 `versions` [*version*], 4 `more` bool, 5 `next` uint |
-| 134 | `restore` † | 1 `path` text, 2 `version` uint | 2 `path` text, 3 `version` uint |
+| 133 | `history` | 1 `path` text, 2 `after` uint, 3 `limit` uint | 2 `path` text, 3 `versions` [*version*], 4 `more` bool, 5 `next` uint |
+| 134 | `restore` | 1 `path` text, 2 `version` uint | 2 `path` text, 3 `version` uint |
 | 135 | `pin` † | 1 `path` text | 2 `on_demand` bool, 3 `path` text |
 | 136 | `unpin` † | 1 `path` text | 2 `on_demand` bool, 3 `path` text |
 | 137 | `retention` † | 1 `mode` text | 2 `retention` text |
@@ -145,6 +145,8 @@ internal const val REQUEST_ROWS = """
 | 224 | `app-offers` | 1 `after` uint, 2 `limit` uint | 2 `offers` [*app offer*], 3 `more` bool, 4 `next` uint |
 | 225 | `app-join` | 1 `space` ref | 2 `space` bytes, 3 `name` text |
 | 226 | `wake` |  | 2 `checking` uint |
+| 227 | `deleted` | 1 `path` text, 2 `after` uint, 3 `limit` uint, 4 `hidden` bool | 2 `files` [*deleted file*], 3 `path` text, 4 `more` bool, 5 `next` uint |
+| 228 | `undelete` | 1 `path` text, 2 `id` ref | 2 `id` bytes, 3 `path` text |
 """
 
 /** What the service's program writes when asked with an option: its reply's fields. */
@@ -176,6 +178,7 @@ internal const val RECORD_ROWS = """
 | *conversation* | 1 `connected` bool, 2 `id` bytes, 3 `introductions` bool, 4 `last` *last message*, 5 `name` text, 6 `nearby` bool, 7 `own` bool, 8 `picture` text, 9 `reach` *contact reach*, 10 `relayed` bool, 11 `suggested` text, 12 `trusted` bool, 13 `unread` uint |
 | *copies* | 1 `blobs` uint, 2 `count` uint, 3 `eligible` uint, 4 `holders` [*holder*], 5 `interval_ms` uint, 6 `now` uint, 7 `older_than_ms` uint |
 | *data held* | 1 `bytes` uint, 2 `identity` bool, 3 `local` uint, 4 `local_bytes` uint, 5 `objects` uint, 6 `other` bool, 7 `spaces` uint, 8 `unsaved` uint, 9 `unsaved_bytes` uint |
+| *deleted file* | 1 `by` text, 2 `folder` bool, 3 `id` bytes, 4 `mine` bool, 5 `name` text, 6 `size` uint, 7 `time` uint |
 | *device* | 1 `addr` text, 2 `carrier` text, 3 `fetch` *fetch*, 4 `key` bytes, 5 `name` text, 6 `online` bool, 7 `power` text, 8 `this` bool, 9 `through` text, 10 `unreadable` *unreadable*, 11 `dials` uint, 12 `redial_s` uint |
 | *encryption key* | 1 `entry` bytes, 2 `len` uint, 3 `x25519` bytes |
 | *endpoint* | 1 `endpoint` text, 2 `local` bool, 3 `tried` bool, 4 `why_not` text |
@@ -257,7 +260,7 @@ internal const val RECORD_ROWS = """
 | *unshown node* | 1 `name` text, 2 `node` bytes |
 | *value* | 1 `cut` bool, 2 `fields` [*value field*], 3 `data` bytes, 4 `inner` *value*, 5 `items` [*value*], 6 `len` uint, 7 `n` uint, 8 `shape` *shape*, 9 `t` text, 10 `v` int or text, 11 `what` text, 12 `withheld` text |
 | *value field* | 1 `k` uint, 2 `v` *value* |
-| *version* | 1 `current` bool, 2 `device` text, 3 `here` bool, 4 `size` uint, 5 `time` uint, 6 `version` uint |
+| *version* | 1 `current` bool, 2 `device` text, 3 `here` bool, 4 `size` uint, 5 `time` uint, 6 `version` uint, 7 `by` text |
 | *voice* | 1 `contact` bool, 2 `identity` bytes, 3 `name` text, 4 `picture` text, 5 `voice` bytes, 6 `you` bool, 7 `camera` bool |
 | *weighed op* | 1 `bytes` uint, 2 `kind` kind, 3 `op` kind, 4 `reach` bool |
 | *weight* | 1 `aead` uint, 2 `ciphertext` uint, 3 `fields` uint, 4 `header` uint, 5 `ops` [*weighed op*], 6 `sealed` uint, 7 `signature` uint, 8 `wraps` uint |

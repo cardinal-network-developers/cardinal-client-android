@@ -1,5 +1,6 @@
 package network.cardinal.client
 
+import java.io.File
 import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -1225,3 +1226,134 @@ fun voicesFrom(call: Rec): Map<String, CallVoice> = call.recs("voices").mapNotNu
         v.optBoolean("you"),
     )
 }.toMap()
+
+/** One earlier or current version of a file, as `history` lists it. */
+data class FileVersion(
+    val version: Long,
+    val current: Boolean = false,
+    /** The device that wrote it. */
+    val device: String = "",
+    val time: Long? = null,
+    val size: Long? = null,
+    /** Whether its content is on this device. */
+    val here: Boolean = true,
+    /** Who wrote it, where that was someone else: this person's name for them, or the group's. */
+    val by: String? = null,
+)
+
+fun versionFrom(v: Rec) = FileVersion(
+    version = v.getLong("version"),
+    current = v.optBoolean("current"),
+    device = v.optString("device"),
+    time = if (v.isNull("time")) null else v.getLong("time"),
+    size = if (v.isNull("size")) null else v.getLong("size"),
+    here = if (v.isNull("here")) true else v.optBoolean("here"),
+    by = v.takeIf { !it.isNull("by") }?.optString("by")?.takeIf { it.isNotEmpty() },
+)
+
+/** A name, unless it is only the start of an id: a name nobody gave is never shown. */
+fun givenName(name: String): String? {
+    val idLike = name.length >= 8 && name.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+    return name.takeIf { it.isNotBlank() && !idLike }
+}
+
+/** A version's title: when it was written, and Now for the one there now. */
+fun versionTitle(v: FileVersion, now: Date = Date()): String {
+    val at = v.time?.let { whenSaid(it, now) }.orEmpty()
+    return when {
+        v.current && at.isEmpty() -> "Now"
+        v.current -> "$at · Now"
+        at.isEmpty() -> "Version ${v.version}"
+        else -> at
+    }
+}
+
+/**
+ * Under it: who wrote it, where that was someone else, or else on which of
+ * the person's devices, and how large. Someone, or a device, known only by
+ * an id is never shown by it.
+ */
+fun versionLine(v: FileVersion): String {
+    val by = when {
+        v.by != null -> givenName(v.by)?.let { "By $it" } ?: "By someone else"
+        else -> givenName(v.device)?.let { "From $it" } ?: "From one of your devices"
+    }
+    return listOfNotNull(by, v.size?.let(::sizeWord)).joinToString(" · ")
+}
+
+/** The versions as shown: the newest first. */
+fun versionsShown(v: List<FileVersion>) = v.sortedByDescending { it.version }
+
+/** Whether Versions… is offered: a file, in the person's own files or a folder shared with someone or a group. */
+fun offersVersions(f: FileEntry, place: Place) = !f.folder && !f.category && !place.category
+
+/** A part of a path in the cache made of an id or a name: its letters, digits and dashes, and `_` for anything else. */
+private fun safePart(s: String) = s.map { if (it.isLetterOrDigit() && it.code < 128 || it == '-') it else '_' }.joinToString("")
+
+/**
+ * Where an earlier version of a file is kept to be opened, without bringing
+ * it back: under its own name, in the cache, in the folder of the
+ * conversation of those it is shared with (`chat`), or else with the
+ * person's own files opened, one folder for each version of each file.
+ */
+fun versionFile(cache: File, chat: String?, path: String, version: Long, name: String): File {
+    // The path's hash names its folder: a path can be longer than a name may be.
+    var h = -0x340d631b7bdddcdbL
+    for (b in path.toByteArray(Charsets.UTF_8)) {
+        h = (h xor (b.toLong() and 0xff)) * 0x100000001b3L
+    }
+    val folder = if (chat != null) File(File(cache, "conversations"), safePart(chat)) else File(cache, "open")
+    return File(File(folder, "version-%016x-%d".format(h, version)), File(name).name)
+}
+
+/** Something deleted from a folder, as `deleted` lists it. */
+data class DeletedFile(
+    val id: String,
+    val name: String,
+    val folder: Boolean = false,
+    /** When it was deleted. */
+    val time: Long? = null,
+    /** The device it was deleted on, where it was this person, and else who deleted it. */
+    val by: String? = null,
+    val mine: Boolean = false,
+    val size: Long? = null,
+)
+
+fun deletedFrom(d: Rec) = DeletedFile(
+    id = d.optString("id"),
+    name = d.getString("name"),
+    folder = d.optBoolean("folder"),
+    time = if (d.isNull("time")) null else d.getLong("time"),
+    by = d.takeIf { !it.isNull("by") }?.optString("by")?.takeIf { it.isNotEmpty() },
+    mine = d.optBoolean("mine"),
+    size = if (d.isNull("size")) null else d.getLong("size"),
+)
+
+/** Under its name in Recently deleted: when, by whom, and how large. An id is never shown. */
+fun deletedLine(d: DeletedFile, now: Date = Date()): String {
+    val at = d.time?.let { whenSaid(it, now) }?.takeIf { it.isNotEmpty() }
+    val named = d.by?.let(::givenName)
+    val by = when {
+        d.mine && named != null -> "by you, on $named"
+        d.mine -> "by you"
+        named != null -> "by $named"
+        else -> "by someone else"
+    }
+    val first = if (at != null) "Deleted $at $by" else "Deleted $by"
+    val second = if (d.folder) "Folder" else d.size?.let(::sizeWord)
+    return listOfNotNull(first, second).joinToString(" · ")
+}
+
+/** Whether `undelete` must be told which of `name` to bring back: more than one of that name was deleted there. */
+fun undeleteNeedsId(listed: List<DeletedFile>, name: String) = listed.count { it.name == name } > 1
+
+/** What bringing back something deleted says: where it is now, where that is not the name it had. */
+fun undeletedNote(name: String, nowAt: String): String {
+    val shown = nowAt.substringAfterLast('/')
+    return if (shown.isEmpty() || shown == name) "Restored $name" else "Restored as $shown"
+}
+
+/** Recently deleted's line under its title. */
+fun deletedHeading(folder: String): String =
+    folder.substringAfterLast('/').takeIf { it.isNotEmpty() }?.let { "What was deleted from $it" }
+        ?: "What was deleted from your files"

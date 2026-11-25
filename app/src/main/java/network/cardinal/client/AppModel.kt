@@ -1916,6 +1916,65 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         service.ask(request("remove", "path" to joined(path, name)))
     }
 
+    /**
+     * Waits on the service, and says what came of it, or what failed: in the
+     * note, and in a file `said` beside the service's, where there is one,
+     * for tests. The page is loaded again either way.
+     */
+    private suspend fun waited(work: suspend () -> String): String {
+        val words = try {
+            work()
+        } catch (e: ServiceError) {
+            e.message ?: "Cardinal could not do that"
+        } catch (_: java.io.IOException) {
+            "Cardinal is not running"
+        }
+        note = words
+        val said = File(getApplication<Application>().filesDir, "said")
+        if (said.exists()) withContext(Dispatchers.IO) { said.appendText(words + "\n") }
+        load()
+        return words
+    }
+
+    /** Every version of a file, the newest first (`history`). */
+    suspend fun versions(at: String): List<FileVersion> =
+        versionsShown(list(service.ask(request("history", "path" to at)), "versions", ::versionFrom))
+
+    /**
+     * Opens an earlier version without bringing it back: a copy, under the
+     * file's own name, kept with the files of the conversation of those it
+     * is shared with (`chat`), or else with the person's own opened.
+     */
+    fun openVersion(at: String, name: String, version: Long, chat: String?) = act {
+        val here = versionFile(getApplication<Application>().cacheDir, chat, at, version, name)
+        here.parentFile?.mkdirs()
+        service.ask(request("save", "path" to at, "to" to here.path, "version" to version))
+        val noted = File(getApplication<Application>().filesDir, "opened")
+        if (noted.exists()) noted.writeText(here.path) else toOpen = here
+    }
+
+    /** Brings an earlier version back; the one there now stays among the versions. */
+    suspend fun restoreVersion(at: String, version: Long) = waited {
+        service.ask(request("restore", "path" to at, "version" to version))
+        "Restored"
+    }
+
+    /** What was deleted from a folder, the most recent first (`deleted`); names starting with "." are left out. */
+    suspend fun deletedIn(folder: String): List<DeletedFile> =
+        list(service.ask(request("deleted", "path" to folder)), "files", ::deletedFrom)
+
+    /**
+     * Brings back something deleted from `folder`, by its name, and by its
+     * id where more than one of that name was deleted there; says where it
+     * now shows, beside another of its name.
+     */
+    suspend fun undelete(folder: String, d: DeletedFile, listed: List<DeletedFile>) = waited {
+        val at = joined(folder, d.name)
+        val id = if (undeleteNeedsId(listed, d.name)) Id(d.id) else null
+        val reply = service.ask(request("undelete", "path" to at, "id" to id))
+        undeletedNote(d.name, reply.optString("path", at))
+    }
+
     fun newFolder(name: String) = act {
         if (name.isNotBlank()) service.ask(request("mkdir", "path" to joined(path, name.trim())))
     }

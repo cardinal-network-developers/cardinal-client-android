@@ -103,7 +103,8 @@ FULL = not any(os.environ.get(k) for k in (
     "DRIVE_ONLY"))
 # The parts of the full drive DRIVE_ONLY can name, each run after the setup.
 ONLY_PARTS = ("keyboard", "clip", "text_size", "video", "desktop_call", "ring_asleep",
-              "moves_asleep", "wakes", "files", "system_files", "helps", "notify", "refused")
+              "moves_asleep", "wakes", "files", "system_files", "helps", "notify", "refused",
+              "file_history")
 HOSTING = os.environ.get("DRIVE_HOSTING")
 # What the node says the host's devices see (hosting.rs's SEES and the
 # rest), with a mailbox and without, and what one device without one sees.
@@ -668,6 +669,176 @@ def phone_files(sam, them, root):
     until(lambda: [n for n in screen() if n["desc"] == "photo.jpg"], "the picture shown", 30)
     shot("android-16-picture")
     check("a picture in a conversation is shown", True)
+
+
+def phone_file_history(sam, them, root):
+    """Versions… and Recently deleted, as the GTK client has them: Versions
+    of a file of the phone's own and of one in the folder shared with Sam,
+    each saying who wrote it, never an id, opening an earlier one as a copy
+    without bringing it back, and restoring it (for Sam too); a file deleted,
+    then brought back from Recently deleted; two of one name deleted beside a
+    third, each brought back, the first "Restored as a (2).txt"."""
+    home = f"/data/user/0/{PACKAGE}/files"
+    run = lambda cmd: adb("shell", f"run-as {PACKAGE} sh -c '{cmd}'")
+    cat = lambda path: adb("exec-out", "run-as", PACKAGE, "cat", path)
+    names = lambda path="": [f["name"] for f in phone_ask({"cmd": "files", "path": path}).get("files", [])]
+
+    def content(path):
+        """A file of the phone's folder, as it is there now."""
+        run("rm -f files/check.txt")
+        phone_ask({"cmd": "save", "path": path, "to": f"{home}/check.txt"})
+        return cat("files/check.txt")
+
+    def put(name, words, to=""):
+        run(f"printf \"{words}\" > files/{name}")
+        phone_ask({"cmd": "put", "from": f"{home}/{name}", "to": to})
+
+    def write(name, words, path):
+        run(f"printf \"{words}\" > files/{name}")
+        phone_ask({"cmd": "write", "from": f"{home}/{name}", "path": path})
+
+    def lines():
+        return [n["text"] for n in screen() if n["text"]]
+
+    def tap_nth(desc, i):
+        found = until(lambda: sorted((n for n in screen() if n["desc"] == desc), key=lambda n: n["at"][1]),
+                      f"to see {desc!r}", 20)
+        adb("shell", "input", "tap", *found[i]["at"])
+        time.sleep(0.8)
+
+    run("touch files/opened files/said; : > files/said")
+    opened = lambda: cat("files/opened").strip()
+    said = lambda: cat("files/said").splitlines()
+    hexy = lambda l: any(len(w) >= 8 and all(c in "0123456789abcdef" for c in w)
+                         for w in l.replace("·", " ").split())
+
+    def versions_of(file, by, earlier):
+        """Versions of `file` says who wrote each, never an id, and opens the
+        earlier as a copy under its own name, as it was."""
+        tap(f"What to do with {file}")
+        tap("Versions…")
+        until(lambda: says(f"Versions of {file}") and says("Restore the version of"), "the versions listed", 20)
+        time.sleep(0.8)
+        shown = lines()
+        check(f"Versions of {file} says who wrote each, never an id ({shown})",
+              any(l.startswith(by) for l in shown) and not any(hexy(l) for l in shown))
+        check("and says restoring keeps the one there now",
+              "Restoring an earlier version keeps the one there now among these." in shown)
+        before = opened()
+        tap("Open the version of")
+        until(lambda: opened() != before, "the earlier version opened", 20)
+        got = opened()
+        check(f"an earlier version opens under its own name, as it was ({got})",
+              got.endswith("/" + file) and cat(got) == earlier)
+        return got
+
+    # Versions of the phone's own file.
+    put("v.txt", "the plan\\n")
+    write("v2.txt", "a changed plan\\n", "v.txt")
+    until(lambda: content("v.txt") == "a changed plan\n", "the second version", 15)
+    to_people()
+    tap("Files")
+    until(lambda: says("v.txt"), "the file in Files", 20)
+    got = versions_of("v.txt", "From ", "the plan\n")
+    shot("android-fh-1-versions")
+    check("an earlier version of one's own is opened from the app's cache", "/cache/open/version-" in got)
+    check("and opening it brings nothing back", content("v.txt") == "a changed plan\n")
+    tap("Restore the version of")
+    until(lambda: content("v.txt") == "the plan\n", "the earlier version restored", 20)
+    check("Restore brings the earlier version back", True)
+    until(lambda: "Restored" in said(), "said", 10)
+    versions = phone_ask({"cmd": "history", "path": "v.txt"}).get("versions", [])
+    check(f"and keeps what was there among the versions ({len(versions)})", len(versions) == 3)
+    tap("Close")
+
+    # Versions in the folder shared with Sam: Sam writes a second.
+    sams = next(f["name"] for f in phone_ask({"cmd": "files", "path": "People"})["files"])
+    mine_at_sam = next(f["name"] for f in sam.ask({"cmd": "files", "path": "People"})["files"])
+    shared = f"People/{sams}"
+    put("s.txt", "our list\\n", shared)
+    until(lambda: "s.txt" in [f["name"] for f in sam.ask({"cmd": "files", "path": f"People/{mine_at_sam}"})["files"]],
+          "Sam has the list", 30)
+    (Path(root) / "s.txt").write_text("our list, and milk\n")
+    sam.ask({"cmd": "write", "from": str(Path(root) / "s.txt"), "path": f"People/{mine_at_sam}/s.txt"})
+    until(lambda: content(f"{shared}/s.txt") == "our list, and milk\n", "Sam's version on the phone", 30)
+    tap_exact("People")
+    tap_exact(sams)
+    until(lambda: says("s.txt"), "the shared file", 20)
+    got = versions_of("s.txt", f"By {sams}", "our list\n")
+    shot("android-fh-2-shared-versions")
+    check("an earlier version in a shared folder is opened from its conversation's folder",
+          "/cache/conversations/" in got)
+    check("and opening it brings nothing back", content(f"{shared}/s.txt") == "our list, and milk\n")
+    tap("Restore the version of")
+    saved = Path(root) / "saved.txt"
+
+    def at_sam():
+        saved.unlink(missing_ok=True)
+        try:
+            sam.ask({"cmd": "save", "path": f"People/{mine_at_sam}/s.txt", "to": str(saved)})
+            return saved.read_text()
+        except (OSError, RuntimeError):
+            return None
+    until(lambda: at_sam() == "our list\n", "restored for Sam too", 30)
+    check("Restore in a shared folder brings it back for both", True)
+    tap("Close")
+    to_people()
+    tap("Files")
+    until(lambda: says("v.txt"), "back in Files", 20)
+
+    # Deleted, then brought back from Recently deleted.
+    tap("What to do with v.txt")
+    tap("Delete")
+    until(lambda: says("Delete v.txt?"), "asked first", 10)
+    tap("Delete")
+    until(lambda: "v.txt" not in names(), "deleted", 15)
+    tap("More")
+    tap("Recently deleted")
+    until(lambda: says("Restore v.txt"), "Recently deleted lists it", 20)
+    time.sleep(0.8)
+    shot("android-fh-3-deleted")
+    shown = lines()
+    check(f"Recently deleted names it, when and by whom ({shown})",
+          "v.txt" in shown and any(l.startswith("Deleted ") and "by you" in l for l in shown)
+          and "What was deleted from your files" in shown and not any(hexy(l) for l in shown))
+    tap("Restore v.txt")
+    until(lambda: "v.txt" in names(), "undeleted", 15)
+    check("its Restore brings it back, as it was", content("v.txt") == "the plan\n")
+    until(lambda: "Restored v.txt" in said(), "the note", 10)
+    check("and says so", bool(says("Restored v.txt")))
+    tap("Close")
+
+    # Two deleted of one name, beside a third: each Restore says which, and where it now shows.
+    put("a.txt", "first\\n")
+    phone_ask({"cmd": "move", "from": "a.txt", "to": "keep.txt"})
+    for words in ("second", "third"):
+        put("a.txt", words + "\\n")
+        phone_ask({"cmd": "remove", "path": "a.txt"})
+    phone_ask({"cmd": "move", "from": "keep.txt", "to": "a.txt"})
+    rows = [g["name"] for g in phone_ask({"cmd": "deleted", "path": ""}).get("files", [])]
+    check(f"two of one name are deleted ({rows})", rows.count("a.txt") == 2)
+    tap("More")
+    tap("Recently deleted")
+    until(lambda: len([n for n in screen() if n["desc"] == "Restore a.txt"]) == 2, "both listed", 20)
+    time.sleep(0.8)
+    shot("android-fh-4-two-deleted")
+    check("Recently deleted lists both", True)
+    tap_nth("Restore a.txt", 0)
+    ours = lambda: [n for n in names() if n.startswith("a")]
+    until(lambda: len(ours()) == 2, "one of the two back", 15)
+    back = [n for n in ours() if n != "a.txt"]
+    check(f"the most recent comes back beside the other ({ours()})",
+          len(back) == 1 and content(back[0]) == "third\n")
+    until(lambda: any(l.startswith("Restored as ") for l in said()), "the note", 10)
+    check(f"and a note says where it shows ({said()[-1:]})", f"Restored as {back[0]}" in said())
+    shot("android-fh-5-restored-as")
+    until(lambda: len([n for n in screen() if n["desc"] == "Restore a.txt"]) == 1, "one left", 20)
+    tap_nth("Restore a.txt", 0)
+    until(lambda: len(ours()) == 3, "the other back", 15)
+    check("the other comes back too, with no id asked for",
+          sorted(content(n) for n in ours()) == ["first\n", "second\n", "third\n"])
+    tap("Close")
+    run("rm -f files/said")
 
 
 def pdf(path):
@@ -1648,6 +1819,7 @@ def main():
                 "helps": phone_helps,
                 "notify": lambda: phone_notify(sam, them, root),
                 "refused": phone_refused,
+                "file_history": lambda: phone_file_history(sam, them, root),
             }
             part(only, parts[only])
             return finish()
@@ -1912,6 +2084,7 @@ def main():
         time.sleep(0.8)
         shot("android-11-files")
         part("files", phone_files, sam, them, root)
+        part("file_history", phone_file_history, sam, them, root)
         part("polish", phone_polish, sam, them, root)
         part("system_files", system_files, sam, them)
         family = part("groups", phone_groups, sam, lea, root)
