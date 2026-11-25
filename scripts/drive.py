@@ -1795,8 +1795,12 @@ def phone_setup(root, session):
     shot("android-7-chat")
 
     type_in("Message Sam", "Hello from the phone")
-    tap("Send")
+    # The keyboard away first: Send is found where it is, not where it was
+    # while the keyboard was closing and the bar moved down (a tap that
+    # went to nothing, under load).
     keyboard_away()
+    time.sleep(0.5)
+    tap("Send")
     until(lambda: any(m["text"] == "Hello from the phone"
                       for m in sam.ask({"cmd": "messages", "who": them})["messages"]),
           "the reply reaches the laptop", 20)
