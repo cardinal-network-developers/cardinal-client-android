@@ -165,5 +165,8 @@ class CallGroupsTest {
         assertEquals("{0: 101, 2: h'aa', 5: [h'b0']}", Base.render(Base.decode(Api.encode(ring))))
         val answer = request("call-answer", "reach" to false)
         assertEquals("{0: 102, 3: 0}", Base.render(Base.decode(Api.encode(answer))))
+        // Answering a ring that joins a group says so.
+        val joining = request("call-answer", "join" to true, "reach" to true)
+        assertEquals("{0: 102, 3: 1, 4: 1}", Base.render(Base.decode(Api.encode(joining))))
     }
 }

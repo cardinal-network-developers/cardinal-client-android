@@ -63,7 +63,7 @@ internal const val REQUEST_ROWS = """
 | 87 | `group-rejoin` | 1 `group` ref | 2 `group` bytes, 3 `name` text |
 | 100 | `call` |  | 2 `call` *call*, 3 `ended` *call ended* |
 | 101 | `call-start` | 1 `who` ref, 2 `group` ref, 3 `formats` [bytes], 4 `format_names` [text], 5 `ring` [ref] |  |
-| 102 | `call-answer` | 1 `formats` [bytes], 2 `format_names` [text], 3 `reach` bool |  |
+| 102 | `call-answer` | 1 `formats` [bytes], 2 `format_names` [text], 3 `reach` bool, 4 `join` bool |  |
 | 103 | `call-end` |  |  |
 | 104 | `call-media` |  |  |
 | 105 | `clip-copy` | 1 `text` text | 2 `devices` uint |

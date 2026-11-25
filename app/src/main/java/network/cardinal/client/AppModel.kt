@@ -939,9 +939,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * sent here until this person says Show video (`basics/video.md`,
      * Turning it off), which answers again.
      */
-    fun answer() = act {
-        service.ask(withFormats(request("call-answer"), callInGroup, video = false))
-    }
+    fun answer() = answerRing(null)
 
     /**
      * What a call between two is started with: voice, and video where this
@@ -1431,8 +1429,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             callMembers = emptyList()
             onTheCall = emptySet()
             callMembersFor = null
-            callPeopleOpen = false
-            callSheet = CallSheet.NONE
+            // The sheets of a call between two stay; none outlives the call.
+            if (call == null) {
+                callPeopleOpen = false
+                callSheet = CallSheet.NONE
+            }
             return
         }
         val id = call.optString("id")
@@ -1467,7 +1468,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** Answers a ringing call; in a group only offered, with the person's answer about their hosts where asked. */
     fun answerRing(reach: Boolean?) = act {
-        val req = withFormats(request("call-answer"), callInGroup, video = false)
+        // Asked afresh, since Answer on the notification may come before
+        // the window has looked: where answering joins the group, the
+        // answer says so (`join`), and only there.
+        val ringing = service.ask(request("call")).optRec("call")
+        val req = withFormats(request("call-answer"), ringing?.isNull("group") == false, video = false)
+        if (ringing?.optBoolean("joins") == true) req.put("join", true)
         if (reach != null) req.put("reach", reach)
         service.ask(req)
     }

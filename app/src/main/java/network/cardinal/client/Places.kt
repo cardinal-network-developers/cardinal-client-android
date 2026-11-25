@@ -305,6 +305,8 @@ fun ChatsPage(app: AppModel, notes: SnackbarHostState, chosen: String? = null) {
             if (app.calls.isNotEmpty()) {
                 item(key = "calls") { Heading(CALLS_HEADING, Modifier.padding(horizontal = 16.dp)) }
                 items(app.calls, key = { "call " + it.group }) { g -> CallRow(app, g, g.id == chosen) }
+                // Room below the last row, so that New chat lies over none of its buttons.
+                item(key = "calls end") { Spacer(Modifier.size(80.dp)) }
             }
             // Groups this person left and may come back to, small, at the end (D89).
             if (app.rejoin.isNotEmpty()) {
