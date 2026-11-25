@@ -2292,6 +2292,7 @@ def stop_emulator(emu):
 
 
 def main():
+    global OUT
     parts, release = chosen()
     if "--list" in sys.argv[1:]:
         print(f"{'setup':<14} {'basics':<18} {'every session':<15} the smoke; DRIVE_ONLY=setup runs it alone")
@@ -2329,8 +2330,11 @@ def main():
                 row(p.name, 0, 0, 0, "FAIL", "not run: the emulator did not come up")
             finish(began)
             return 3
+        base = OUT
         for session in sessions:
             names = [p.name for p in session]
+            # Each session's screenshots apart: they share names.
+            OUT = base / (session[0].name if len(session) == 1 and session[0].own else "shared")
             where = Path(tempfile.mkdtemp(prefix="s", dir=root))
             t0 = time.monotonic()
             before = len(results)
