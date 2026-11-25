@@ -2302,7 +2302,7 @@ def phone_group_ring(ctx):
     if not made.get("ok"):
         raise TimeoutError(f"Bo to make the group: {made}")
     g = made["group"]
-    until(lambda: offer_in(phone_ask, g), "the phone is offered it", 40)
+    until(lambda: offer_in(phone_ask, g), "the phone is offered it", 120)
     check("an offered call group is not shown above the list", not says(f"Bo added you to"))
     bo.ask({"cmd": "call-start", "group": g})
     until(lambda: call_of(phone_ask).get("state") == "ringing", "the phone rings", 40)

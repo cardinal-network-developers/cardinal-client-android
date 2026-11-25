@@ -1547,6 +1547,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         // A call group is named as it is shown, and leaving one that holds
         // messages or files says that they go with it.
         val call = calls.firstOrNull { it.id == group.id }
+        // Who may look after it is chosen from its members: from its row
+        // under Calls, they are not on show yet.
+        if (call != null) loadMembers(group.id)
         leaving = if (call != null) {
             asked.copy(name = callShownName(call), holds = group.lastTime != null || holdsFiles(group.id))
         } else {
