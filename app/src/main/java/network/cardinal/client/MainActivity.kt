@@ -434,8 +434,8 @@ fun CallPage(app: AppModel) {
     app.callName ?: return
     // A group call that rings is headed by who is calling, where the service says.
     val name = app.ring?.heading ?: app.callName ?: return
-    val ringing = app.ring
-    val picture = if (ringing?.caller != null) ringing.callerPicture else app.callPicture
+    val ring = app.ring
+    val picture = if (ring?.caller != null) ring.callerPicture else app.callPicture
     // Back steps aside to the conversation, with the "On a call" strip; the call goes on.
     BackHandler { app.stepAside() }
     // A group call with video: its faces (`basics/video.md#groups`).
