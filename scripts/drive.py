@@ -2111,7 +2111,9 @@ def call_people(ctx):
         return ctx["bo"], ctx["cy"], ctx["dee"]
     made = []
     for name in ("Bo", "Cy", "Dee"):
-        p = Person(ctx["root"], name)
+        # A home of its own: other parts in the session have a Bo too.
+        p = Person(ctx["root"], f"cg-{name}")
+        p.name = name
         p.cli("init", "--yes", "--name", name)
         code = p.ask({"cmd": "invite", "address": f"10.0.2.2:{p.port}", "name": name})["code"]
         phone_ask({"cmd": "accept", "code": code, "name": name})
@@ -2303,7 +2305,8 @@ def phone_group_ring(ctx):
     bo, cy, _ = call_people(ctx)
     # Ann knows Bo and not the phone: a member it knows by the group's name for her.
     if not ctx.get("ann"):
-        ann = ctx["ann"] = Person(ctx["root"], "Ann")
+        ann = ctx["ann"] = Person(ctx["root"], "cg-Ann")
+        ann.name = "Ann"
         ann.cli("init", "--yes", "--name", "Ann")
         code = ann.ask({"cmd": "invite", "address": f"127.0.0.1:{ann.port}", "name": "Ann"})["code"]
         bo.cli("accept", code, "--name", "Ann")
