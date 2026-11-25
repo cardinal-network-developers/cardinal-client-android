@@ -165,11 +165,13 @@ const val MAKE_ADMIN_SAYS = "An admin can add people. This cannot be taken back 
 const val REPLACES_THE_GROUP = "This replaces the group for everyone, and a call under way in it ends."
 
 /**
- * The ringing screen of a call in a group: what it says, line by line,
- * under the group's name. That it is a group call; who is calling, only
- * where the service says (never a guess); who else is in it; who looks
- * after it, the owner first; and where answering joins the group, that it
- * does, with the hosts question where the service says to ask.
+ * The ringing screen of a call in a group, top to bottom: the heading, the
+ * caller (their picture and name) where the service says who rang, or else
+ * the group as it is shown; then that it is a group call, with the other
+ * members, this person and the caller left out; who looks after it, owner
+ * first, always, the caller too; where answering joins the group, that it
+ * does; and the question about the always-on device where the service asks
+ * it. Nobody is guessed, and nobody is said twice.
  */
 data class Ring(
     val shown: String,
@@ -179,17 +181,23 @@ data class Ring(
     val admins: List<String>,
     val joins: Boolean,
     val reach: Reach,
-)
+    /** The caller's picture, where they have one this person sees. */
+    val callerPicture: String? = null,
+) {
+    /** What the screen is headed with. */
+    val heading: String get() = caller ?: shown
+}
 
 const val GROUP_CALL = "Group call"
 
+/** Answering a ring that joins a group. */
+const val ANSWER_JOINS = "Answering adds you to this group."
+
 fun ringLines(r: Ring): List<String> {
-    val lines = mutableListOf(GROUP_CALL)
-    r.caller?.let { lines += "$it is calling" }
-    if (r.others.isNotEmpty()) lines += "With ${andList(r.others)}"
+    val lines = mutableListOf(if (r.others.isEmpty()) GROUP_CALL else "$GROUP_CALL with ${andList(r.others)}")
     if (r.admins.isNotEmpty()) lines += "Looked after by ${andList(r.admins)}"
     if (r.joins) {
-        lines += "Answering adds you to ${r.shown}."
+        lines += ANSWER_JOINS
         if (r.reach.ask) lines += notConnected(r.reach.who, r.reach.what)
     }
     return lines
@@ -210,8 +218,13 @@ fun ringAnswers(r: Ring?): List<Pair<String, Boolean?>> =
         listOf("Answer" to null)
     }
 
-/** The ring's notification: that it is a group call, and who is calling. */
-fun ringNoticeText(caller: String?): String = if (caller != null) "Group call · $caller is calling" else GROUP_CALL
+/**
+ * The ring's notification: "Ana is calling" over "Group call · Bo, Cy";
+ * where the service does not say who rang, the group as shown over "Group
+ * call".
+ */
+fun ringNotice(caller: String?, shown: String): Pair<String, String> =
+    if (caller != null) "$caller is calling" to "$GROUP_CALL · $shown" else shown to GROUP_CALL
 
 /** Before a call between two becomes a group call: what will happen, in one sheet. */
 fun widenTitle() = "Start a group call?"

@@ -2307,18 +2307,19 @@ def phone_group_ring(ctx):
     bo.ask({"cmd": "call-start", "group": g})
     until(lambda: call_of(phone_ask).get("state") == "ringing", "the phone rings", 40)
     name = shown_of(phone_ask, g)
-    until(lambda: says("Bo is calling"), "who is calling, on the screen", 20)
-    lines = ["Group call", "Bo is calling", "With Ann", "Looked after by Bo", f"Answering adds you to {name}."]
-    shown = [n["text"] for n in screen()]
+    until(lambda: says("Group call with Ann"), "the ringing screen", 20)
+    lines = ["Bo", "Group call with Ann", "Looked after by Bo", "Answering adds you to this group."]
+    shown = [n["text"] for n in screen() if n["text"]]
     print("ringing:", shown, flush=True)
-    for line in lines:
-        check(f"the ringing screen says {line!r}", line in shown)
-    check("named by its members, as the phone names them", name in shown)
+    check("the ringing screen says, top to bottom, the caller, Group call with the others, who looks after it, "
+          "and that answering joins", shown[:4] == lines)
+    check("and says nothing twice, nor Is calling you", "Is calling you" not in shown and shown.count("Bo") == 1)
     check("with Decline and Answer, asking nothing more", "Answer" in shown and "Decline" in shown
           and "Answer and share it" not in shown)
     shot("android-cg-3-ringing")
     notes = adb("shell", "dumpsys", "notification", "--noredact", timeout=40)
-    check("the ring's notification says it is a group call and who is calling", "Group call · Bo is calling" in notes)
+    check("the ring's notification says who is calling, and that it is a group call, with whom",
+          "Bo is calling" in notes and f"Group call · {name}" in notes)
     adb("shell", "cmd", "statusbar", "expand-notifications")
     time.sleep(2)
     shot("android-cg-4-ringing-notification")
@@ -2507,7 +2508,7 @@ def phone_calls_list(ctx):
     to_people()
     shown = shown_of(phone_ask, third)
     seek(f"More for {shown}", 20)
-    tap(f"More for {shown}")
+    tap_exact(f"More for {shown}")
     tap_exact("Remove from calls")
     until(lambda: says(f"Leave {shown}?") or says(f"Who looks after {shown}?"), "the leave asked", 15)
     check("Remove from calls asks as leaving any group does", True)
@@ -2544,7 +2545,10 @@ def phone_make_admin(ctx):
     tap_exact("Make admin")
     mine = lambda p: next((m["role"] for m in p.ask({"cmd": "group-members", "group": g}).get("members", [])
                            if m.get("you")), None)
-    until(lambda: mine(bo) == "admin", "Bo an admin", 30)
+    if not until_true(lambda: mine(bo) == "admin", 60):
+        print("Bo's members:", bo.ask({"cmd": "group-members", "group": g}), flush=True)
+        print("the phone's:", phone_ask({"cmd": "group-members", "group": g}), flush=True)
+        raise TimeoutError("Bo an admin")
     check("Make admin makes them an admin", True)
     until(lambda: next((m["role"] for m in dee.ask({"cmd": "group-members", "group": g})["members"]
                         if m["name"] == "Bo"), None) == "admin", "Dee sees it", 30)

@@ -1463,6 +1463,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             admins = callAdmins,
             joins = call.optBoolean("joins"),
             reach = reachFrom(call.optRec("reach")),
+            callerPicture = caller?.takeIf { !it.isNull("picture") }?.optString("picture")?.ifEmpty { null },
         )
     }
 

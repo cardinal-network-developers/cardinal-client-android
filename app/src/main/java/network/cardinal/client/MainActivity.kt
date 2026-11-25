@@ -431,7 +431,11 @@ fun Root(app: AppModel) {
 
 @Composable
 fun CallPage(app: AppModel) {
-    val name = app.callName ?: return
+    app.callName ?: return
+    // A group call that rings is headed by who is calling, where the service says.
+    val name = app.ring?.heading ?: app.callName ?: return
+    val ringing = app.ring
+    val picture = if (ringing?.caller != null) ringing.callerPicture else app.callPicture
     // Back steps aside to the conversation, with the "On a call" strip; the call goes on.
     BackHandler { app.stepAside() }
     // A group call with video: its faces (`basics/video.md#groups`).
@@ -530,7 +534,7 @@ fun CallPage(app: AppModel) {
                     // the left, the buttons, with their words, on the right.
                     Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Avatar(name.take(1).uppercase(), 96, app.callPicture, seed = app.callConversation)
+                            Avatar(name.take(1).uppercase(), 96, picture, seed = app.callConversation)
                             Spacer(Modifier.height(12.dp))
                             CallTitle(app, name, big = false)
                             RingLines(app)
@@ -545,7 +549,7 @@ fun CallPage(app: AppModel) {
                     }
                 } else if (picture == null) {
                     Spacer(Modifier.weight(1f))
-                    Avatar(name.take(1).uppercase(), 128, app.callPicture, seed = app.callConversation)
+                    Avatar(name.take(1).uppercase(), 128, picture, seed = app.callConversation)
                     Spacer(Modifier.height(22.dp))
                     CallTitle(app, name, big = true)
                     RingLines(app)
@@ -659,7 +663,7 @@ internal fun CallTitle(app: AppModel, name: String, big: Boolean) {
                 else -> "Calling"
             }
         },
-        text = (if (app.callState == "ringing" && app.ring != null) GROUP_CALL else callLine(app.callState, app.callSeconds)) +
+        text = (app.ring?.takeIf { app.callState == "ringing" }?.let { ringLines(it).first() } ?: callLine(app.callState, app.callSeconds)) +
             (app.callPeople?.takeIf { app.callState == "live" }?.let { " · " + pluralStringResource(R.plurals.on_the_call, it, it) } ?: ""),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

@@ -117,21 +117,23 @@ class CallGroupsTest {
     }
 
     @Test
-    fun the_ringing_screen_says_group_call_who_is_calling_who_else_and_who_looks_after_it() {
+    fun the_ringing_screen_is_headed_by_the_caller_and_says_group_call_with_the_others_and_who_looks_after_it() {
         val r = Ring("Ana, Bo", "Ana", listOf("Bo"), listOf("Ana", "Cy"), joins = false, reach = Reach())
-        assertEquals(
-            listOf("Group call", "Ana is calling", "With Bo", "Looked after by Ana and Cy"),
-            ringLines(r),
-        )
-        // Where the service does not say who, nobody is guessed.
-        assertEquals(listOf("Group call", "With Bo", "Looked after by Ana and Cy"), ringLines(r.copy(caller = null)))
+        assertEquals("Ana", r.heading)
+        assertEquals(listOf("Group call with Bo", "Looked after by Ana and Cy"), ringLines(r))
+        // Where the service does not say who, the group heads it, and nobody is guessed.
+        val unsaid = r.copy(caller = null, others = listOf("Ana", "Bo"))
+        assertEquals("Ana, Bo", unsaid.heading)
+        assertEquals(listOf("Group call with Ana and Bo", "Looked after by Ana and Cy"), ringLines(unsaid))
+        // Nobody besides: just "Group call"; who looks after it is said though it is the caller.
+        assertEquals(listOf("Group call", "Looked after by Ana"), ringLines(r.copy(others = emptyList(), admins = listOf("Ana"))))
         assertEquals(listOf("Answer" to null), ringAnswers(r))
     }
 
     @Test
     fun a_ring_that_joins_says_so_and_asks_about_the_always_on_device_only_where_told() {
         val r = Ring("Ana, Bo", "Ana", listOf("Bo"), listOf("Ana"), joins = true, reach = Reach())
-        assertEquals("Answering adds you to Ana, Bo.", ringLines(r).last())
+        assertEquals("Answering adds you to this group.", ringLines(r).last())
         assertEquals(listOf("Answer" to null), ringAnswers(r))
         val asked = r.copy(reach = reachFrom(fixture("""{"ask":true,"who":["Bo"],"what":["1.2.3.4:5"]}""")))
         assertEquals(notConnected(listOf("Bo"), listOf("1.2.3.4:5")), ringLines(asked).last())
@@ -141,9 +143,9 @@ class CallGroupsTest {
     }
 
     @Test
-    fun the_ring_notice_says_group_call_and_who() {
-        assertEquals("Group call · Ana is calling", ringNoticeText("Ana"))
-        assertEquals("Group call", ringNoticeText(null))
+    fun the_ring_notice_says_who_is_calling_over_group_call_and_the_group() {
+        assertEquals("Ana is calling" to "Group call · Bo, Cy", ringNotice("Ana", "Bo, Cy"))
+        assertEquals("Bo, Cy" to "Group call", ringNotice(null, "Bo, Cy"))
     }
 
     @Test

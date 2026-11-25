@@ -401,7 +401,7 @@ class CardinalService : Service() {
         } else {
             name
         }
-        return title to ringNoticeText(caller)
+        return ringNotice(caller, title)
     }
 
     /** Rings as a phone call does: over the lock screen, turning it on, until answered. */

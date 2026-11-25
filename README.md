@@ -269,12 +269,15 @@ Cy", "Bo, Cy and 2 others"), with how and when its last call ended, a call
 button, and Remove from calls (the usual Leave group…, which says that its
 messages and files go with it). One offered is there too, with Join and No
 thanks ("Missed group call from Ana" where it was missed). The app never
-leaves a call group by itself. A group call that rings says Group call,
-who is calling where the service says (`caller`), who else is in it, who
-looks after it (`admins`), and, where answering joins the group (`joins`),
-that it does; where the service asks about the always-on device
-(`reach.ask`), Answer and share it and Answer without sharing it send
-`call-answer` `reach`. Its notification says "Group call · Ana is calling".
+leaves a call group by itself. A group call that rings is headed by the
+caller, their picture and name, where the service says who rang (`caller`),
+and otherwise by the group as shown; under it "Group call with Bo and Cy"
+(the others, the person and the caller left out), "Looked after by Ana"
+(`admins`), and where answering joins the group (`joins`), "Answering adds
+you to this group.", which is what lets Answer send `join`; where the
+service asks about the always-on device (`reach.ask`), Answer and share it
+and Answer without sharing it send `call-answer` `reach`. Its notification
+says "Ana is calling" over "Group call · Bo, Cy".
 On a call between two, Add people picks contacts, says in one sheet that
 a group call with everyone is started, this call ends and everyone is rung,
 and then finds or makes the call group, ends the call and rings it. On a
