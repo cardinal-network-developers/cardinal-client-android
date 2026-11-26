@@ -5109,6 +5109,9 @@ def guarding_sam(sam, them, sam_words, sam_on_phone, cy, root, others):
           until_true(lambda: phone_guarding(sam_on_phone)["recoveries"][0]["endorsed_by_me"], 30))
     until(lambda: cy.ask({"cmd": "guarding-endorse", "who": "Sam", "fingerprint": fp,
                           "understood": True}).get("ok") is not False, "Cy agrees", 60)
+    # The wait ends on Settings › Recovery: the page shows Confirm… by itself.
+    check("the wait over, Recovery offers Confirm… without leaving the page", seek("Confirm…", 60))
+    shot("android-guarding-10b-confirm")
     seek_tap("Confirm…", exact=True, secs=60)
     until(lambda: says(f"Confirm {sam_on_phone}'s recovery"), "the warning again", 15)
     tap_exact("I understand")
