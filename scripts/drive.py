@@ -2222,7 +2222,8 @@ def shown_of(ask, g):
     others = [m["name"] for m in ask({"cmd": "group-members", "group": g}).get("members", [])
               if not m.get("you") and not m.get("left") and not m.get("taken_out")]
     if not others:
-        return "Just you"
+        # Nobody else in it: shown by the name it holds, as on the Linux client.
+        return (joined_in(ask, g) or offer_in(ask, g) or {}).get("name", "")
     return ", ".join(others) if len(others) <= 3 else ", ".join(others[:2]) + f" and {len(others) - 2} others"
 
 
@@ -2254,7 +2255,7 @@ def phone_group_call(ctx):
     to_people()
     before = {g["group"] for g in phone_ask({"cmd": "groups"}).get("groups", [])}
     new_chat("New group call")
-    until(lambda: says("Pick two or more people."), "the picker", 10)
+    until(lambda: any(n["text"] == "Call" for n in screen()), "the picker", 10)
     tap_exact("Bo")
     tap_exact("Cy")
     shot("android-cg-1-new-group-call")
@@ -2371,8 +2372,12 @@ def phone_group_ring(ctx):
     until(lambda: call_of(bo.ask).get("state") == "live", "Bo live", 20)
     tap("Who is in it")
     until(lambda: says("Only Bo can add people."), "who can add people", 20)
-    add = next((n for n in screen() if n["text"] == "Add people"), None)
+    rows = screen()
+    add = next((n for n in rows if n["text"] == "Add people"), None)
     check("a member cannot add people, and is told who can", add is not None)
+    check("the list is headed by the group as it is shown, each member with their role mark and On the call",
+          any(n["text"] == name for n in rows) and any(n["text"] == "Bo · Owner" for n in rows)
+          and any(n["text"] == "On the call" for n in rows))
     shot("android-cg-6-not-an-admin")
     tap_exact("Close")
     hang_up(bo, ctx["ann"])
@@ -2391,9 +2396,9 @@ def phone_call_add_two(ctx):
     until(lambda: call_of(phone_ask).get("state") == "live", "the call live", 20)
     first = call_of(phone_ask)["id"]
     tap("Add people")
-    until(lambda: says("Who should join you and Bo?"), "the picker", 15)
+    until(lambda: says("Add people to this call"), "the picker", 15)
     tap_exact("Cy")
-    tap_exact("Next")
+    tap_exact("Add people")
     said = "A group call with Bo and Cy is started, and this call ends. Everyone, Bo included, is rung and joins by answering."
     until(lambda: says("Start a group call?"), "what will happen", 15)
     check("before anything is done, it says what will happen", bool(says(said)))
@@ -2435,19 +2440,20 @@ def phone_call_add_group(ctx):
     until(lambda: says("On the call"), "who is on the call", 30)
     rows = screen()
     check("the list says who is on the call, and has Ring beside a contact who is not",
-          any(n["text"] == "Ring" for n in rows) and any(n["text"] == "On the call" for n in rows))
+          ring_button(rows) is not None and any(n["text"] == "On the call" for n in rows))
     shot("android-cg-8-who-is-in-it")
-    tap_exact("Ring")
+    tap_ring()
     until(lambda: call_of(cy.ask).get("state") == "ringing", "Cy rung", 30)
     check("Ring rings her into the call, and nobody else", call_of(bo.ask).get("state") == "live")
     cy.ask({"cmd": "call-end"})
     until(lambda: not call_of(cy.ask), "Cy says no", 10)
     tap_exact("Add people")
+    until(lambda: says(f"Add people to {shown_of(phone_ask, g)}"), "the picker", 15)
     tap_exact("Dee")
-    tap_exact("Next")
-    until(lambda: says("Add Dee to"), "what adding says", 15)
+    tap_exact("Add people")
+    until(lambda: says(f"Add people to {shown_of(phone_ask, g)}?"), "what adding says", 15)
     check("before adding, it says she can read what the group already holds",
-          bool(says(f"can read what {shown_of(phone_ask, g)} already holds: its messages and files")))
+          bool(says(f"Dee can read what {shown_of(phone_ask, g)} already holds, its messages and files.")))
     shot("android-cg-9-add-people-group")
     tap_exact("Add and ring")
     until(lambda: offer_in(dee.ask, g) or joined_in(dee.ask, g), "Dee offered the group", 40)
@@ -2459,6 +2465,17 @@ def phone_call_add_group(ctx):
     check("and she joins by answering", True)
     talk.end()
     hang_up(bo, cy, dee)
+
+
+def ring_button(nodes):
+    """Ring, beside a member of the call's group who is not on the call: named for whom it rings."""
+    return next((n for n in nodes if n["text"] == "Ring" or n["desc"].startswith("Ring ")), None)
+
+
+def tap_ring():
+    n = until(lambda: ring_button(screen()), "to see Ring", 20)
+    adb("shell", "input", "tap", *n["at"])
+    time.sleep(1.5)
 
 
 def phone_keep_group(ctx):
@@ -2473,6 +2490,8 @@ def phone_keep_group(ctx):
     seek_tap("Keep this group", exact=True)
     until(lambda: says("This cannot be undone."), "the keep dialog", 15)
     check("it says that it cannot be undone", True)
+    check("asking Keep this group?, and that it is listed with groups from now on",
+          says("Keep this group?") and says("It is listed with groups from now on, for everyone in it"))
     check("and asks for a name, the one it holds", any(n["text"] == "Made for a test" for n in screen()))
     tap_exact("Made for a test")
     adb("shell", "input", "keyevent", "123")
@@ -2539,7 +2558,7 @@ def phone_calls_list(ctx):
     for _ in range(8):
         adb("shell", "input", "swipe", "540", "1700", "540", "500", "300")
     seek_exact(f"More for {shown}", 60)
-    tap_exact("Remove from calls")
+    tap_exact("Remove from calls…")
     until(lambda: says(f"Leave {shown}?") or says(f"Who looks after {shown}?"), "the leave asked", 15)
     check("Remove from calls asks as leaving any group does", True)
     shot("android-cg-13-remove-from-calls")
@@ -2567,10 +2586,11 @@ def phone_make_admin(ctx):
     details(shown)
     until(lambda: says("What to do about Bo"), "the members", 20)
     tap("What to do about Bo")
-    tap_exact("Make admin")
-    until(lambda: says("An admin can add people."), "what it does", 15)
+    tap_exact("Make admin…")
+    until(lambda: says("Make Bo an admin?"), "what it does", 15)
     check("Make admin says what an admin can do, and that it cannot be taken back without replacing the group",
-          bool(says("This cannot be taken back without replacing the group.")))
+          bool(says(f"An admin can add people to {shown}, and so to its calls.")) and
+          bool(says("this cannot be taken back otherwise.")))
     shot("android-cg-14-make-admin")
     tap_exact("Make admin")
     mine = lambda p: next((m["role"] for m in p.ask({"cmd": "group-members", "group": g}).get("members", [])
@@ -2586,6 +2606,243 @@ def phone_make_admin(ctx):
     until(lambda: says("Bo · Admin"), "the role beside the name", 20)
     check("beside the names: Owner, Admin", bool(says("Bo · Admin")) and bool(says("· Owner")))
     shot("android-cg-15-member-roles")
+
+
+def group_video_call(ctx, members, decline, pattern="smpte"):
+    """The phone calls a call group it owns with `members`; the first answers
+    with their camera on (OnTheCall, `pattern`, so no camera is opened
+    anywhere), those in `decline` say no; the phone says Show video and
+    shows the first's picture. The group, and the one on the call."""
+    adb("exec-out", "run-as", PACKAGE, "touch", "files/tone")
+    adb("exec-out", "run-as", PACKAGE, "touch", "files/camera")
+    adb("exec-out", "run-as", PACKAGE, "rm", "-f", "files/video.json")
+    g = made_for_a_call(members + decline)
+    phone_ask({"cmd": "call-start", "group": g})
+    for p in members + decline:
+        until(lambda: call_of(p.ask).get("state") == "ringing", f"{p.name} rung", 40)
+    answer(members[0])
+    for p in decline:
+        p.ask({"cmd": "call-end"})
+    until(lambda: call_of(phone_ask).get("state") == "live" and all(not call_of(p.ask) for p in decline),
+          f"{members[0].name} on it, the others not", 30)
+    cam = OnTheCall(members[0], pattern, 440, (16, 9), 2)
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+    until(lambda: says("sharing video. Show?"), "the phone asks to show video", 30)
+    tap("Show video")
+    until(lambda: (faces_by_name().get(members[0].name) or {}).get("picture"), f"{members[0].name}'s picture", 40)
+    return g, cam
+
+
+def phone_who_over_video(ctx):
+    """On a group call with video, Who is in it is a button of the compact
+    row, upright and on its side, inside the picture there; its list opens
+    over the picture with the group as shown, Bo On the call, Cy with Ring
+    and Add people for the phone, which owns the group; Ring there rings
+    Cy into the same call, the video going on."""
+    bo, cy, _ = call_people(ctx)
+    g, cam = group_video_call(ctx, [bo], [cy])
+    try:
+        shown = shown_of(phone_ask, g)
+        nodes = until(lambda: [n for n in screen() if n["desc"] in ("Who is in it", "Leave call")], "the row", 15)
+        descs = {n["desc"] for n in nodes}
+        check("on a group video call, Who is in it is a button of the compact row, beside Leave call",
+              {"Who is in it", "Leave call"} <= descs and not says("Add people"))
+        tap("Who is in it")
+        until(lambda: says("On the call"), "the list", 20)
+        rows = screen()
+        check("its list: the group as it is shown, Bo On the call, Cy with Ring, and Add people",
+              any(n["text"] == shown for n in rows) and any(n["text"] == "On the call" for n in rows)
+              and ring_button(rows) is not None and any(n["text"] == "Add people" for n in rows))
+        check("and nothing of the phone's own", not any(n["text"].startswith(phone_is_called(bo)) for n in rows))
+        shot("android-cg-16-who-is-in-it-over-video-upright")
+        tap_exact("Close")
+        turn(True)
+        try:
+            def row_now():
+                touch_only()
+                n = screen()
+                return [x for x in n if x["desc"] in ("Who is in it", "Leave call")] and n
+            nodes = until(row_now, "the row on its side", 15)
+            who = next((n for n in nodes if n["desc"] == "Who is in it"), None)
+            leave = next((n for n in nodes if n["desc"] == "Leave call"), None)
+            face = faces_by_name().get(bo.name) or {}
+            at = drawn().get("at") or [0, 0]
+            r = face.get("rect") or [0, 0, 0, 0]
+            box = (at[0] + r[0], at[1] + r[1], at[0] + r[0] + r[2], at[1] + r[1] + r[3])
+            print("on its side: who", who and who["box"], "leave", leave and leave["box"], "Bo's face", box, flush=True)
+            check("on its side, Who is in it is in the compact row over the picture, the row within it",
+                  who and leave and abs(who["at"][1] - leave["at"][1]) < 30
+                  and box[0] - 2 <= who["box"][0] and who["box"][3] <= box[3] + 2
+                  and leave["box"][2] <= box[2] + 2)
+            touch_only()
+            adb("shell", "input", "tap", *who["at"])
+            until(lambda: says("On the call"), "the list over the picture", 15)
+            time.sleep(1)
+            shot("android-cg-17-who-is-in-it-over-video-side")
+            check("the list opens over the picture, which goes on",
+                  (faces_by_name().get(bo.name) or {}).get("picture") is not None)
+            first = call_of(phone_ask).get("id")
+            tap_ring()
+            until(lambda: call_of(cy.ask).get("state") == "ringing", "Cy rung", 30)
+            check("Ring there, during video, rings Cy into the same call",
+                  call_of(cy.ask).get("group") == g and call_of(phone_ask).get("id") == first
+                  and call_of(bo.ask).get("state") == "live")
+            answer(cy)
+            until(lambda: call_of(cy.ask).get("state") == "live", "Cy answers", 30)
+            check("and she is on it by answering, the video going on",
+                  (faces_by_name().get(bo.name) or {}).get("picture") is not None)
+            adb("shell", "input", "keyevent", "4")
+        finally:
+            turn(False)
+    finally:
+        cam.close()
+        hang_up(bo, cy)
+
+
+def luma_of(png, box):
+    """The luminance (0 to 255) of each pixel of `box` (x0, y0, x1, y1) of a screenshot, sorted."""
+    x0, y0, x1, y1 = box
+    out = subprocess.run(["convert", str(png), "-crop", f"{x1 - x0}x{y1 - y0}+{x0}+{y0}", "+repage",
+                          "-colorspace", "gray", "-depth", "8", "gray:-"], capture_output=True, timeout=30).stdout
+    return sorted(out)
+
+
+def phone_row_over_picture(ctx):
+    """The compact row over a picture reads over any picture: on its side,
+    over Bo's black, white and busy (SMPTE bars) test pictures, in the light
+    and the dark theme, the row is dark (its middle pixel under 128 of 255)
+    with light words and icons (its brightest over 200). Screenshots over
+    the dark and the light picture in each theme."""
+    bo, _, dee = call_people(ctx)
+    g, cam = group_video_call(ctx, [bo], [dee], "black")
+    turn(True)
+    try:
+        for theme in ("light", "dark"):
+            adb("shell", "cmd", "uimode", "night", "yes" if theme == "dark" else "no")
+            time.sleep(3)
+            for pattern, picture in (("black", "dark"), ("white", "light"), ("smpte", "busy")):
+                cam.close()
+                cam = OnTheCall(bo, pattern, 440, (16, 9), 2)
+                face = until(lambda: (faces_by_name().get(bo.name) or {}).get("picture") and faces_by_name()[bo.name],
+                             f"Bo's {pattern} picture", 40)
+                time.sleep(2)
+
+                def row_now():
+                    touch_only()
+                    n = screen()
+                    return [x for x in n if x["desc"] in ("Who is in it", "Leave call", "Mute", "Unmute",
+                                                          "Camera", "Camera off", "Hide video", "Speaker",
+                                                          "Speaker off", "Shared files")] or None
+                buttons = until(row_now, "the row", 15)
+                box = (min(b["box"][0] for b in buttons), min(b["box"][1] for b in buttons),
+                       max(b["box"][2] for b in buttons), max(b["box"][3] for b in buttons))
+                touch_only()
+                png = OUT / f"android-row-over-{picture}-{theme}-theme.png"
+                shot(png.stem)
+                # Bo's picture, beside the row: what it is drawn over.
+                at = drawn().get("at") or [0, 0]
+                r = face["rect"]
+                under = pixel(png, at[0] + r[0] + r[2] // 2, at[1] + r[1] + r[3] // 4)
+                values = luma_of(png, box)
+                mid, top = (values[len(values) // 2], values[int(len(values) * 0.99)]) if values else (255, 0)
+                print(f"{theme} theme over {pattern}: picture {under}, row {box}: middle {mid}, brightest {top}",
+                      flush=True)
+                check(f"{theme} theme, over the {picture} picture: the row is dark with light words "
+                      f"(middle {mid}, brightest {top})", mid < 128 and top > 200)
+    finally:
+        adb("shell", "cmd", "uimode", "night", "no")
+        turn(False)
+        cam.close()
+        hang_up(bo, dee)
+
+
+def phone_ring_missed(ctx):
+    """A ring in a group stops when the caller gives up before anyone else
+    is on the call: the ringing screen and its notification go, and the
+    phone tells of a missed group call from Bo."""
+    bo, _, _ = call_people(ctx)
+    phone_ask({"cmd": "say", "who": "Bo", "text": "call me"})
+    until(lambda: any(m["text"] == "call me" for m in bo.ask({"cmd": "messages", "who": phone_is_called(bo)})
+                      .get("messages", [])), "the phone's message reaches Bo", 40)
+    to_people()
+    made = bo.ask({"cmd": "group-create", "name": f"Bo, {phone_is_called(bo)}", "people": [phone_is_called(bo)],
+                   "for_call": True})
+    g = made["group"]
+    until(lambda: offer_in(phone_ask, g), "the phone is offered it", 120)
+    bo.ask({"cmd": "call-start", "group": g})
+    until(lambda: call_of(phone_ask).get("state") == "ringing", "the phone rings", 40)
+    until(lambda: says("Answering adds you to this group."), "the ringing screen", 20)
+    until(lambda: any("Bo is calling" in n["body"] for n in notices()), "the ring's notification", 20)
+    check("the phone rings, with its screen and notification", True)
+    bo.ask({"cmd": "call-end"})
+    until(lambda: not call_of(phone_ask), "the ring stops", 20)
+    ended = phone_ask({"cmd": "call"}).get("ended") or {}
+    check("Bo gave up before anyone else was on the call: the ring stops, and the service says missed",
+          ended.get("how") == "missed")
+    check("the ringing screen goes", until_true(lambda: not says("Answering adds you to this group.")
+                                                and not says("Decline"), 15))
+    check("and its notification", until_true(lambda: not any("is calling" in n["body"] for n in notices()), 15))
+    check("the phone tells of a missed group call from Bo",
+          until_true(lambda: any("Missed group call from Bo" in n["body"] for n in notices()), 15))
+    shot("android-cg-18-missed-group-call")
+    adb("shell", "cmd", "statusbar", "expand-notifications")
+    time.sleep(2)
+    shot("android-cg-18b-missed-group-call-shade")
+    adb("shell", "cmd", "statusbar", "collapse")
+    phone_ask({"cmd": "group-decline", "group": g})
+
+
+def phone_ring_declined_elsewhere(ctx):
+    """A ring in a group stops when the group is declined on another of the
+    person's devices: a second device of the phone's person, on this
+    computer, declines it while it rings on both; the phone's ringing
+    screen and notification go, and nothing tells of a missed call."""
+    sam, root = ctx["sam"], ctx["root"]
+    second = Person(root, "Me2")
+    try:
+        adb("reverse", f"tcp:{second.port}", f"tcp:{second.port}")
+        shown = second.ask({"cmd": "pair-show", "device": "my-desktop"})
+        showing = next(a for a in shown["addrs"] if a.startswith("127.0.0.1:")).rsplit(":", 1)[1]
+        typed = {}
+        import threading
+        t = threading.Thread(target=lambda: typed.update(
+            phone_ask({"cmd": "pair-type", "code": shown["code"], "at": f"10.0.2.2:{showing}"}, wait=120)))
+        t.start()
+        t.join(150)
+        phone_id = phone_ask({"cmd": "status"}).get("identity")
+        paired = until_true(lambda: second.ask({"cmd": "status"}).get("identity") == phone_id, 60)
+        check("a second device of the phone's person, on this computer, pairs", paired or print("  typed:", typed))
+        second.ask({"cmd": "conditions", "plugged_in": False, "metered": False})
+        phone = phone_is_called(sam)
+        made = sam.ask({"cmd": "group-create", "name": f"Sam, {phone}", "people": [phone], "for_call": True})
+        g = made["group"]
+        until(lambda: offer_in(phone_ask, g), "the phone is offered it", 120)
+        until(lambda: offer_in(second.ask, g), "the second device is offered it", 120)
+        to_people()
+        sam.ask({"cmd": "call-start", "group": g})
+        until(lambda: call_of(phone_ask).get("state") == "ringing", "the phone rings", 40)
+        until(lambda: says("Answering adds you to this group."), "the ringing screen", 20)
+        until(lambda: any("Sam is calling" in n["body"] for n in notices()), "the ring's notification", 20)
+        check("the phone rings, with its screen and notification", True)
+        shot("android-cg-19-ringing-before-declined-elsewhere")
+        rang_there = until_true(lambda: call_of(second.ask).get("state") == "ringing", 20)
+        print("the second device rang too:", rang_there, flush=True)
+        said = second.ask({"cmd": "group-decline", "group": g})
+        print("the second device declines:", said, flush=True)
+        until(lambda: not call_of(phone_ask), "the phone's ring stops", 40)
+        ended = phone_ask({"cmd": "call"}).get("ended") or {}
+        check("declined on another of the person's devices, the ring stops: declined_elsewhere",
+              ended.get("how") == "declined_elsewhere" or print("  ended:", ended))
+        check("the ringing screen goes", until_true(lambda: not says("Answering adds you to this group.")
+                                                    and not says("Decline"), 15))
+        check("and its notification", until_true(lambda: not any("is calling" in n["body"] for n in notices()), 15))
+        time.sleep(3)
+        check("and nothing tells of a missed call", not any("Missed" in n["body"] for n in notices()))
+        shot("android-cg-20-declined-elsewhere")
+        sam.ask({"cmd": "call-end"})
+    finally:
+        adb("reverse", "--remove", f"tcp:{second.port}")
+        second.stop()
 
 
 class Part:
@@ -2635,6 +2892,9 @@ PARTS = [
     Part("keep_group", ("groups", "calls"), phone_keep_group),
     Part("calls_list", ("calls", "groups"), phone_calls_list),
     Part("make_admin", ("groups",), phone_make_admin),
+    Part("who_over_video", ("calls", "groups"), phone_who_over_video, needs=("gst",)),
+    Part("row_over_picture", ("calls",), phone_row_over_picture, needs=("gst",)),
+    Part("ring_missed", ("calls", "groups"), phone_ring_missed),
     # Last of its session: it leaves the phone on setup again.
     Part("refused", ("basics",), lambda c: phone_refused()),
     Part("guardians", ("recovery",), own=True, needs=("read_qr",),
@@ -2650,6 +2910,7 @@ PARTS = [
     Part("rotate", ("calls",), own=True, needs=("gst",),
          run=lambda c: phone_rotate(c["sam"], Path(c["root"]), c["them"])),
     Part("busy", ("calls",), own=True, run=lambda c: phone_busy(c["sam"], c["root"])),
+    Part("ring_declined_elsewhere", ("calls", "groups"), own=True, run=phone_ring_declined_elsewhere),
     Part("asleep", ("calls",), own=True, run=lambda c: asleep_timing(c["sam"], c["them"])),
 ]
 AREAS = ("basics", "files", "groups", "recovery", "contacts", "reach", "calls", "settings", "apps")
