@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node a6b2c18 (cardinal_node, branch interface-crate); sha-256 894e3a0a3e95f296ed4206cf5ac4364a2149d3e8687f38572cfe176304ce6de7)
+// Generated from interface/interface.bin (node 4ded0c3 (cardinal_node main: the merge of interface-crate a6b2c18; the export is the same as a6b2c18's); sha-256 894e3a0a3e95f296ed4206cf5ac4364a2149d3e8687f38572cfe176304ce6de7)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire;
