@@ -2733,24 +2733,11 @@ def phone_row_over_picture(ctx):
             adb("shell", "cmd", "uimode", "night", "yes" if theme == "dark" else "no")
             time.sleep(3)
             for pattern, picture in (("black", "dark"), ("white", "light"), ("smpte", "busy")):
-                # Bo's camera again, with another picture: Hide video and
-                # Show video, so that the phone asks for it afresh.
-                cam.close()
-                cam = OnTheCall(bo, pattern, 440, (16, 9), 2)
-                time.sleep(2)
-                for _ in range(5):
-                    if says("sharing video. Show?"):
-                        break
-                    touch_only()
-                    hide = [x for x in screen() if x["desc"] == "Hide video"]
-                    if hide:
-                        adb("shell", "input", "tap", *hide[0]["at"])
-                        time.sleep(1.5)
-                until(lambda: says("sharing video. Show?"), "the phone asks to show Bo's video again", 20)
-                tap("Show video")
+                # Bo's camera shows another picture, on the same call.
+                cam.picture(pattern)
                 face = until(lambda: (faces_by_name().get(bo.name) or {}).get("picture") and faces_by_name()[bo.name],
                              f"Bo's {pattern} picture", 40)
-                time.sleep(3)
+                time.sleep(4)
 
                 def row_now():
                     touch_only()
@@ -4272,11 +4259,20 @@ class OnTheCall:
                            "audio/x-raw,rate=48000,channels=1", "!", "opusenc", "frame-size=20",
                            "bitrate=32000", "!", "rtpopuspay", "pt=111"])
         self.go(lambda: self.send_audio(audio))
+        self.cameras = []
+        self.picture(pattern)
+
+    def picture(self, pattern):
+        """Their camera's picture now GStreamer's `pattern`, on the same call: the camera stays on."""
+        for proc in self.cameras:
+            proc.terminate()
+        self.cameras = []
         for size, (w, h, rate) in ((1, (320, 180, 150)), (2, (960, 540, 700))):
             out = self.pipe(["videotestsrc", "is-live=true", f"pattern={pattern}", "!",
                              f"video/x-raw,width={w},height={h},framerate=10/1", "!",
                              "vp8enc", "deadline=1", f"target-bitrate={rate * 1000}", "end-usage=cbr",
                              "keyframe-max-dist=10", "!", "rtpvp8pay", "mtu=1000", "pt=96"])
+            self.cameras.append(self.procs[-1])
             self.go(lambda out=out, size=size: self.send_video(out, size))
 
     @staticmethod
