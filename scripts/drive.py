@@ -2652,6 +2652,13 @@ def phone_who_over_video(ctx):
         descs = {n["desc"] for n in nodes}
         check("on a group video call, Who is in it is a button of the compact row, beside Leave call",
               {"Who is in it", "Leave call"} <= descs and not says("Add people"))
+        width = int(adb("shell", "wm", "size").split()[-1].split("x")[0])
+        leave = next(n for n in nodes if n["desc"] == "Leave call")
+        print("upright, Leave call at", leave["box"], "of", width, flush=True)
+        who = next(n for n in nodes if n["desc"] == "Who is in it")
+        check("upright, the row's seven buttons fit the phone's width, Leave call whole",
+              leave["box"][2] <= width - 40
+              and leave["box"][2] - leave["box"][0] >= who["box"][2] - who["box"][0] - 4)
         tap("Who is in it")
         until(lambda: says("On the call"), "the list", 20)
         rows = screen()
@@ -2730,9 +2737,16 @@ def phone_row_over_picture(ctx):
                 # Show video, so that the phone asks for it afresh.
                 cam.close()
                 cam = OnTheCall(bo, pattern, 440, (16, 9), 2)
-                controls_back()
-                tap("Hide video")
-                until(lambda: not (faces_by_name().get(bo.name) or {}).get("picture"), "Bo's picture hidden", 20)
+                time.sleep(2)
+                for _ in range(5):
+                    if says("sharing video. Show?"):
+                        break
+                    touch_only()
+                    hide = [x for x in screen() if x["desc"] == "Hide video"]
+                    if hide:
+                        adb("shell", "input", "tap", *hide[0]["at"])
+                        time.sleep(1.5)
+                until(lambda: says("sharing video. Show?"), "the phone asks to show Bo's video again", 20)
                 tap("Show video")
                 face = until(lambda: (faces_by_name().get(bo.name) or {}).get("picture") and faces_by_name()[bo.name],
                              f"Bo's {pattern} picture", 40)

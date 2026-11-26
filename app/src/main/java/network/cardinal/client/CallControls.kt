@@ -108,7 +108,8 @@ fun rememberFading(fades: Boolean): Fading {
 @Composable
 private fun RoundButton(icon: ImageVector, words: String, label: String, side: Dp, onClick: () -> Unit, danger: Boolean = false) {
     Column(
-        Modifier.width(side + 8.dp).clearAndSetSemantics {
+        // Seven of them fit a phone's width upright (412 dp), Leave call's whole.
+        Modifier.width(side + 2.dp).clearAndSetSemantics {
             contentDescription = words
             role = Role.Button
             onClick { onClick(); true }
