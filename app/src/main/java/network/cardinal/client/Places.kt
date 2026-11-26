@@ -200,7 +200,7 @@ fun ChatsPage(app: AppModel, notes: SnackbarHostState, chosen: String? = null) {
     if (calling) {
         PickPeople(app, NEW_GROUP_CALL, "Call", named = false, one = false, app.trusted(),
             onDone = { _, who -> app.newGroupCall(who) }, onCancel = { calling = false },
-            least = 2, says = "Pick two or more people.")
+            least = 2)
     }
     // Remove from calls: the leave of a call group, from its row.
     app.leaving?.takeIf { app.screen !is Screen.About }?.let { ask ->
@@ -335,7 +335,7 @@ fun ChatsPage(app: AppModel, notes: SnackbarHostState, chosen: String? = null) {
 @Composable
 private fun CallRow(app: AppModel, g: CallGroup, chosen: Boolean = false) {
     val shown = app.callShownName(g)
-    val line = callRowLine(g)
+    val line = callRowLine(g, shown)
     val offer = g.offer
     if (offer != null) {
         Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
@@ -397,7 +397,7 @@ private fun CallRow(app: AppModel, g: CallGroup, chosen: Boolean = false) {
                         Icon(Icons.Filled.MoreVert, "More for $shown")
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text(REMOVE_FROM_CALLS) }, onClick = {
+                        DropdownMenuItem(text = { Text("$REMOVE_FROM_CALLS…") }, onClick = {
                             menu = false
                             app.askLeave(person)
                         })
@@ -840,7 +840,7 @@ fun GroupDetails(app: AppModel, group: Person, notes: SnackbarHostState) {
             // A group made for a call is kept as an ordinary one by its owner and admins (D92).
             if (group.open && app.isCallGroup(group.id) && mayAddPeople(app.myRole)) {
                 HorizontalDivider()
-                GoRow(Icons.Filled.GroupAdd, KEEP_THIS_GROUP, "List it with your groups, for everyone in it") { keeping = true }
+                GoRow(Icons.Filled.GroupAdd, KEEP_THIS_GROUP) { keeping = true }
             }
             if (group.open) {
                 HorizontalDivider()
@@ -857,7 +857,7 @@ private fun KeepDialog(app: AppModel, group: Person, dismiss: () -> Unit) {
     var name by remember { mutableStateOf(app.storedName(group.id).ifEmpty { group.name }) }
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text(KEEP_THIS_GROUP) },
+        title = { Text(KEEP_TITLE) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
@@ -895,7 +895,7 @@ private fun LeaveQuestions(app: AppModel, group: Person, ask: LeaveAsk) {
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(whoLooksAfterWhy(ask.name))
-                    if (ask.holds) Text(CALL_GROUP_HOLDS)
+                    ask.holds?.let { Text(it) }
                     Spacer(Modifier.size(8.dp))
                     for (m in mayLookAfter(app.members)) {
                         Check(m.name, m.id in chosen) { on -> chosen = if (on) chosen + m.id else chosen - m.id }
@@ -913,7 +913,7 @@ private fun LeaveQuestions(app: AppModel, group: Person, ask: LeaveAsk) {
         warning != null -> AlertDialog(
             onDismissRequest = cancel,
             title = { Text("Leave ${ask.name}?") },
-            text = { Text(warning + if (ask.holds) " $CALL_GROUP_HOLDS" else "") },
+            text = { Text(warning + (ask.holds?.let { " $it" } ?: "")) },
             confirmButton = { TextButton(onClick = leave, colors = red) { Text(LEAVE_ANYWAY) } },
             dismissButton = { TextButton(onClick = cancel) { Text("Cancel") } },
         )
@@ -924,7 +924,7 @@ private fun LeaveQuestions(app: AppModel, group: Person, ask: LeaveAsk) {
                 Text(
                     "You stop getting its messages, and the others see that you left. " +
                         (if (group.admin) "You can come back from $GROUPS_YOU_LEFT, at the end of Chats." else "Only someone in it can add you again.") +
-                        (if (ask.holds) " $CALL_GROUP_HOLDS" else ""),
+                        (ask.holds?.let { " $it" } ?: ""),
                 )
             },
             confirmButton = { TextButton(onClick = leave, colors = red) { Text("Leave") } },

@@ -18,6 +18,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /*
@@ -45,16 +47,14 @@ fun CallSheets(app: AppModel) {
     when (app.callSheet) {
         CallSheet.NONE -> {}
         CallSheet.PICK_FOR_TWO -> {
-            val with = app.callName.orEmpty()
             PickPeople(
-                app, ADD_PEOPLE, "Next", named = false, one = false,
+                app, ADD_TO_THIS_CALL, ADD_PEOPLE, named = false, one = false,
                 app.trusted().filter { it.id != app.callConversation },
                 onDone = { _, who ->
                     app.callPicked = who
                     app.callSheet = CallSheet.WIDEN
                 },
                 onCancel = { if (app.callSheet == CallSheet.PICK_FOR_TWO) close() },
-                says = "Who should join you and $with?",
             )
         }
         CallSheet.WIDEN -> AlertDialog(
@@ -73,7 +73,7 @@ fun CallSheets(app: AppModel) {
         CallSheet.PICK_FOR_GROUP -> {
             val inside = app.callMembers.map { it.id.lowercase() }.toSet()
             PickPeople(
-                app, ADD_PEOPLE, "Next", named = false, one = false,
+                app, addToGroupTitle(app.callName.orEmpty()), ADD_PEOPLE, named = false, one = false,
                 app.trusted().filter { it.id.lowercase() !in inside },
                 onDone = { _, who ->
                     app.callPicked = who
@@ -84,8 +84,8 @@ fun CallSheets(app: AppModel) {
         }
         CallSheet.ADD -> AlertDialog(
             onDismissRequest = close,
-            title = { Text(addTitle(app.callPicked, app.callName.orEmpty())) },
-            text = { Text(addSays(app.callName.orEmpty())) },
+            title = { Text(addTitle(app.callName.orEmpty())) },
+            text = { Text(addSays(app.callPicked, app.callName.orEmpty())) },
             confirmButton = {
                 TextButton(onClick = {
                     close()
@@ -121,7 +121,11 @@ private fun PeopleOnCall(app: AppModel, close: () -> Unit) {
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            m.contact -> TextButton(onClick = { app.ringMember(m) }) { Text(RING) }
+                            // Named for whom it rings, as on the Linux client.
+                            m.contact -> TextButton(
+                                onClick = { app.ringMember(m) },
+                                modifier = Modifier.semantics { contentDescription = "$RING ${m.name}" },
+                            ) { Text(RING) }
                         }
                     }
                 }

@@ -46,7 +46,8 @@ class CallGroupsTest {
         // Who left is not shown.
         val left = member("""{"name":"Cy","id":"c0","left":true}""")
         assertEquals("Bo", callGroupShown(listOf(you, bo, left)))
-        assertEquals(JUST_YOU, callGroupShown(listOf(you)))
+        // Nobody else in it: shown by the name it holds, as on the Linux client.
+        assertNull(callGroupShown(listOf(you)))
     }
 
     @Test
@@ -77,13 +78,17 @@ class CallGroupsTest {
     fun a_row_says_how_and_when_its_last_call_ended() {
         val now = Date()
         val earlier = Calendar.getInstance().apply { time = now; add(Calendar.MINUTE, -1) }.timeInMillis
-        assertEquals("Missed · " + whenShort(earlier, now), callRowLine(group("01", earlier, "missed"), now))
-        assertEquals("Declined · " + whenShort(earlier, now), callRowLine(group("01", earlier, "declined"), now))
-        assertEquals("Ended · " + whenShort(earlier, now), callRowLine(group("01", earlier, "over"), now))
-        assertEquals("No calls on this phone yet", callRowLine(group("01", null)))
+        assertEquals("Missed · " + whenShort(earlier, now), callRowLine(group("01", earlier, "missed"), "Bo", now))
+        assertEquals("Declined · " + whenShort(earlier, now), callRowLine(group("01", earlier, "declined"), "Bo", now))
+        assertEquals("Ended · " + whenShort(earlier, now), callRowLine(group("01", earlier, "over"), "Bo", now))
+        assertEquals("No calls on this phone", callRowLine(group("01", null), "Bo"))
+        // The Linux client's words for how a call ended.
+        assertEquals("No answer", howEnded("not_answered"))
+        assertEquals("They declined", howEnded("they_declined"))
+        assertEquals("Cancelled", howEnded("cancelled"))
         val offer = CallGroup("07", "x", LastCall("missed", earlier), offer = Waiting(listOf("x"), emptyList()), from = "Ana")
-        assertEquals("Missed group call from Ana", callRowLine(offer, now))
-        assertEquals("Ana added you", callRowLine(offer.copy(lastCall = null), now))
+        assertEquals("Missed group call from Ana", callRowLine(offer, "Bo, Cy", now))
+        assertEquals("Ana added you to Bo, Cy.", callRowLine(offer.copy(lastCall = null), "Bo, Cy", now))
     }
 
     @Test
@@ -101,6 +106,7 @@ class CallGroupsTest {
         assertFalse(mayAddPeople("reader"))
         assertFalse(mayAddPeople(""))
         assertEquals("Only Ana and Bo can add people.", whoCanAdd(listOf("Ana", "Bo")))
+        assertEquals("Only the people who look after this group can add people.", whoCanAdd(emptyList()))
         // Make admin: by the owner or an admin, of a member or a reader, never of oneself.
         assertTrue(mayMakeAdmin("owner", "member", false))
         assertTrue(mayMakeAdmin("admin", "reader", false))
@@ -143,6 +149,32 @@ class CallGroupsTest {
     }
 
     @Test
+    fun a_missed_group_call_says_who_called_or_the_group() {
+        assertEquals("Missed group call from Ana",
+            missedRingLine(fixture("""{"group":"aa","caller":{"name":"Ana"}}"""), "Bo, Cy"))
+        assertEquals("Missed group call in Bo, Cy", missedRingLine(fixture("""{"group":"aa"}"""), "Bo, Cy"))
+        assertEquals("Missed call from Sam", missedRingLine(fixture("""{"who":"bb","group":null}"""), "Sam"))
+    }
+
+    @Test
+    fun what_is_drawn_over_a_picture_reads_over_black_white_and_busy_pictures() {
+        // Black, white, grey, and the colours of a busy test picture.
+        val pictures = listOf(0xFF000000, 0xFFFFFFFF, 0xFF808080, 0xFFFF0000, 0xFF00FF00, 0xFF0000FF, 0xFFFFFF00, 0xFF00FFFF)
+        for (p in pictures) {
+            val back = overColour(OverPicture.BACKDROP, p)
+            // Words, small ones too: 4.5 to 1 at least.
+            assertTrue("words over $p", contrast(OverPicture.WORDS, back) >= 4.5)
+            assertTrue("quiet words over $p", contrast(overColour(OverPicture.QUIET, back), back) >= 4.5)
+            assertTrue("trouble over $p", contrast(OverPicture.TROUBLE, back) >= 4.5)
+            // An icon on a button's face: 3 to 1 at least, as for any control.
+            assertTrue("icons over $p", contrast(OverPicture.WORDS, overColour(OverPicture.BUTTON, back)) >= 3.0)
+            // And the backdrop is dark: light words, not dark ones, whatever the theme.
+            assertTrue("dark backdrop over $p", luminance(back) < 0.1)
+        }
+        assertEquals(21.0, contrast(0xFFFFFFFF, 0xFF000000), 0.01)
+    }
+
+    @Test
     fun the_ring_notice_says_who_is_calling_over_group_call_and_the_group() {
         assertEquals("Ana is calling" to "Group call · Bo, Cy", ringNotice("Ana", "Bo, Cy"))
         assertEquals("Bo, Cy" to "Group call", ringNotice(null, "Bo, Cy"))
@@ -154,7 +186,22 @@ class CallGroupsTest {
             "A group call with Bo, Cy and Di is started, and this call ends. Everyone, Bo included, is rung and joins by answering.",
             widenSays("Bo", listOf("Cy", "Di")),
         )
-        assertTrue(addSays("Bo, Cy").contains("can read what Bo, Cy already holds: its messages and files"))
+        assertEquals("Add people to Bo, Cy?", addTitle("Bo, Cy"))
+        assertEquals(
+            "Dee can read what Bo, Cy already holds, its messages and files. They are rung into this call.",
+            addSays(listOf("Dee"), "Bo, Cy"),
+        )
+        assertEquals("Make Bo an admin?", makeAdminTitle("Bo"))
+        assertEquals(
+            "An admin can add people to Walk, and so to its calls. Bo stays an admin unless the group is " +
+                "replaced: this cannot be taken back otherwise.",
+            makeAdminSays("Bo", "Walk"),
+        )
+        assertEquals("This replaces Walk for everyone, and a call under way in it ends.", replacesLine("Walk"))
+        assertEquals("Walk is kept as a group.", keptLine("Walk"))
+        assertEquals("Its messages go with it, on all your devices.", leavingCallGroupLine(true, false))
+        assertEquals("Its messages and files go with it, on all your devices.", leavingCallGroupLine(true, true))
+        assertNull(leavingCallGroupLine(false, false))
     }
 
     @Test

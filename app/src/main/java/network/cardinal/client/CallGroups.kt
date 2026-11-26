@@ -89,19 +89,17 @@ fun suggestedName(p: Person): String =
  * How a call group is shown everywhere: its members, leaving this person
  * out, by what this person calls them (their petname for a contact, else
  * the group's name for them), as `group-members` names them. Up to three
- * by name; more, the first two and "and N others". Nobody else left in it:
- * "Just you".
+ * by name; more, the first two and "and N others". Null with nobody else
+ * left in it: it is then shown by the name it holds, as on the Linux client.
  */
-fun callGroupShown(members: List<Member>): String {
+fun callGroupShown(members: List<Member>): String? {
     val others = members.filter { !it.you && !it.left && !it.takenOut }.map { it.name }
     return when {
-        others.isEmpty() -> JUST_YOU
+        others.isEmpty() -> null
         others.size <= 3 -> others.joinToString(", ")
         else -> others.take(2).joinToString(", ") + " and ${others.size - 2} others"
     }
 }
-
-const val JUST_YOU = "Just you"
 
 /**
  * The call group whose members who have not left are exactly [wanted] (by
@@ -128,19 +126,29 @@ fun howEnded(how: String): String = when (how) {
     "declined_elsewhere" -> "Declined on another device"
     "declined" -> "Declined"
     "over" -> "Ended"
-    "not_answered" -> "Not answered"
-    "they_declined" -> "Declined by them"
+    "not_answered" -> "No answer"
+    "they_declined" -> "They declined"
     "busy" -> "Busy"
     "cancelled" -> "Cancelled"
     else -> "Ended"
 }
 
-/** Under a call group's row: how its last call ended, and when; or that there has been none here. */
-fun callRowLine(g: CallGroup, now: Date = Date()): String {
-    val last = g.lastCall ?: return if (g.offered) "${g.from ?: SOMEONE} added you" else "No calls on this phone yet"
-    if (g.offered && last.how == "missed") return missedGroupCall(g.from ?: SOMEONE)
+/**
+ * Under a call group's row, [shown] as it is shown: how its last call ended,
+ * and when; or that there has been none here. An offered one: a call
+ * missed from whoever added this person, or that they were added.
+ */
+fun callRowLine(g: CallGroup, shown: String, now: Date = Date()): String {
+    if (g.offered) {
+        val from = g.from ?: SOMEONE
+        return if (g.lastCall?.how == "missed") missedGroupCall(from) else "$from added you to $shown."
+    }
+    val last = g.lastCall ?: return NO_CALLS_HERE
     return howEnded(last.how) + (last.at?.let { " · " + whenShort(it, now) } ?: "")
 }
+
+/** A call group with no call on this phone. ("device" on the Linux client: this client says "phone".) */
+const val NO_CALLS_HERE = "No calls on this phone"
 
 /** An offered call group whose last call was missed. */
 fun missedGroupCall(from: String) = "Missed group call from $from"
@@ -150,19 +158,21 @@ fun mayAddPeople(role: String) = role == "owner" || role == "admin"
 
 /** Beside Add people where it is greyed: who may. */
 fun whoCanAdd(admins: List<String>): String =
-    if (admins.isEmpty()) "Only the group's admins can add people." else "Only ${andList(admins)} can add people."
+    if (admins.isEmpty()) "Only the people who look after this group can add people." else "Only ${andList(admins)} can add people."
 
 /** Whether this person may make a member an admin: the owner and the admins, of a member or a reader. */
 fun mayMakeAdmin(mine: String, theirs: String, themYou: Boolean) =
     !themYou && mayAddPeople(mine) && (theirs == "member" || theirs == "reader")
 
 /** Asked before Make admin. */
-fun makeAdminTitle(who: String, group: String) = "Make $who an admin of $group?"
+fun makeAdminTitle(who: String) = "Make $who an admin?"
 
-const val MAKE_ADMIN_SAYS = "An admin can add people. This cannot be taken back without replacing the group."
+fun makeAdminSays(who: String, group: String) =
+    "An admin can add people to $group, and so to its calls. $who stays an admin unless the group is " +
+        "replaced: this cannot be taken back otherwise."
 
 /** Said with a lower role, or taking someone out: the owner's succession. */
-const val REPLACES_THE_GROUP = "This replaces the group for everyone, and a call under way in it ends."
+fun replacesLine(group: String) = "This replaces $group for everyone, and a call under way in it ends."
 
 /**
  * The ringing screen of a call in a group, top to bottom: the heading, the
@@ -236,19 +246,38 @@ fun widenSays(onCall: String, added: List<String>): String =
 const val WIDEN = "Start group call"
 
 /** Before someone is added to a group during its call. */
-fun addTitle(added: List<String>, group: String) = "Add ${andList(added)} to $group?"
+fun addTitle(group: String) = "Add people to $group?"
 
-fun addSays(group: String) =
-    "Whoever you add can read what $group already holds: its messages and files. They are rung into this call."
+fun addSays(added: List<String>, group: String) =
+    "${andList(added)} can read what $group already holds, its messages and files. They are rung into this call."
+
+/** The picker's title, adding to a call between two. */
+const val ADD_TO_THIS_CALL = "Add people to this call"
+
+/** The picker's title, adding to a group call. */
+fun addToGroupTitle(group: String) = "Add people to $group"
 
 const val ADD_AND_RING = "Add and ring"
 
 /** Keep this group: asked with its name. */
-const val KEEP_SAYS = "It is then listed with your groups, for everyone in it. This cannot be undone."
+const val KEEP_TITLE = "Keep this group?"
+const val KEEP_SAYS = "It is listed with groups from now on, for everyone in it, and is no longer a call's. " +
+    "This cannot be undone."
 const val KEEP_IT = "Keep"
 
-/** Before leaving a call group that holds messages or files. */
-const val CALL_GROUP_HOLDS = "Its messages and files go with it, from your devices."
+/** Said once it is kept. */
+fun keptLine(name: String) = "$name is kept as a group."
+
+/** Before leaving a call group that holds messages or files: that they go with it. Null where it holds neither. */
+fun leavingCallGroupLine(messages: Boolean, files: Boolean): String? {
+    val what = when {
+        messages && files -> "Its messages and files go"
+        messages -> "Its messages go"
+        files -> "Its files go"
+        else -> return null
+    }
+    return "$what with it, on all your devices."
+}
 
 /** In the call's list of people: one on the call. */
 const val ON_THE_CALL = "On the call"

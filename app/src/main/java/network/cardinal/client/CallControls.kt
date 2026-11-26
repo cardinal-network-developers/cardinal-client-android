@@ -28,6 +28,7 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -41,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -124,7 +126,14 @@ private fun RoundButton(icon: ImageVector, words: String, label: String, side: D
                 ),
             ) { Icon(icon, null) }
         } else {
-            FilledTonalIconButton(onClick = onClick, modifier = m) { Icon(icon, null) }
+            FilledTonalIconButton(
+                onClick = onClick,
+                modifier = m,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = Color(OverPicture.BUTTON),
+                    contentColor = Color(OverPicture.WORDS),
+                ),
+            ) { Icon(icon, null) }
         }
         Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -132,9 +141,12 @@ private fun RoundButton(icon: ImageVector, words: String, label: String, side: D
 
 /**
  * The call's buttons in one compact row over the picture: shared files
- * (between two), the camera, Hide video, mute, the speaker and the end.
- * On its side (`wide`) the call's name sits at the row's start and the row
- * is smaller; upright the name is above it. It fades as [Fading] says.
+ * (between two), Add people (between two) or Who is in it (in a group),
+ * the camera, Hide video, mute, the speaker and the end. On its side
+ * (`wide`) the call's name sits at the row's start and the row is smaller;
+ * upright the name is above it. It fades as [Fading] says. Dark and
+ * translucent, with light words and icons ([OverPicture]), it reads over
+ * any picture, in either theme; Leave call stays red.
  */
 @Composable
 fun CompactControls(
@@ -153,7 +165,8 @@ fun CompactControls(
     val who = app.callWho ?: app.callGroup?.let { GROUP_ID + it }
     AnimatedVisibility(fading.shown, modifier, enter = fadeIn(), exit = fadeOut()) {
         Surface(
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+            color = Color(OverPicture.BACKDROP),
+            contentColor = Color(OverPicture.WORDS),
             shape = RoundedCornerShape(if (wide) 28.dp else 24.dp),
         ) {
             val buttons = @Composable {
@@ -206,11 +219,11 @@ fun CompactControls(
                         callLine(app.callState, app.callSeconds) +
                             (app.callPeople?.takeIf { app.callState == "live" }?.let { " · $it on the call" } ?: ""),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = Color(OverPicture.QUIET),
                         maxLines = 1,
                     )
                     app.cameraTrouble?.let {
-                        Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, maxLines = 2)
+                        Text(it, style = MaterialTheme.typography.labelSmall, color = Color(OverPicture.TROUBLE), maxLines = 2)
                     }
                 }
             }
@@ -240,10 +253,19 @@ fun CompactControls(
  */
 @Composable
 fun ShowVideoLine(words: String, app: AppModel, modifier: Modifier = Modifier) {
-    Surface(modifier, color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f), shape = RoundedCornerShape(18.dp)) {
+    // Over the picture, as the compact row: dark, with light words (OverPicture).
+    Surface(
+        modifier,
+        color = Color(OverPicture.BACKDROP),
+        contentColor = Color(OverPicture.WORDS),
+        shape = RoundedCornerShape(18.dp),
+    ) {
         Row(Modifier.padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(words, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f, fill = false))
-            TextButton(onClick = { app.showVideo(true) }) { Text("Show video") }
+            TextButton(
+                onClick = { app.showVideo(true) },
+                colors = ButtonDefaults.textButtonColors(contentColor = Color(OverPicture.WORDS)),
+            ) { Text("Show video", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }
         }
     }
 }

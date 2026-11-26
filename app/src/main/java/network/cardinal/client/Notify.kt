@@ -147,6 +147,17 @@ fun decide(
 /** What a call that rang here and was not answered says. */
 fun missedCallLine(name: String) = "Missed call from $name"
 
+/**
+ * What a ring that was not answered says, from its `call`: between two,
+ * [missedCallLine]; in a group, from whoever called where the service says,
+ * or else in the group, [shown] as it is shown.
+ */
+fun missedRingLine(call: Rec, shown: String): String {
+    if (call.isNull("group") || call.optString("group").isEmpty()) return missedCallLine(shown)
+    val caller = call.optRec("caller")?.takeIf { !it.optBoolean("you") }?.optString("name")?.ifEmpty { null }
+    return if (caller != null) "Missed group call from $caller" else "Missed group call in $shown"
+}
+
 /** What a copy from another of the person's devices is told of as: where, and its start. */
 fun clipTold(from: String, text: String): Pair<String, String> {
     val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }

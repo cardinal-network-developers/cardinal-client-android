@@ -1380,7 +1380,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Keep this group: the call group becomes an ordinary one, for everyone, under [name]. */
     fun keepGroup(id: String, name: String) = act {
         service.ask(request("group-set", target(id), "name" to name.trim().ifEmpty { null }, "for_call" to false))
-        note = "${name.trim()} is listed with your groups now."
+        note = keptLine(name.trim())
     }
 
     /** The name a call group holds, to keep it under. */
@@ -1445,16 +1445,18 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             }
         }
         onTheCall = call.recs("voices").mapNotNull { it.optString("identity").lowercase().ifEmpty { null } }.toSet()
-        callAdmins = call.recs("admins").map { it.optString("name") }
+        // This person among them is "you", as on the Linux client.
+        callAdmins = call.recs("admins").mapNotNull { if (it.optBoolean("you")) "you" else it.optString("name").ifEmpty { null } }
         // A call group is shown by its members, as everywhere.
         if (call.optBoolean("for_call") && callMembers.isNotEmpty()) {
-            callName = callGroupShown(callMembers)
+            callGroupShown(callMembers)?.let { callName = it }
         }
         if (callState != "ringing") {
             ring = null
             return
         }
-        val caller = call.optRec("caller")
+        // Never this person: then the group is said, not a guess.
+        val caller = call.optRec("caller")?.takeIf { !it.optBoolean("you") }
         val callerId = caller?.optString("id")?.lowercase()
         ring = Ring(
             shown = callName.orEmpty(),
@@ -1551,7 +1553,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         // under Calls, they are not on show yet.
         if (call != null) loadMembers(group.id)
         leaving = if (call != null) {
-            asked.copy(name = callShownName(call), holds = group.lastTime != null || holdsFiles(group.id))
+            asked.copy(name = callShownName(call), holds = leavingCallGroupLine(group.lastTime != null, holdsFiles(group.id)))
         } else {
             asked
         }

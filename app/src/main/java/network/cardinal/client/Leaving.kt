@@ -22,8 +22,8 @@ data class LeaveAsk(
     val admins: List<String> = emptyList(),
     val chooseAdmin: Boolean = false,
     val relayedFor: List<RelayedFor> = emptyList(),
-    /** A group made for a call that holds messages or files: leaving says they go with it. */
-    val holds: Boolean = false,
+    /** A group made for a call that holds messages or files: what leaving says of them, that they go with it. */
+    val holds: String? = null,
 )
 
 fun leaveAskFrom(r: Rec, fallbackGroup: String, fallbackName: String) = LeaveAsk(

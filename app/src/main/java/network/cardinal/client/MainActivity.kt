@@ -562,8 +562,8 @@ fun CallPage(app: AppModel) {
                     Spacer(Modifier.height(24.dp))
                 } else {
                     Spacer(Modifier.weight(1f))
-                    // Over the picture, one compact row at the bottom, on the
-                    // page's colour so that it reads; on its side it fades.
+                    // Over the picture, one compact row at the bottom, dark
+                    // with light words so that it reads; on its side it fades.
                     CompactControls(app, video, name, wide, fading)
                 }
             }
@@ -1365,7 +1365,7 @@ fun MemberMenu(app: AppModel, group: Person, m: Member, out: Boolean, roles: Lis
         IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, "What to do about ${m.name}") }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             if (admin) {
-                DropdownMenuItem(text = { Text(MAKE_ADMIN) }, onClick = {
+                DropdownMenuItem(text = { Text("$MAKE_ADMIN…") }, onClick = {
                     open = false
                     asking = "admin"
                 })
@@ -1387,8 +1387,8 @@ fun MemberMenu(app: AppModel, group: Person, m: Member, out: Boolean, roles: Lis
     when (asking) {
         "admin" -> AlertDialog(
             onDismissRequest = { asking = null },
-            title = { Text(makeAdminTitle(m.name, group.name)) },
-            text = { Text(MAKE_ADMIN_SAYS) },
+            title = { Text(makeAdminTitle(m.name)) },
+            text = { Text(makeAdminSays(m.name, group.name)) },
             confirmButton = {
                 TextButton(onClick = {
                     asking = null
@@ -1400,7 +1400,7 @@ fun MemberMenu(app: AppModel, group: Person, m: Member, out: Boolean, roles: Lis
         "out" -> AlertDialog(
             onDismissRequest = { asking = null },
             title = { Text(takeOutTitle(m.name, group.name)) },
-            text = { Text(takeOutSays(m.name, group.name) + " " + REPLACES_THE_GROUP) },
+            text = { Text(takeOutSays(m.name, group.name) + " " + replacesLine(group.name)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -1425,7 +1425,7 @@ fun MemberMenu(app: AppModel, group: Person, m: Member, out: Boolean, roles: Lis
                         }
                         if ("reader" in roles) {
                             Text(
-                                LOWER_ROLE_SAYS + " " + REPLACES_THE_GROUP,
+                                LOWER_ROLE_SAYS + " " + replacesLine(group.name),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

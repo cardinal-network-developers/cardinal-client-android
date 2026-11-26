@@ -269,7 +269,9 @@ private fun Face(app: AppModel, video: CallVideo, tile: Tile, picture: ImageBitm
                 Modifier.align(Alignment.BottomStart).padding(6.dp)
                     .padding(bottom = with(density) { lift.toFloat().toDp() })
                     .widthIn(max = w * 0.8f),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                // Over the picture: dark, with light words, as the call's row.
+                color = androidx.compose.ui.graphics.Color(OverPicture.BACKDROP),
+                contentColor = androidx.compose.ui.graphics.Color(OverPicture.WORDS),
                 shape = RoundedCornerShape(8.dp),
             ) {
                 Text(

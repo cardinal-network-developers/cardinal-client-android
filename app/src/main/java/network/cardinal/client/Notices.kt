@@ -401,7 +401,7 @@ object Notices {
      * A call that rang here and was not answered or declined here: said on
      * the Messages channel, opening the conversation, with Call back.
      */
-    fun missed(context: Context, call: Rec) {
+    fun missed(context: Context, call: Rec, shown: String? = null) {
         val app = context.applicationContext
         val conversation = if (call.isNull("group")) call.optString("who") else GROUP_ID + call.optString("group")
         if (conversation.isEmpty() || conversation == open) return
@@ -410,7 +410,7 @@ object Notices {
         val picture = if (call.isNull("picture")) null else call.optString("picture")
         val note = NotificationCompat.Builder(app, messagesChannel(quiet(app)))
             .setSmallIcon(android.R.drawable.sym_call_missed)
-            .setContentTitle(missedCallLine(name))
+            .setContentTitle(missedRingLine(call, shown ?: name))
             .setLargeIcon(picture?.let(::bitmap))
             .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
             .setContentIntent(activity(app, OPEN, conversation))

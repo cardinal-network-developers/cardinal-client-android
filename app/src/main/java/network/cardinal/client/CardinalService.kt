@@ -48,6 +48,9 @@ class CardinalService : Service() {
 
     /** The call ringing here, until it is answered or ends: one that ends unanswered was missed. */
     @Volatile private var rang: Rec? = null
+
+    /** The group that rang, as it is shown, for its missed call's words; null between two. */
+    @Volatile private var rangShown: String? = null
     private var onCall = false
     private var networks: ConnectivityManager.NetworkCallback? = null
     private var power: BroadcastReceiver? = null
@@ -381,7 +384,7 @@ class CardinalService : Service() {
         if (state == "live" && call?.optString("id") == id) return
         if (Notices.declined == id) return
         if (takenElsewhere(id, ended?.optString("id"), ended?.optString("how"))) return
-        Notices.missed(this, was)
+        Notices.missed(this, was, rangShown)
     }
 
     /**
@@ -390,8 +393,9 @@ class CardinalService : Service() {
      * for a call is named by its members as this person names them.
      */
     private suspend fun ringWords(link: ServiceLink, call: Rec, name: String): Pair<String, String> {
+        rangShown = null
         if (call.isNull("group")) return name to "Is calling you"
-        val caller = call.optRec("caller")?.optString("name")?.ifEmpty { null }
+        val caller = call.optRec("caller")?.takeIf { !it.optBoolean("you") }?.optString("name")?.ifEmpty { null }
         val title = if (call.optBoolean("for_call")) {
             runCatching {
                 callGroupShown(
@@ -401,6 +405,7 @@ class CardinalService : Service() {
         } else {
             name
         }
+        rangShown = title
         return ringNotice(caller, title)
     }
 
