@@ -1,5 +1,7 @@
 package network.cardinal.client
 
+import network.cardinal.client.wire.Asks
+import network.cardinal.client.wire.Records
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.os.CancellationSignal
@@ -35,6 +37,13 @@ class CardinalDocuments : DocumentsProvider() {
         throw FileNotFoundException(e.message ?: "Cardinal is not running")
     }
 
+    /** A folder's listing, typed: one of the service's no is no such document. */
+    private fun listing(at: String): Records.Replies.Files = try {
+        service.askNow(Asks.Files().apply { path = at })
+    } catch (e: Exception) {
+        throw FileNotFoundException(e.message ?: "Cardinal is not running")
+    }
+
     private fun path(id: String) = id.trimStart('/')
 
     private fun id(path: String) = "/$path"
@@ -63,36 +72,30 @@ class CardinalDocuments : DocumentsProvider() {
             return c
         }
         val parent = at.substringBeforeLast('/', "")
-        val listing = ask("files", "path" to parent)
-        val place = listing.optRec("place")
-        val entry = entries(listing).firstOrNull { it.optString("name") == at.substringAfterLast('/') }
+        val listing = listing(parent)
+        val entry = listing.files.firstOrNull { it.name == at.substringAfterLast('/') }
             ?: throw FileNotFoundException(at)
-        row(c, parent, entry, place)
+        row(c, parent, entry, listing.place)
         return c
     }
 
     override fun queryChildDocuments(parentId: String, projection: Array<out String>?, sortOrder: String?): Cursor {
         val c = MatrixCursor(projection ?: DOCUMENT_COLUMNS)
         val at = path(parentId)
-        val listing = ask("files", "path" to at)
-        val place = listing.optRec("place")
-        for (e in entries(listing)) row(c, at, e, place)
+        val listing = listing(at)
+        for (e in listing.files) row(c, at, e, listing.place)
         c.setNotificationUri(context!!.contentResolver, DocumentsContract.buildChildDocumentsUri(AUTHORITY, parentId))
         return c
     }
 
-    private fun entries(listing: Rec): List<Rec> {
-        return listing.recs("files")
-    }
-
-    private fun row(c: MatrixCursor, folder: String, e: Rec, place: Rec?) {
-        val name = e.getString("name")
-        val isFolder = e.optBoolean("folder")
-        val ofPeople = e.optBoolean("category")
-        val someones = e.has("who") && !e.isNull("who")
+    private fun row(c: MatrixCursor, folder: String, e: Records.File, place: Records.Place) {
+        val name = e.name
+        val isFolder = e.folder
+        val ofPeople = e.category == true
+        val someones = e.who != null
         // A folder of people holds nothing else, and people are renamed in
         // the app, where it says who they are.
-        val inPeople = place?.optString("kind") == "category"
+        val inPeople = place.kind == "category"
         var flags = 0
         if (isFolder && !ofPeople) flags = flags or Document.FLAG_DIR_SUPPORTS_CREATE
         if (!ofPeople && !someones && !inPeople) {
@@ -103,8 +106,8 @@ class CardinalDocuments : DocumentsProvider() {
             .add(Document.COLUMN_DOCUMENT_ID, id(joined(folder, name)))
             .add(Document.COLUMN_DISPLAY_NAME, name)
             .add(Document.COLUMN_MIME_TYPE, if (isFolder) Document.MIME_TYPE_DIR else typeOf(name))
-            .add(Document.COLUMN_SIZE, if (e.isNull("size")) null else e.optLong("size"))
-            .add(Document.COLUMN_LAST_MODIFIED, if (e.isNull("time")) null else e.optLong("time"))
+            .add(Document.COLUMN_SIZE, e.size)
+            .add(Document.COLUMN_LAST_MODIFIED, e.time)
             .add(Document.COLUMN_FLAGS, flags)
     }
 
@@ -147,7 +150,7 @@ class CardinalDocuments : DocumentsProvider() {
 
     override fun createDocument(parentDocumentId: String, mimeType: String, displayName: String): String {
         val folder = path(parentDocumentId)
-        val taken = entries(ask("files", "path" to folder)).map { it.getString("name") }.toSet()
+        val taken = listing(folder).files.map { it.name }.toSet()
         val name = free(displayName.replace('/', '-'), taken)
         if (mimeType == Document.MIME_TYPE_DIR) {
             ask("mkdir", "path" to joined(folder, name))

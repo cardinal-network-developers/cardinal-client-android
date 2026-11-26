@@ -1,5 +1,7 @@
 package network.cardinal.client
 
+import network.cardinal.client.wire.Asks
+import network.cardinal.client.wire.Records
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -193,12 +195,8 @@ object Notices {
         } ?: return@withLock
         identity = me
         val talks = mutableListOf<Talk>()
-        link.ask(request("conversations")).optList("conversations")?.let { a ->
-            for (i in 0 until a.length()) talks += talkFrom(a.getRec(i))
-        }
-        link.ask(request("groups")).optList("groups")?.let { a ->
-            for (i in 0 until a.length()) talks += groupTalkFrom(a.getRec(i))
-        }
+        for (c in link.ask(Asks.Conversations()).conversations) talks += talkFrom(c)
+        for (g in link.ask(Asks.Groups()).groups) talks += groupTalkFrom(g)
         val prefs = app.getSharedPreferences("notices", 0)
         // On first start, and after setup, what is there is noted and not told of.
         val primed = "primed:$me"
@@ -214,9 +212,7 @@ object Notices {
             val messages = if (t.unread == 0) {
                 emptyList()
             } else {
-                val asked = request("messages", target(t.id))
-                val all = link.ask(asked).optList("messages")
-                all?.let { a -> (0 until a.length()).map { saidFrom(a.getRec(it)) } }.orEmpty()
+                link.ask(Asks.Messages().apply { who = whoOf(t.id); group = groupOf(t.id) }).messages.map(::saidFrom)
             }
             val there = active.any { it.tag == t.id && it.id == MESSAGES }
             val d = decide(
@@ -401,13 +397,13 @@ object Notices {
      * A call that rang here and was not answered or declined here: said on
      * the Messages channel, opening the conversation, with Call back.
      */
-    fun missed(context: Context, call: Rec, shown: String? = null) {
+    fun missed(context: Context, call: Records.Call, shown: String? = null) {
         val app = context.applicationContext
-        val conversation = if (call.isNull("group")) call.optString("who") else GROUP_ID + call.optString("group")
+        val conversation = call.group?.let { GROUP_ID + it.toHex() } ?: call.who.toHex()
         if (conversation.isEmpty() || conversation == open) return
-        val name = call.optString("name").ifEmpty { "someone" }
+        val name = call.name.ifEmpty { "someone" }
         val back = NotificationCompat.Action.Builder(null, "Call back", activity(app, CALL_BACK, conversation)).build()
-        val picture = if (call.isNull("picture")) null else call.optString("picture")
+        val picture = call.picture
         val note = NotificationCompat.Builder(app, messagesChannel(quiet(app)))
             .setSmallIcon(android.R.drawable.sym_call_missed)
             .setContentTitle(missedRingLine(call, shown ?: name))
@@ -508,7 +504,15 @@ class NoticeActions : BroadcastReceiver() {
                         Notices.REPLY -> {
                             val typed = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notices.TYPED)
                             if (!typed.isNullOrBlank()) {
-                                runCatching { link.ask(request("say", target(conversation), "text" to typed.toString())) }
+                                runCatching {
+                                    link.ask(
+                                        Asks.Say().apply {
+                                            who = whoOf(conversation)
+                                            group = groupOf(conversation)
+                                            text = typed.toString()
+                                        },
+                                    )
+                                }
                             }
                             // Shown again with the reply in it, which also tells Android it was sent.
                             runCatching { Notices.look(app, force = conversation) }
@@ -523,7 +527,7 @@ class NoticeActions : BroadcastReceiver() {
                             Notices.cancelClip(app)
                         }
                         Notices.MARK_READ -> {
-                            runCatching { link.ask(request("mark-read", target(conversation))) }
+                            runCatching { link.ask(Asks.MarkRead().apply { who = whoOf(conversation); group = groupOf(conversation) }) }
                             Notices.cancel(app, conversation)
                             runCatching { Notices.look(app) }
                         }

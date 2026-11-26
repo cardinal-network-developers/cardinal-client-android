@@ -1,5 +1,7 @@
 package network.cardinal.client
 
+import network.cardinal.client.wire.Records
+
 /*
  * Groups that move on, in words: nobody is taken out of a group in place;
  * its owner moves it on, to one that carries on without them, and everyone
@@ -82,17 +84,31 @@ private fun movedFrom(it: Rec) = Moved(
     it.textOrNull("device"),
 )
 
-fun movesFrom(g: Rec) = Moves(
-    was = g.textOrNull("was"),
-    ended = g.textOrNull("ended"),
-    heldBack = g.optLong("held_back"),
-    notPosted = g.optLong("not_posted"),
-    moved = g.optRec("moved")?.let(::movedFrom),
-    didNotStand = strings(g.optList("did_not_stand")),
-    didNotStandChanges = objects(g.optList("did_not_stand_changes")).map(::changeFrom),
-    confirm = strings(g.optList("confirm")),
-    toConfirm = objects(g.optList("to_confirm")).mapNotNull { c ->
-        c.textOrNull("group")?.let { MoveToConfirm(it, c.textOrNull("to"), movedFrom(c)) }
+/** What a group's moving on changed, typed: as [changeFrom] reads it by name. */
+fun changeFrom(c: Records.GroupChange) = GroupChange(
+    takenOut = c.takenOut,
+    roles = c.roles.map { RoleChange(it.name, it.from, it.to) },
+)
+
+private fun movedFrom(c: Records.GroupChange) = Moved(
+    c.by.orEmpty().ifEmpty { "Its owner" },
+    c.at,
+    changeFrom(c),
+    c.device?.ifEmpty { null },
+)
+
+/** How a group moved on, or ended, typed: as [movesFrom] reads it by name. */
+fun movesFrom(g: Records.Group) = Moves(
+    was = g.was?.toHex(),
+    ended = g.ended?.ifEmpty { null },
+    heldBack = g.heldBack,
+    notPosted = g.notPosted,
+    moved = g.moved?.let(::movedFrom),
+    didNotStand = g.didNotStand.map { it.toHex() },
+    didNotStandChanges = g.didNotStandChanges.map(::changeFrom),
+    confirm = g.confirm.orEmpty().map { it.toHex() },
+    toConfirm = g.toConfirm.orEmpty().mapNotNull { c ->
+        c.group?.let { MoveToConfirm(it.toHex(), c.to?.toHex(), movedFrom(c)) }
     },
 )
 

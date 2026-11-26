@@ -1,5 +1,6 @@
 package network.cardinal.client
 
+import network.cardinal.client.wire.Records
 import java.util.Date
 
 /*
@@ -38,9 +39,8 @@ const val MAKE_ADMIN = "Make admin"
 /** How the last call in a group ended on this device, as `groups` gives `last_call`. */
 data class LastCall(val how: String, val at: Long?, val name: String = "")
 
-fun lastCallFrom(r: Rec?): LastCall? = r?.let {
-    LastCall(it.optString("how"), if (it.isNull("at")) null else it.optLong("at"), it.optString("name"))
-}
+/** How the last call in a group ended, typed. */
+fun lastCallFrom(r: Records.CallEnded?): LastCall? = r?.let { LastCall(it.how, it.at, it.name) }
 
 /**
  * A group made for a call, joined or only offered, as Calls lists it. A

@@ -1,5 +1,6 @@
 package network.cardinal.client
 
+import network.cardinal.client.wire.Records
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -337,9 +338,11 @@ class Cameras {
     }
 }
 
-/** Whether a list of formats a call names (as hex ids) has `format`. */
-fun names(formats: Items?, format: String): Boolean =
-    formats != null && (0 until formats.length()).any { formats.optString(it) == format }
+/** Whether a list of formats a call names (as their ids' bytes) has the one [format] names. */
+fun names(formats: List<ByteArray>?, format: ByteArray): Boolean = formats != null && formats.any { it.contentEquals(format) }
+
+/** Whether the other side of a call between two takes video, typed: as [theyTakeVideo] reads it by name. */
+fun theyTakeVideo(call: Records.Call): Boolean = names(call.theyTake ?: call.taken, VIDEO_FORMAT_BYTES)
 
 /**
  * What an answer takes on a call between two: voice alone, or after Show
@@ -347,9 +350,3 @@ fun names(formats: Items?, format: String): Boolean =
  */
 fun taking(video: Boolean): List<String> = if (video) listOf(VOICE_FORMAT, VIDEO_FORMAT) else listOf(VOICE_FORMAT)
 
-/**
- * Whether the other side of a call between two takes video (`call`'s
- * `they_take`), and so is sent this person's camera; from a service without
- * `they_take`, what the answer took (`taken`).
- */
-fun theyTakeVideo(theyTake: Items?, taken: Items?): Boolean = names(theyTake ?: taken, VIDEO_FORMAT_ID)

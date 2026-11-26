@@ -1,5 +1,7 @@
 package network.cardinal.client
 
+import network.cardinal.client.wire.Records
+
 /*
  * What the phone says of new messages, decided apart from Android so that it
  * can be tested: which conversations to notify of, with which lines, and
@@ -16,26 +18,19 @@ data class Said(
     val from: String? = null,
 )
 
-/** A message with no words says what came with it instead. */
-fun saidFrom(m: Rec): Said {
-    var text = m.optString("text")
+/** A message told of, typed: as [saidFrom] reads it by name. */
+fun saidFrom(m: Records.Message): Said {
+    var text = m.text
     if (text.isBlank()) {
-        val files = m.optList("attachments")
-        val first = files?.optRec(0)
+        val first = m.attachments.firstOrNull()
         text = when {
             first == null -> ""
-            first.optString("type").startsWith("image/") -> "Photo"
-            else -> first.optString("name")
+            first.type.startsWith("image/") -> "Photo"
+            else -> first.name
         }
-        if (files != null && files.length() > 1) text += " and ${files.length() - 1} more"
+        if (m.attachments.size > 1) text += " and ${m.attachments.size - 1} more"
     }
-    return Said(
-        id = m.getString("id"),
-        mine = m.optBoolean("mine"),
-        text = text,
-        time = if (m.isNull("time")) null else m.optLong("time"),
-        from = if (m.isNull("from") || m.optBoolean("mine")) null else m.optString("from"),
-    )
+    return Said(id = m.id.toHex(), mine = m.mine, text = text, time = m.time, from = if (m.mine) null else m.from)
 }
 
 /**
@@ -52,22 +47,24 @@ data class Talk(
     val seen: String,
 )
 
-fun talkFrom(c: Rec) = Talk(
-    id = c.getString("id"),
-    name = c.getString("name"),
+/** A conversation with a person, typed: [Talk.seen] is its count and last message as they render. */
+fun talkFrom(c: Records.Conversation) = Talk(
+    id = c.id.toHex(),
+    name = c.name,
     group = false,
-    unread = c.optInt("unread"),
-    picture = if (c.isNull("picture")) null else c.optString("picture"),
-    seen = "${c.optInt("unread")}|${c.optRec("last")}",
+    unread = c.unread.toInt(),
+    picture = c.picture,
+    seen = "${c.unread}|${c.last}",
 )
 
-fun groupTalkFrom(g: Rec) = Talk(
-    id = GROUP_ID + g.getString("group"),
-    name = g.getString("name"),
+/** A group's conversation, typed. */
+fun groupTalkFrom(g: Records.Group) = Talk(
+    id = GROUP_ID + g.group.toHex(),
+    name = g.name,
     group = true,
-    unread = g.optInt("unread"),
+    unread = g.unread.toInt(),
     picture = null,
-    seen = "${g.optInt("unread")}|${g.optRec("last")}",
+    seen = "${g.unread}|${g.last}",
 )
 
 /** The most lines one notification shows: the newest. */
@@ -152,9 +149,10 @@ fun missedCallLine(name: String) = "Missed call from $name"
  * [missedCallLine]; in a group, from whoever called where the service says,
  * or else in the group, [shown] as it is shown.
  */
-fun missedRingLine(call: Rec, shown: String): String {
-    if (call.isNull("group") || call.optString("group").isEmpty()) return missedCallLine(shown)
-    val caller = call.optRec("caller")?.takeIf { !it.optBoolean("you") }?.optString("name")?.ifEmpty { null }
+/** What a ring that was not answered says, typed: as [missedRingLine] reads it by name. */
+fun missedRingLine(call: Records.Call, shown: String): String {
+    if (call.group == null) return missedCallLine(shown)
+    val caller = call.caller?.takeIf { !it.you }?.name?.ifEmpty { null }
     return if (caller != null) "Missed group call from $caller" else "Missed group call in $shown"
 }
 

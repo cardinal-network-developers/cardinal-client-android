@@ -1,5 +1,6 @@
 package network.cardinal.client
 
+import network.cardinal.client.wire.Records
 import java.util.Calendar
 
 /*
@@ -548,6 +549,18 @@ fun recoveredLine(name: String, contact: Rec?, locale: java.util.Locale = java.u
     val newGuardians = contact.optBoolean("recovered_new_guardians")
     val seen = contact.msOrNull("recovered_seen")?.takeIf { it > 0 && !newGuardians }
     val delay = if (contact.isNull("recovered_delay")) null else contact.optLong("recovered_delay")
+    return recovered(name, said, newGuardians, seen, delay, locale)
+}
+
+/** A contact recovered by guardians, typed: as [recoveredLine] reads it by name. */
+fun recoveredLine(name: String, contact: Records.Contact, locale: java.util.Locale = java.util.Locale.getDefault()): Recovered? {
+    val said = contact.recovered?.ifEmpty { null } ?: return null
+    val newGuardians = contact.recoveredNewGuardians == true
+    val seen = contact.recoveredSeen?.takeIf { it > 0 && !newGuardians }
+    return recovered(name, said, newGuardians, seen, contact.recoveredDelay, locale)
+}
+
+private fun recovered(name: String, said: String, newGuardians: Boolean, seen: Long?, delay: Long?, locale: java.util.Locale): Recovered {
     val text = when {
         delay != null && newGuardians ->
             "$name was recovered by guardians, after ${waitWords(delay)}. These guardians were new to this " +

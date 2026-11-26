@@ -1,5 +1,7 @@
 package network.cardinal.client
 
+import network.cardinal.client.wire.Asks
+import network.cardinal.client.wire.Records
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -47,7 +49,7 @@ class CardinalService : Service() {
     private var ringing: String? = null
 
     /** The call ringing here, until it is answered or ends: one that ends unanswered was missed. */
-    @Volatile private var rang: Rec? = null
+    @Volatile private var rang: Records.Call? = null
 
     /** The group that rang, as it is shown, for its missed call's words; null between two. */
     @Volatile private var rangShown: String? = null
@@ -79,8 +81,8 @@ class CardinalService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == DECLINE) {
-            Notices.declined = rang?.optString("id")
-            scope.launch { runCatching { ServiceLink(socketPath(this@CardinalService)).ask(request("call-end")) } }
+            Notices.declined = rang?.id?.toHex()
+            scope.launch { runCatching { ServiceLink(socketPath(this@CardinalService)).ask(Asks.CallEnd()) } }
             return START_STICKY
         }
         foreground(onCall)
@@ -324,11 +326,11 @@ class CardinalService : Service() {
                 tellConditions()
                 nudged.trySend(Unit)
             }
-            val reply = if (alive) runCatching { link.ask(request("call")) }.getOrNull() else null
-            val call = reply?.optRec("call")
-            val state = call?.optString("state")
-            val who = call?.optString("name")
-            missedOrNot(call, state, reply?.optRec("ended"))
+            val reply = if (alive) runCatching { link.ask(Asks.Call()) }.getOrNull() else null
+            val call = reply?.call
+            val state = call?.state
+            val who = call?.name
+            missedOrNot(call, state, reply?.ended)
             // A copy on another of the person's devices (a service before 0.1.18 has none).
             if (alive) runCatching { Notices.clip(this, link.ask(request("clip"))) }
             if (state == "ringing" && who != null && call != null) {
@@ -373,17 +375,17 @@ class CardinalService : Service() {
      * service says ([ended]) it was answered or declined on another of the
      * person's devices. (A service from before 0.1.18 does not say.)
      */
-    private fun missedOrNot(call: Rec?, state: String?, ended: Rec?) {
+    private fun missedOrNot(call: Records.Call?, state: String?, ended: Records.CallEnded?) {
         if (state == "ringing") {
             rang = call
             return
         }
         val was = rang ?: return
         rang = null
-        val id = was.optString("id")
-        if (state == "live" && call?.optString("id") == id) return
+        val id = was.id.toHex()
+        if (state == "live" && call?.id?.toHex() == id) return
         if (Notices.declined == id) return
-        if (takenElsewhere(id, ended?.optString("id"), ended?.optString("how"))) return
+        if (takenElsewhere(id, ended?.id?.toHex(), ended?.how)) return
         Notices.missed(this, was, rangShown)
     }
 
@@ -392,14 +394,14 @@ class CardinalService : Service() {
      * a group call and who is calling, where the service says; a group made
      * for a call is named by its members as this person names them.
      */
-    private suspend fun ringWords(link: ServiceLink, call: Rec, name: String): Pair<String, String> {
+    private suspend fun ringWords(link: ServiceLink, call: Records.Call, name: String): Pair<String, String> {
         rangShown = null
-        if (call.isNull("group")) return name to "Is calling you"
-        val caller = call.optRec("caller")?.takeIf { !it.optBoolean("you") }?.optString("name")?.ifEmpty { null }
-        val title = if (call.optBoolean("for_call")) {
+        val group = call.group ?: return name to "Is calling you"
+        val caller = call.caller?.takeIf { !it.you }?.name?.ifEmpty { null }
+        val title = if (call.forCall == true) {
             runCatching {
                 callGroupShown(
-                    link.ask(request("group-members", "group" to Id(call.optString("group")))).recs("members").map(::memberFrom),
+                    link.ask(request("group-members", "group" to Id(group.toHex()))).recs("members").map(::memberFrom),
                 )
             }.getOrNull() ?: name
         } else {

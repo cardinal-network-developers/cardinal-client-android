@@ -8,6 +8,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
+import network.cardinal.client.wire.Args
+import network.cardinal.client.wire.NotAsDeclared
+import network.cardinal.client.wire.Records.CallMedia
+import network.cardinal.client.wire.Typed
+import network.cardinal.client.wire.Wire
 
 /**
  * The interface this client was written for (`hello`'s `api`): 3, and it
@@ -30,6 +35,8 @@ class ServiceError(
     val status: Long = Api.FAILED,
     val at: Long? = null,
     val id: String? = null,
+    /** The same id, as its bytes, from a typed reply ([Wire.reply]). */
+    val idBytes: ByteArray? = null,
 ) : Exception(message)
 
 /**
@@ -57,6 +64,35 @@ class ServiceLink(private val path: String) {
         send(socket, message)
         val reply = receive(socket) ?: throw java.io.IOException("no answer")
         return Api.reply(request, reply)
+    }
+
+    /**
+     * Asks the service something, typed: its arguments' record out, its
+     * reply's record back, bytes as bytes (`wire/`). Throws [ServiceError]
+     * if it says no, or where its reply is not what the interface declares.
+     */
+    suspend fun <R : Typed> ask(args: Args<R>): R = withContext(Dispatchers.IO) { askNow(args) }
+
+    /** Asks and waits, on this thread, typed, as [Wire.paged] asks: page by page, on one connection. */
+    fun <R : Typed> askNow(args: Args<R>): R =
+        connect(path).use { socket -> Wire.paged(args, MAX_PAGES) { once(socket, it) } }
+
+    private fun <R : Typed> once(socket: LocalSocket, args: Args<R>): R {
+        val name = args.request.name
+        val message = try {
+            Wire.encode(args)
+        } catch (e: IllegalArgumentException) {
+            // This window's mistake, said as the service would say it.
+            throw ServiceError("$name: ${e.message}", Api.MALFORMED)
+        }
+        send(socket, message)
+        val reply = receive(socket) ?: throw java.io.IOException("no answer")
+        return try {
+            Wire.reply(args, reply)
+        } catch (e: NotAsDeclared) {
+            // Not that the service is away: it said something this window cannot read.
+            throw ServiceError("$name: the service's answer could not be read: ${e.message}", Api.MALFORMED)
+        }
     }
 
     /** Emits true each time something changed, and false if the service went away. */
@@ -157,33 +193,8 @@ class ServiceLink(private val path: String) {
     }
 }
 
-/** A call's frames (`call-media`), numbered as the tables number them. */
+/** A call's frames (`call-media`), as the interface declares them (`Records.CallMedia`). */
 object Frames {
-    private fun spec(name: String) = Api.streams.getValue("call-media").first { it.name == name }
-    private val audio = spec("audio")
-    private val other = spec("frame")
-    private val audioBytes = audio.arg("audio")!!.n
-    private val audioFrom = audio.arg("from")!!.n
-    private val otherBytes = other.arg("frame")!!.n
-    private val otherFormat = other.arg("format")!!.n
-    private val otherFrom = other.arg("from")!!.n
-    private val otherSize = other.arg("size")!!.n
-    private val view = spec("viewport")
-    private val viewWidth = view.arg("width")!!.n
-    private val viewHeight = view.arg("height")!!.n
-    private val viewFrom = view.arg("from")!!.n
-    private val level = spec("level")
-    private val levelLevel = level.arg("level")!!.n
-    private val levelFrom = level.arg("from")!!.n
-    private val asked = spec("asked")
-    private val askedSmall = asked.arg("small")!!.n
-    private val askedLarge = asked.arg("large")!!.n
-    private val key = spec("key")
-    private val keyFrom = key.arg("from")!!.n
-    private val keySize = key.arg("size")!!.n
-    private val cam = spec("camera")
-    private val camOn = cam.arg("camera")!!.n
-
     /**
      * A frame that came: audio, of another format, or a receiver's viewport
      * (`basics/video.md`), from whom in a group. In a group a picture has its
@@ -201,59 +212,42 @@ object Frames {
         val key: Int = 0,
     )
 
-    fun audio(packet: ByteArray): ByteArray = Base.encode(Record().with(0, audio.n).with(audioBytes, packet))
+    fun audio(packet: ByteArray): ByteArray = Wire.encode(CallMedia.Audio(packet, null))
 
     /** A picture's packet; in a group, of its size. */
-    fun other(packet: ByteArray, format: ByteArray, size: Int = 0): ByteArray {
-        val r = Record().with(0, other.n).with(otherBytes, packet).with(otherFormat, format)
-        if (size > 0) r.with(otherSize, size.toLong())
-        return Base.encode(r)
-    }
+    fun other(packet: ByteArray, format: ByteArray, size: Int = 0): ByteArray =
+        Wire.encode(CallMedia.Frame(packet, format, null, if (size > 0) size.toLong() else null))
 
     /** The shape of the area this window shows their video in. */
-    fun viewport(width: Int, height: Int): ByteArray =
-        Base.encode(Record().with(0, view.n).with(viewWidth, width.toLong()).with(viewHeight, height.toLong()))
+    fun viewport(width: Int, height: Int): ByteArray = Wire.encode(CallMedia.Viewport(width.toLong(), height.toLong(), null))
 
     /** The level this window asks of a sender in a group: 0 none, 1 small, 2 large. */
-    fun level(from: ByteArray, level: Int): ByteArray =
-        Base.encode(Record().with(0, this.level.n).with(levelLevel, level.toLong()).with(levelFrom, from))
+    fun level(from: ByteArray, level: Int): ByteArray = Wire.encode(CallMedia.Level(level.toLong(), from))
 
     /** A key picture of `size` asked of a sender. */
-    fun key(from: ByteArray, size: Int): ByteArray =
-        Base.encode(Record().with(0, key.n).with(keyFrom, from).with(keySize, size.toLong()))
+    fun key(from: ByteArray, size: Int): ByteArray = Wire.encode(CallMedia.Key(from, size.toLong()))
 
     /**
      * Whether this person's camera is on (`basics/video.md#cameras`): said
      * when the connection opens and whenever it changes. A service from
      * before it lets it go.
      */
-    fun camera(on: Boolean): ByteArray = Base.encode(Record().with(0, cam.n).with(camOn, on))
+    fun camera(on: Boolean): ByteArray = Wire.encode(CallMedia.Camera(on))
 
-    private fun bool(v: Any?) = v == true || v == 1L
-
-    /** A frame off the wire; null for one this client does not know. */
-    fun read(message: ByteArray): Frame? {
-        val r = Base.decodeRecord(message)
-        return when (r[0]) {
-            audio.n -> (r[audioBytes] as? ByteArray)?.let { Frame(true, it, null, r[audioFrom] as? ByteArray) }
-            other.n -> (r[otherBytes] as? ByteArray)?.let {
-                val size = (r[otherSize] as? Long)?.takeIf { s -> s in 1..2 }?.toInt() ?: 0
-                Frame(false, it, r[otherFormat] as? ByteArray, r[otherFrom] as? ByteArray, size = size)
-            }
-            view.n -> {
-                val w = (r[viewWidth] as? Long)?.takeIf { it in 1..65535 }
-                val h = (r[viewHeight] as? Long)?.takeIf { it in 1..65535 }
-                if (w != null && h != null) {
-                    Frame(false, ByteArray(0), null, r[viewFrom] as? ByteArray, w.toInt() to h.toInt())
-                } else {
-                    null
-                }
-            }
-            asked.n -> Frame(false, ByteArray(0), null, null, asked = bool(r[askedSmall]) to bool(r[askedLarge]))
-            key.n -> (r[keySize] as? Long)?.takeIf { it in 1..2 }?.let {
-                Frame(false, ByteArray(0), null, r[keyFrom] as? ByteArray, key = it.toInt())
-            }
-            else -> null
+    /**
+     * A frame off the wire; null for one this client does not know. One not
+     * as declared is [Malformed], as one not in the base encoding is.
+     */
+    fun read(message: ByteArray): Frame? = when (val m = Wire.read(message, CallMedia.KINDS)) {
+        is CallMedia.Audio -> Frame(true, m.audio, null, m.from)
+        is CallMedia.Frame -> Frame(false, m.frame, m.format, m.from, size = m.size?.takeIf { it in 1..2 }?.toInt() ?: 0)
+        is CallMedia.Viewport -> if (m.width in 1..65535 && m.height in 1..65535) {
+            Frame(false, ByteArray(0), null, m.from, m.width.toInt() to m.height.toInt())
+        } else {
+            null
         }
+        is CallMedia.Asked -> Frame(false, ByteArray(0), null, null, asked = m.small to m.large)
+        is CallMedia.Key -> if (m.size in 1..2) Frame(false, ByteArray(0), null, m.from, key = m.size.toInt()) else null
+        else -> null
     }
 }

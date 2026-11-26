@@ -1,5 +1,8 @@
 package network.cardinal.client
 
+import network.cardinal.client.wire.Asks
+import network.cardinal.client.wire.Records
+import network.cardinal.client.wire.Ref
 import android.app.Application
 import android.content.Intent
 import android.media.AudioDeviceInfo
@@ -610,12 +613,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             network = networkFrom(status.optRec("network"))
             lookForNewDevices(status)
             loadCall()
-            val them = list(service.ask(request("conversations")), "conversations", ::personFrom)
-            val groups = service.ask(request("groups"))
+            val them = service.ask(Asks.Conversations()).conversations.map(::personFrom)
+            val groups = service.ask(Asks.Groups())
             // Groups and people together, the most recent first.
-            val made = list(groups, "groups", ::groupFrom)
-            rejoin = list(groups, "rejoin", ::rejoinFrom)
-            groupRoles = groups.recs("groups").associate { it.getString("group") to it.optString("role") }
+            val made = groups.groups.map(::groupFrom)
+            rejoin = groups.rejoin.orEmpty().map(::rejoinFrom)
+            groupRoles = groups.groups.associate { it.group.toHex() to it.role.orEmpty() }
             // Groups made for a call are listed under Calls, and shown by
             // their members' names as this person names them.
             calls = if (api >= CALL_GROUPS_API) loadCalls(groups, made, them) else emptyList()
@@ -628,7 +631,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             }
             // What waits above everything: groups offered, then someone new
             // who can see where the always-on device is, then introductions.
-            val offers = groups.recs("offers").filter { api < CALL_GROUPS_API || !it.optBoolean("for_call") }
+            val offers = groups.offers.filter { api < CALL_GROUPS_API || it.forCall != true }
             waiting = listOfNotNull(stillSees) + offers.map(::offerFrom) +
                 theirs.mapNotNull(::addedFrom) +
                 list(service.ask(request("introductions")), "introductions", ::introductionFrom)
@@ -660,9 +663,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 }
                 is Screen.Add -> {}
                 Screen.Files -> {
-                    val reply = service.ask(request("files", "path" to path))
-                    files = list(reply, "files", ::fileFrom)
-                    place = placeFrom(reply.optRec("place"))
+                    val reply = service.ask(Asks.Files().apply { path = this@AppModel.path })
+                    files = reply.files.map(::fileFrom)
+                    place = placeFrom(reply.place)
                 }
                 Screen.Devices -> {
                     myName = service.ask(request("me")).optString("name")
@@ -709,18 +712,18 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private var endedSeen: String? = null
 
     private suspend fun loadCall() {
-        val reply = service.ask(request("call"))
-        val call = reply.optRec("call")
+        val reply = service.ask(Asks.Call())
+        val call = reply.call
         // A call this person made that met someone busy says so; any other
         // ending is plain to see. Not one that ended before the app looked.
-        val ended = reply.optRec("ended")
-        val endedId = ended?.optString("id").orEmpty()
+        val ended = reply.ended
+        val endedId = ended?.id?.toHex().orEmpty()
         val before = endedSeen
         endedSeen = endedId
-        if (before != null && before != endedId && ended?.optString("how") == "busy") {
-            note = "${ended.optString("name", "They")} is on another call."
+        if (before != null && before != endedId && ended?.how == "busy") {
+            note = "${ended.name} is on another call."
         }
-        val talk = call?.optString("state") in setOf("live", "calling")
+        val talk = call?.state in setOf("live", "calling")
         if (talk != inCall) {
             inCall = talk
             talking(talk)
@@ -753,26 +756,27 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             clock = null
             return
         }
-        callName = call.getString("name")
+        callName = call.name
+        val id = call.id.toHex()
         // Each call asks afresh.
-        if (call.optString("id") != callId) {
+        if (id != callId) {
             videoShown = false
             answering = false
             cameras = null
             camerasSaid = false
             sharing = emptyList()
         }
-        callId = call.optString("id")
-        callPicture = if (call.isNull("picture")) null else call.optString("picture")
-        callState = call.getString("state")
-        callSeconds = call.optLong("seconds")
-        callInGroup = !call.isNull("group")
-        callWho = if (callInGroup) null else call.optString("who")
-        callGroup = if (callInGroup) call.optString("group") else null
-        callPeople = if (call.isNull("people")) null else call.optInt("people")
+        callId = id
+        callPicture = call.picture
+        callState = call.state
+        callSeconds = call.seconds ?: 0L
+        callInGroup = call.group != null
+        callWho = if (callInGroup) null else call.who.toHex()
+        callGroup = call.group?.toHex()
+        callPeople = call.people?.toInt()
         callVoices = voicesFrom(call).takeIf { it != callVoices } ?: callVoices
         groupCallFrom(call)
-        val offered = call.optList("offered")
+        val offered = call.offered
         // A ring that offers video rings as any other: a client that can do
         // video always offers it, so that either side can turn a camera on
         // later, and offering is not asking.
@@ -784,7 +788,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 // answer took voice alone: it is there to take on Show video.
                 // In a group, wherever this phone can show it
                 // (`basics/video.md#groups`).
-                val video = videoHere && (callInGroup || names(offered, VIDEO_FORMAT_ID))
+                val video = videoHere && (callInGroup || names(offered, VIDEO_FORMAT_BYTES))
                 sound = CallSound(path, app.filesDir, callInGroup, if (video) app else null).also { it.start() }
                 callVideo = sound?.video
                 callVideo?.showing = videoShown
@@ -796,7 +800,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 setCamera(true)
             }
             // Between two, this person's camera goes only to a side taking video.
-            if (!callInGroup) callVideo?.theyTake = theyTakeVideo(call.optList("they_take"), call.optList("taken"))
+            if (!callInGroup) callVideo?.theyTake = theyTakeVideo(call)
             camerasFrom(call)
             if (clock == null) {
                 clock = viewModelScope.launch {
@@ -931,7 +935,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             return
         }
         wantCamera = video
-        act { service.ask(withFormats(request("call-start", target(person.id)), person.id.startsWith(GROUP_ID))) }
+        act {
+            service.ask(
+                Asks.CallStart().apply {
+                    who = whoOf(person.id)
+                    group = groupOf(person.id)
+                    if (group == null) formatNames = taking(videoHere)
+                },
+            )
+        }
     }
 
     /**
@@ -942,12 +954,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun answer() = answering(null, shown = false)
 
     /**
-     * What a call between two is started with: voice, and video where this
-     * phone can do it, offered; or answered with: what [taking] says.
+     * An answer: on a call between two, with what [taking] says it takes,
+     * video where asked and this phone can do it.
      */
-    private fun withFormats(req: Ask, group: Boolean, video: Boolean = true): Ask {
-        if (!group) req.put("format_names", taking(video && videoHere))
-        return req
+    private fun answerWith(group: Boolean, video: Boolean) = Asks.CallAnswer().apply {
+        if (!group) formatNames = taking(video && videoHere)
     }
 
     /**
@@ -982,7 +993,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val call = callId
         viewModelScope.launch {
             try {
-                service.ask(withFormats(request("call-answer"), group = false, video = on))
+                service.ask(answerWith(group = false, video = on))
                 if (on && callId == call) {
                     if (c == null) {
                         shownOrHidden(true)
@@ -1011,15 +1022,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * in a group each voice's. Nothing is changed by a service that does not
      * say.
      */
-    private fun camerasFrom(call: Rec) {
-        val voices = call.recs("voices")
-        val said = if (callInGroup) voices.any { it.has("camera") } else call.has("camera")
+    private fun camerasFrom(call: Records.Call) {
+        val voices = call.voices.orEmpty()
+        val said = if (callInGroup) voices.isNotEmpty() else call.camera != null
         if (!said && cameras == null) return
         val c = cameras ?: Cameras().also { cameras = it }
         val on = if (callInGroup) {
-            voices.filter { it.optBoolean("camera") }.mapNotNullTo(LinkedHashSet()) { it.optString("voice").ifEmpty { null } }
+            voices.filter { it.camera }.mapTo(LinkedHashSet()) { it.voice.toHex() }
         } else {
-            if (call.optBoolean("camera")) setOf(Cameras.THEM) else emptySet()
+            if (call.camera == true) setOf(Cameras.THEM) else emptySet()
         }
         c.update(on, cameraOn)
         camerasSaid = true
@@ -1075,7 +1086,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun endCall() = act {
         // Declined here, it was not missed.
         if (callState == "ringing") Notices.declined = callId
-        service.ask(request("call-end"))
+        service.ask(Asks.CallEnd())
     }
 
     fun toggleSpeaker() {
@@ -1125,16 +1136,23 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * from the newest. A message too large for a reply on its own (error 4,
      * saying which) is passed over, and the page before it is shown.
      */
-    private suspend fun messagesPage(id: String, before: Id?): Rec {
+    private suspend fun messagesPage(id: String, before: ByteArray?): Records.Replies.Messages {
         var from = before
         var skipped = 0
         while (true) {
             try {
-                return service.ask(request("messages", target(id), "before" to from, "limit" to MESSAGES_PAGE))
+                return service.ask(
+                    Asks.Messages().apply {
+                        who = whoOf(id)
+                        group = groupOf(id)
+                        this.before = from?.let { Ref.Id(it) }
+                        limit = MESSAGES_PAGE.toLong()
+                    },
+                )
             } catch (e: ServiceError) {
-                val past = e.id
+                val past = e.idBytes
                 if (e.status != Api.TOO_LARGE || past == null || skipped >= MOST_PASSED_OVER) throw e
-                from = Id(past)
+                from = past
                 skipped += 1
             }
         }
@@ -1143,28 +1161,27 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private suspend fun loadChat(id: String) {
         // A page at a time back from the newest, as many as the person went back.
         var page = messagesPage(id, null)
-        var all = list(page, "messages", ::messageFrom)
+        var all = page.messages.map(::messageFrom)
         var pages = 1
-        while (pages < pagesBack && page.optBoolean("more") && page.has("next")) {
-            page = messagesPage(id, Id(page.getString("next")))
-            all = list(page, "messages", ::messageFrom) + all
+        while (pages < pagesBack && page.more && page.next != null) {
+            page = messagesPage(id, page.next)
+            all = page.messages.map(::messageFrom) + all
             pages += 1
         }
         messages = all.distinctBy { it.id }
-        earlier = page.optBoolean("more")
+        earlier = page.more
         if (id.startsWith(GROUP_ID)) {
             loadMembers(id)
         } else {
-            val all = service.ask(request("contacts")).optList("contacts")
-            val theirs = all?.let { a -> (0 until a.length()).map { a.getRec(it) } }
-                ?.firstOrNull { it.optString("identity") == id }
-            met = metLine(theirs?.optRec("met"))
-            recovered = recoveredLine(people.firstOrNull { it.id == id }?.name ?: theirs?.optString("name") ?: "", theirs)
-            unreadable = unreadableLine(theirs)
+            val mine = id.hexBytes()
+            val theirs = service.ask(Asks.Contacts()).contacts.firstOrNull { mine != null && it.identity.contentEquals(mine) }
+            met = metLine(theirs?.met)
+            recovered = theirs?.let { recoveredLine(people.firstOrNull { p -> p.id == id }?.name ?: it.name, it) }
+            unreadable = theirs?.let(::unreadableLine)
         }
         val unread = people.firstOrNull { it.id == id }?.unread ?: 0
         if (unread > 0 && looking) {
-            service.ask(request("mark-read", target(id)))
+            service.ask(Asks.MarkRead().apply { who = whoOf(id); group = groupOf(id) })
         }
     }
 
@@ -1270,24 +1287,24 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * group that has not opened yet has none to give: it is shown by the
      * name it holds.
      */
-    private suspend fun loadCalls(groups: Rec, made: List<Person>, them: List<Person>): List<CallGroup> {
+    private suspend fun loadCalls(groups: Records.Replies.Groups, made: List<Person>, them: List<Person>): List<CallGroup> {
         val names = them.joinToString("\u0000") { it.id + "=" + it.name }.hashCode()
         val out = mutableListOf<CallGroup>()
-        for (g in groups.recs("groups").filter { it.optBoolean("for_call") }) {
-            val id = g.getString("group")
+        for (g in groups.groups.filter { it.forCall == true }) {
+            val id = g.group.toHex()
             out += CallGroup(
-                id, g.optString("name"), lastCallFrom(g.optRec("last_call")),
-                person = made.firstOrNull { it.group == id }, role = g.optString("role"),
+                id, g.name, lastCallFrom(g.lastCall),
+                person = made.firstOrNull { it.group == id }, role = g.role.orEmpty(),
             )
-            membersOf(id, "${g.optInt("members")}/$names")
+            membersOf(id, "${g.members.toInt()}/$names")
         }
-        for (o in groups.recs("offers").filter { it.optBoolean("for_call") }) {
-            val id = o.getString("group")
+        for (o in groups.offers.filter { it.forCall == true }) {
+            val id = o.group.toHex()
             out += CallGroup(
-                id, o.optString("name"), lastCallFrom(o.optRec("last_call")),
-                offer = offerFrom(o), from = o.optString("from"),
+                id, o.name, lastCallFrom(o.lastCall),
+                offer = offerFrom(o), from = o.from,
             )
-            membersOf(id, "${o.optInt("members")}/$names")
+            membersOf(id, "${o.members.toInt()}/$names")
         }
         callMembersSeen.keys.retainAll(out.map { it.group }.toSet())
         return callsInOrder(out)
@@ -1334,12 +1351,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val chosen = picked(who)
         if (chosen.size < 2) return@act
         val g = callGroupOf(chosen)
-        service.ask(request("call-start", "group" to Id(g)))
+        service.ask(Asks.CallStart().apply { group = refOf(g) })
     }
 
     /** Calls a group again, from its row under Calls. */
     fun callAgain(g: CallGroup) = act {
-        service.ask(request("call-start", "group" to Id(g.group)))
+        service.ask(Asks.CallStart().apply { group = refOf(g.group) })
     }
 
     /**
@@ -1353,8 +1370,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val other = people.firstOrNull { !it.isGroup && sameWho(with, it.id) } ?: return@act
         val chosen = listOf(other) + picked(who).filter { it.id != other.id }
         val g = callGroupOf(chosen)
-        service.ask(request("call-end"))
-        service.ask(request("call-start", "group" to Id(g)))
+        service.ask(Asks.CallEnd())
+        service.ask(Asks.CallStart().apply { group = refOf(g) })
     }
 
     /**
@@ -1366,14 +1383,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val chosen = picked(who)
         if (chosen.isEmpty()) return@act
         service.ask(request("group-add", "group" to Id(g), "people" to chosen.map { Id(it.id) }))
-        service.ask(request("call-start", "group" to Id(g), "ring" to chosen.map { Id(it.id) }))
+        service.ask(Asks.CallStart().apply { group = refOf(g); ring = chosen.map { refOf(it.id) } })
         callMembersFor = null
     }
 
     /** Ring, beside a member who is not on the call: rings them into it. */
     fun ringMember(m: Member) = act {
         val g = callGroup ?: return@act
-        service.ask(request("call-start", "group" to Id(g), "ring" to listOf(Id(m.id))))
+        service.ask(Asks.CallStart().apply { group = refOf(g); ring = listOf(refOf(m.id)) })
         note = "Ringing ${m.name}"
     }
 
@@ -1421,8 +1438,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var callPicked by mutableStateOf(emptyList<String>())
 
     /** What a group call says of itself: who rang, who looks after it, whether answering joins it. */
-    private suspend fun groupCallFrom(call: Rec?) {
-        val g = call?.takeIf { !it.isNull("group") }?.optString("group")
+    private suspend fun groupCallFrom(call: Records.Call?) {
+        val g = call?.group?.toHex()
         if (call == null || g == null) {
             ring = null
             callAdmins = emptyList()
@@ -1436,7 +1453,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             }
             return
         }
-        val id = call.optString("id")
+        val id = call.id.toHex()
         if (callMembersFor != id || callPeopleOpen) {
             val all = membersOf(g, null)
             if (all.isNotEmpty()) {
@@ -1444,11 +1461,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 callMembersFor = id
             }
         }
-        onTheCall = call.recs("voices").mapNotNull { it.optString("identity").lowercase().ifEmpty { null } }.toSet()
+        onTheCall = call.voices.orEmpty().map { it.identity.toHex() }.toSet()
         // This person among them is "you", as on the Linux client.
-        callAdmins = call.recs("admins").mapNotNull { if (it.optBoolean("you")) "you" else it.optString("name").ifEmpty { null } }
+        callAdmins = call.admins.orEmpty().mapNotNull { if (it.you) "you" else it.name.ifEmpty { null } }
         // A call group is shown by its members, as everywhere.
-        if (call.optBoolean("for_call") && callMembers.isNotEmpty()) {
+        if (call.forCall == true && callMembers.isNotEmpty()) {
             callGroupShown(callMembers)?.let { callName = it }
         }
         if (callState != "ringing") {
@@ -1456,16 +1473,16 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             return
         }
         // Never this person: then the group is said, not a guess.
-        val caller = call.optRec("caller")?.takeIf { !it.optBoolean("you") }
-        val callerId = caller?.optString("id")?.lowercase()
+        val caller = call.caller?.takeIf { !it.you }
+        val callerId = caller?.id?.toHex()
         ring = Ring(
             shown = callName.orEmpty(),
-            caller = caller?.optString("name")?.ifEmpty { null },
+            caller = caller?.name?.ifEmpty { null },
             others = callMembers.filter { it.id.lowercase() != callerId }.map { it.name },
             admins = callAdmins,
-            joins = call.optBoolean("joins"),
-            reach = reachFrom(call.optRec("reach")),
-            callerPicture = caller?.takeIf { !it.isNull("picture") }?.optString("picture")?.ifEmpty { null },
+            joins = call.joins == true,
+            reach = call.reach?.let(::reachFrom) ?: Reach(),
+            callerPicture = caller?.picture?.ifEmpty { null },
         )
     }
 
@@ -1479,10 +1496,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * with the sentence, which the window shows over the ringing screen.
      */
     private fun answering(reach: Boolean?, shown: Boolean) = act {
-        val ringing = service.ask(request("call")).optRec("call")
-        val req = withFormats(request("call-answer"), ringing?.isNull("group") == false, video = false)
-        if (shown && ring?.joins == true && ringing?.optBoolean("joins") == true) req.put("join", true)
-        if (reach != null) req.put("reach", reach)
+        val ringing = service.ask(Asks.Call()).call
+        val req = answerWith(ringing?.group != null, video = false)
+        if (shown && ring?.joins == true && ringing?.joins == true) req.join = true
+        if (reach != null) req.reach = reach
         service.ask(req)
     }
 
@@ -1562,7 +1579,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Whether a group's folder holds anything. */
     private suspend fun holdsFiles(id: String): Boolean {
         val at = sharedFolder(id) ?: return false
-        return list(service.ask(request("files", "path" to at)), "files", ::fileFrom).isNotEmpty()
+        return service.ask(Asks.Files().apply { path = at }).files.isNotEmpty()
     }
 
     fun stopLeaving() {
@@ -1647,10 +1664,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** Trusted contacts this person could ask to be a guardian. */
     suspend fun trustedContacts(): List<String> = try {
-        val all = service.ask(request("contacts")).optList("contacts") ?: Items(emptyList())
-        (0 until all.length()).map { all.getRec(it) }
-            .filter { it.optBoolean("trusted") && !it.optBoolean("refused") }
-            .map { it.optString("name") }
+        service.ask(Asks.Contacts()).contacts.filter { it.trusted && !it.refused }.map { it.name }
     } catch (_: Exception) {
         emptyList()
     }
@@ -2002,7 +2016,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         if (editing != null) {
             service.ask(request("edit-message", target(id), "id" to Id(editing), "text" to text))
         } else {
-            service.ask(request("say", target(id), "text" to text, "reply_to" to replyTo?.let(::Id), "attach" to files))
+            service.ask(
+                Asks.Say().apply {
+                    who = whoOf(id)
+                    group = groupOf(id)
+                    this.text = text
+                    this.replyTo = replyTo?.let(::refOf)
+                    attach = files
+                },
+            )
             files.filter { it.contains("/outgoing/") }.forEach { File(it).delete() }
         }
     }
@@ -2158,10 +2180,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** The people a file can be shared with: name, id and category. */
     suspend fun sharable(): List<Triple<String, String, String>> {
-        val all = service.ask(request("contacts")).optList("contacts") ?: return emptyList()
-        return (0 until all.length()).map { all.getRec(it) }
-            .filter { !it.optBoolean("refused") }
-            .map { Triple(it.getString("name"), it.getString("identity"), it.optString("category", "People")) } // glossary: ok (the People folder)
+        return service.ask(Asks.Contacts()).contacts
+            .filter { !it.refused }
+            .map { Triple(it.name, it.identity.toHex(), it.category) }
             .sortedWith(compareBy({ it.third }, { it.first.lowercase() }))
     }
 
@@ -2508,8 +2529,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** A folder's folders, and whether it is a folder of people, for choosing where to move something. */
     suspend fun foldersIn(folder: String): Pair<List<FileEntry>, Boolean> {
-        val reply = service.ask(request("files", "path" to folder))
-        return list(reply, "files", ::fileFrom).filter { it.folder } to placeFrom(reply.optRec("place")).category
+        val reply = service.ask(Asks.Files().apply { path = folder })
+        return reply.files.map(::fileFrom).filter { it.folder } to placeFrom(reply.place).category
     }
 
     /**
@@ -2576,15 +2597,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * conversation's id, as the service lists each category's folders.
      */
     private suspend fun sharedFolder(who: String): String? {
-        val top = service.ask(request("files", "path" to ""))
-        val categories = list(top, "files", ::fileFrom).filter { it.category }.map { it.name }
+        val top = service.ask(Asks.Files().apply { path = "" })
+        val categories = top.files.filter { it.category == true }.map { it.name }
         var found: String? = null
         for (c in categories) {
-            val inside = service.ask(request("files", "path" to c)).optList("files") ?: continue
-            for (i in 0 until inside.length()) {
-                val f = inside.getRec(i)
-                val theirs = if (f.isNull("group")) f.optString("who") == who else GROUP_ID + f.optString("group") == who
-                if (theirs) found = joined(c, f.getString("name"))
+            for (f in service.ask(Asks.Files().apply { path = c }).files) {
+                val g = f.group
+                val theirs = if (g == null) f.who?.toHex().orEmpty() == who else GROUP_ID + g.toHex() == who
+                if (theirs) found = joined(c, f.name)
             }
         }
         return found
@@ -2642,7 +2662,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 copy.path
             }
             if (text.isNotEmpty()) {
-                service.ask(request("say", "who" to Id(who), "text" to text, "attach" to copies))
+                service.ask(Asks.Say().apply { this.who = refOf(who); this.text = text; attach = copies })
             } else if (copies.isNotEmpty()) {
                 val to = sharedFolder(who)
                 if (to == null) {

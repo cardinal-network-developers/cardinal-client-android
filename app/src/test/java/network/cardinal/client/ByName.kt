@@ -1,0 +1,367 @@
+package network.cardinal.client
+
+/*
+ * The app's readings by name of what the typed records' first piece reads
+ * (`conversations`, `groups`, `contacts`, `messages`, `call`, `files`, and
+ * `call-media`'s frames), kept whole as they were, for the tests: the unit
+ * tests written against them run on them unchanged, and `TypedTest` holds
+ * the typed readings to these, on the same bytes. They go when the named
+ * tree goes (app/src/main/java/network/cardinal/client/wire/README.md).
+ */
+
+private fun objects(a: Items?): List<Rec> =
+    if (a == null) emptyList() else (0 until a.length()).mapNotNull { a.optRec(it) }
+
+private fun Rec.textOrNull(key: String): String? = if (isNull(key)) null else optString(key).ifEmpty { null }
+
+/** What a group in `groups` says of how it moved on, or ended. */
+private fun movedFrom(it: Rec) = Moved(
+    it.optString("by").ifEmpty { "Its owner" },
+    if (it.isNull("at")) null else it.optLong("at"),
+    changeFrom(it),
+    it.textOrNull("device"),
+)
+
+// Model.kt
+/**
+ * A group offered. Where the service says the person must be asked first,
+ * joining takes their answer: with it, or without it.
+ */
+fun offerFrom(o: Rec): Waiting {
+    val group = "group" to Id(o.getString("group"))
+    val name = o.getString("name")
+    val reach = reachFrom(o.optRec("reach"))
+    val lines = mutableListOf("${o.getString("from")} added you to $name.")
+    if (o.optBoolean("public")) lines += publicLine(name)
+    val no = Answer("No thanks", "group-decline", listOf(group))
+    if (!reach.ask) return Waiting(lines, listOf(Answer("Join", "group-join", listOf(group)), no))
+    lines += notConnected(reach.who, reach.what)
+    return Waiting(
+        lines,
+        listOf(
+            Answer(JOIN_SHARING, "group-join", listOf(group, "reach" to true)),
+            Answer(JOIN_NOT_SHARING, "group-join", listOf(group, "reach" to false)),
+            no,
+        ),
+    )
+}
+
+// Model.kt
+/** How two people met, in the words `clients.md` gives. */
+fun metLine(met: Rec?): String {
+    if (met == null) return ""
+    val by = if (met.isNull("by")) null else met.optString("by")
+    val group = if (met.isNull("group")) null else met.optString("group")
+    return when (met.optString("how")) {
+        "their invitation" -> "You used their invitation"
+        "your invitation" -> "They used your invitation"
+        "introduced" -> if (group != null) "$by introduced you in $group" else "$by introduced you"
+        else -> "They came to your front door"
+    }
+}
+
+// Model.kt
+fun groupFrom(g: Rec): Person {
+    val last = g.optRec("last")
+    val preview = when {
+        last == null -> "No messages yet"
+        last.optBoolean("mine") -> "You: " + last.optString("text")
+        else -> last.optString("from") + ": " + last.optString("text")
+    }
+    return Person(
+        name = g.getString("name"),
+        id = GROUP_ID + g.getString("group"),
+        trusted = true,
+        introductions = g.optBoolean("introductions", true),
+        unread = g.optInt("unread"),
+        preview = preview,
+        group = g.getString("group"),
+        members = g.optInt("members"),
+        admin = g.optBoolean("admin"),
+        lastTime = last?.let { if (it.isNull("time")) null else it.getLong("time") },
+        public = g.optBoolean("public"),
+        reach = reachFrom(g.optRec("reach")),
+        moves = movesFrom(g),
+    )
+}
+
+// Model.kt
+fun placeFrom(p: Rec?) = Place(
+    kind = p?.optString("kind").orEmpty(),
+    who = p?.takeIf { !it.isNull("who") }?.optString("who"),
+    name = p?.takeIf { !it.isNull("name") }?.optString("name"),
+    group = p?.takeIf { !it.isNull("group") }?.optString("group"),
+)
+
+// Model.kt
+fun personFrom(c: Rec): Person {
+    val last = c.optRec("last")
+    val preview = when {
+        last == null -> "No messages yet"
+        last.optBoolean("mine") -> "You: " + last.optString("text")
+        else -> last.optString("text")
+    }
+    return Person(
+        name = c.getString("name"),
+        id = c.getString("id"),
+        trusted = c.optBoolean("trusted"),
+        introductions = c.optBoolean("introductions"),
+        unread = c.optInt("unread"),
+        connected = c.optBoolean("connected"),
+        relayed = c.optBoolean("relayed"),
+        nearby = c.optBoolean("nearby"),
+        reach = reachFrom(c.optRec("reach")),
+        reachSaid = c.optRec("reach") != null,
+        preview = preview,
+        lastTime = last?.let { if (it.isNull("time")) null else it.getLong("time") },
+        own = !c.has("own") || c.optBoolean("own", true),
+        suggested = if (c.isNull("suggested")) null else c.optString("suggested"),
+        picture = if (c.isNull("picture")) null else c.optString("picture"),
+    )
+}
+
+// Model.kt
+fun messageFrom(m: Rec) = Message(
+    id = m.getString("id"),
+    mine = m.optBoolean("mine"),
+    text = m.optString("text"),
+    time = if (m.isNull("time")) null else m.getLong("time"),
+    state = if (m.isNull("state")) null else m.getString("state"),
+    replyTo = if (m.isNull("reply_to")) null else m.getString("reply_to"),
+    edited = m.optBoolean("edited"),
+    from = if (m.isNull("from") || m.optBoolean("mine")) null else m.optString("from"),
+    reactions = m.optList("reactions")?.let { list ->
+        (0 until list.length()).map { i ->
+            val r = list.getRec(i)
+            Reactions(r.getString("text"), r.optInt("count", 1), r.optBoolean("mine"))
+        }
+    } ?: emptyList(),
+    files = m.optList("attachments")?.let { list ->
+        (0 until list.length()).map { i ->
+            val a = list.getRec(i)
+            Attached(
+                a.getString("name"),
+                if (a.isNull("size")) null else a.getLong("size"),
+                i,
+                m.getString("id"),
+                a.optString("type"),
+            )
+        }
+    } ?: emptyList(),
+)
+
+// Model.kt
+fun fileFrom(f: Rec) = FileEntry(
+    name = f.getString("name"),
+    folder = f.optBoolean("folder"),
+    size = if (f.isNull("size")) null else f.getLong("size"),
+    time = if (f.isNull("time")) null else f.getLong("time"),
+    category = f.optBoolean("category"),
+    who = if (f.has("who") && !f.isNull("who")) f.getString("who") else null,
+    group = if (f.has("group") && !f.isNull("group")) f.getString("group") else null,
+    addedBy = if (f.has("added_by") && !f.isNull("added_by")) f.getString("added_by") else null,
+)
+
+// Model.kt
+/** The voices of a call, by the voice a frame's `from` says, as hex. */
+fun voicesFrom(call: Rec): Map<String, CallVoice> = call.recs("voices").mapNotNull { v ->
+    val voice = v.optString("voice").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+    voice to CallVoice(
+        v.optString("name"),
+        if (v.isNull("picture")) null else v.optString("picture").takeIf { it.isNotEmpty() },
+        v.optBoolean("contact"),
+        v.optBoolean("you"),
+    )
+}.toMap()
+
+// Leaving.kt
+fun rejoinFrom(r: Rec) = Rejoin(r.optString("group"), r.optString("name"), r.optInt("members"))
+
+// CallGroups.kt
+fun lastCallFrom(r: Rec?): LastCall? = r?.let {
+    LastCall(it.optString("how"), if (it.isNull("at")) null else it.optLong("at"), it.optString("name"))
+}
+
+// Succession.kt
+fun movesFrom(g: Rec) = Moves(
+    was = g.textOrNull("was"),
+    ended = g.textOrNull("ended"),
+    heldBack = g.optLong("held_back"),
+    notPosted = g.optLong("not_posted"),
+    moved = g.optRec("moved")?.let(::movedFrom),
+    didNotStand = strings(g.optList("did_not_stand")),
+    didNotStandChanges = objects(g.optList("did_not_stand_changes")).map(::changeFrom),
+    confirm = strings(g.optList("confirm")),
+    toConfirm = objects(g.optList("to_confirm")).mapNotNull { c ->
+        c.textOrNull("group")?.let { MoveToConfirm(it, c.textOrNull("to"), movedFrom(c)) }
+    },
+)
+
+// Notify.kt
+/** A message with no words says what came with it instead. */
+fun saidFrom(m: Rec): Said {
+    var text = m.optString("text")
+    if (text.isBlank()) {
+        val files = m.optList("attachments")
+        val first = files?.optRec(0)
+        text = when {
+            first == null -> ""
+            first.optString("type").startsWith("image/") -> "Photo"
+            else -> first.optString("name")
+        }
+        if (files != null && files.length() > 1) text += " and ${files.length() - 1} more"
+    }
+    return Said(
+        id = m.getString("id"),
+        mine = m.optBoolean("mine"),
+        text = text,
+        time = if (m.isNull("time")) null else m.optLong("time"),
+        from = if (m.isNull("from") || m.optBoolean("mine")) null else m.optString("from"),
+    )
+}
+
+// Notify.kt
+fun talkFrom(c: Rec) = Talk(
+    id = c.getString("id"),
+    name = c.getString("name"),
+    group = false,
+    unread = c.optInt("unread"),
+    picture = if (c.isNull("picture")) null else c.optString("picture"),
+    seen = "${c.optInt("unread")}|${c.optRec("last")}",
+)
+
+// Notify.kt
+fun groupTalkFrom(g: Rec) = Talk(
+    id = GROUP_ID + g.getString("group"),
+    name = g.getString("name"),
+    group = true,
+    unread = g.optInt("unread"),
+    picture = null,
+    seen = "${g.optInt("unread")}|${g.optRec("last")}",
+)
+
+// Notify.kt
+/**
+ * What a ring that was not answered says, from its `call`: between two,
+ * [missedCallLine]; in a group, from whoever called where the service says,
+ * or else in the group, [shown] as it is shown.
+ */
+fun missedRingLine(call: Rec, shown: String): String {
+    if (call.isNull("group") || call.optString("group").isEmpty()) return missedCallLine(shown)
+    val caller = call.optRec("caller")?.takeIf { !it.optBoolean("you") }?.optString("name")?.ifEmpty { null }
+    return if (caller != null) "Missed group call from $caller" else "Missed group call in $shown"
+}
+
+// CallControls.kt
+/** Whether a list of formats a call names (as hex ids) has `format`. */
+fun names(formats: Items?, format: String): Boolean =
+    formats != null && (0 until formats.length()).any { formats.optString(it) == format }
+
+// CallControls.kt
+/**
+ * Whether the other side of a call between two takes video (`call`'s
+ * `they_take`), and so is sent this person's camera; from a service without
+ * `they_take`, what the answer took (`taken`).
+ */
+fun theyTakeVideo(theyTake: Items?, taken: Items?): Boolean = names(theyTake ?: taken, VIDEO_FORMAT_ID)
+
+/** A call's frames (`call-media`) by name, as the app wrote and read them before the typed records. */
+object FramesByName {
+    private fun spec(name: String) = Api.streams.getValue("call-media").first { it.name == name }
+    private val audio = spec("audio")
+    private val other = spec("frame")
+    private val audioBytes = audio.arg("audio")!!.n
+    private val audioFrom = audio.arg("from")!!.n
+    private val otherBytes = other.arg("frame")!!.n
+    private val otherFormat = other.arg("format")!!.n
+    private val otherFrom = other.arg("from")!!.n
+    private val otherSize = other.arg("size")!!.n
+    private val view = spec("viewport")
+    private val viewWidth = view.arg("width")!!.n
+    private val viewHeight = view.arg("height")!!.n
+    private val viewFrom = view.arg("from")!!.n
+    private val level = spec("level")
+    private val levelLevel = level.arg("level")!!.n
+    private val levelFrom = level.arg("from")!!.n
+    private val asked = spec("asked")
+    private val askedSmall = asked.arg("small")!!.n
+    private val askedLarge = asked.arg("large")!!.n
+    private val key = spec("key")
+    private val keyFrom = key.arg("from")!!.n
+    private val keySize = key.arg("size")!!.n
+    private val cam = spec("camera")
+    private val camOn = cam.arg("camera")!!.n
+
+    /**
+     * A frame that came: audio, of another format, or a receiver's viewport
+     * (`basics/video.md`), from whom in a group. In a group a picture has its
+     * `size` (1 small, 2 large); the service says which sizes are `asked` of
+     * this person's camera, and asks for a `key` picture of a size.
+     */
+    class Frame(
+        val audio: Boolean,
+        val bytes: ByteArray,
+        val format: ByteArray?,
+        val from: ByteArray?,
+        val viewport: Pair<Int, Int>? = null,
+        val size: Int = 0,
+        val asked: Pair<Boolean, Boolean>? = null,
+        val key: Int = 0,
+    )
+
+    fun audio(packet: ByteArray): ByteArray = Base.encode(Record().with(0, audio.n).with(audioBytes, packet))
+
+    /** A picture's packet; in a group, of its size. */
+    fun other(packet: ByteArray, format: ByteArray, size: Int = 0): ByteArray {
+        val r = Record().with(0, other.n).with(otherBytes, packet).with(otherFormat, format)
+        if (size > 0) r.with(otherSize, size.toLong())
+        return Base.encode(r)
+    }
+
+    /** The shape of the area this window shows their video in. */
+    fun viewport(width: Int, height: Int): ByteArray =
+        Base.encode(Record().with(0, view.n).with(viewWidth, width.toLong()).with(viewHeight, height.toLong()))
+
+    /** The level this window asks of a sender in a group: 0 none, 1 small, 2 large. */
+    fun level(from: ByteArray, level: Int): ByteArray =
+        Base.encode(Record().with(0, this.level.n).with(levelLevel, level.toLong()).with(levelFrom, from))
+
+    /** A key picture of `size` asked of a sender. */
+    fun key(from: ByteArray, size: Int): ByteArray =
+        Base.encode(Record().with(0, key.n).with(keyFrom, from).with(keySize, size.toLong()))
+
+    /**
+     * Whether this person's camera is on (`basics/video.md#cameras`): said
+     * when the connection opens and whenever it changes. A service from
+     * before it lets it go.
+     */
+    fun camera(on: Boolean): ByteArray = Base.encode(Record().with(0, cam.n).with(camOn, on))
+
+    private fun bool(v: Any?) = v == true || v == 1L
+
+    /** A frame off the wire; null for one this client does not know. */
+    fun read(message: ByteArray): Frame? {
+        val r = Base.decodeRecord(message)
+        return when (r[0]) {
+            audio.n -> (r[audioBytes] as? ByteArray)?.let { Frame(true, it, null, r[audioFrom] as? ByteArray) }
+            other.n -> (r[otherBytes] as? ByteArray)?.let {
+                val size = (r[otherSize] as? Long)?.takeIf { s -> s in 1..2 }?.toInt() ?: 0
+                Frame(false, it, r[otherFormat] as? ByteArray, r[otherFrom] as? ByteArray, size = size)
+            }
+            view.n -> {
+                val w = (r[viewWidth] as? Long)?.takeIf { it in 1..65535 }
+                val h = (r[viewHeight] as? Long)?.takeIf { it in 1..65535 }
+                if (w != null && h != null) {
+                    Frame(false, ByteArray(0), null, r[viewFrom] as? ByteArray, w.toInt() to h.toInt())
+                } else {
+                    null
+                }
+            }
+            asked.n -> Frame(false, ByteArray(0), null, null, asked = bool(r[askedSmall]) to bool(r[askedLarge]))
+            key.n -> (r[keySize] as? Long)?.takeIf { it in 1..2 }?.let {
+                Frame(false, ByteArray(0), null, r[keyFrom] as? ByteArray, key = it.toInt())
+            }
+            else -> null
+        }
+    }
+}

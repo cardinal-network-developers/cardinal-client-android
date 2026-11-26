@@ -3,6 +3,7 @@ package network.cardinal.client
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -225,7 +226,9 @@ class ViewportTest {
         assertArrayEquals(voice, came.from)
         // The sizes asked of this person: {0: 5, 1: small, 2: large}, with no from.
         assertEquals(true to false, Frames.read(Base.encode(Record().with(0, 5L).with(1, 1L).with(2, 0L)))!!.asked)
-        assertEquals(false to true, Frames.read(Base.encode(Record().with(0, 5L).with(2, 1L)))!!.asked)
+        assertEquals(false to true, Frames.read(Base.encode(Record().with(0, 5L).with(1, 0L).with(2, 1L)))!!.asked)
+        // Both are always sent: without one it is not a frame.
+        assertThrows(Malformed::class.java) { Frames.read(Base.encode(Record().with(0, 5L).with(2, 1L))) }
         // A key picture asked of this person: {0: 6, 4: size}; a size out of range is none.
         val asked = Frames.read(Base.encode(Record().with(0, 6L).with(4, 2L)))!!
         assertEquals(2, asked.key)

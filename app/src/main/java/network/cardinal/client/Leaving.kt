@@ -1,5 +1,7 @@
 package network.cardinal.client
 
+import network.cardinal.client.wire.Records
+
 /*
  * Leaving a group, and coming back (D89), in words: what leaving would leave
  * behind (`group-leaving`), how each member is reached from this phone
@@ -92,7 +94,8 @@ fun noRouteLines(members: List<Member>, group: String): List<String> = members
 /** A group this person left and may come back to: they own it, or were an admin. */
 data class Rejoin(val group: String, val name: String, val members: Int)
 
-fun rejoinFrom(r: Rec) = Rejoin(r.optString("group"), r.optString("name"), r.optInt("members"))
+/** A group this person left that they can come back to, typed. */
+fun rejoinFrom(r: Records.Rejoin) = Rejoin(r.group.toHex(), r.name, r.members.toInt())
 
 const val GROUPS_YOU_LEFT = "Groups you left"
 const val REJOIN = "Rejoin"

@@ -1,5 +1,7 @@
 package network.cardinal.client
 
+import network.cardinal.client.wire.Records
+import network.cardinal.client.wire.Ref
 import java.io.File
 import java.text.DateFormat
 import java.text.SimpleDateFormat
@@ -108,6 +110,18 @@ fun target(id: String): Pair<String, Any?> =
     if (id.startsWith(GROUP_ID)) "group" to Id(id.removePrefix(GROUP_ID)) else "who" to Id(id)
 
 /**
+ * An id the app holds as hex, as a ref: its bytes, which name that id alone;
+ * what is not hex goes as typed, as [Id] has always sent it.
+ */
+fun refOf(hex: String): Ref = hex.hexBytes()?.let { Ref.Id(it) } ?: Ref.Typed(hex)
+
+/** A conversation's `who`: a person's id; null for a group's. */
+fun whoOf(id: String): Ref? = if (id.startsWith(GROUP_ID)) null else refOf(id)
+
+/** A conversation's `group`: a group's id; null for a person's. */
+fun groupOf(id: String): Ref? = if (id.startsWith(GROUP_ID)) refOf(id.removePrefix(GROUP_ID)) else null
+
+/**
  * What the people in a group are told of where this person's always-on
  * device is, as the service says it. The service says when to ask, who would
  * see what, and of whom the person is to be told; the window only asks, and
@@ -152,6 +166,14 @@ fun reachFrom(r: Rec?): Reach {
         r.optBoolean("public"), r.optBoolean("waiting"), r.optBoolean("said_no"), names("named"),
     )
 }
+
+/** A group's reach, typed: as [reachFrom] reads it by name. */
+fun reachFrom(r: Records.GroupReach) = Reach(
+    r.shared, r.ask, r.who, r.what, r.added, r.public_, r.waiting, r.saidNo, r.named.orEmpty(),
+)
+
+/** What a person is told of this person's always-on devices, typed (D75). */
+fun reachFrom(r: Records.ContactReach) = Reach(shared = r.shared, waiting = r.waiting, saidNo = r.saidNo, named = r.named)
 
 /** What a group that anyone can read says of itself. */
 fun publicLine(group: String) = "Anyone can read what is written in $group, not only the people in it."
@@ -323,16 +345,12 @@ data class Waiting(val lines: List<String>, val answers: List<Answer>, val refus
     val yes: String get() = answers.first().words
 }
 
-/**
- * A group offered. Where the service says the person must be asked first,
- * joining takes their answer: with it, or without it.
- */
-fun offerFrom(o: Rec): Waiting {
-    val group = "group" to Id(o.getString("group"))
-    val name = o.getString("name")
-    val reach = reachFrom(o.optRec("reach"))
-    val lines = mutableListOf("${o.getString("from")} added you to $name.")
-    if (o.optBoolean("public")) lines += publicLine(name)
+/** A group offered, typed: as [offerFrom] reads it by name. */
+fun offerFrom(o: Records.Offer): Waiting {
+    val group = "group" to Id(o.group.toHex())
+    val reach = reachFrom(o.reach)
+    val lines = mutableListOf("${o.from} added you to ${o.name}.")
+    if (o.public_) lines += publicLine(o.name)
     val no = Answer("No thanks", "group-decline", listOf(group))
     if (!reach.ask) return Waiting(lines, listOf(Answer("Join", "group-join", listOf(group)), no))
     lines += notConnected(reach.who, reach.what)
@@ -549,39 +567,37 @@ fun memberFrom(m: Rec) = Member(
  */
 fun membersShown(all: List<Member>) = all.filter { !it.left }
 
-/** How two people met, in the words `clients.md` gives. */
-fun metLine(met: Rec?): String {
-    if (met == null) return ""
-    val by = if (met.isNull("by")) null else met.optString("by")
-    val group = if (met.isNull("group")) null else met.optString("group")
-    return when (met.optString("how")) {
-        "their invitation" -> "You used their invitation"
-        "your invitation" -> "They used your invitation"
-        "introduced" -> if (group != null) "$by introduced you in $group" else "$by introduced you"
-        else -> "They came to your front door"
-    }
+/** How two people met, typed: as [metLine] reads it by name. */
+fun metLine(met: Records.Met?): String = when (met?.how) {
+    null -> ""
+    "their invitation" -> "You used their invitation"
+    "your invitation" -> "They used your invitation"
+    "introduced" -> if (met.group != null) "${met.by} introduced you in ${met.group}" else "${met.by} introduced you"
+    else -> "They came to your front door"
 }
 
-fun groupFrom(g: Rec): Person {
-    val last = g.optRec("last")
+/** A group, typed: as [groupFrom] reads it by name. */
+fun groupFrom(g: Records.Group): Person {
+    val last = g.last
     val preview = when {
         last == null -> "No messages yet"
-        last.optBoolean("mine") -> "You: " + last.optString("text")
-        else -> last.optString("from") + ": " + last.optString("text")
+        last.mine -> "You: " + last.text
+        else -> last.from.orEmpty() + ": " + last.text
     }
+    val id = g.group.toHex()
     return Person(
-        name = g.getString("name"),
-        id = GROUP_ID + g.getString("group"),
+        name = g.name,
+        id = GROUP_ID + id,
         trusted = true,
-        introductions = g.optBoolean("introductions", true),
-        unread = g.optInt("unread"),
+        introductions = g.introductions,
+        unread = g.unread.toInt(),
         preview = preview,
-        group = g.getString("group"),
-        members = g.optInt("members"),
-        admin = g.optBoolean("admin"),
-        lastTime = last?.let { if (it.isNull("time")) null else it.getLong("time") },
-        public = g.optBoolean("public"),
-        reach = reachFrom(g.optRec("reach")),
+        group = id,
+        members = g.members.toInt(),
+        admin = g.admin,
+        lastTime = last?.time,
+        public = g.public_,
+        reach = reachFrom(g.reach),
         moves = movesFrom(g),
     )
 }
@@ -693,13 +709,6 @@ data class Place(val kind: String = "", val who: String? = null, val name: Strin
     }
 }
 
-fun placeFrom(p: Rec?) = Place(
-    kind = p?.optString("kind").orEmpty(),
-    who = p?.takeIf { !it.isNull("who") }?.optString("who"),
-    name = p?.takeIf { !it.isNull("name") }?.optString("name"),
-    group = p?.takeIf { !it.isNull("group") }?.optString("group"),
-)
-
 /** A path in a folder. */
 fun joined(folder: String, name: String) = if (folder.isEmpty()) name else "$folder/$name"
 
@@ -723,71 +732,67 @@ fun unreadableLine(r: Rec?): String? {
     return said.trim().ifEmpty { null }
 }
 
-fun personFrom(c: Rec): Person {
-    val last = c.optRec("last")
+/** A conversation with a person, typed: as [personFrom] reads it by name. */
+fun personFrom(c: Records.Conversation): Person {
+    val last = c.last
     val preview = when {
         last == null -> "No messages yet"
-        last.optBoolean("mine") -> "You: " + last.optString("text")
-        else -> last.optString("text")
+        last.mine -> "You: " + last.text
+        else -> last.text
     }
     return Person(
-        name = c.getString("name"),
-        id = c.getString("id"),
-        trusted = c.optBoolean("trusted"),
-        introductions = c.optBoolean("introductions"),
-        unread = c.optInt("unread"),
-        connected = c.optBoolean("connected"),
-        relayed = c.optBoolean("relayed"),
-        nearby = c.optBoolean("nearby"),
-        reach = reachFrom(c.optRec("reach")),
-        reachSaid = c.optRec("reach") != null,
+        name = c.name,
+        id = c.id.toHex(),
+        trusted = c.trusted,
+        introductions = c.introductions,
+        unread = c.unread.toInt(),
+        connected = c.connected,
+        relayed = c.relayed,
+        nearby = c.nearby,
+        reach = reachFrom(c.reach),
+        reachSaid = true,
         preview = preview,
-        lastTime = last?.let { if (it.isNull("time")) null else it.getLong("time") },
-        own = !c.has("own") || c.optBoolean("own", true),
-        suggested = if (c.isNull("suggested")) null else c.optString("suggested"),
-        picture = if (c.isNull("picture")) null else c.optString("picture"),
+        lastTime = last?.time,
+        own = c.own,
+        suggested = c.suggested,
+        picture = c.picture,
     )
 }
 
-fun messageFrom(m: Rec) = Message(
-    id = m.getString("id"),
-    mine = m.optBoolean("mine"),
-    text = m.optString("text"),
-    time = if (m.isNull("time")) null else m.getLong("time"),
-    state = if (m.isNull("state")) null else m.getString("state"),
-    replyTo = if (m.isNull("reply_to")) null else m.getString("reply_to"),
-    edited = m.optBoolean("edited"),
-    from = if (m.isNull("from") || m.optBoolean("mine")) null else m.optString("from"),
-    reactions = m.optList("reactions")?.let { list ->
-        (0 until list.length()).map { i ->
-            val r = list.getRec(i)
-            Reactions(r.getString("text"), r.optInt("count", 1), r.optBoolean("mine"))
-        }
-    } ?: emptyList(),
-    files = m.optList("attachments")?.let { list ->
-        (0 until list.length()).map { i ->
-            val a = list.getRec(i)
-            Attached(
-                a.getString("name"),
-                if (a.isNull("size")) null else a.getLong("size"),
-                i,
-                m.getString("id"),
-                a.optString("type"),
-            )
-        }
-    } ?: emptyList(),
+/** A message, typed: as [messageFrom] reads it by name. */
+fun messageFrom(m: Records.Message): Message {
+    val id = m.id.toHex()
+    return Message(
+        id = id,
+        mine = m.mine,
+        text = m.text,
+        time = m.time,
+        state = m.state,
+        replyTo = m.replyTo?.toHex(),
+        edited = m.edited,
+        from = if (m.mine) null else m.from,
+        reactions = m.reactions.map { Reactions(it.text, it.count.toInt(), it.mine) },
+        files = m.attachments.mapIndexed { i, a -> Attached(a.name, a.size, i, id, a.type) },
+    )
+}
+
+/** An entry of a folder, typed: as [fileFrom] reads it by name. */
+fun fileFrom(f: Records.File) = FileEntry(
+    name = f.name,
+    folder = f.folder,
+    size = f.size,
+    time = f.time,
+    category = f.category == true,
+    who = f.who?.toHex(),
+    group = f.group?.toHex(),
+    addedBy = f.addedBy,
 )
 
-fun fileFrom(f: Rec) = FileEntry(
-    name = f.getString("name"),
-    folder = f.optBoolean("folder"),
-    size = if (f.isNull("size")) null else f.getLong("size"),
-    time = if (f.isNull("time")) null else f.getLong("time"),
-    category = f.optBoolean("category"),
-    who = if (f.has("who") && !f.isNull("who")) f.getString("who") else null,
-    group = if (f.has("group") && !f.isNull("group")) f.getString("group") else null,
-    addedBy = if (f.has("added_by") && !f.isNull("added_by")) f.getString("added_by") else null,
-)
+/** What a folder is, typed: as [placeFrom] reads it by name. */
+fun placeFrom(p: Records.Place) = Place(kind = p.kind, who = p.who?.toHex(), name = p.name, group = p.group?.toHex())
+
+/** What a contact says of their devices it cannot read, typed: as [unreadableLine] reads it by name. */
+fun unreadableLine(c: Records.Contact): String? = c.unreadable?.trim()?.ifEmpty { null }
 
 fun deviceFrom(d: Rec): Device {
     val note = when {
@@ -1216,16 +1221,10 @@ data class CallVoice(val name: String, val picture: String?, val contact: Boolea
     val shown: String get() = name.ifEmpty { if (you) "You, on another device" else "" }
 }
 
-/** The voices of a call, by the voice a frame's `from` says, as hex. */
-fun voicesFrom(call: Rec): Map<String, CallVoice> = call.recs("voices").mapNotNull { v ->
-    val voice = v.optString("voice").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-    voice to CallVoice(
-        v.optString("name"),
-        if (v.isNull("picture")) null else v.optString("picture").takeIf { it.isNotEmpty() },
-        v.optBoolean("contact"),
-        v.optBoolean("you"),
-    )
-}.toMap()
+/** The voices of a call, typed: as [voicesFrom] reads them by name. */
+fun voicesFrom(call: Records.Call): Map<String, CallVoice> = call.voices.orEmpty().associate { v ->
+    v.voice.toHex() to CallVoice(v.name, v.picture?.takeIf { it.isNotEmpty() }, v.contact, v.you)
+}
 
 /** One earlier or current version of a file, as `history` lists it. */
 data class FileVersion(

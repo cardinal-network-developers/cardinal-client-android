@@ -240,7 +240,12 @@ class BaseTest {
         val video = Frames.read(Frames.other(byteArrayOf(9), VIDEO_FORMAT_BYTES))!!
         assertFalse(video.audio)
         assertArrayEquals(VIDEO_FORMAT_BYTES, video.format)
-        val from = Frames.read(Base.encode(Record().with(0, 1L).with(1, byteArrayOf(5)).with(3, byteArrayOf(6))))!!
-        assertArrayEquals(byteArrayOf(6), from.from)
+        val voice = byteArrayOf(6, 6, 6, 6, 6, 6, 6, 6)
+        val from = Frames.read(Base.encode(Record().with(0, 1L).with(1, byteArrayOf(5)).with(3, voice)))!!
+        assertArrayEquals(voice, from.from)
+        // A voice is eight bytes (`call-media`'s table): one of another length is not a frame.
+        assertThrows(Malformed::class.java) {
+            Frames.read(Base.encode(Record().with(0, 1L).with(1, byteArrayOf(5)).with(3, byteArrayOf(6))))
+        }
     }
 }

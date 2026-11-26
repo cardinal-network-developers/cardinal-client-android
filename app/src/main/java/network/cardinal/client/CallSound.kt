@@ -1,5 +1,7 @@
 package network.cardinal.client
 
+import network.cardinal.client.wire.Asks
+import network.cardinal.client.wire.Wire
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioAttributes
@@ -180,11 +182,11 @@ class CallSound(
      */
     fun start() {
         socket = ServiceLink.connect(socketPath)
-        val media = request("call-media")
+        val media = Asks.CallMedia()
         // Asked from the window's thread: the answer comes at once, or not at all.
         socket.soTimeout = 5000
-        ServiceLink.send(socket, Api.encode(media))
-        Api.reply(media, ServiceLink.receive(socket) ?: throw java.io.IOException("no answer"))
+        ServiceLink.send(socket, Wire.encode(media))
+        Wire.reply(media, ServiceLink.receive(socket) ?: throw java.io.IOException("no answer"))
         socket.soTimeout = 0
         // Whether this person's camera is on, said as the connection opens.
         runCatching { send(Frames.camera(video?.camera == true)) }
