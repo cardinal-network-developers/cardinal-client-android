@@ -2332,7 +2332,12 @@ def phone_group_ring(ctx):
         raise TimeoutError(f"Bo to make the group: {made}")
     g = made["group"]
     until(lambda: offer_in(phone_ask, g), "the phone is offered it", 120)
-    check("an offered call group is not shown above the list", not says(f"Bo added you to"))
+    # Under Calls its row says who added the phone; nothing above the list does.
+    nodes = screen()
+    calls_at = next((n["at"][1] for n in nodes if n["text"] == "Calls"), None)
+    added = [n["at"][1] for n in nodes if n["text"].startswith("Bo added you")]
+    check("an offered call group is not shown above the list, only as its row under Calls",
+          all(calls_at is not None and y > calls_at for y in added))
     bo.ask({"cmd": "call-start", "group": g})
     until(lambda: call_of(phone_ask).get("state") == "ringing", "the phone rings", 40)
     name = shown_of(phone_ask, g)
@@ -2721,11 +2726,17 @@ def phone_row_over_picture(ctx):
             adb("shell", "cmd", "uimode", "night", "yes" if theme == "dark" else "no")
             time.sleep(3)
             for pattern, picture in (("black", "dark"), ("white", "light"), ("smpte", "busy")):
+                # Bo's camera again, with another picture: Hide video and
+                # Show video, so that the phone asks for it afresh.
                 cam.close()
                 cam = OnTheCall(bo, pattern, 440, (16, 9), 2)
+                controls_back()
+                tap("Hide video")
+                until(lambda: not (faces_by_name().get(bo.name) or {}).get("picture"), "Bo's picture hidden", 20)
+                tap("Show video")
                 face = until(lambda: (faces_by_name().get(bo.name) or {}).get("picture") and faces_by_name()[bo.name],
                              f"Bo's {pattern} picture", 40)
-                time.sleep(2)
+                time.sleep(3)
 
                 def row_now():
                     touch_only()
@@ -2747,8 +2758,9 @@ def phone_row_over_picture(ctx):
                 mid, top = (values[len(values) // 2], values[int(len(values) * 0.99)]) if values else (255, 0)
                 print(f"{theme} theme over {pattern}: picture {under}, row {box}: middle {mid}, brightest {top}",
                       flush=True)
-                check(f"{theme} theme, over the {picture} picture: the row is dark with light words "
-                      f"(middle {mid}, brightest {top})", mid < 128 and top > 200)
+                seen = {"black": max(under) < 60, "white": min(under) > 190}.get(pattern, True)
+                check(f"{theme} theme, over the {picture} picture {under}: the row is dark with light words "
+                      f"(middle {mid}, brightest {top})", seen and mid < 128 and top > 200)
     finally:
         adb("shell", "cmd", "uimode", "night", "no")
         turn(False)
