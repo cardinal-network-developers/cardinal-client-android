@@ -282,4 +282,13 @@ class GuardiansTest {
         assertTrue(asksWhom("Say whom this is for", Api.NEEDS_FOR))
         assertTrue(asksWhom("anything", Api.NEEDS_FOR))
     }
+
+    @Test
+    fun a_wait_that_ends_reloads_wherever_guardians_are_shown() {
+        assertTrue(showsGuardians(Screen.Part(SettingsPart.RECOVERY)))
+        assertTrue(showsGuardians(Screen.Devices))
+        assertFalse(showsGuardians(Screen.Settings))
+        assertFalse(showsGuardians(Screen.Part(SettingsPart.NOTIFICATIONS)))
+        assertFalse(showsGuardians(Screen.People))
+    }
 }

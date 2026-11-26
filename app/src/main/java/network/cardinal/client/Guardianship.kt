@@ -324,6 +324,12 @@ private fun changeAsked(name: String, c: Rec, now: Long): ChangeAsked {
     )
 }
 
+/**
+ * Whether [screen] shows guardians' state (Settings › Recovery, and Devices,
+ * which loads it too), so a wait that ends there is shown at once.
+ */
+fun showsGuardians(screen: Screen): Boolean = screen == Screen.Devices || screen == Screen.Part(SettingsPart.RECOVERY)
+
 /** How long until the next wait a guardian is shown ends, in ms, if one is still to end. */
 fun nextWait(reply: Rec): Long? {
     val now = reply.optLong("now_ms")

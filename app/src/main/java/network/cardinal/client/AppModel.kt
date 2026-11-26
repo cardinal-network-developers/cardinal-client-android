@@ -672,7 +672,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 }
                 Screen.Settings, is Screen.Part -> {
                     myName = service.ask(request("me")).optString("name")
-                    if (s == Screen.Part(SettingsPart.RECOVERY)) loadGuardians()
+                    if (showsGuardians(s)) loadGuardians()
                     sleepAllowed = sleepAllowedNow()
                     fullScreenAllowed = fullScreenAllowedNow()
                     quietMessages = Notices.quiet(getApplication())
@@ -1638,7 +1638,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         nextWait(theirs)?.let { ms ->
             waitEnds = viewModelScope.launch {
                 delay(ms + 200)
-                if (screen == Screen.Devices) load()
+                if (showsGuardians(screen)) load()
             }
         }
     }
