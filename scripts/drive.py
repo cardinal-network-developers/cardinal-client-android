@@ -86,7 +86,9 @@ keep_group, calls_list (the order, the call button, Remove from calls) and
 make_admin.
 
 DRIVE_NO_BLUETOOTH=1 keeps the phone off the emulators' shared Bluetooth,
-for a run beside another; EMULATOR_PORT chooses the emulator's port (5554).
+for a run beside another; EMULATOR_PORT chooses the emulator's port (5554),
+and DRIVE_DISPLAY_OFFSET moves desktop_call's X display (:94) as it moves
+the GTK drives': two runs on one machine need a port and an offset each.
 The older switches (DRIVE_GUARDIANS=1 and the rest) are gone: each is a
 part's name for DRIVE_ONLY, and setting one says which.
 """
@@ -354,7 +356,9 @@ def desktop_call(sam, root):
     """The phone and the Linux window on one call, each sending its own tone
     through its own Opus: Android's on the phone, libopus on the desktop."""
     gtk = HERE.parent / "client-gtk/target/debug/cardinal-gtk"
-    display = ":94"
+    # DRIVE_DISPLAY_OFFSET moves it, as it moves the GTK drives' displays,
+    # so that runs beside each other on one machine keep apart.
+    display = f":{94 + int(os.environ.get('DRIVE_DISPLAY_OFFSET') or 0)}"
     report = Path(root) / "desktop.json"
     buttons = Path(root) / "desktop-buttons.json"
     # The window on a session bus of its own, with nothing on it to start.
