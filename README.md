@@ -26,6 +26,11 @@ past an item too large for a message on its own (error 4 says which); a
 conversation shows its newest 200 messages, with Earlier messages above
 them where there are more (`before`). The same tables serve the drives
 (`scripts/cardinal_api.py`).
+These are going: what is asked and read is moving onto typed records
+generated from the node's export (`interface/`, `generator/`, and
+`app/src/main/java/network/cardinal/client/wire/README.md`, which says
+what is typed so far and how the rest goes). Conversations, messages,
+calls and their frames, and Files' listing are typed already.
 The phone's own `nc` speaks only streams, so a drive asks the phone's
 service through `scripts/seqpacket.c`, built with the NDK (`ANDROID_NDK`).
 What `libcardinald.so --store` and `--clear` write is one record in the
