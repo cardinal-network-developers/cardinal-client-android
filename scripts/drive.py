@@ -2858,6 +2858,70 @@ def phone_ring_declined_elsewhere(ctx):
         second.stop()
 
 
+class Capture:
+    """With DRIVE_CAPTURE=<file>, the phone's service's replies to what the
+    typed records' first piece reads (`conversations`, `groups`,
+    `contacts`, `messages` of each conversation, `call`, `files` of the
+    top and each folder in it), asked every few seconds while a session
+    runs, kept as they came, each different one once: a line of the
+    request's name, its message and the reply in hex
+    (app/src/test/resources/replies). Asking changes nothing on the phone."""
+
+    def __init__(self):
+        import threading
+        self.path = os.environ.get("DRIVE_CAPTURE")
+        self.stop = threading.Event()
+        self.seen = set()
+        self.thread = None
+        if self.path:
+            for line in Path(self.path).read_text().splitlines() if Path(self.path).exists() else []:
+                self.seen.add(tuple(line.split("\t")[1:3]))
+            self.thread = threading.Thread(target=self.run, daemon=True)
+            self.thread.start()
+
+    def ask(self, req):
+        msg = cardinal_api.encode_request(req)
+        try:
+            got = cardinal_api.ask_phone_raw(adb, PACKAGE, msg, 10)
+        except Exception:
+            return None
+        if got is None:
+            return None
+        key = (msg.hex(), got.hex())
+        if key not in self.seen:
+            self.seen.add(key)
+            with open(self.path, "a") as f:
+                f.write(f"{req['cmd']}\t{key[0]}\t{key[1]}\n")
+        try:
+            return cardinal_api.decode_reply(req["cmd"], got)
+        except Exception:
+            return None
+
+    def run(self):
+        n = 0
+        while not self.stop.wait(3):
+            self.ask({"cmd": "call"})
+            n += 1
+            if n % 5 != 1:
+                continue
+            them = self.ask({"cmd": "conversations"}) or {}
+            for c in them.get("conversations") or []:
+                self.ask({"cmd": "messages", "who": bytes.fromhex(c["id"])})
+            groups = self.ask({"cmd": "groups"}) or {}
+            for g in groups.get("groups") or []:
+                self.ask({"cmd": "messages", "group": bytes.fromhex(g["group"])})
+            self.ask({"cmd": "contacts"})
+            top = self.ask({"cmd": "files", "path": ""}) or {}
+            for f in (top.get("files") or [])[:12]:
+                if f.get("folder"):
+                    self.ask({"cmd": "files", "path": f["name"]})
+
+    def end(self):
+        if self.thread:
+            self.stop.set()
+            self.thread.join(30)
+
+
 class Part:
     def __init__(self, name, areas, run, own=False, needs=()):
         self.name, self.areas, self.run, self.own, self.needs = name, areas, run, own, needs
@@ -3127,10 +3191,12 @@ def main():
             mine = results[before:]
             row("setup", time.monotonic() - t0, sum(ok for _, ok in mine), sum(not ok for _, ok in mine),
                 "ok" if all(ok for _, ok in mine) else "FAIL", "")
+            capture = Capture()
             try:
                 for p in session:
                     run_part(p, ctx)
             finally:
+                capture.end()
                 stop_people()
     finally:
         stop_people()

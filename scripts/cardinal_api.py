@@ -348,6 +348,20 @@ def phone_asker(adb, tmp):
     adb("shell", "chmod", "755", ASK_ON_PHONE)
 
 
+def ask_phone_raw(adb, package, msg, secs=30):
+    """One message to the service of the app `package` on a phone, and its
+    reply's bytes as they came; None where nothing answered."""
+    out = adb("exec-out", f"run-as {package} sh -c '[ -x files/ask ] || "
+              f"{{ cp {ASK_ON_PHONE} files/ask && chmod 700 files/ask; }}; "
+              f"./files/ask files/s {msg.hex()} {secs}'", timeout=secs + 30)
+    for line in out.splitlines():
+        try:
+            return bytes.fromhex(line.strip())
+        except ValueError:
+            pass
+    return None
+
+
 def ask_phone(adb, package, req, wait=2, said=print):
     """Asks the service of the app `package` on a phone, page by page where
     the answer comes in pages; {} where nothing answered, after `said` is
