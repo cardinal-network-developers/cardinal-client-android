@@ -1,0 +1,379 @@
+package network.cardinal.client
+
+import network.cardinal.client.wire.Args
+import network.cardinal.client.wire.Asks
+import network.cardinal.client.wire.Desc
+import network.cardinal.client.wire.NotAsDeclared
+import network.cardinal.client.wire.Records
+import network.cardinal.client.wire.Ref
+import network.cardinal.client.wire.Typed
+import network.cardinal.client.wire.Wire
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The typed way says to the service exactly what the way by name said, and
+ * shows exactly what it showed: each request of the first piece encoded both
+ * ways for the same intent, and replies captured from real services in a
+ * drive (resources/replies, `DRIVE_CAPTURE`) read both ways, compared as the
+ * app shows them. The readings by name are the app's own, kept whole in
+ * ByName.kt.
+ */
+class TypedTest {
+    private val person = "0cb462a511ad81e3"
+    private val groupId = "5f9a87a001479485126e0c7c2b6dd8f2efbd5ffafb72960cdd48f021f9142df4"
+    private val message = "00112233445566778899aabbccddeeff"
+
+    private fun same(what: String, old: Ask, new: Args<*>) =
+        assertEquals(what, Api.encode(old).toHex(), Wire.encode(new).toHex())
+
+    @Test
+    fun every_request_of_the_piece_is_the_bytes_it_was() {
+        for (id in listOf(person, GROUP_ID + groupId, "not an id")) {
+            same("messages $id", request("messages", target(id), "before" to null, "limit" to 200),
+                Asks.Messages().apply { who = whoOf(id); this.group = groupOf(id); limit = 200 })
+            same("messages before $id", request("messages", target(id), "before" to Id(message), "limit" to 200),
+                Asks.Messages().apply { who = whoOf(id); this.group = groupOf(id); before = Ref.Id(message.hexBytes()!!); limit = 200 })
+            same("mark-read $id", request("mark-read", target(id)), Asks.MarkRead().apply { who = whoOf(id); this.group = groupOf(id) })
+            same("say $id", request("say", target(id), "text" to "héllo 👍", "reply_to" to Id(message), "attach" to listOf("/a/b.jpg", "c")),
+                Asks.Say().apply {
+                    who = whoOf(id); this.group = groupOf(id); text = "héllo 👍"; replyTo = refOf(message); attach = listOf("/a/b.jpg", "c")
+                })
+            same("say plain $id", request("say", target(id), "text" to "x", "reply_to" to null, "attach" to emptyList<String>()),
+                Asks.Say().apply { who = whoOf(id); this.group = groupOf(id); text = "x"; attach = emptyList() })
+            same("call-start $id", request("call-start", target(id)).put("format_names", taking(true)),
+                Asks.CallStart().apply { who = whoOf(id); this.group = groupOf(id); formatNames = taking(true) })
+        }
+        same("say from the share sheet", request("say", "who" to Id(person), "text" to "t", "attach" to listOf("f")),
+            Asks.Say().apply { who = refOf(person); text = "t"; attach = listOf("f") })
+        same("call-start voice", request("call-start", target(person)).put("format_names", taking(false)),
+            Asks.CallStart().apply { who = whoOf(person); formatNames = taking(false) })
+        same("call-start group", request("call-start", "group" to Id(groupId)), Asks.CallStart().apply { this.group = refOf(groupId) })
+        same("call-start ring", request("call-start", "group" to Id(groupId), "ring" to listOf(Id(person), Id("fc2e61cd63c29126"))),
+            Asks.CallStart().apply { this.group = refOf(groupId); ring = listOf(refOf(person), refOf("fc2e61cd63c29126")) })
+        for (video in listOf(true, false)) {
+            same("call-answer $video", request("call-answer").put("format_names", taking(video)), Asks.CallAnswer().apply { formatNames = taking(video) })
+        }
+        same("call-answer joining", request("call-answer").put("join", true).put("reach", false),
+            Asks.CallAnswer().apply { join = true; reach = false })
+        same("call-answer in a group", request("call-answer"), Asks.CallAnswer())
+        same("call-end", request("call-end"), Asks.CallEnd())
+        same("call", request("call"), Asks.Call())
+        same("call-media", request("call-media"), Asks.CallMedia())
+        same("conversations", request("conversations"), Asks.Conversations())
+        same("conversations after", request("conversations", "after" to 7L), Asks.Conversations().apply { after = 7 })
+        same("groups after", request("groups", "after" to 3L), Asks.Groups().apply { after = 3 })
+        same("contacts after", request("contacts", "after" to 3L), Asks.Contacts().apply { after = 3 })
+        for (path in listOf("", "Documents", "People/Sam/a b.txt", "Groups/Choir")) {
+            same("files $path", request("files", "path" to path), Asks.Files().apply { this.path = path })
+            same("files $path after", request("files", "path" to path, "after" to 100L), Asks.Files().apply { this.path = path; after = 100 })
+        }
+    }
+
+    @Test
+    fun every_frame_is_the_bytes_it_was() {
+        val packet = ByteArray(321) { it.toByte() }
+        val from = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8)
+        assertArrayEquals(FramesByName.audio(packet), Frames.audio(packet))
+        assertArrayEquals(FramesByName.audio(ByteArray(0)), Frames.audio(ByteArray(0)))
+        for (size in 0..2) assertArrayEquals(FramesByName.other(packet, VIDEO_FORMAT_BYTES, size), Frames.other(packet, VIDEO_FORMAT_BYTES, size))
+        assertArrayEquals(FramesByName.viewport(640, 360), Frames.viewport(640, 360))
+        for (level in 0..2) assertArrayEquals(FramesByName.level(from, level), Frames.level(from, level))
+        for (size in 1..2) assertArrayEquals(FramesByName.key(from, size), Frames.key(from, size))
+        for (on in listOf(true, false)) assertArrayEquals(FramesByName.camera(on), Frames.camera(on))
+        // And what comes is read alike.
+        val came = listOf(
+            Base.encode(Record().with(0, 1L).with(1, packet).with(3, from)),
+            Base.encode(Record().with(0, 1L).with(1, packet)),
+            Base.encode(Record().with(0, 2L).with(1, packet).with(2, VIDEO_FORMAT_BYTES).with(3, from).with(4, 2L)),
+            Base.encode(Record().with(0, 2L).with(1, packet).with(2, VIDEO_FORMAT_BYTES).with(4, 3L)),
+            Base.encode(Record().with(0, 3L).with(1, 640L).with(2, 360L).with(3, from)),
+            Base.encode(Record().with(0, 3L).with(1, 0L).with(2, 360L)),
+            Base.encode(Record().with(0, 5L).with(1, 1L).with(2, 0L)),
+            Base.encode(Record().with(0, 6L).with(3, from).with(4, 1L)),
+            Base.encode(Record().with(0, 6L).with(4, 9L)),
+            Base.encode(Record().with(0, 4L).with(1, 1L).with(3, from)),
+            Base.encode(Record().with(0, 7L).with(1, 1L)),
+            Base.encode(Record().with(0, 99L).with(1, 1L)),
+        )
+        for (m in came) {
+            assertEquals(Base.render(Base.decode(m)), shown(FramesByName.read(m)), shown(Frames.read(m)))
+        }
+    }
+
+    private fun shown(f: Any?): String = when (f) {
+        null -> "null"
+        is Frames.Frame -> listOf(f.audio, f.bytes.toHex(), f.format?.toHex(), f.from?.toHex(), f.viewport, f.size, f.asked, f.key).toString()
+        is FramesByName.Frame -> listOf(f.audio, f.bytes.toHex(), f.format?.toHex(), f.from?.toHex(), f.viewport, f.size, f.asked, f.key).toString()
+        else -> f.toString()
+    }
+
+    /** The replies captured in drives: (request's name, request, reply). */
+    private val captured: List<Triple<String, ByteArray, ByteArray>> by lazy {
+        val dir = javaClass.getResource("/replies")!!.path
+        java.io.File(dir).listFiles()!!.sorted().flatMap { f ->
+            f.readLines().filter { it.isNotBlank() }.map { l ->
+                val (n, q, r) = l.split('\t')
+                Triple(n, q.hexBytes()!!, r.hexBytes()!!)
+            }
+        }
+    }
+
+    private val typed: Map<String, Desc<*>> = mapOf(
+        "conversations" to Asks.Conversations().request.reply,
+        "groups" to Asks.Groups().request.reply,
+        "contacts" to Asks.Contacts().request.reply,
+        "messages" to Asks.Messages().request.reply,
+        "call" to Asks.Call().request.reply,
+        "files" to Asks.Files().request.reply,
+    )
+
+    /** What the app shows of a reply, read by name, as the app read it before. */
+    private fun shownByName(name: String, r: Rec): List<Any?> = when (name) {
+        "conversations" -> r.recs("conversations").map { c -> listOf(personFrom(c), talkFrom(c).copy(seen = "")) } + listOf(r.optBoolean("more"))
+        "groups" -> listOf(
+            r.recs("groups").map(::groupFrom),
+            r.recs("rejoin").map(::rejoinFrom),
+            r.recs("groups").associate { it.getString("group") to it.optString("role") },
+            r.recs("groups").map { groupTalkFrom(it).copy(seen = "") },
+            r.recs("offers").map(::offerFrom),
+            r.recs("offers").map { it.optBoolean("for_call") },
+            r.recs("groups").filter { it.optBoolean("for_call") }.map {
+                listOf(it.getString("group"), it.optString("name"), lastCallFrom(it.optRec("last_call")), it.optString("role"), it.optInt("members"))
+            },
+            r.recs("offers").filter { it.optBoolean("for_call") }.map {
+                listOf(it.getString("group"), it.optString("name"), lastCallFrom(it.optRec("last_call")), it.optString("from"), it.optInt("members"))
+            },
+        )
+        "contacts" -> r.recs("contacts").map {
+            listOf(
+                it.optString("identity"), it.optString("name"), it.optBoolean("trusted"), it.optBoolean("refused"),
+                it.optString("category", "People"), metLine(it.optRec("met")), recoveredLine("Them", it), unreadableLine(it),
+            )
+        }
+        "messages" -> listOf(
+            r.recs("messages").map(::messageFrom), r.recs("messages").map(::saidFrom),
+            r.optBoolean("more"), if (r.has("next")) r.getString("next") else null,
+        )
+        "files" -> listOf(
+            r.recs("files").map(::fileFrom), placeFrom(r.optRec("place")), r.optBoolean("more"),
+            r.recs("files").map { f -> if (f.isNull("group")) f.optString("who") else GROUP_ID + f.optString("group") },
+        )
+        "call" -> callByName(r)
+        else -> throw IllegalStateException(name)
+    }
+
+    /** What the app shows of a reply, read typed. */
+    private fun shownTyped(name: String, t: Typed): List<Any?> = when (t) {
+        is Records.Replies.Conversations -> t.conversations.map { c -> listOf(personFrom(c), talkFrom(c).copy(seen = "")) } + listOf(t.more)
+        is Records.Replies.Groups -> listOf(
+            t.groups.map(::groupFrom),
+            t.rejoin.orEmpty().map(::rejoinFrom),
+            t.groups.associate { it.group.toHex() to it.role.orEmpty() },
+            t.groups.map { groupTalkFrom(it).copy(seen = "") },
+            t.offers.map(::offerFrom),
+            t.offers.map { it.forCall == true },
+            t.groups.filter { it.forCall == true }.map { listOf(it.group.toHex(), it.name, lastCallFrom(it.lastCall), it.role.orEmpty(), it.members.toInt()) },
+            t.offers.filter { it.forCall == true }.map { listOf(it.group.toHex(), it.name, lastCallFrom(it.lastCall), it.from, it.members.toInt()) },
+        )
+        is Records.Replies.Contacts -> t.contacts.map {
+            listOf(
+                it.identity.toHex(), it.name, it.trusted, it.refused, it.category, metLine(it.met),
+                recoveredLine("Them", it), unreadableLine(it),
+            )
+        }
+        is Records.Replies.Messages -> listOf(t.messages.map(::messageFrom), t.messages.map(::saidFrom), t.more, t.next?.toHex())
+        is Records.Replies.Files -> listOf(
+            t.files.map(::fileFrom), placeFrom(t.place), t.more,
+            t.files.map { f -> f.group?.let { GROUP_ID + it.toHex() } ?: f.who?.toHex().orEmpty() },
+        )
+        is Records.Replies.Call -> callTyped(t)
+        else -> throw IllegalStateException(name)
+    }
+
+    /** What AppModel.loadCall, groupCallFrom and camerasFrom, CardinalService and Notices took from `call`, by name. */
+    private fun callByName(r: Rec): List<Any?> {
+        val ended = r.optRec("ended")
+        val c = r.optRec("call") ?: return listOf(null, ended?.optString("id").orEmpty(), ended?.optString("how"), ended?.optString("name", "They"))
+        val inGroup = !c.isNull("group")
+        val voices = c.recs("voices")
+        val camerasSaid = if (inGroup) voices.any { it.has("camera") } else c.has("camera")
+        val camerasOn = if (inGroup) {
+            voices.filter { it.optBoolean("camera") }.mapNotNull { it.optString("voice").ifEmpty { null } }
+        } else {
+            listOf(c.optBoolean("camera"))
+        }
+        val caller = c.optRec("caller")?.takeIf { !it.optBoolean("you") }
+        return listOf(
+            ended?.optString("id").orEmpty(), ended?.optString("how"), ended?.optString("name", "They"),
+            c.getString("name"), c.optString("id"), if (c.isNull("picture")) null else c.optString("picture"),
+            c.getString("state"), c.optLong("seconds"), inGroup, if (inGroup) null else c.optString("who"),
+            if (inGroup) c.optString("group") else null, if (c.isNull("people")) null else c.optInt("people"),
+            voicesFrom(c), names(c.optList("offered"), VIDEO_FORMAT_ID), theyTakeVideo(c.optList("they_take"), c.optList("taken")),
+            camerasSaid, camerasOn,
+            voices.mapNotNull { it.optString("identity").lowercase().ifEmpty { null } }.toSet(),
+            c.recs("admins").mapNotNull { if (it.optBoolean("you")) "you" else it.optString("name").ifEmpty { null } },
+            c.optBoolean("for_call"), caller?.optString("id")?.lowercase(), caller?.optString("name")?.ifEmpty { null },
+            caller?.takeIf { !it.isNull("picture") }?.optString("picture")?.ifEmpty { null },
+            c.optBoolean("joins"), reachFrom(c.optRec("reach")), missedRingLine(c, "Shown"),
+            if (c.isNull("group")) c.optString("who") else GROUP_ID + c.optString("group"), c.optString("name").ifEmpty { "someone" },
+        )
+    }
+
+    private fun callTyped(r: Records.Replies.Call): List<Any?> {
+        val ended = r.ended
+        val c = r.call ?: return listOf(null, ended?.id?.toHex().orEmpty(), ended?.how, ended?.name)
+        val inGroup = c.group != null
+        val voices = c.voices.orEmpty()
+        val camerasSaid = if (inGroup) voices.isNotEmpty() else c.camera != null
+        val camerasOn = if (inGroup) voices.filter { it.camera }.map { it.voice.toHex() } else listOf(c.camera == true)
+        val caller = c.caller?.takeIf { !it.you }
+        return listOf(
+            ended?.id?.toHex().orEmpty(), ended?.how, ended?.name,
+            c.name, c.id.toHex(), c.picture,
+            c.state, c.seconds ?: 0L, inGroup, if (inGroup) null else c.who.toHex(),
+            c.group?.toHex(), c.people?.toInt(),
+            voicesFrom(c), names(c.offered, VIDEO_FORMAT_BYTES), theyTakeVideo(c),
+            camerasSaid, camerasOn,
+            voices.map { it.identity.toHex() }.toSet(),
+            c.admins.orEmpty().mapNotNull { if (it.you) "you" else it.name.ifEmpty { null } },
+            c.forCall == true, caller?.id?.toHex(), caller?.name?.ifEmpty { null }, caller?.picture?.ifEmpty { null },
+            c.joins == true, c.reach?.let(::reachFrom) ?: Reach(), missedRingLine(c, "Shown"),
+            c.group?.let { GROUP_ID + it.toHex() } ?: c.who.toHex(), c.name.ifEmpty { "someone" },
+        )
+    }
+
+    @Test
+    fun every_captured_reply_shows_what_it_showed() {
+        assertTrue("replies were captured", captured.size > 100)
+        val counts = sortedMapOf<String, Int>()
+        for ((name, _, reply) in captured) {
+            val old = runCatching { Api.reply(Ask(name), reply) }
+            val new = runCatching { Wire.reply(typed.getValue(name), reply) }
+            if (old.isFailure || new.isFailure) {
+                assertEquals("$name: both fail alike", old.exceptionOrNull()?.message, new.exceptionOrNull()?.message)
+                continue
+            }
+            assertEquals("$name ${reply.toHex().take(60)}", shownByName(name, old.getOrThrow()), shownTyped(name, new.getOrThrow()))
+            counts.merge(name, 1, Int::plus)
+            seen(new.getOrThrow())
+        }
+        println("replies compared: $counts")
+        println("optional fields seen present/absent in them:")
+        for ((k, v) in fields) println("  $k ${v.first}/${v.second}")
+        // The cases that matter most were there: a call under way and none, a group's and a person's.
+        assertTrue(captured.any { it.first == "call" && Wire.reply(Asks.Call().request.reply, it.third).call?.state == "live" })
+        assertTrue(captured.any { it.first == "call" && Wire.reply(Asks.Call().request.reply, it.third).call?.state == "ringing" })
+        assertTrue(captured.any { it.first == "call" && Wire.reply(Asks.Call().request.reply, it.third).call == null })
+        assertTrue(captured.any { it.first == "call" && Wire.reply(Asks.Call().request.reply, it.third).call?.group != null })
+    }
+
+    /** Each optional field of every record read, present and absent: how often. */
+    private val fields = sortedMapOf<String, Pair<Int, Int>>()
+
+    private fun seen(t: Typed) {
+        val v = t.wireValues()
+        t.wireDesc.fields.forEachIndexed { i, f ->
+            if (f.optional) {
+                val k = "${t.wireDesc.name}.${f.name}"
+                val (p, a) = fields[k] ?: (0 to 0)
+                fields[k] = if (v[i] != null) p + 1 to a else p to a + 1
+            }
+            when (val x = v[i]) {
+                is Typed -> seen(x)
+                is List<*> -> x.forEach { if (it is Typed) seen(it) }
+            }
+        }
+    }
+
+    /**
+     * Pages asked and put together alike: by position, an item too large
+     * for a message on its own passed over, from the same replies.
+     */
+    @Test
+    fun pages_are_asked_and_put_together_alike() {
+        val one = captured.first { it.first == "conversations" && Base.decodeRecord(it.third).let { r -> (r[2] as List<*>).isNotEmpty() } }
+        val item = (Base.decodeRecord(one.third)[2] as List<*>)[0] as Record
+        val all = (0 until 7).map { i -> Record(java.util.TreeMap(item.fields)).with(5, "Name $i") }
+        // Two to a page, the fourth (at 3) too large for a message.
+        fun answer(asked: ByteArray): ByteArray {
+            val after = (Base.decodeRecord(asked)[1] as Long?) ?: 0L
+            if (after == 3L) return Base.encode(Record().with(0, 4L).with(1, "too large").with(2, 3L))
+            // The page that would hold it stops before it.
+            val n = if (after == 2L) 1 else 2
+            val page = all.drop(after.toInt()).take(n)
+            val r = Record().with(0, 0L).with(2, page).with(3, after + n < all.size)
+            if (after + n < all.size) r.with(4, after + n)
+            return Base.encode(r)
+        }
+        val askedOld = mutableListOf<String>()
+        val old = ServiceLink.paged(request("conversations")) { q ->
+            val m = Api.encode(q)
+            askedOld += m.toHex()
+            Api.reply(q, answer(m))
+        }
+        val askedNew = mutableListOf<String>()
+        val new = Wire.paged(Asks.Conversations(), ServiceLink.MAX_PAGES) { q ->
+            val m = Wire.encode(q)
+            askedNew += m.toHex()
+            Wire.reply(q, answer(m))
+        }
+        assertEquals(askedOld, askedNew)
+        assertEquals(old.recs("conversations").map(::personFrom), new.conversations.map(::personFrom))
+        assertEquals(6, new.conversations.size)
+    }
+
+    @Test
+    fun what_is_not_as_declared_is_refused() {
+        val reply = Asks.Call().request.reply
+        // A required field missing.
+        val noState = Base.encode(Record().with(0, 0L).with(2, Record().with(3, ByteArray(16)).with(5, "Sam").with(12, ByteArray(8))))
+        assertThrows(NotAsDeclared::class.java) { Wire.reply(reply, noState) }
+        // A field of another type, and bytes of the wrong length.
+        assertThrows(NotAsDeclared::class.java) {
+            Wire.reply(reply, Base.encode(Record().with(0, 0L).with(2, Record().with(3, ByteArray(16)).with(5, 1L).with(10, "live").with(12, ByteArray(8)))))
+        }
+        assertThrows(NotAsDeclared::class.java) {
+            Wire.reply(reply, Base.encode(Record().with(0, 0L).with(2, Record().with(3, ByteArray(15)).with(5, "Sam").with(10, "live").with(12, ByteArray(8)))))
+        }
+        // A number not declared is passed over; why on success too.
+        val ok = Wire.reply(
+            reply,
+            Base.encode(Record().with(0, 0L).with(1, "fine").with(2, Record().with(3, ByteArray(16)).with(5, "Sam").with(10, "live").with(12, ByteArray(8)).with(99, listOf(1L, "x")))),
+        )
+        assertEquals("live", ok.call!!.state)
+        // Not the base encoding at all is Malformed, as before.
+        assertThrows(Malformed::class.java) { Wire.reply(reply, byteArrayOf(0x2d, 0, 0)) }
+        // A no is the service's error, with where.
+        val no = assertThrows(ServiceError::class.java) {
+            Wire.reply(reply, Base.encode(Record().with(0, 4L).with(2, 3L).with(3, byteArrayOf(1, 2))))
+        }
+        assertEquals(listOf("too large", 4L, 3L, "0102"), listOf(no.message, no.status, no.at, no.id))
+        // What the app would send that the tables refuse is refused before it goes.
+        assertThrows(IllegalArgumentException::class.java) { Wire.encode(Asks.Files().apply { after = 1L shl 60 }) }
+        assertThrows(IllegalArgumentException::class.java) { Frames.level(byteArrayOf(1), 1) }
+        // Written, it is the record the tables number.
+        val m = Asks.Messages().apply { who = Ref.Typed("Sam"); before = Ref.Id(ByteArray(16)); limit = 5 }
+        assertEquals("{0: 34, 1: \"Sam\", 3: h'${"00".repeat(16)}', 4: 5}", Base.render(Base.decode(Wire.encode(m))))
+    }
+
+    @Test
+    fun a_record_that_holds_itself_is_read() {
+        // inspection's value: values in a value (9 `t`, 10 `v`, 5 `items`, 4 `inner`).
+        val leaf = Record().with(9, "text").with(10, "leaf")
+        val nested = Record().with(9, "list").with(5, listOf(leaf, Record().with(9, "box").with(4, leaf)))
+        val holder = object : Desc<Typed>("holder", "2:x:@value", object : network.cardinal.client.wire.Maker() {
+            override fun make(id: Int, v: Array<Any?>): Typed = v[0] as Typed
+        }, 0) {}
+        val got = Wire.reply(holder, Base.encode(Record().with(0, 0L).with(2, nested))) as Records.Value
+        assertEquals(2, got.items!!.size)
+        assertEquals("leaf", (got.items!![1].inner!!.v as network.cardinal.client.wire.Scalar.Text).text)
+        assertEquals("""{items: [{t: "text", v: "leaf"}, {inner: {t: "text", v: "leaf"}, t: "box"}], t: "list"}""", got.toString())
+        // One missing what it always has is refused, however deep.
+        val bad = Record().with(9, "list").with(5, listOf(Record().with(10, "no t")))
+        assertThrows(NotAsDeclared::class.java) { Wire.reply(holder, Base.encode(Record().with(0, 0L).with(2, bad))) }
+    }
+}
