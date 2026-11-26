@@ -44,6 +44,11 @@ android {
     }
 }
 
+// The typed records are what the node's export gives, or nothing builds.
+tasks.named("preBuild") {
+    dependsOn(":generator:checkGenerated")
+}
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)

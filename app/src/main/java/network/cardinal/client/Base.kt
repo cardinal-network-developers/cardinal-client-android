@@ -24,7 +24,7 @@ class Record(val fields: TreeMap<Long, Any> = TreeMap()) {
  * Input that is not one canonical value, and the rule it breaks. From the
  * service, it is as good as a link that broke.
  */
-class Malformed(why: String) : java.io.IOException(why)
+open class Malformed(why: String) : java.io.IOException(why)
 
 /**
  * The base encoding (`encoding.md`): every value one way only, so what is

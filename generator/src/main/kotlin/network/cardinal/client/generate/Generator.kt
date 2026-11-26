@@ -1,0 +1,479 @@
+package network.cardinal.client.generate
+
+import java.security.MessageDigest
+import network.cardinal.client.Base
+import network.cardinal.client.Record
+import network.cardinal.client.toHex
+
+/**
+ * Writes the typed records, Records.java and Asks.java in app/.../wire, from
+ * the node's export (`interface/interface.bin`; crates/interface/src/export.rs
+ * in the node says what it holds), read with this client's own reader of the
+ * base encoding (Base.kt). `./gradlew :generator:generate` writes them; every
+ * build of the app first runs `:generator:checkGenerated`, which fails while
+ * they are not what this writes from the interface.bin and FROM beside it.
+ *
+ * Each record comes out as a Java class of its fields, a constructor, its
+ * values in order, and its list of fields as one string (its layout, read
+ * once when first used: `Desc`); everything else (measuring, writing,
+ * reading, checking, comparing, showing, paging) is `Wire`'s (Wire.kt),
+ * written once. Java, because a Kotlin class carries its metadata and a
+ * check of each argument: in Kotlin these were twice the code.
+ *
+ * As Kotlin sees them: text is String, bytes ByteArray (of one length where
+ * the export says, checked both ways), uint and int Long, bool Boolean, ref
+ * `Ref` (text typed, or an id's bytes), kind `Kind`, int or text `Scalar`, a
+ * list List, a record its class (one that holds itself, inspection's
+ * *value*, holds a list of its own class: its layout names it, found by name
+ * when read). A field a message may leave out is nullable; one always sent
+ * is not, and a message without it is `NotAsDeclared` (a [Malformed]). A
+ * request's arguments are all of them optional: each a field, null till the
+ * app sets it. A number no longer used has no field: it is never sent, and
+ * passed over when read, as a number not declared is; the class says it in a
+ * comment. A field whose name Java keeps for itself ends in `_` (`new_`).
+ */
+class Generator(private val bin: ByteArray, private val from: String) {
+    private val export = Base.decodeRecord(bin)
+
+    private class TypeOf(val isa: String, val item: TypeOf?, val record: String?, val size: Long?)
+    private class FieldOf(val gone: Boolean, val n: Long, val name: String, val optional: Boolean, val type: TypeOf)
+    private class RequestOf(
+        val args: List<FieldOf>, val gone: Boolean, val lists: List<String>, val n: Long, val name: String,
+        val own: Boolean, val page: String, val reply: List<FieldOf>, val stream: Boolean,
+    )
+    private class MessageOf(val fields: List<FieldOf>, val n: Long, val name: String)
+    private class RecordOf(val fields: List<FieldOf>, val name: String)
+
+    // The export's own records, numbered in the order of their names (export.rs).
+
+    private fun Record.text(k: Long) = this[k] as? String ?: throw IllegalStateException("the export's key $k is not text")
+    private fun Record.uint(k: Long) = this[k] as? Long ?: throw IllegalStateException("the export's key $k is not a uint")
+    private fun Record.bool(k: Long) = when (this[k]) {
+        0L -> false
+        1L -> true
+        else -> throw IllegalStateException("the export's key $k is not a bool")
+    }
+    private fun Record.recs(k: Long) = (this[k] as? List<*> ?: throw IllegalStateException("the export's key $k is not a list"))
+        .map { it as Record }
+
+    private fun typeOf(r: Record): TypeOf = TypeOf(r.text(1), (r[2] as Record?)?.let(::typeOf), r[3] as String?, r[4] as Long?)
+    private fun fieldOf(r: Record) = FieldOf(r.bool(1), r.uint(2), r.text(3), r.bool(4), typeOf(r[5] as Record))
+    private fun requestOf(r: Record) = RequestOf(
+        r.recs(1).map(::fieldOf), r.bool(2), r.recs(3).map { it.text(2) }, r.uint(4), r.text(5), r.bool(6), r.text(7),
+        r.recs(8).map(::fieldOf), r.bool(9),
+    )
+    private fun messageOf(r: Record) = MessageOf(r.recs(1).map(::fieldOf), r.uint(2), r.text(3))
+
+    private val error = export.recs(1).map(::fieldOf)
+    private val events = export.recs(2).map(::messageOf)
+    private val frames = export.recs(3).map(::messageOf)
+    private val program = export.recs(4).map(::requestOf)
+    private val records = export.recs(5).map { RecordOf(it.recs(1).map(::fieldOf), it.text(2)) }
+    private val requests = export.recs(6).map(::requestOf)
+    private val version = export.uint(7)
+
+    // Kotlin names.
+
+    private val keywords = setOf(
+        "as", "break", "class", "continue", "do", "else", "false", "for", "fun", "if", "in", "interface", "is",
+        "null", "object", "package", "return", "super", "this", "throw", "true", "try", "typealias", "typeof",
+        "val", "var", "when", "while",
+    )
+
+    /** Names [Wire] and Kotlin hold, which no generated class may take. */
+    private val taken = setOf(
+        "Any", "Array", "Boolean", "ByteArray", "List", "Long", "String", "Int", "Typed", "Desc", "F", "Ty", "Ref",
+        "Kind", "Scalar", "Done", "Args", "Request", "MessageDesc", "Page", "Wire", "Records", "Asks", "CallMedia",
+        "Watch", "Program", "Show", "NotAsDeclared", "Reply", "Replies", "Object", "HashMap", "NotNull", "Nullable",
+        "Override", "SuppressWarnings", "Descs", "Maker", "IllegalStateException",
+    )
+
+    private fun className(name: String): String =
+        name.split(' ', '-', '_').filter { it.isNotEmpty() }
+            .joinToString("") { w -> w.replace("'", "").replaceFirstChar { it.uppercase() } }
+            .also { require(it.isNotEmpty() && it[0].isLetter() && it.all(Char::isLetterOrDigit)) { "no class name for $name" } }
+
+    private fun prop(name: String): String {
+        val parts = name.split('_')
+        val p = parts[0] + parts.drop(1).joinToString("") { w -> w.replaceFirstChar { it.uppercase() } }
+        require(p.isNotEmpty() && p.all { it.isLetterOrDigit() } && p != "wireDesc" && p != "wireValues") { "no property for $name" }
+        return if (p in keywords) "`$p`" else p
+    }
+
+    private val recordClass: Map<String, String> = records.associate { it.name to className(it.name) }.also { m ->
+        val clash = m.values.groupBy { it }.filter { it.value.size > 1 }.keys + m.values.filter { it in taken }
+        require(clash.isEmpty()) { "records named alike in Kotlin: $clash" }
+    }
+
+    private fun recordRef(name: String) = "network.cardinal.client.wire." +
+        (recordClass[name] ?: throw IllegalStateException("no record $name"))
+
+    private fun kotlinType(t: TypeOf): String = when (t.isa) {
+        "text" -> "String"
+        "bytes" -> "ByteArray"
+        "uint", "int" -> "Long"
+        "bool" -> "Boolean"
+        "ref" -> "Ref"
+        "kind" -> "Kind"
+        "int or text" -> "Scalar"
+        "list" -> "List<${kotlinType(t.item!!)}>"
+        "record" -> recordRef(t.record!!)
+        else -> throw IllegalStateException("the export has no type ${t.isa}")
+    }
+
+    /** A type in a record's layout, as `Desc` reads it (Wire.kt). */
+    private fun layoutOf(t: TypeOf): String = when (t.isa) {
+        "text" -> "T"
+        "bytes" -> if (t.size != null) "B${t.size}" else "B"
+        "uint" -> "U"
+        "int" -> "I"
+        "bool" -> "O"
+        "ref" -> "R"
+        "kind" -> "K"
+        "int or text" -> "S"
+        "list" -> "L" + layoutOf(t.item!!)
+        "record" -> "@" + t.record!!.also {
+            recordRef(it)
+            require(':' !in it && '|' !in it) { "a record's name holds : or |: $it" }
+        }
+        else -> throw IllegalStateException("the export has no type ${t.isa}")
+    }
+
+    private fun layout(fields: List<FieldOf>) = fields.joinToString("|") { f ->
+        require(f.name.all { it.isLetterOrDigit() || it == '_' }) { "a field's name: ${f.name}" }
+        "${f.n}:${f.name}:${if (f.optional) "?" else ""}${layoutOf(f.type)}"
+    }
+
+    private fun quoted(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$") + "\""
+
+    private fun shown(t: TypeOf): String = when (t.isa) {
+        "list" -> "[${shown(t.item!!)}]"
+        "record" -> "*${t.record}*"
+        "bytes" -> if (t.size != null) "bytes (${t.size})" else "bytes"
+        else -> t.isa
+    }
+
+    private fun doc(f: FieldOf) = "${f.n} `${f.name}` ${shown(f.type)}${if (f.optional) ", optional" else ""}"
+
+    // Java, for what the app reads and the frames it writes: a Java class is
+    // its fields and nothing else (Kotlin's would carry its metadata, and a
+    // check of each argument), which keeps the app's code small.
+
+    private val javaWords = setOf(
+        "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const", "continue",
+        "default", "do", "double", "else", "enum", "extends", "final", "finally", "float", "for", "goto", "if",
+        "implements", "import", "instanceof", "int", "interface", "long", "native", "new", "package", "private",
+        "protected", "public", "return", "short", "static", "strictfp", "super", "switch", "synchronized", "this",
+        "throw", "throws", "transient", "try", "void", "volatile", "while", "true", "false", "null", "var",
+        "record", "yield",
+    )
+
+    /** A field's name in Java, and as Kotlin reads it from Java. */
+    private fun jprop(name: String): String {
+        val p = prop(name).trim('`')
+        return if (p in javaWords) p + "_" else p
+    }
+
+    private fun jkprop(name: String): String = jprop(name).let { if (it in keywords) "`$it`" else it }
+
+    private fun javaType(t: TypeOf, optional: Boolean, boxed: Boolean = false): String = when (t.isa) {
+        "text" -> "String"
+        "bytes" -> "byte[]"
+        "uint", "int" -> if (optional || boxed) "Long" else "long"
+        "bool" -> if (optional || boxed) "Boolean" else "boolean"
+        "ref" -> "Ref"
+        "kind" -> "Kind"
+        "int or text" -> "Scalar"
+        "list" -> "List<${javaType(t.item!!, false, boxed = true)}>"
+        "record" -> "Records." + recordClass[t.record!!]!!
+        else -> throw IllegalStateException("the export has no type ${t.isa}")
+    }
+
+    private val primitive = setOf("long", "boolean")
+
+    private val java = StringBuilder()
+    private fun jline(s: String = "") {
+        java.append(s).append('\n')
+    }
+
+    private val asks = StringBuilder()
+    private fun aline(s: String = "") {
+        asks.append(s).append('\n')
+    }
+
+    /** One maker: every class of a kind made from its values by number, in one method. */
+    private class Maker(val name: String) {
+        val cases = mutableListOf<String>()
+    }
+
+    private val makers = listOf(Maker("RecordMaker"), Maker("ArgsMaker"), Maker("ReplyMaker"), Maker("MessageMaker"))
+    private val descs = StringBuilder()
+
+    private fun live(fields: List<FieldOf>, name: String) = fields.filter { !it.gone }.sortedBy { it.n }.also { l ->
+        require(l.map { it.n }.distinct().size == l.size) { "$name numbers a field twice" }
+    }
+
+    private fun gone(fields: List<FieldOf>) = fields.filter { it.gone }.sortedBy { it.n }
+        .map { "${it.n} `${it.name}` ${shown(it.type)}: no longer used, never sent, passed over when read" }
+
+    /**
+     * A Java class of fields: its constructor (package-private for what
+     * only the reader makes, public for the frames the app writes), its
+     * values in order; its list of fields in [descs] (`desc` for its
+     * declaration) and how it is made in [maker].
+     */
+    private fun jclass(
+        indent: String, doc: String, name: String, path: String, fields: List<FieldOf>,
+        maker: Maker, desc: String, descDecl: (layout: String, id: Int) -> String, public: Boolean,
+    ) {
+        val live = live(fields, name)
+        jline("$indent/** $doc */")
+        jline("${indent}public static final class $name extends Typed {")
+        for (g in gone(fields)) jline("$indent    // $g")
+        for (f in live) {
+            val t = javaType(f.type, f.optional)
+            val ann = if (t in primitive) "" else if (f.optional) "@Nullable " else "@NotNull "
+            jline("$indent    /** ${doc(f)} */")
+            jline("$indent    ${ann}public final $t ${jprop(f.name)};")
+        }
+        jline()
+        val params = live.joinToString(", ") { f ->
+            val t = javaType(f.type, f.optional)
+            (if (t in primitive) "" else if (f.optional) "@Nullable " else "@NotNull ") + "$t ${jprop(f.name)}"
+        }
+        jline("$indent    ${if (public) "public " else ""}$name($params) {")
+        jline("$indent        super(Descs.$desc);")
+        for (f in live) jline("$indent        this.${jprop(f.name)} = ${jprop(f.name)};")
+        jline("$indent    }")
+        jline()
+        jline("$indent    @Override")
+        jline("$indent    public @NotNull Object[] wireValues() {")
+        jline("$indent        return new Object[] {${live.joinToString(", ") { jprop(it.name) }}};")
+        jline("$indent    }")
+        jline("$indent}")
+        val id = maker.cases.size
+        val args = live.withIndex().joinToString(", ") { (i, f) -> "(${javaType(f.type, f.optional, boxed = true)}) v[$i]" }
+        maker.cases += "case $id: return new $path($args);"
+        descs.append("    ").append(descDecl(quoted(layout(live)), id)).append('\n')
+    }
+
+    /**
+     * A request's arguments, in Java as the rest: every argument may be left
+     * out, so each is a field the app sets (`Asks.Files().apply { path = p }`),
+     * null till then, and nothing more.
+     */
+    private fun jargs(q: RequestOf, c: String, replyType: String, desc: String) {
+        val live = live(q.args, q.name)
+        require(live.all { it.optional }) { "${q.name} has an argument always sent: a constructor would take it" }
+        val about = listOfNotNull(
+            "`${q.name}` (${q.n})",
+            "the node's own".takeIf { q.own },
+            "a stream follows".takeIf { q.stream },
+            "pages ${q.page} through ${q.lists.joinToString(", ")}".takeIf { q.page != "whole" },
+        ).joinToString("; ")
+        aline()
+        aline("    /** $about */")
+        aline("    public static final class $c extends Args<$replyType> {")
+        for (g in gone(q.args)) aline("        // $g")
+        for (f in live) {
+            aline("        /** ${doc(f)} */")
+            aline("        public @Nullable ${javaType(f.type, true)} ${jprop(f.name)};")
+        }
+        if (live.isNotEmpty()) aline()
+        aline("        public $c() {")
+        aline("            super(Descs.$desc);")
+        aline("        }")
+        aline()
+        aline("        @Override")
+        aline("        public @NotNull Object[] wireValues() {")
+        aline("            return new Object[] {${live.joinToString(", ") { jprop(it.name) }}};")
+        aline("        }")
+        aline("    }")
+        val id = makers[1].cases.size
+        val sets = live.withIndex().joinToString(" ") { (i, f) -> "a.${jprop(f.name)} = (${javaType(f.type, true)}) v[$i];" }
+        makers[1].cases += "case $id: { Asks.$c a = new Asks.$c(); $sets return a; }"
+        val page = "Page." + q.page.replaceFirstChar { it.uppercase() }
+        descs.append("    ").append(
+            "static final Request<$replyType> $desc = new Request<>(${q.n}L, ${quoted(q.name)}, $page, " +
+                "${quoted(q.lists.joinToString(","))}, ${if (replyType == "Done") "WireKt.DONE" else "${desc}_REPLY"}, " +
+                "${q.stream}, ${quoted(layout(live))}, ArgsMaker.ONE, $id);",
+        ).append('\n')
+    }
+
+    private fun descName(s: String) = s.uppercase().replace(Regex("[^A-Z0-9]+"), "_").trim('_')
+
+    private fun header(sha: String, comment: String) = listOf(
+        "$comment Generated from interface/interface.bin ($from; sha-256 $sha)",
+        "$comment by generator/ (./gradlew :generator:generate). Do not change it by hand: every build",
+        "$comment of the app checks it is what interface.bin gives (:generator:checkGenerated).",
+    )
+
+    /** The two files: Asks.java (the requests' arguments) and Records.java (the rest). */
+    fun files(): Map<String, String> {
+        require(error.map { Triple(it.n, it.name, it.type.isa) } == listOf(Triple(2L, "at", "uint"), Triple(3L, "id", "bytes"))) {
+            "an error carries more than Wire reads of it: ${error.map { it.name }}"
+        }
+        val sha = MessageDigest.getInstance("SHA-256").digest(bin).toHex()
+        header(sha, "//").forEach(::jline)
+        jline("package network.cardinal.client.wire;")
+        jline()
+        jline("import java.util.HashMap;")
+        jline("import java.util.List;")
+        jline("import org.jetbrains.annotations.NotNull;")
+        jline("import org.jetbrains.annotations.Nullable;")
+        jline()
+        jline("/** The records the replies, events and frames hold, by the tables' names, each its fields. */")
+        jline("@SuppressWarnings(\"unchecked\")")
+        jline("public final class Records {")
+        jline("    private Records() {}")
+        jline()
+        jline("    /** The interface these records are of, as `hello` answers it. */")
+        jline("    public static final long VERSION = ${version}L;")
+        for (r in records) {
+            jline()
+            val c = recordClass[r.name]!!
+            val d = "R_" + descName(r.name)
+            jclass("    ", "*${r.name}*", c, "Records.$c", r.fields, makers[0], d, { l, id ->
+                "static final Desc<Records.$c> $d = new Desc<>(${quoted(r.name)}, $l, RecordMaker.ONE, $id);"
+            }, public = false)
+        }
+        jline()
+        jline("    /** What each request answers, from key 2, by the request's name. */")
+        jline("    public static final class Replies {")
+        jline("        private Replies() {}")
+        header(sha, "//").forEach(::aline)
+        aline("package network.cardinal.client.wire;")
+        aline()
+        aline("import java.util.List;")
+        aline("import org.jetbrains.annotations.NotNull;")
+        aline("import org.jetbrains.annotations.Nullable;")
+        aline()
+        aline("/**")
+        aline(" * Every request answered (`apps.md`, and the node's own), by number: each its")
+        aline(" * arguments, any of them left out (null) till set.")
+        aline(" */")
+        aline("public final class Asks {")
+        aline("    private Asks() {}")
+        val names = mutableSetOf<String>()
+        for (q in requests.sortedBy { it.n }) {
+            if (q.gone) {
+                aline()
+                aline("    // ${q.n} `${q.name}`: no longer answered")
+                continue
+            }
+            val c = className(q.name)
+            require(names.add(c) && c !in taken - setOf("Records", "Asks", "CallMedia", "Watch", "Program")) { "requests named alike: $c" }
+            require(q.page in setOf("whole", "after", "before")) { "${q.name} pages ${q.page}" }
+            val d = "Q_" + descName(q.name)
+            val hasReply = q.reply.any { !it.gone }
+            if (hasReply) {
+                jline()
+                jclass("        ", "What `${q.name}` answers.", c, "Records.Replies.$c", q.reply, makers[2], "${d}_REPLY", { l, id ->
+                    "static final Desc<Records.Replies.$c> ${d}_REPLY = new Desc<>(${quoted(q.name + " reply")}, $l, ReplyMaker.ONE, $id);"
+                }, public = false)
+            }
+            jargs(q, c, if (hasReply) "Records.Replies.$c" else "Done", d)
+        }
+        aline("}")
+        jline("    }")
+        streams("CallMedia", "`call-media`'s frames, by what key 0 says.", frames, "F_")
+        streams("Watch", "`watch`'s events, by what key 0 says.", events, "E_")
+        jline()
+        jline("    /** What the service's program writes when asked with an option, numbered as a reply is. */")
+        jline("    public static final class Program {")
+        jline("        private Program() {}")
+        for (p in program) {
+            jline()
+            val c = className(p.name)
+            val d = "P_" + descName(p.name)
+            jclass("        ", "`${p.name}`", c, "Records.Program.$c", p.reply, makers[2], d, { l, id ->
+                "static final Desc<Records.Program.$c> $d = new Desc<>(${quoted(p.name)}, $l, ReplyMaker.ONE, $id);"
+            }, public = false)
+        }
+        jline("    }")
+        jline("}")
+        jline()
+        jline("/** Every record's list of fields, as `Desc` reads it: `number:name:type`, `?` before a type a message may leave out. */")
+        jline("final class Descs {")
+        jline("    private Descs() {}")
+        java.append(descs)
+        jline()
+        jline("    private static final HashMap<String, Desc<?>> RECORDS = new HashMap<>();")
+        jline()
+        jline("    static {")
+        for (r in records) jline("        RECORDS.put(${quoted(r.name)}, R_${descName(r.name)});")
+        jline("    }")
+        jline()
+        jline("    /** The record of this name in the tables, for the fields that hold one. */")
+        jline("    static @NotNull Desc<?> named(@NotNull String name) {")
+        jline("        Desc<?> d = RECORDS.get(name);")
+        jline("        if (d == null) throw new IllegalStateException(\"no record \" + name);")
+        jline("        return d;")
+        jline("    }")
+        jline("}")
+        for (m in makers) {
+            jline()
+            jline("@SuppressWarnings(\"unchecked\")")
+            jline("final class ${m.name} extends Maker {")
+            jline("    static final ${m.name} ONE = new ${m.name}();")
+            jline()
+            jline("    @Override")
+            jline("    public @NotNull Typed make(int id, @NotNull Object[] v) {")
+            jline("        switch (id) {")
+            for (c in m.cases) jline("            $c")
+            jline("            default: throw new IllegalStateException(\"no record \" + id);")
+            jline("        }")
+            jline("    }")
+            jline("}")
+        }
+        return mapOf("Asks.java" to asks.toString(), "Records.java" to java.toString())
+    }
+
+    private fun streams(name: String, doc: String, messages: List<MessageOf>, prefix: String) {
+        jline()
+        jline("    /** $doc */")
+        jline("    public static final class $name {")
+        jline("        private $name() {}")
+        val ds = mutableListOf<String>()
+        for (m in messages.sortedBy { it.n }) {
+            jline()
+            val c = className(m.name)
+            val d = prefix + descName(m.name)
+            ds += "Descs.$d"
+            jclass("        ", "`${m.name}` (${m.n})", c, "Records.$name.$c", m.fields, makers[3], d, { l, id ->
+                "static final MessageDesc<Records.$name.$c> $d = new MessageDesc<>(${m.n}L, ${quoted(m.name)}, $l, MessageMaker.ONE, $id);"
+            }, public = true)
+        }
+        jline()
+        jline("        /** Every kind, to read one by. */")
+        jline("        public static final MessageDesc<?>[] KINDS = {${ds.joinToString(", ")}};")
+        jline("    }")
+    }
+}
+
+/**
+ * `generate write ROOT` writes ROOT's app/.../wire/Asks.java and
+ * Records.java from ROOT/interface/interface.bin, its node commit named by
+ * ROOT/interface/FROM; `generate check ROOT` fails where they are not what
+ * that gives.
+ */
+fun main(args: Array<String>) {
+    require(args.size == 2 && args[0] in setOf("write", "check")) { "generate write|check ROOT" }
+    val root = java.io.File(args[1])
+    val from = java.io.File(root, "interface/FROM").readLines().first().trim()
+    require(Regex("""node [0-9a-f]{7,40}\b.*""").matches(from)) { "interface/FROM names the node's commit the export is of, not: $from" }
+    val files = Generator(java.io.File(root, "interface/interface.bin").readBytes(), from).files()
+    val dir = java.io.File(root, "app/src/main/java/network/cardinal/client/wire")
+    var stale = false
+    for ((name, code) in files) {
+        val out = java.io.File(dir, name)
+        if (args[0] == "write") {
+            out.writeText(code)
+            println("wrote $out")
+        } else if (!out.exists() || out.readText() != code) {
+            System.err.println("$out is not what interface/interface.bin gives: ./gradlew :generator:generate")
+            stale = true
+        }
+    }
+    if (stale) kotlin.system.exitProcess(1)
+}
