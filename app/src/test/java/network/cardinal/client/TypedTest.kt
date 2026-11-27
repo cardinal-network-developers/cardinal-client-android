@@ -445,6 +445,47 @@ class TypedTest {
         assertEquals(6, new.conversations.size)
     }
 
+    /**
+     * A reply that cannot be read is said so in words naming the request
+     * (as the Windows window says it), a [ServiceError] the window shows,
+     * typed and by name alike: never an IOException, which the window
+     * takes for the service being away ("Starting Cardinal").
+     */
+    @Test
+    fun a_reply_that_cannot_be_read_is_said_so() {
+        val notOne = mapOf(
+            "trailing bytes" to "0d000000",
+            "invalid utf-8" to "150008010bff",
+            "non-minimal varint" to "0d008000",
+            "unexpected end" to "0d00",
+            "length exceeds input" to "1500",
+            "reserved type" to "0d0006",
+        )
+        for ((rule, hex) in notOne) {
+            val typed = assertThrows(UnreadableReply::class.java) { ServiceLink.replyTo(Asks.CallEnd(), hex.hexBytes()!!) }
+            assertEquals("The answer to call-end was not one record ($rule).", typed.message)
+            val byName = assertThrows(UnreadableReply::class.java) { ServiceLink.replyTo(request("call-end"), hex.hexBytes()!!) }
+            assertEquals("The answer to call-end was not one record ($rule).", byName.message)
+        }
+        // One record, but not what a reply is: its status is not key 0, or not a number.
+        for (hex in listOf("0d0100", "0d0003", "05")) {
+            for (e in listOf(
+                assertThrows(UnreadableReply::class.java) { ServiceLink.replyTo(Asks.CallEnd(), hex.hexBytes()!!) },
+                assertThrows(UnreadableReply::class.java) { ServiceLink.replyTo(request("call-end"), hex.hexBytes()!!) },
+            )) {
+                assertEquals("The answer to call-end could not be read: a reply's key 0 is its status.", e.message)
+            }
+        }
+        // Not as the request's reply is declared: what it always has missing.
+        val e = assertThrows(UnreadableReply::class.java) { ServiceLink.replyTo(Asks.Call(), "1500000205".hexBytes()!!) }
+        assertTrue(e.message!!, e.message!!.startsWith("The answer to call could not be read: call: "))
+        assertTrue(e is ServiceError && e !is java.io.IOException)
+        // What it said, it said.
+        assertEquals("no call", assertThrows(ServiceError::class.java) {
+            ServiceLink.replyTo(Asks.CallEnd(), Base.encode(Record().with(0, 1L).with(1, "no call")))
+        }.message)
+    }
+
     @Test
     fun what_is_not_as_declared_is_refused() {
         val reply = Asks.Call().request.reply

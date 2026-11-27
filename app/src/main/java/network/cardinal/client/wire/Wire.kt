@@ -246,10 +246,12 @@ object Wire {
     fun <R : Typed> reply(desc: Desc<R>, msg: ByteArray): R {
         val r = In(msg)
         val count = r.recordHeader()
-        if (count == 0L) throw Malformed("a reply's key 0 is its status")
-        if (r.varint() != 0L) throw Malformed("a reply's key 0 is its status")
+        // One record, whose key 0 is not its status: not as a reply is declared.
+        if (count == 0L) throw NotAsDeclared("a reply's key 0 is its status")
+        if (r.varint() != 0L) throw NotAsDeclared("a reply's key 0 is its status")
         val h = r.varint()
-        if (h and 7 != 0L) throw Malformed("a reply's key 0 is its status")
+        if (h and 7 >= 6L) throw Malformed("reserved type")
+        if (h and 7 != 0L) throw NotAsDeclared("a reply's key 0 is its status")
         val status = h ushr 3
         if (status != 0L) {
             val e = r.fields(ERROR, count - 1, 0, 0L, 1L)
@@ -262,14 +264,24 @@ object Wire {
         return desc.make(v)
     }
 
-    /** A message of a stream off the wire; null for one of a kind this client does not know. */
+    /**
+     * A message of a stream off the wire; null for one of a kind this client
+     * does not know (a later service's), read to its end as strictly as any,
+     * as the reference reads one.
+     */
     fun read(msg: ByteArray, kinds: Array<out MessageDesc<*>>): Typed? {
         val r = In(msg)
         val count = r.recordHeader()
         if (count == 0L || r.varint() != 0L) throw NotAsDeclared("a stream's message is named by key 0")
         val h = r.varint()
+        if (h and 7 >= 6L) throw Malformed("reserved type")
         if (h and 7 != 0L) throw NotAsDeclared("a stream's message is named by key 0")
-        val kind = kinds.firstOrNull { it.n == h ushr 3 } ?: return null
+        val kind = kinds.firstOrNull { it.n == h ushr 3 }
+        if (kind == null) {
+            r.fields(DONE, count - 1, 0, 0L, 1L)
+            r.end()
+            return null
+        }
         val v = r.fields(kind, count - 1, 0, 0L, 1L)
         r.end()
         return kind.make(v)
@@ -627,6 +639,8 @@ object Wire {
             val h = varint()
             val type = (h and 7).toInt()
             val n = h ushr 3
+            // No value is of these: not the base encoding at all, whatever was declared.
+            if (type >= 6) throw Malformed("reserved type")
             return when (ty.code) {
                 Ty.C_TEXT -> if (type == 3) text(n) else wrong(desc, f, "text")
                 Ty.C_BYTES -> when {

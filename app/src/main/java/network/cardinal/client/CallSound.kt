@@ -186,7 +186,7 @@ class CallSound(
         // Asked from the window's thread: the answer comes at once, or not at all.
         socket.soTimeout = 5000
         ServiceLink.send(socket, Wire.encode(media))
-        Wire.reply(media, ServiceLink.receive(socket) ?: throw java.io.IOException("no answer"))
+        ServiceLink.replyTo(media, ServiceLink.receive(socket) ?: throw java.io.IOException("no answer"))
         socket.soTimeout = 0
         // Whether this person's camera is on, said as the connection opens.
         runCatching { send(Frames.camera(video?.camera == true)) }

@@ -30,7 +30,7 @@ const val API_OLDEST = 2
  * too large for a message on its own: its place, as `after` counts ([at]),
  * and its id where its records have one ([id], as hex).
  */
-class ServiceError(
+open class ServiceError(
     message: String,
     val status: Long = Api.FAILED,
     val at: Long? = null,
@@ -38,6 +38,14 @@ class ServiceError(
     /** The same id, as its bytes, from a typed reply ([Wire.reply]). */
     val idBytes: ByteArray? = null,
 ) : Exception(message)
+
+/**
+ * The service answered, and what it said could not be read: not one record
+ * of the base encoding, or not what the request answers. Said plainly,
+ * naming the request, as the Windows window says it; never as the service
+ * being away, since it is there.
+ */
+class UnreadableReply(message: String) : ServiceError(message, Api.MALFORMED)
 
 /**
  * The Cardinal service, as this client reaches it: one record of the base
@@ -63,7 +71,7 @@ class ServiceLink(private val path: String) {
         }
         send(socket, message)
         val reply = receive(socket) ?: throw java.io.IOException("no answer")
-        return Api.reply(request, reply)
+        return replyTo(request, reply)
     }
 
     /**
@@ -87,12 +95,7 @@ class ServiceLink(private val path: String) {
         }
         send(socket, message)
         val reply = receive(socket) ?: throw java.io.IOException("no answer")
-        return try {
-            Wire.reply(args, reply)
-        } catch (e: NotAsDeclared) {
-            // Not that the service is away: it said something this window cannot read.
-            throw ServiceError("$name: the service's answer could not be read: ${e.message}", Api.MALFORMED)
-        }
+        return replyTo(args, reply)
     }
 
     /** Emits true each time something changed, and false if the service went away. */
@@ -117,6 +120,29 @@ class ServiceLink(private val path: String) {
     }.flowOn(Dispatchers.IO)
 
     companion object {
+        /**
+         * The reply to a request, typed, or the service's no ([ServiceError]);
+         * one that cannot be read is an [UnreadableReply].
+         */
+        fun <R : Typed> replyTo(args: Args<R>, reply: ByteArray): R = readable(args.request.name) { Wire.reply(args, reply) }
+
+        /** The reply to a request by name, or the service's no; one that cannot be read is an [UnreadableReply]. */
+        fun replyTo(request: Ask, reply: ByteArray): Rec = readable(request.name) { Api.reply(request, reply) }
+
+        /**
+         * What [read] makes of a reply to the request [name]: not one record
+         * ([Malformed]), or not as the request's reply is declared
+         * ([NotAsDeclared]), is said so in words, as the Windows window says
+         * it. Not that the service is away: it answered.
+         */
+        private inline fun <T> readable(name: String, read: () -> T): T = try {
+            read()
+        } catch (e: NotAsDeclared) {
+            throw UnreadableReply("The answer to $name could not be read: ${e.message}.")
+        } catch (e: Malformed) {
+            throw UnreadableReply("The answer to $name was not one record (${e.message}).")
+        }
+
         /**
          * Asks with [once], and where the answer comes in pages by position,
          * page by page, put together; unless the request asks for a page of

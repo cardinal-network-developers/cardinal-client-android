@@ -241,7 +241,7 @@ object Api {
      * paged request, which item was too large ([ServiceError.at], [ServiceError.id]).
      */
     private fun done(r: Record, reply: List<Field>): Rec {
-        val status = r[0] as? Long ?: throw Malformed("a reply's key 0 is its status")
+        val status = r[0] as? Long ?: throw network.cardinal.client.wire.NotAsDeclared("a reply's key 0 is its status")
         if (status != OK) {
             val why = (r[1] as? String).orEmpty().ifEmpty { errorName(status) }
             val said = named(errorFields, r, 2)
