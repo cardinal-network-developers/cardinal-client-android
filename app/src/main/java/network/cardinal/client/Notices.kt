@@ -504,15 +504,7 @@ class NoticeActions : BroadcastReceiver() {
                         Notices.REPLY -> {
                             val typed = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notices.TYPED)
                             if (!typed.isNullOrBlank()) {
-                                runCatching {
-                                    link.ask(
-                                        Asks.Say().apply {
-                                            who = whoOf(conversation)
-                                            group = groupOf(conversation)
-                                            text = typed.toString()
-                                        },
-                                    )
-                                }
+                                runCatching { link.ask(saying(conversation, typed.toString())) }
                             }
                             // Shown again with the reply in it, which also tells Android it was sent.
                             runCatching { Notices.look(app, force = conversation) }

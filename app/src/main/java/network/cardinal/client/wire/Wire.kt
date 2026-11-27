@@ -346,18 +346,38 @@ object Wire {
 
     private fun headSize(n: Long) = varintSize(n shl 3)
 
+    /**
+     * The message: measured, then written into one array of exactly that
+     * size. Text is encoded once, as it is measured ([Texts]), and those
+     * bytes are what is written: measuring and writing cannot disagree. A
+     * string Java cannot encode whole (an unpaired surrogate) is sent as
+     * its encoder writes it, with "?" for what it cannot, as the way by
+     * name sent it.
+     */
     private fun write(desc: Desc<*>, values: Array<Any?>, kind: Long): ByteArray {
-        val size = measureFields(desc, values, kind)
-        val out = Out(ByteArray(size))
+        val texts = Texts()
+        val size = measureFields(texts, desc, values, kind)
+        val out = Out(ByteArray(size), texts.encoded)
         writeFields(out, desc, values, kind)
-        check(out.at == size)
+        check(out.at == size && out.text == texts.encoded.size) { "${desc.name} was written otherwise than measured" }
         return out.b
+    }
+
+    /** Each string's bytes, in the order measuring met them, which is the order writing meets them. */
+    private class Texts {
+        val encoded = ArrayList<ByteArray>()
+
+        fun size(s: String): Int {
+            val b = s.toByteArray(Charsets.UTF_8)
+            encoded.add(b)
+            return b.size
+        }
     }
 
     private fun unencodable(desc: Desc<*>, f: F, why: String): Nothing =
         throw IllegalArgumentException("${desc.name}.${f.name} $why")
 
-    private fun measureFields(desc: Desc<*>, values: Array<Any?>, kind: Long): Int {
+    private fun measureFields(t: Texts, desc: Desc<*>, values: Array<Any?>, kind: Long): Int {
         var count = 0L
         var size = 0
         if (kind >= 0) {
@@ -371,13 +391,13 @@ object Wire {
                 continue
             }
             count += 1
-            size += varintSize(desc.fields[i].n.toLong()) + measure(desc, desc.fields[i], desc.fields[i].ty, v)
+            size += varintSize(desc.fields[i].n.toLong()) + measure(t, desc, desc.fields[i], desc.fields[i].ty, v)
         }
         return headSize(count) + size
     }
 
-    private fun measure(desc: Desc<*>, f: F, ty: Ty, v: Any): Int = when (ty.code) {
-        Ty.C_TEXT -> utf8Size(v as String).let { headSize(it.toLong()) + it }
+    private fun measure(t: Texts, desc: Desc<*>, f: F, ty: Ty, v: Any): Int = when (ty.code) {
+        Ty.C_TEXT -> t.size(v as String).let { headSize(it.toLong()) + it }
         Ty.C_BYTES -> (v as ByteArray).let {
             if (ty.size >= 0 && it.size != ty.size) unencodable(desc, f, "should be ${ty.size} bytes, not ${it.size}")
             headSize(it.size.toLong()) + it.size
@@ -389,19 +409,19 @@ object Wire {
         Ty.C_INT -> int(desc, f, v as Long)
         Ty.C_BOOL -> { v as Boolean; 1 }
         Ty.C_REF -> when (val r = v as Ref) {
-            is Ref.Typed -> measure(desc, f, Ty.TEXT, r.text)
-            is Ref.Id -> measure(desc, f, Ty.BYTES, r.bytes)
+            is Ref.Typed -> measure(t, desc, f, Ty.TEXT, r.text)
+            is Ref.Id -> measure(t, desc, f, Ty.BYTES, r.bytes)
         }
         Ty.C_KIND -> when (val k = v as Kind) {
-            is Kind.Number -> measure(desc, f, Ty.UINT, k.n)
-            is Kind.Named -> measure(desc, f, Ty.BYTES, k.bytes)
+            is Kind.Number -> measure(t, desc, f, Ty.UINT, k.n)
+            is Kind.Named -> measure(t, desc, f, Ty.BYTES, k.bytes)
         }
         Ty.C_SCALAR -> when (val x = v as Scalar) {
             is Scalar.Int -> int(desc, f, x.n)
-            is Scalar.Text -> measure(desc, f, Ty.TEXT, x.text)
+            is Scalar.Text -> measure(t, desc, f, Ty.TEXT, x.text)
         }
-        Ty.C_LIST -> (v as List<*>).let { l -> headSize(l.size.toLong()) + l.sumOf { measure(desc, f, ty.item!!, it!!) } }
-        else -> (v as Typed).let { measureFields(it.wireDesc, it.wireValues(), -1) }
+        Ty.C_LIST -> (v as List<*>).let { l -> headSize(l.size.toLong()) + l.sumOf { measure(t, desc, f, ty.item!!, it!!) } }
+        else -> (v as Typed).let { measureFields(t, it.wireDesc, it.wireValues(), -1) }
     }
 
     private fun int(desc: Desc<*>, f: F, n: Long): Int {
@@ -409,24 +429,11 @@ object Wire {
         return if (n >= 0) headSize(n) else headSize(-1 - n)
     }
 
-    private fun utf8Size(s: String): Int {
-        var n = 0
-        var i = 0
-        while (i < s.length) {
-            val c = s[i]
-            n += when {
-                c.code < 0x80 -> 1
-                c.code < 0x800 -> 2
-                Character.isHighSurrogate(c) && i + 1 < s.length && Character.isLowSurrogate(s[i + 1]) -> { i += 1; 4 }
-                else -> 3
-            }
-            i += 1
-        }
-        return n
-    }
-
-    private class Out(val b: ByteArray) {
+    private class Out(val b: ByteArray, val texts: List<ByteArray>) {
         var at = 0
+
+        /** The next of [texts] to write. */
+        var text = 0
 
         fun varint(x: Long) {
             var v = x
@@ -463,7 +470,7 @@ object Wire {
 
     private fun put(out: Out, ty: Ty, v: Any) {
         when (ty.code) {
-            Ty.C_TEXT -> out.bytes((v as String).toByteArray(Charsets.UTF_8), 3)
+            Ty.C_TEXT -> out.bytes(out.texts[out.text++], 3)
             Ty.C_BYTES -> out.bytes(v as ByteArray, 2)
             Ty.C_UINT -> out.head(0, v as Long)
             Ty.C_INT -> putInt(out, v as Long)

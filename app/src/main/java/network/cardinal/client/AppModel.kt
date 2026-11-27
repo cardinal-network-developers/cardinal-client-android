@@ -2016,15 +2016,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         if (editing != null) {
             service.ask(request("edit-message", target(id), "id" to Id(editing), "text" to text))
         } else {
-            service.ask(
-                Asks.Say().apply {
-                    who = whoOf(id)
-                    group = groupOf(id)
-                    this.text = text
-                    this.replyTo = replyTo?.let(::refOf)
-                    attach = files
-                },
-            )
+            service.ask(saying(id, text, replyTo, files))
             files.filter { it.contains("/outgoing/") }.forEach { File(it).delete() }
         }
     }

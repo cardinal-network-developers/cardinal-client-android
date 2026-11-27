@@ -1,5 +1,6 @@
 package network.cardinal.client
 
+import network.cardinal.client.wire.Asks
 import network.cardinal.client.wire.Records
 import network.cardinal.client.wire.Ref
 import java.io.File
@@ -120,6 +121,19 @@ fun whoOf(id: String): Ref? = if (id.startsWith(GROUP_ID)) null else refOf(id)
 
 /** A conversation's `group`: a group's id; null for a person's. */
 fun groupOf(id: String): Ref? = if (id.startsWith(GROUP_ID)) refOf(id.removePrefix(GROUP_ID)) else null
+
+/**
+ * What is said in a conversation, as the window sends it and a
+ * notification's Reply does: in reply to a message where given, with
+ * the files attached where given (none sends no list).
+ */
+fun saying(conversation: String, text: String, replyTo: String? = null, attach: List<String>? = null) = Asks.Say().apply {
+    who = whoOf(conversation)
+    group = groupOf(conversation)
+    this.text = text
+    this.replyTo = replyTo?.let(::refOf)
+    this.attach = attach
+}
 
 /**
  * What the people in a group are told of where this person's always-on

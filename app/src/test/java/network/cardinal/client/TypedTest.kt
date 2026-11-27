@@ -73,6 +73,32 @@ class TypedTest {
         }
     }
 
+    /**
+     * Text Java cannot encode whole, an unpaired surrogate, goes as its
+     * encoder writes it ("?" in its place), as the way by name sent it:
+     * measured and written by the one encoder, so the two cannot disagree.
+     * It once threw where they did, and `say` took the app down. The
+     * notification's Reply and the window send through [saying].
+     */
+    @Test
+    fun text_with_a_lone_surrogate_is_sent_as_it_was() {
+        assertEquals("15009802021b613f62", Wire.encode(Asks.Say().apply { text = "a\uD800b" }).toHex())
+        for (text in listOf("a\uD800b", "\uDC00", "x\uD83D", "\uD83D\uDC4D\uD800", "\uDBFF\uDBFF", "\uD83D\uDC4D")) {
+            for (id in listOf(person, GROUP_ID + groupId)) {
+                // A notification's Reply: the conversation and the words.
+                same("reply $text $id", request("say", target(id), "text" to text), saying(id, text))
+                // The window: in reply to a message, with files.
+                same(
+                    "say $text $id",
+                    request("say", target(id), "text" to text, "reply_to" to Id(message), "attach" to listOf("/a/$text", "b")),
+                    saying(id, text, message, listOf("/a/$text", "b")),
+                )
+            }
+            same("files $text", request("files", "path" to text), Asks.Files().apply { path = text })
+            same("a name typed $text", request("messages", "who" to text), Asks.Messages().apply { who = Ref.Typed(text) })
+        }
+    }
+
     @Test
     fun every_frame_is_the_bytes_it_was() {
         val packet = ByteArray(321) { it.toByte() }
