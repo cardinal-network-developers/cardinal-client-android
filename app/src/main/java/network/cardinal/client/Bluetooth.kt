@@ -1,5 +1,7 @@
 package network.cardinal.client
 
+import network.cardinal.client.wire.Wire
+import network.cardinal.client.wire.Asks
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
@@ -402,7 +404,7 @@ class WindowOpen(private val path: String) {
                         s.close()
                         break
                     }
-                    ServiceLink.send(s, Api.encode(request("watch", "window" to true)))
+                    ServiceLink.send(s, Wire.encode(Asks.Watch(window = true)))
                     // News is not needed here: the connection is what counts.
                     while (ServiceLink.receive(s) != null) {
                     }

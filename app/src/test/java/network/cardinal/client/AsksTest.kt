@@ -222,6 +222,59 @@ class AsksTest {
         }
     }
 
+    /** The fifth family: `watch`, the clipboard, the phone's conditions and its nudges. */
+    @Test
+    fun watch_clip_conditions_and_nudges_are_the_bytes_they_were() {
+        same("watch", request("watch"), Asks.Watch())
+        same("watch from the window", request("watch", "window" to true), Asks.Watch(window = true))
+        same("clip", request("clip"), Asks.Clip())
+        for (text in listOf("a link", "two\nlines", "")) same("clip-copy $text", request("clip-copy", "text" to text), Asks.ClipCopy(text = text))
+        for (p in listOf(true, false)) for (m in listOf(true, false)) {
+            same("conditions $p $m", request("conditions", "plugged_in" to p, "metered" to m), Asks.Conditions(pluggedIn = p, metered = m))
+        }
+        same("wake", request(Nudges.WAKE), Asks.Wake())
+        for (why in listOf("wifi", null)) {
+            same("network-changed $why", request(Nudges.NETWORK_CHANGED, "why" to why), Asks.NetworkChanged(why = why))
+        }
+    }
+
+    /**
+     * What the service's program writes, read typed, says what it said by
+     * name; and what another device copied is told of alike.
+     */
+    @Test
+    fun the_program_and_the_clipboard_read_as_they_did() {
+        val holds = Record().with(1, 2_400_000L).with(2, 1L).with(3, 2L).with(4, 9L).with(5, 12L).with(6, 0L).with(7, 3L).with(8, 0L).with(9, 100L)
+        for (store in listOf("current", "other", "empty")) {
+            val said = Record().with(0, 0L).with(2, holds).with(4, store)
+            if (store == "other") said.with(3, "The Cardinal data in /x was written by an earlier version.").with(5, "earlier")
+            val msg = Base.encode(said)
+            assertEquals(storeFrom(Api.said("--store", msg)), storeFrom(ServiceLink.programSaid("--store", msg) as network.cardinal.client.wire.Records.Program.Store))
+        }
+        ServiceLink.programSaid("--clear", Base.encode(Record().with(0, 0L)))
+        val no = Base.encode(Record().with(0, Api.FAILED).with(1, "Cardinal is running on this data. Stop it first."))
+        assertEquals("Cardinal is running on this data. Stop it first.", org.junit.Assert.assertThrows(ServiceError::class.java) {
+            ServiceLink.programSaid("--clear", no)
+        }.message)
+        // A line of JSON, as an older program wrote, is not a record: Malformed, as before.
+        org.junit.Assert.assertThrows(Malformed::class.java) { ServiceLink.programSaid("--store", "{\"store\": \"current\"}\n".toByteArray()) }
+
+        val told = "Laptop" to "a link"
+        for (clip in listOf(
+            Record().with(0, 0L),
+            Record().with(0, 0L).with(2, "Laptop").with(3, false).with(5, "a link"),
+            Record().with(0, 0L).with(2, "Laptop").with(3, false).with(5, "another"),
+            Record().with(0, 0L).with(2, "Laptop").with(3, true).with(5, "here"),
+            Record().with(0, 0L).with(3, false).with(5, "from nowhere"),
+            Record().with(0, 0L).with(2, "Laptop").with(5, "no here"),
+        )) {
+            val msg = Base.encode(clip)
+            for (before in listOf(null, told)) {
+                assertEquals(clipIsNews(Api.reply(request("clip"), msg), before), clipIsNews(ServiceLink.replyTo(Asks.Clip(), msg), before))
+            }
+        }
+    }
+
     /**
      * What waits above everything answers with typed requests now: each
      * answer sends the bytes main's `Answer` sent for it, by name.

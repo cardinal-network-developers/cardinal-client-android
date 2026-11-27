@@ -79,7 +79,7 @@ object Notices {
      * the phone's clipboard. An app may write the clipboard from behind;
      * only reading is kept from it.
      */
-    fun clip(context: Context, reply: Rec?) {
+    fun clip(context: Context, reply: Records.Replies.Clip?) {
         val news = clipIsNews(reply, clipTold) ?: return
         clipTold = news
         val app = context.applicationContext
@@ -500,8 +500,7 @@ class NoticeActions : BroadcastReceiver() {
                             runCatching { Notices.look(app, force = conversation) }
                         }
                         Notices.COPY_HERE -> {
-                            val r = runCatching { link.ask(request("clip")) }.getOrNull()
-                            val text = if (r == null || r.isNull("text")) null else r.optString("text")
+                            val text = runCatching { link.ask(Asks.Clip()) }.getOrNull()?.text
                             if (!text.isNullOrEmpty()) {
                                 val clipboard = app.getSystemService(android.content.ClipboardManager::class.java)
                                 clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Cardinal", text))

@@ -1,5 +1,7 @@
 package network.cardinal.client
 
+import network.cardinal.client.wire.Records
+import network.cardinal.client.wire.Asks
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
 import kotlinx.coroutines.Dispatchers
@@ -112,12 +114,12 @@ class ServiceLink(private val path: String) {
         while (true) {
             try {
                 connect(path).use { socket ->
-                    val watch = request("watch")
-                    send(socket, Api.encode(watch))
-                    Api.reply(watch, receive(socket) ?: throw java.io.IOException("no answer"))
+                    val watch = Asks.Watch()
+                    send(socket, Wire.encode(watch))
+                    replyTo(watch, receive(socket) ?: throw java.io.IOException("no answer"))
                     while (true) {
                         val message = receive(socket) ?: break
-                        if (Api.stream("watch", message)?.first == "changed") emit(true)
+                        if (Wire.read(message, Records.Watch.KINDS) is Records.Watch.Changed) emit(true)
                     }
                 }
             } catch (_: java.io.IOException) {
@@ -134,6 +136,14 @@ class ServiceLink(private val path: String) {
          * one that cannot be read is an [UnreadableReply].
          */
         fun <R : Typed> replyTo(args: Args<R>, reply: ByteArray): R = readable(args.request.name) { Wire.reply(args, reply) }
+
+        /**
+         * What the service's program wrote when asked with [option] (`--store`,
+         * `--clear`): one record, numbered as a reply is, read as one; its no
+         * a [ServiceError]. What is not one record, or not as declared, is
+         * [Malformed], as before: the program said something else.
+         */
+        fun programSaid(option: String, msg: ByteArray): Typed = Wire.reply(Wire.program(option), msg)
 
         /** The reply to a request by name, or the service's no; one that cannot be read is an [UnreadableReply]. */
         fun replyTo(request: Ask, reply: ByteArray): Rec = readable(request.name) { Api.reply(request, reply) }

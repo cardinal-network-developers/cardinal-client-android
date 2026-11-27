@@ -1,5 +1,6 @@
 package network.cardinal.client
 
+import network.cardinal.client.wire.Typed
 import network.cardinal.client.wire.Asks
 import network.cardinal.client.wire.Records
 import network.cardinal.client.wire.Ref
@@ -184,7 +185,7 @@ class CardinalService : Service() {
             val p = plugged
             val m = metered
             val ok = runCatching {
-                ServiceLink(socketPath(this@CardinalService)).ask(request("conditions", "plugged_in" to p, "metered" to m))
+                ServiceLink(socketPath(this@CardinalService)).ask(Asks.Conditions(pluggedIn = p, metered = m))
             }.isSuccess
             if (ok) synchronized(conditions) { conditions.told(p, m) }
         }
@@ -233,7 +234,7 @@ class CardinalService : Service() {
                 val wait = synchronized(nudges) { nudges.dueIn(SystemClock.elapsedRealtime()) } ?: break
                 if (wait > 0) delay(wait)
                 val said = synchronized(nudges) { nudges.take(SystemClock.elapsedRealtime()) } ?: continue
-                val asked = if (said.cmd == Nudges.WAKE) request(said.cmd) else request(said.cmd, "why" to said.why)
+                val asked = if (said.cmd == Nudges.WAKE) Asks.Wake() else Asks.NetworkChanged(why = said.why)
                 val ok = try {
                     ServiceLink(socketPath(this@CardinalService)).ask(asked)
                     true
@@ -242,7 +243,7 @@ class CardinalService : Service() {
                 } catch (_: ServiceError) {
                     // A service that does not know `wake` yet hears what a network change says.
                     if (said.cmd == Nudges.WAKE) runCatching {
-                        ServiceLink(socketPath(this@CardinalService)).ask(request(Nudges.NETWORK_CHANGED, "why" to said.why))
+                        ServiceLink(socketPath(this@CardinalService)).ask(Asks.NetworkChanged(why = said.why))
                     }
                     true
                 }
@@ -333,7 +334,7 @@ class CardinalService : Service() {
             val who = call?.name
             missedOrNot(call, state, reply?.ended)
             // A copy on another of the person's devices (a service before 0.1.18 has none).
-            if (alive) runCatching { Notices.clip(this, link.ask(request("clip"))) }
+            if (alive) runCatching { Notices.clip(this, link.ask(Asks.Clip())) }
             if (state == Records.Call.STATE_RINGING && who != null && call != null) {
                 val (title, text) = ringWords(link, call, who)
                 ring(title, text)
@@ -544,19 +545,19 @@ class CardinalService : Service() {
 
         /**
          * What the program answers to `--store` or `--clear`: one record in
-         * the base encoding, numbered as a reply is ([Api.said]), and nothing
+         * the base encoding, numbered as a reply is ([ServiceLink.programSaid]), and nothing
          * is started. A phone has no `cardinal` command, so the program
          * itself says what data it would start on, and clears it. Its no is
          * a [ServiceError], with why. Nothing where it could not be asked,
          * or said something else. Not to be called on the main thread: it
          * counts what is there.
          */
-        private fun says(context: Context, option: String): Result<Rec>? = try {
+        private fun says(context: Context, option: String): Result<Typed>? = try {
             val asked = program(context, option).redirectError(ProcessBuilder.Redirect.to(File("/dev/null"))).start()
             val said = asked.inputStream.use { it.readBytes() }
             asked.waitFor()
             try {
-                Result.success(Api.said(option, said))
+                Result.success(ServiceLink.programSaid(option, said))
             } catch (e: ServiceError) {
                 Result.failure(e)
             }
@@ -580,7 +581,7 @@ class CardinalService : Service() {
         }
 
         /** What data the service would start on, or nothing if its program cannot say. */
-        fun store(context: Context): Store? = says(context, "--store")?.getOrNull()?.let(::storeFrom)
+        fun store(context: Context): Store? = (says(context, "--store")?.getOrNull() as Records.Program.Store?)?.let(::storeFrom)
 
         /**
          * Removes what the service wrote, so that the phone can be set up

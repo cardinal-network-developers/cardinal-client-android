@@ -1080,3 +1080,23 @@ fun recoveredLine(name: String, contact: Rec?, locale: java.util.Locale = java.u
     val delay = if (contact.isNull("recovered_delay")) null else contact.optLong("recovered_delay")
     return recovered(name, said, newGuardians, seen, delay, locale)
 }
+
+// Notify.kt, Model.kt (main c7d55cd): `clip`, and what the program says of its data.
+fun clipIsNews(clip: Rec?, told: Pair<String, String>?): Pair<String, String>? {
+    if (clip == null || clip.isNull("text") || !clip.has("here") || clip.optBoolean("here", true)) return null
+    val now = clip.optString("from") to clip.optString("text")
+    return if (now == told) null else now
+}
+
+fun storeFrom(s: Rec): Store {
+    val holds = s.optRec("holds") ?: Rec()
+    return Store(
+        kind = s.optString("store"),
+        writtenBy = s.optString("written_by"),
+        refusal = s.optString("refusal"),
+        identity = holds.optBoolean("identity"),
+        spaces = holds.optLong("spaces"),
+        bytes = holds.optLong("bytes") + holds.optLong("unsaved_bytes"),
+        local = holds.optLong("local"),
+    )
+}

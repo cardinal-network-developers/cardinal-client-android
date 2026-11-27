@@ -169,9 +169,9 @@ fun clipTold(from: String, text: String): Pair<String, String> {
  * Whether a copy is to be told of: one made on another device, as the
  * service says (`clip`, from 0.1.18), and not told of already.
  */
-fun clipIsNews(clip: Rec?, told: Pair<String, String>?): Pair<String, String>? {
-    if (clip == null || clip.isNull("text") || !clip.has("here") || clip.optBoolean("here", true)) return null
-    val now = clip.optString("from") to clip.optString("text")
+fun clipIsNews(clip: Records.Replies.Clip?, told: Pair<String, String>?): Pair<String, String>? {
+    if (clip?.text == null || clip.here != false) return null
+    val now = clip.from.orEmpty() to clip.text
     return if (now == told) null else now
 }
 

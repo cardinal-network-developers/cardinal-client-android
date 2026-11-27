@@ -270,6 +270,7 @@ class TypedTest {
         "guarding" to Asks.Guarding().request.reply,
         "recover" to Asks.Recover().request.reply,
         "recover-finish" to Asks.RecoverFinish().request.reply,
+        "clip" to Asks.Clip().request.reply,
     )
 
     /** The clock guardians' waits are told by, held still. */
@@ -348,6 +349,8 @@ class TypedTest {
         "guarding" -> listOf(guardingFrom(r), nextWait(r))
         "recover" -> listOf(r.optBoolean("finished"), r.optBoolean("under_way"), recoveringFrom(r), backFrom(r), keptChangesFrom(r))
         "recover-finish" -> listOf(backFrom(r))
+        // Notices.kt, Notify.kt (main c7d55cd): what another device copied.
+        "clip" -> listOf(clipIsNews(r, null), clipIsNews(r, "Laptop" to "a link"), if (r.isNull("text")) null else r.optString("text"))
         "call" -> listOf(
             callEndByName(r.optRec("ended")),
             r.optRec("call")?.let(::callNowByName),
@@ -402,6 +405,7 @@ class TypedTest {
         is Records.Replies.Guarding -> listOf(guardingFrom(t), nextWait(t))
         is Records.Replies.Recover -> listOf(t.finished == true, t.underWay, recoveringFrom(t), backFrom(t), keptChangesFrom(t.keptChanges))
         is Records.Replies.RecoverFinish -> listOf(backFrom(t))
+        is Records.Replies.Clip -> listOf(clipIsNews(t, null), clipIsNews(t, "Laptop" to "a link"), t.text)
         is Records.Replies.Call -> listOf(
             callEndFrom(t.ended),
             t.call?.let(::callNowFrom),
@@ -417,7 +421,7 @@ class TypedTest {
         val counts = sortedMapOf<String, Int>()
         val later = sortedMapOf<String, Int>()
         for ((name, _, reply) in captured) {
-            // Those of requests still asked by name are read typed with their families.
+            // Those whose answers the app does not read (devices, conflicts …) are kept for when it does.
             val desc = typed[name] ?: run { later.merge(name, 1, Int::plus); null } ?: continue
             val old = runCatching { Api.reply(Ask(name), reply) }
             val new = runCatching { Wire.reply(desc, reply) }
@@ -430,7 +434,7 @@ class TypedTest {
             seen(new.getOrThrow())
         }
         println("replies compared: $counts")
-        println("replies of requests not typed yet: $later")
+        println("replies the app does not read, or of requests not typed: $later")
         println("optional fields seen present/absent in them:")
         for ((k, v) in fields) println("  $k ${v.first}/${v.second}")
         // Fields a reply may leave out, there in replies of real services

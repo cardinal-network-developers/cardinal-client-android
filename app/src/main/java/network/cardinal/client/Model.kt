@@ -484,19 +484,16 @@ data class Store(
     val earlier: Boolean get() = kind == "other" && writtenBy == "earlier"
 }
 
-/** What `cardinald --store` said ([Api.said]): its `store`, `written_by`, `refusal`, and what it `holds`. */
-fun storeFrom(s: Rec): Store {
-    val holds = s.optRec("holds") ?: Rec()
-    return Store(
-        kind = s.optString("store"),
-        writtenBy = s.optString("written_by"),
-        refusal = s.optString("refusal"),
-        identity = holds.optBoolean("identity"),
-        spaces = holds.optLong("spaces"),
-        bytes = holds.optLong("bytes") + holds.optLong("unsaved_bytes"),
-        local = holds.optLong("local"),
-    )
-}
+/** What `cardinald --store` said ([ServiceLink.programSaid]): its `store`, `written_by`, `refusal`, and what it `holds`. */
+fun storeFrom(s: Records.Program.Store): Store = Store(
+    kind = s.store,
+    writtenBy = s.writtenBy.orEmpty(),
+    refusal = s.refusal.orEmpty(),
+    identity = s.holds.identity,
+    spaces = s.holds.spaces,
+    bytes = s.holds.bytes + s.holds.unsavedBytes,
+    local = s.holds.local,
+)
 
 /** What is said of data an earlier version of Cardinal wrote. */
 const val OLD_DATA = "Cardinal's data on this device was written by an earlier version, and this version " +

@@ -1,5 +1,6 @@
 package network.cardinal.client
 
+import network.cardinal.client.wire.Asks
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
@@ -26,8 +27,8 @@ class ShareToDevices : Activity() {
         val app = applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             val said = try {
-                val reply = ServiceLink(CardinalService.socketPath(app)).ask(request("clip-copy", "text" to text))
-                when (val n = reply.optInt("devices")) {
+                val reply = ServiceLink(CardinalService.socketPath(app)).ask(Asks.ClipCopy(text = text))
+                when (val n = reply.devices.toInt()) {
                     0 -> "None of your other devices is online"
                     1 -> "Copied to your other device"
                     else -> "Copied to your $n other devices"

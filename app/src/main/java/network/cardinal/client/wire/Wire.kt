@@ -306,6 +306,13 @@ object Wire {
      */
     fun errorName(status: Long): String = Records.statusName(status) ?: Records.UNNAMED_STATUS
 
+    /** What the service's program writes when asked with [option] (`--store`, `--clear`), as the export declares it. */
+    fun program(option: String): Desc<out Typed> = when (option) {
+        "--store" -> Descs.P_STORE
+        "--clear" -> Descs.P_CLEAR
+        else -> throw IllegalArgumentException("the program says nothing for $option")
+    }
+
     /** What an error's reply carries: why (key 1), and of error 4 where (`at`, `id`), as the export declares them. */
     private val ERROR = Desc<Done>("error", Descs.ERROR_LAYOUT, Done, 0)
 

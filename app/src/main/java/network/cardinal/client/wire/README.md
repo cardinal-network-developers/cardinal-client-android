@@ -166,7 +166,11 @@ and recovery (`guardians`, `guarding`, `guardians-ask`, `-set`, `-object`,
 `-finish`, `-undo`, `-kept-seen`), `keep-old`, `history-empty`. A request
 asked again with something added (the recovery words to `guardians-set`,
 the words read out to `guarding-endorse`) is made again whole from what
-the person gave; `Heed.ask` makes a guardian's three.
+the person gave; `Heed.ask` makes a guardian's three. The fifth: `watch`
+(the news, and the window's own in Bluetooth.kt), `clip`, `clip-copy`,
+`conditions`, `wake`, `network-changed`, and what the program writes
+(`--store`, `--clear`: `ServiceLink.programSaid`). Every request the app
+makes is typed now.
 
 Left by name (2026-11-26): 74 requests, about 101 asks in AppModel.kt, 4 in
 Notices.kt, 3 in CardinalService.kt, 6 in CardinalDocuments.kt, 1 each in
