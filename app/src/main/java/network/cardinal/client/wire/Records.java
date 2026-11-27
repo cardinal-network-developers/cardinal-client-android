@@ -7178,146 +7178,146 @@ final class ArgsMaker extends Maker {
     @Override
     public @NotNull Typed make(int id, @NotNull Object[] v) {
         switch (id) {
-            case 0: { Asks.Hello a = new Asks.Hello();  return a; }
-            case 1: { Asks.Status a = new Asks.Status(); a.after = (Long) v[0]; a.limit = (Long) v[1]; return a; }
-            case 2: { Asks.Watch a = new Asks.Watch(); a.window = (Boolean) v[0]; return a; }
-            case 3: { Asks.Stop a = new Asks.Stop();  return a; }
-            case 4: { Asks.Reload a = new Asks.Reload();  return a; }
-            case 5: { Asks.Conditions a = new Asks.Conditions(); a.pluggedIn = (Boolean) v[0]; a.metered = (Boolean) v[1]; return a; }
-            case 6: { Asks.NetworkChanged a = new Asks.NetworkChanged(); a.why = (String) v[0]; return a; }
-            case 7: { Asks.SetupBegin a = new Asks.SetupBegin();  return a; }
-            case 8: { Asks.SetupFinish a = new Asks.SetupFinish(); a.name = (String) v[0]; a.answers = (List<String>) v[1]; a.device = (String) v[2]; return a; }
-            case 9: { Asks.Me a = new Asks.Me(); a.name = (String) v[0]; return a; }
-            case 10: { Asks.Devices a = new Asks.Devices(); a.after = (Long) v[0]; a.limit = (Long) v[1]; return a; }
-            case 11: { Asks.DeviceRename a = new Asks.DeviceRename(); a.device = (Ref) v[0]; a.name = (String) v[1]; return a; }
-            case 12: { Asks.RemoveDevice a = new Asks.RemoveDevice(); a.who = (Ref) v[0]; a.lost = (Boolean) v[1]; a.words = (String) v[2]; return a; }
-            case 13: { Asks.PairShow a = new Asks.PairShow(); a.device = (String) v[0]; return a; }
-            case 14: { Asks.PairStatus a = new Asks.PairStatus();  return a; }
-            case 15: { Asks.PairType a = new Asks.PairType(); a.code = (String) v[0]; a.at = (String) v[1]; a.admin = (Boolean) v[2]; a.words = (String) v[3]; a.device = (String) v[4]; return a; }
-            case 16: { Asks.Contacts a = new Asks.Contacts(); a.all = (Boolean) v[0]; a.after = (Long) v[1]; a.limit = (Long) v[2]; return a; }
-            case 17: { Asks.Contact a = new Asks.Contact(); a.who = (Ref) v[0]; a.setting = (String) v[1]; a.name = (String) v[2]; a.picture = (String) v[3]; a.category = (String) v[4]; a.host = (String) v[5]; return a; }
-            case 18: { Asks.ContactStatus a = new Asks.ContactStatus(); a.who = (Ref) v[0]; a.look = (Boolean) v[1]; a.at = (String) v[2]; a.after = (Long) v[3]; a.limit = (Long) v[4]; return a; }
-            case 19: { Asks.Conversations a = new Asks.Conversations(); a.after = (Long) v[0]; a.limit = (Long) v[1]; return a; }
-            case 20: { Asks.Messages a = new Asks.Messages(); a.who = (Ref) v[0]; a.group = (Ref) v[1]; a.before = (Ref) v[2]; a.limit = (Long) v[3]; return a; }
-            case 21: { Asks.Say a = new Asks.Say(); a.who = (Ref) v[0]; a.text = (String) v[1]; a.replyTo = (Ref) v[2]; a.attach = (List<String>) v[3]; a.group = (Ref) v[4]; return a; }
-            case 22: { Asks.SaveAttachment a = new Asks.SaveAttachment(); a.who = (Ref) v[0]; a.id = (Ref) v[1]; a.index = (Long) v[2]; a.to = (String) v[3]; a.group = (Ref) v[4]; return a; }
-            case 23: { Asks.EditMessage a = new Asks.EditMessage(); a.who = (Ref) v[0]; a.id = (Ref) v[1]; a.text = (String) v[2]; a.group = (Ref) v[3]; return a; }
-            case 24: { Asks.DeleteMessage a = new Asks.DeleteMessage(); a.who = (Ref) v[0]; a.id = (Ref) v[1]; a.group = (Ref) v[2]; return a; }
-            case 25: { Asks.React a = new Asks.React(); a.who = (Ref) v[0]; a.id = (Ref) v[1]; a.text = (String) v[2]; a.group = (Ref) v[3]; return a; }
-            case 26: { Asks.MarkRead a = new Asks.MarkRead(); a.who = (Ref) v[0]; a.group = (Ref) v[1]; return a; }
-            case 27: { Asks.ReadMarkers a = new Asks.ReadMarkers(); a.on = (Boolean) v[0]; return a; }
-            case 28: { Asks.Invite a = new Asks.Invite(); a.address = (String) v[0]; a.name = (String) v[1]; a.hostsOnly = (Boolean) v[2]; a.noIntroductions = (Boolean) v[3]; return a; }
-            case 29: { Asks.Accept a = new Asks.Accept(); a.code = (String) v[0]; a.name = (String) v[1]; a.via = (String) v[2]; a.hostsOnly = (Boolean) v[3]; a.noIntroductions = (Boolean) v[4]; a.for_ = (Ref) v[5]; return a; }
-            case 30: { Asks.Invitations a = new Asks.Invitations(); a.after = (Long) v[0]; a.limit = (Long) v[1]; return a; }
-            case 31: { Asks.CancelInvitation a = new Asks.CancelInvitation(); a.id = (Ref) v[0]; return a; }
-            case 32: { Asks.Introductions a = new Asks.Introductions(); a.after = (Long) v[0]; a.limit = (Long) v[1]; return a; }
-            case 33: { Asks.Introduce a = new Asks.Introduce(); a.who = (Ref) v[0]; a.to = (Ref) v[1]; a.note = (String) v[2]; return a; }
-            case 34: { Asks.IntroductionAccept a = new Asks.IntroductionAccept(); a.id = (Ref) v[0]; return a; }
-            case 35: { Asks.IntroductionDecline a = new Asks.IntroductionDecline(); a.id = (Ref) v[0]; return a; }
-            case 36: { Asks.Groups a = new Asks.Groups(); a.after = (Long) v[0]; a.limit = (Long) v[1]; return a; }
-            case 37: { Asks.GroupCreate a = new Asks.GroupCreate(); a.name = (String) v[0]; a.people = (List<Ref>) v[1]; a.forCall = (Boolean) v[2]; a.history = (Boolean) v[3]; return a; }
-            case 38: { Asks.GroupJoin a = new Asks.GroupJoin(); a.group = (Ref) v[0]; a.reach = (Boolean) v[1]; return a; }
-            case 39: { Asks.GroupDecline a = new Asks.GroupDecline(); a.group = (Ref) v[0]; return a; }
-            case 40: { Asks.GroupLeave a = new Asks.GroupLeave(); a.group = (Ref) v[0]; a.admins = (List<Ref>) v[1]; a.anyway = (Boolean) v[2]; return a; }
-            case 41: { Asks.GroupReach a = new Asks.GroupReach(); a.group = (Ref) v[0]; a.share = (Boolean) v[1]; a.host = (String) v[2]; return a; }
-            case 42: { Asks.GroupAdd a = new Asks.GroupAdd(); a.group = (Ref) v[0]; a.people = (List<Ref>) v[1]; a.shown = (String) v[2]; return a; }
-            case 43: { Asks.GroupRemove a = new Asks.GroupRemove(); a.group = (Ref) v[0]; a.who = (Ref) v[1]; return a; }
-            case 44: { Asks.GroupMembers a = new Asks.GroupMembers(); a.group = (Ref) v[0]; a.after = (Long) v[1]; a.limit = (Long) v[2]; return a; }
-            case 45: { Asks.GroupSet a = new Asks.GroupSet(); a.group = (Ref) v[0]; a.name = (String) v[1]; a.introductions = (Boolean) v[2]; a.forCall = (Boolean) v[3]; return a; }
-            case 46: { Asks.GroupMember a = new Asks.GroupMember(); a.group = (Ref) v[0]; a.who = (Ref) v[1]; a.shown = (String) v[2]; a.introduce = (Boolean) v[3]; return a; }
-            case 47: { Asks.GroupConnect a = new Asks.GroupConnect(); a.group = (Ref) v[0]; a.who = (Ref) v[1]; a.note = (String) v[2]; return a; }
-            case 48: { Asks.GroupRole a = new Asks.GroupRole(); a.group = (Ref) v[0]; a.who = (Ref) v[1]; a.role = (String) v[2]; return a; }
-            case 49: { Asks.GroupPostAgain a = new Asks.GroupPostAgain(); a.group = (Ref) v[0]; return a; }
-            case 50: { Asks.GroupMovedSeen a = new Asks.GroupMovedSeen(); a.group = (Ref) v[0]; return a; }
-            case 51: { Asks.GroupConfirmMove a = new Asks.GroupConfirmMove(); a.group = (Ref) v[0]; a.moves = (List<byte[]>) v[1]; a.to = (List<byte[]>) v[2]; return a; }
-            case 52: { Asks.GroupLeaving a = new Asks.GroupLeaving(); a.group = (Ref) v[0]; return a; }
-            case 53: { Asks.GroupRejoin a = new Asks.GroupRejoin(); a.group = (Ref) v[0]; return a; }
-            case 54: { Asks.Call a = new Asks.Call();  return a; }
-            case 55: { Asks.CallStart a = new Asks.CallStart(); a.who = (Ref) v[0]; a.group = (Ref) v[1]; a.formats = (List<byte[]>) v[2]; a.formatNames = (List<String>) v[3]; a.ring = (List<Ref>) v[4]; return a; }
-            case 56: { Asks.CallAnswer a = new Asks.CallAnswer(); a.formats = (List<byte[]>) v[0]; a.formatNames = (List<String>) v[1]; a.reach = (Boolean) v[2]; a.join = (Boolean) v[3]; return a; }
-            case 57: { Asks.CallEnd a = new Asks.CallEnd();  return a; }
-            case 58: { Asks.CallMedia a = new Asks.CallMedia();  return a; }
-            case 59: { Asks.ClipCopy a = new Asks.ClipCopy(); a.text = (String) v[0]; return a; }
-            case 60: { Asks.Clip a = new Asks.Clip();  return a; }
-            case 61: { Asks.Files a = new Asks.Files(); a.path = (String) v[0]; a.after = (Long) v[1]; a.limit = (Long) v[2]; return a; }
-            case 62: { Asks.Mkdir a = new Asks.Mkdir(); a.path = (String) v[0]; return a; }
-            case 63: { Asks.Move a = new Asks.Move(); a.from = (String) v[0]; a.to = (String) v[1]; return a; }
-            case 64: { Asks.Remove a = new Asks.Remove(); a.path = (String) v[0]; return a; }
-            case 65: { Asks.Copy a = new Asks.Copy(); a.from = (String) v[0]; a.to = (String) v[1]; return a; }
-            case 66: { Asks.Put a = new Asks.Put(); a.from = (String) v[0]; a.to = (String) v[1]; return a; }
-            case 67: { Asks.Save a = new Asks.Save(); a.path = (String) v[0]; a.to = (String) v[1]; a.version = (Long) v[2]; return a; }
-            case 68: { Asks.Write a = new Asks.Write(); a.from = (String) v[0]; a.path = (String) v[1]; return a; }
-            case 69: { Asks.Share a = new Asks.Share(); a.who = (Ref) v[0]; a.paths = (List<String>) v[1]; a.text = (String) v[2]; a.group = (Ref) v[3]; return a; }
-            case 70: { Asks.Mount a = new Asks.Mount(); a.path = (String) v[0]; return a; }
-            case 71: { Asks.Unmount a = new Asks.Unmount();  return a; }
-            case 72: { Asks.Flush a = new Asks.Flush();  return a; }
-            case 73: { Asks.Conflicts a = new Asks.Conflicts(); a.after = (Long) v[0]; a.limit = (Long) v[1]; return a; }
-            case 74: { Asks.History a = new Asks.History(); a.path = (String) v[0]; a.after = (Long) v[1]; a.limit = (Long) v[2]; return a; }
-            case 75: { Asks.Restore a = new Asks.Restore(); a.path = (String) v[0]; a.version = (Long) v[1]; return a; }
-            case 76: { Asks.Pin a = new Asks.Pin(); a.path = (String) v[0]; return a; }
-            case 77: { Asks.Unpin a = new Asks.Unpin(); a.path = (String) v[0]; return a; }
-            case 78: { Asks.Retention a = new Asks.Retention(); a.mode = (String) v[0]; return a; }
-            case 79: { Asks.KeepOld a = new Asks.KeepOld(); a.keep = (String) v[0]; a.space = (Ref) v[1]; return a; }
-            case 80: { Asks.FreeSpace a = new Asks.FreeSpace(); a.dryRun = (Boolean) v[0]; a.unnamed = (Boolean) v[1]; a.delete = (Boolean) v[2]; return a; }
-            case 81: { Asks.SpaceUsage a = new Asks.SpaceUsage(); a.after = (Long) v[0]; a.limit = (Long) v[1]; return a; }
-            case 82: { Asks.HistoryEmpty a = new Asks.HistoryEmpty(); a.space = (Ref) v[0]; return a; }
-            case 83: { Asks.Guardians a = new Asks.Guardians();  return a; }
-            case 84: { Asks.GuardiansSet a = new Asks.GuardiansSet(); a.who = (List<Ref>) v[0]; a.threshold = (Long) v[1]; a.delay = (Long) v[2]; a.words = (String) v[3]; return a; }
-            case 85: { Asks.GuardiansObject a = new Asks.GuardiansObject(); a.fingerprint = (String) v[0]; return a; }
-            case 86: { Asks.GuardiansAsk a = new Asks.GuardiansAsk(); a.who = (Ref) v[0]; return a; }
-            case 87: { Asks.Guarding a = new Asks.Guarding();  return a; }
-            case 88: { Asks.GuardingInvite a = new Asks.GuardingInvite(); a.who = (Ref) v[0]; a.at = (String) v[1]; return a; }
-            case 89: { Asks.GuardingAccept a = new Asks.GuardingAccept(); a.who = (Ref) v[0]; return a; }
-            case 90: { Asks.GuardingConfirmChange a = new Asks.GuardingConfirmChange(); a.who = (Ref) v[0]; a.fingerprint = (String) v[1]; a.understood = (Boolean) v[2]; return a; }
-            case 91: { Asks.GuardingNever a = new Asks.GuardingNever(); a.who = (Ref) v[0]; a.fingerprint = (String) v[1]; return a; }
-            case 92: { Asks.GuardingCaution a = new Asks.GuardingCaution(); a.who = (Ref) v[0]; return a; }
-            case 93: { Asks.GuardingEndorse a = new Asks.GuardingEndorse(); a.who = (Ref) v[0]; a.fingerprint = (String) v[1]; a.understood = (Boolean) v[2]; return a; }
-            case 94: { Asks.GuardingConfirm a = new Asks.GuardingConfirm(); a.who = (Ref) v[0]; a.fingerprint = (String) v[1]; a.understood = (Boolean) v[2]; return a; }
-            case 95: { Asks.Recover a = new Asks.Recover();  return a; }
-            case 96: { Asks.RecoverStart a = new Asks.RecoverStart(); a.code = (String) v[0]; a.identity = (Ref) v[1]; return a; }
-            case 97: { Asks.RecoverInvite a = new Asks.RecoverInvite(); a.at = (String) v[0]; return a; }
-            case 98: { Asks.RecoverLostAt a = new Asks.RecoverLostAt(); a.lostAt = (Long) v[0]; return a; }
-            case 99: { Asks.RecoverCancel a = new Asks.RecoverCancel();  return a; }
-            case 100: { Asks.RecoverFinish a = new Asks.RecoverFinish(); a.withoutAccount = (Boolean) v[0]; a.lostAt = (Long) v[1]; return a; }
-            case 101: { Asks.KeepWork a = new Asks.KeepWork(); a.name = (String) v[0]; a.upTo = (String) v[1]; return a; }
-            case 102: { Asks.RecoveryCheck a = new Asks.RecoveryCheck(); a.words = (String) v[0]; return a; }
-            case 103: { Asks.RecoverySheet a = new Asks.RecoverySheet();  return a; }
-            case 104: { Asks.RestoreFromHost a = new Asks.RestoreFromHost(); a.words = (String) v[0]; a.at = (String) v[1]; a.key = (byte[]) v[2]; return a; }
-            case 105: { Asks.RecoverUndo a = new Asks.RecoverUndo(); a.to = (byte[]) v[0]; return a; }
-            case 106: { Asks.RecoverKeptSeen a = new Asks.RecoverKeptSeen(); a.to = (List<byte[]>) v[0]; return a; }
-            case 107: { Asks.RecoverStopWaiting a = new Asks.RecoverStopWaiting(); a.all = (Boolean) v[0]; a.who = (Ref) v[1]; return a; }
-            case 108: { Asks.Router a = new Asks.Router(); a.on = (Boolean) v[0]; a.thisDevice = (Boolean) v[1]; return a; }
-            case 109: { Asks.Bluetooth a = new Asks.Bluetooth(); a.mode = (String) v[0]; return a; }
-            case 110: { Asks.Network a = new Asks.Network(); a.mine = (Boolean) v[0]; a.name = (String) v[1]; return a; }
-            case 111: { Asks.Host a = new Asks.Host(); a.addresses = (List<String>) v[0]; return a; }
-            case 112: { Asks.HostOff a = new Asks.HostOff();  return a; }
-            case 113: { Asks.PeerAdd a = new Asks.PeerAdd(); a.addr = (String) v[0]; return a; }
-            case 114: { Asks.PeerRemove a = new Asks.PeerRemove(); a.addr = (String) v[0]; return a; }
-            case 115: { Asks.PeerList a = new Asks.PeerList(); a.after = (Long) v[0]; a.limit = (Long) v[1]; return a; }
-            case 116: { Asks.HostOffer a = new Asks.HostOffer(); a.who = (Ref) v[0]; a.devices = (List<String>) v[1]; a.envelopes = (Long) v[2]; a.relayMb = (Long) v[3]; return a; }
-            case 117: { Asks.HostAccept a = new Asks.HostAccept(); a.who = (Ref) v[0]; return a; }
-            case 118: { Asks.HostEnd a = new Asks.HostEnd(); a.who = (Ref) v[0]; return a; }
-            case 119: { Asks.Hosting a = new Asks.Hosting();  return a; }
-            case 120: { Asks.InspectOn a = new Asks.InspectOn(); a.minutes = (Long) v[0]; return a; }
-            case 121: { Asks.InspectOff a = new Asks.InspectOff();  return a; }
-            case 122: { Asks.Inspect a = new Asks.Inspect(); a.token = (Ref) v[0]; a.after = (Long) v[1]; a.limit = (Long) v[2]; return a; }
-            case 123: { Asks.InspectIdentity a = new Asks.InspectIdentity(); a.token = (Ref) v[0]; a.who = (Ref) v[1]; a.entry = (Ref) v[2]; a.path = (List<Scalar>) v[3]; a.valueBytes = (Long) v[4]; a.items = (Long) v[5]; a.after = (Long) v[6]; a.limit = (Long) v[7]; return a; }
-            case 124: { Asks.InspectSpace a = new Asks.InspectSpace(); a.token = (Ref) v[0]; a.space = (Ref) v[1]; a.valueBytes = (Long) v[2]; a.items = (Long) v[3]; a.after = (Long) v[4]; a.limit = (Long) v[5]; return a; }
-            case 125: { Asks.InspectEntries a = new Asks.InspectEntries(); a.token = (Ref) v[0]; a.space = (Ref) v[1]; a.view = (String) v[2]; a.after = (Long) v[3]; a.limit = (Long) v[4]; return a; }
-            case 126: { Asks.InspectEntry a = new Asks.InspectEntry(); a.token = (Ref) v[0]; a.space = (Ref) v[1]; a.entry = (Ref) v[2]; a.sealedId = (Ref) v[3]; a.path = (List<Scalar>) v[4]; a.valueBytes = (Long) v[5]; a.items = (Long) v[6]; a.after = (Long) v[7]; a.limit = (Long) v[8]; return a; }
-            case 127: { Asks.InspectNodes a = new Asks.InspectNodes(); a.token = (Ref) v[0]; a.space = (Ref) v[1]; a.kind = (Kind) v[2]; a.parent = (Ref) v[3]; a.after = (Long) v[4]; a.limit = (Long) v[5]; return a; }
-            case 128: { Asks.InspectNode a = new Asks.InspectNode(); a.token = (Ref) v[0]; a.space = (Ref) v[1]; a.node = (Ref) v[2]; a.path = (List<Scalar>) v[3]; a.valueBytes = (Long) v[4]; a.items = (Long) v[5]; a.after = (Long) v[6]; a.limit = (Long) v[7]; return a; }
-            case 129: { Asks.DebugTree a = new Asks.DebugTree(); a.after = (Long) v[0]; a.limit = (Long) v[1]; return a; }
-            case 130: { Asks.Speedtest a = new Asks.Speedtest(); a.device = (Ref) v[0]; return a; }
-            case 131: { Asks.AppQuestions a = new Asks.AppQuestions(); a.after = (Long) v[0]; a.limit = (Long) v[1]; return a; }
-            case 132: { Asks.AppAnswer a = new Asks.AppAnswer(); a.id = (Long) v[0]; a.yes = (Boolean) v[1]; a.people = (List<Ref>) v[2]; a.role = (String) v[3]; return a; }
-            case 133: { Asks.Approvals a = new Asks.Approvals(); a.after = (Long) v[0]; a.limit = (Long) v[1]; return a; }
-            case 134: { Asks.ApprovalRevoke a = new Asks.ApprovalRevoke(); a.id = (Ref) v[0]; return a; }
-            case 135: { Asks.AppOffers a = new Asks.AppOffers(); a.after = (Long) v[0]; a.limit = (Long) v[1]; return a; }
-            case 136: { Asks.AppJoin a = new Asks.AppJoin(); a.space = (Ref) v[0]; return a; }
-            case 137: { Asks.Wake a = new Asks.Wake();  return a; }
-            case 138: { Asks.Deleted a = new Asks.Deleted(); a.path = (String) v[0]; a.after = (Long) v[1]; a.limit = (Long) v[2]; a.hidden = (Boolean) v[3]; return a; }
-            case 139: { Asks.Undelete a = new Asks.Undelete(); a.path = (String) v[0]; a.id = (Ref) v[1]; return a; }
+            case 0: return new Asks.Hello();
+            case 1: return new Asks.Status((Long) v[0], (Long) v[1]);
+            case 2: return new Asks.Watch((Boolean) v[0]);
+            case 3: return new Asks.Stop();
+            case 4: return new Asks.Reload();
+            case 5: return new Asks.Conditions((Boolean) v[0], (Boolean) v[1]);
+            case 6: return new Asks.NetworkChanged((String) v[0]);
+            case 7: return new Asks.SetupBegin();
+            case 8: return new Asks.SetupFinish((String) v[0], (List<String>) v[1], (String) v[2]);
+            case 9: return new Asks.Me((String) v[0]);
+            case 10: return new Asks.Devices((Long) v[0], (Long) v[1]);
+            case 11: return new Asks.DeviceRename((Ref) v[0], (String) v[1]);
+            case 12: return new Asks.RemoveDevice((Ref) v[0], (Boolean) v[1], (String) v[2]);
+            case 13: return new Asks.PairShow((String) v[0]);
+            case 14: return new Asks.PairStatus();
+            case 15: return new Asks.PairType((String) v[0], (String) v[1], (Boolean) v[2], (String) v[3], (String) v[4]);
+            case 16: return new Asks.Contacts((Boolean) v[0], (Long) v[1], (Long) v[2]);
+            case 17: return new Asks.Contact((Ref) v[0], (String) v[1], (String) v[2], (String) v[3], (String) v[4], (String) v[5]);
+            case 18: return new Asks.ContactStatus((Ref) v[0], (Boolean) v[1], (String) v[2], (Long) v[3], (Long) v[4]);
+            case 19: return new Asks.Conversations((Long) v[0], (Long) v[1]);
+            case 20: return new Asks.Messages((Ref) v[0], (Ref) v[1], (Ref) v[2], (Long) v[3]);
+            case 21: return new Asks.Say((Ref) v[0], (String) v[1], (Ref) v[2], (List<String>) v[3], (Ref) v[4]);
+            case 22: return new Asks.SaveAttachment((Ref) v[0], (Ref) v[1], (Long) v[2], (String) v[3], (Ref) v[4]);
+            case 23: return new Asks.EditMessage((Ref) v[0], (Ref) v[1], (String) v[2], (Ref) v[3]);
+            case 24: return new Asks.DeleteMessage((Ref) v[0], (Ref) v[1], (Ref) v[2]);
+            case 25: return new Asks.React((Ref) v[0], (Ref) v[1], (String) v[2], (Ref) v[3]);
+            case 26: return new Asks.MarkRead((Ref) v[0], (Ref) v[1]);
+            case 27: return new Asks.ReadMarkers((Boolean) v[0]);
+            case 28: return new Asks.Invite((String) v[0], (String) v[1], (Boolean) v[2], (Boolean) v[3]);
+            case 29: return new Asks.Accept((String) v[0], (String) v[1], (String) v[2], (Boolean) v[3], (Boolean) v[4], (Ref) v[5]);
+            case 30: return new Asks.Invitations((Long) v[0], (Long) v[1]);
+            case 31: return new Asks.CancelInvitation((Ref) v[0]);
+            case 32: return new Asks.Introductions((Long) v[0], (Long) v[1]);
+            case 33: return new Asks.Introduce((Ref) v[0], (Ref) v[1], (String) v[2]);
+            case 34: return new Asks.IntroductionAccept((Ref) v[0]);
+            case 35: return new Asks.IntroductionDecline((Ref) v[0]);
+            case 36: return new Asks.Groups((Long) v[0], (Long) v[1]);
+            case 37: return new Asks.GroupCreate((String) v[0], (List<Ref>) v[1], (Boolean) v[2], (Boolean) v[3]);
+            case 38: return new Asks.GroupJoin((Ref) v[0], (Boolean) v[1]);
+            case 39: return new Asks.GroupDecline((Ref) v[0]);
+            case 40: return new Asks.GroupLeave((Ref) v[0], (List<Ref>) v[1], (Boolean) v[2]);
+            case 41: return new Asks.GroupReach((Ref) v[0], (Boolean) v[1], (String) v[2]);
+            case 42: return new Asks.GroupAdd((Ref) v[0], (List<Ref>) v[1], (String) v[2]);
+            case 43: return new Asks.GroupRemove((Ref) v[0], (Ref) v[1]);
+            case 44: return new Asks.GroupMembers((Ref) v[0], (Long) v[1], (Long) v[2]);
+            case 45: return new Asks.GroupSet((Ref) v[0], (String) v[1], (Boolean) v[2], (Boolean) v[3]);
+            case 46: return new Asks.GroupMember((Ref) v[0], (Ref) v[1], (String) v[2], (Boolean) v[3]);
+            case 47: return new Asks.GroupConnect((Ref) v[0], (Ref) v[1], (String) v[2]);
+            case 48: return new Asks.GroupRole((Ref) v[0], (Ref) v[1], (String) v[2]);
+            case 49: return new Asks.GroupPostAgain((Ref) v[0]);
+            case 50: return new Asks.GroupMovedSeen((Ref) v[0]);
+            case 51: return new Asks.GroupConfirmMove((Ref) v[0], (List<byte[]>) v[1], (List<byte[]>) v[2]);
+            case 52: return new Asks.GroupLeaving((Ref) v[0]);
+            case 53: return new Asks.GroupRejoin((Ref) v[0]);
+            case 54: return new Asks.Call();
+            case 55: return new Asks.CallStart((Ref) v[0], (Ref) v[1], (List<byte[]>) v[2], (List<String>) v[3], (List<Ref>) v[4]);
+            case 56: return new Asks.CallAnswer((List<byte[]>) v[0], (List<String>) v[1], (Boolean) v[2], (Boolean) v[3]);
+            case 57: return new Asks.CallEnd();
+            case 58: return new Asks.CallMedia();
+            case 59: return new Asks.ClipCopy((String) v[0]);
+            case 60: return new Asks.Clip();
+            case 61: return new Asks.Files((String) v[0], (Long) v[1], (Long) v[2]);
+            case 62: return new Asks.Mkdir((String) v[0]);
+            case 63: return new Asks.Move((String) v[0], (String) v[1]);
+            case 64: return new Asks.Remove((String) v[0]);
+            case 65: return new Asks.Copy((String) v[0], (String) v[1]);
+            case 66: return new Asks.Put((String) v[0], (String) v[1]);
+            case 67: return new Asks.Save((String) v[0], (String) v[1], (Long) v[2]);
+            case 68: return new Asks.Write((String) v[0], (String) v[1]);
+            case 69: return new Asks.Share((Ref) v[0], (List<String>) v[1], (String) v[2], (Ref) v[3]);
+            case 70: return new Asks.Mount((String) v[0]);
+            case 71: return new Asks.Unmount();
+            case 72: return new Asks.Flush();
+            case 73: return new Asks.Conflicts((Long) v[0], (Long) v[1]);
+            case 74: return new Asks.History((String) v[0], (Long) v[1], (Long) v[2]);
+            case 75: return new Asks.Restore((String) v[0], (Long) v[1]);
+            case 76: return new Asks.Pin((String) v[0]);
+            case 77: return new Asks.Unpin((String) v[0]);
+            case 78: return new Asks.Retention((String) v[0]);
+            case 79: return new Asks.KeepOld((String) v[0], (Ref) v[1]);
+            case 80: return new Asks.FreeSpace((Boolean) v[0], (Boolean) v[1], (Boolean) v[2]);
+            case 81: return new Asks.SpaceUsage((Long) v[0], (Long) v[1]);
+            case 82: return new Asks.HistoryEmpty((Ref) v[0]);
+            case 83: return new Asks.Guardians();
+            case 84: return new Asks.GuardiansSet((List<Ref>) v[0], (Long) v[1], (Long) v[2], (String) v[3]);
+            case 85: return new Asks.GuardiansObject((String) v[0]);
+            case 86: return new Asks.GuardiansAsk((Ref) v[0]);
+            case 87: return new Asks.Guarding();
+            case 88: return new Asks.GuardingInvite((Ref) v[0], (String) v[1]);
+            case 89: return new Asks.GuardingAccept((Ref) v[0]);
+            case 90: return new Asks.GuardingConfirmChange((Ref) v[0], (String) v[1], (Boolean) v[2]);
+            case 91: return new Asks.GuardingNever((Ref) v[0], (String) v[1]);
+            case 92: return new Asks.GuardingCaution((Ref) v[0]);
+            case 93: return new Asks.GuardingEndorse((Ref) v[0], (String) v[1], (Boolean) v[2]);
+            case 94: return new Asks.GuardingConfirm((Ref) v[0], (String) v[1], (Boolean) v[2]);
+            case 95: return new Asks.Recover();
+            case 96: return new Asks.RecoverStart((String) v[0], (Ref) v[1]);
+            case 97: return new Asks.RecoverInvite((String) v[0]);
+            case 98: return new Asks.RecoverLostAt((Long) v[0]);
+            case 99: return new Asks.RecoverCancel();
+            case 100: return new Asks.RecoverFinish((Boolean) v[0], (Long) v[1]);
+            case 101: return new Asks.KeepWork((String) v[0], (String) v[1]);
+            case 102: return new Asks.RecoveryCheck((String) v[0]);
+            case 103: return new Asks.RecoverySheet();
+            case 104: return new Asks.RestoreFromHost((String) v[0], (String) v[1], (byte[]) v[2]);
+            case 105: return new Asks.RecoverUndo((byte[]) v[0]);
+            case 106: return new Asks.RecoverKeptSeen((List<byte[]>) v[0]);
+            case 107: return new Asks.RecoverStopWaiting((Boolean) v[0], (Ref) v[1]);
+            case 108: return new Asks.Router((Boolean) v[0], (Boolean) v[1]);
+            case 109: return new Asks.Bluetooth((String) v[0]);
+            case 110: return new Asks.Network((Boolean) v[0], (String) v[1]);
+            case 111: return new Asks.Host((List<String>) v[0]);
+            case 112: return new Asks.HostOff();
+            case 113: return new Asks.PeerAdd((String) v[0]);
+            case 114: return new Asks.PeerRemove((String) v[0]);
+            case 115: return new Asks.PeerList((Long) v[0], (Long) v[1]);
+            case 116: return new Asks.HostOffer((Ref) v[0], (List<String>) v[1], (Long) v[2], (Long) v[3]);
+            case 117: return new Asks.HostAccept((Ref) v[0]);
+            case 118: return new Asks.HostEnd((Ref) v[0]);
+            case 119: return new Asks.Hosting();
+            case 120: return new Asks.InspectOn((Long) v[0]);
+            case 121: return new Asks.InspectOff();
+            case 122: return new Asks.Inspect((Ref) v[0], (Long) v[1], (Long) v[2]);
+            case 123: return new Asks.InspectIdentity((Ref) v[0], (Ref) v[1], (Ref) v[2], (List<Scalar>) v[3], (Long) v[4], (Long) v[5], (Long) v[6], (Long) v[7]);
+            case 124: return new Asks.InspectSpace((Ref) v[0], (Ref) v[1], (Long) v[2], (Long) v[3], (Long) v[4], (Long) v[5]);
+            case 125: return new Asks.InspectEntries((Ref) v[0], (Ref) v[1], (String) v[2], (Long) v[3], (Long) v[4]);
+            case 126: return new Asks.InspectEntry((Ref) v[0], (Ref) v[1], (Ref) v[2], (Ref) v[3], (List<Scalar>) v[4], (Long) v[5], (Long) v[6], (Long) v[7], (Long) v[8]);
+            case 127: return new Asks.InspectNodes((Ref) v[0], (Ref) v[1], (Kind) v[2], (Ref) v[3], (Long) v[4], (Long) v[5]);
+            case 128: return new Asks.InspectNode((Ref) v[0], (Ref) v[1], (Ref) v[2], (List<Scalar>) v[3], (Long) v[4], (Long) v[5], (Long) v[6], (Long) v[7]);
+            case 129: return new Asks.DebugTree((Long) v[0], (Long) v[1]);
+            case 130: return new Asks.Speedtest((Ref) v[0]);
+            case 131: return new Asks.AppQuestions((Long) v[0], (Long) v[1]);
+            case 132: return new Asks.AppAnswer((Long) v[0], (Boolean) v[1], (List<Ref>) v[2], (String) v[3]);
+            case 133: return new Asks.Approvals((Long) v[0], (Long) v[1]);
+            case 134: return new Asks.ApprovalRevoke((Ref) v[0]);
+            case 135: return new Asks.AppOffers((Long) v[0], (Long) v[1]);
+            case 136: return new Asks.AppJoin((Ref) v[0]);
+            case 137: return new Asks.Wake();
+            case 138: return new Asks.Deleted((String) v[0], (Long) v[1], (Long) v[2], (Boolean) v[3]);
+            case 139: return new Asks.Undelete((String) v[0], (Ref) v[1]);
             default: throw new IllegalStateException("no record " + id);
         }
     }

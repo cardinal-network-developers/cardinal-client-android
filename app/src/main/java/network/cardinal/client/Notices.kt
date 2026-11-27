@@ -212,7 +212,7 @@ object Notices {
             val messages = if (t.unread == 0) {
                 emptyList()
             } else {
-                link.ask(Asks.Messages().apply { who = whoOf(t.id); group = groupOf(t.id) }).messages.map(::saidFrom)
+                link.ask(Asks.Messages(who = whoOf(t.id), group = groupOf(t.id))).messages.map(::saidFrom)
             }
             val there = active.any { it.tag == t.id && it.id == MESSAGES }
             val d = decide(
@@ -519,7 +519,7 @@ class NoticeActions : BroadcastReceiver() {
                             Notices.cancelClip(app)
                         }
                         Notices.MARK_READ -> {
-                            runCatching { link.ask(Asks.MarkRead().apply { who = whoOf(conversation); group = groupOf(conversation) }) }
+                            runCatching { link.ask(Asks.MarkRead(who = whoOf(conversation), group = groupOf(conversation))) }
                             Notices.cancel(app, conversation)
                             runCatching { Notices.look(app) }
                         }

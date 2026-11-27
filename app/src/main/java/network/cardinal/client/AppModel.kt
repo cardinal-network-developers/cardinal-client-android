@@ -663,7 +663,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 }
                 is Screen.Add -> {}
                 Screen.Files -> {
-                    val reply = service.ask(Asks.Files().apply { path = this@AppModel.path })
+                    val reply = service.ask(Asks.Files(path = path))
                     files = reply.files.map(::fileFrom)
                     place = placeFrom(reply.place)
                 }
@@ -936,12 +936,13 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
         wantCamera = video
         act {
+            val group = groupOf(person.id)
             service.ask(
-                Asks.CallStart().apply {
-                    who = whoOf(person.id)
-                    group = groupOf(person.id)
-                    if (group == null) formatNames = taking(videoHere)
-                },
+                Asks.CallStart(
+                    who = whoOf(person.id),
+                    group = group,
+                    formatNames = if (group == null) taking(videoHere) else null,
+                ),
             )
         }
     }
@@ -955,11 +956,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * An answer: on a call between two, with what [taking] says it takes,
-     * video where asked and this phone can do it.
+     * video where asked and this phone can do it; joining the group and
+     * the person's answer about their hosts where given.
      */
-    private fun answerWith(group: Boolean, video: Boolean) = Asks.CallAnswer().apply {
-        if (!group) formatNames = taking(video && videoHere)
-    }
+    private fun answerWith(group: Boolean, video: Boolean, join: Boolean? = null, reach: Boolean? = null) =
+        Asks.CallAnswer(formatNames = if (!group) taking(video && videoHere) else null, join = join, reach = reach)
 
     /**
      * Show video, or Hide video: the others' pictures, for the rest of this
@@ -1142,12 +1143,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         while (true) {
             try {
                 return service.ask(
-                    Asks.Messages().apply {
-                        who = whoOf(id)
-                        group = groupOf(id)
-                        this.before = from?.let { Ref.Id(it) }
-                        limit = MESSAGES_PAGE.toLong()
-                    },
+                    Asks.Messages(
+                        who = whoOf(id),
+                        group = groupOf(id),
+                        before = from?.let { Ref.Id(it) },
+                        limit = MESSAGES_PAGE.toLong(),
+                    ),
                 )
             } catch (e: ServiceError) {
                 val past = e.idBytes
@@ -1181,7 +1182,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
         val unread = people.firstOrNull { it.id == id }?.unread ?: 0
         if (unread > 0 && looking) {
-            service.ask(Asks.MarkRead().apply { who = whoOf(id); group = groupOf(id) })
+            service.ask(Asks.MarkRead(who = whoOf(id), group = groupOf(id)))
         }
     }
 
@@ -1351,12 +1352,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val chosen = picked(who)
         if (chosen.size < 2) return@act
         val g = callGroupOf(chosen)
-        service.ask(Asks.CallStart().apply { group = refOf(g) })
+        service.ask(Asks.CallStart(group = refOf(g)))
     }
 
     /** Calls a group again, from its row under Calls. */
     fun callAgain(g: CallGroup) = act {
-        service.ask(Asks.CallStart().apply { group = refOf(g.group) })
+        service.ask(Asks.CallStart(group = refOf(g.group)))
     }
 
     /**
@@ -1371,7 +1372,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val chosen = listOf(other) + picked(who).filter { it.id != other.id }
         val g = callGroupOf(chosen)
         service.ask(Asks.CallEnd())
-        service.ask(Asks.CallStart().apply { group = refOf(g) })
+        service.ask(Asks.CallStart(group = refOf(g)))
     }
 
     /**
@@ -1383,14 +1384,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val chosen = picked(who)
         if (chosen.isEmpty()) return@act
         service.ask(request("group-add", "group" to Id(g), "people" to chosen.map { Id(it.id) }))
-        service.ask(Asks.CallStart().apply { group = refOf(g); ring = chosen.map { refOf(it.id) } })
+        service.ask(Asks.CallStart(group = refOf(g), ring = chosen.map { refOf(it.id) }))
         callMembersFor = null
     }
 
     /** Ring, beside a member who is not on the call: rings them into it. */
     fun ringMember(m: Member) = act {
         val g = callGroup ?: return@act
-        service.ask(Asks.CallStart().apply { group = refOf(g); ring = listOf(refOf(m.id)) })
+        service.ask(Asks.CallStart(group = refOf(g), ring = listOf(refOf(m.id))))
         note = "Ringing ${m.name}"
     }
 
@@ -1497,10 +1498,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      */
     private fun answering(reach: Boolean?, shown: Boolean) = act {
         val ringing = service.ask(Asks.Call()).call
-        val req = answerWith(ringing?.group != null, video = false)
-        if (shown && ring?.joins == true && ringing?.joins == true) req.join = true
-        if (reach != null) req.reach = reach
-        service.ask(req)
+        val joins = shown && ring?.joins == true && ringing?.joins == true
+        service.ask(answerWith(ringing?.group != null, video = false, join = if (joins) true else null, reach = reach))
     }
 
     fun newGroup(name: String, who: List<String>) = act {
@@ -1579,7 +1578,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Whether a group's folder holds anything. */
     private suspend fun holdsFiles(id: String): Boolean {
         val at = sharedFolder(id) ?: return false
-        return service.ask(Asks.Files().apply { path = at }).files.isNotEmpty()
+        return service.ask(Asks.Files(path = at)).files.isNotEmpty()
     }
 
     fun stopLeaving() {
@@ -2521,7 +2520,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** A folder's folders, and whether it is a folder of people, for choosing where to move something. */
     suspend fun foldersIn(folder: String): Pair<List<FileEntry>, Boolean> {
-        val reply = service.ask(Asks.Files().apply { path = folder })
+        val reply = service.ask(Asks.Files(path = folder))
         return reply.files.map(::fileFrom).filter { it.folder } to placeFrom(reply.place).category
     }
 
@@ -2589,11 +2588,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * conversation's id, as the service lists each category's folders.
      */
     private suspend fun sharedFolder(who: String): String? {
-        val top = service.ask(Asks.Files().apply { path = "" })
+        val top = service.ask(Asks.Files(path = ""))
         val categories = top.files.filter { it.category == true }.map { it.name }
         var found: String? = null
         for (c in categories) {
-            for (f in service.ask(Asks.Files().apply { path = c }).files) {
+            for (f in service.ask(Asks.Files(path = c)).files) {
                 val g = f.group
                 val theirs = if (g == null) f.who?.toHex().orEmpty() == who else GROUP_ID + g.toHex() == who
                 if (theirs) found = joined(c, f.name)
@@ -2654,7 +2653,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 copy.path
             }
             if (text.isNotEmpty()) {
-                service.ask(Asks.Say().apply { this.who = refOf(who); this.text = text; attach = copies })
+                service.ask(Asks.Say(who = refOf(who), text = text, attach = copies))
             } else if (copies.isNotEmpty()) {
                 val to = sharedFolder(who)
                 if (to == null) {

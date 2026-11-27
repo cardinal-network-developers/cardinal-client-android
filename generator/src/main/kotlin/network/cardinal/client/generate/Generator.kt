@@ -6,7 +6,7 @@ import network.cardinal.client.Record
 import network.cardinal.client.toHex
 
 /**
- * Writes the typed records, Records.java and Asks.java in app/.../wire, from
+ * Writes the typed records, Records.java and Asks.kt in app/.../wire, from
  * the node's export (`interface/interface.bin`; crates/interface/src/export.rs
  * in the node says what it holds), read with this client's own reader of the
  * base encoding (Base.kt). `./gradlew :generator:generate` writes them; every
@@ -31,6 +31,12 @@ import network.cardinal.client.toHex
  * app sets it. A number no longer used has no field: it is never sent, and
  * passed over when read, as a number not declared is; the class says it in a
  * comment. A field whose name Java keeps for itself ends in `_` (`new_`).
+ *
+ * A request's arguments, Asks.kt, are Kotlin, each request a class whose
+ * constructor takes every argument by name, all of them optional
+ * (`Asks.Files(path = p)`): they are made once, whole, and never set after,
+ * so no property around the call can stand in for one of them. A unit test
+ * (`TypedTest`) holds every call in the app to naming its arguments.
  */
 class Generator(private val bin: ByteArray, private val from: String) {
     private val export = Base.decodeRecord(bin)
@@ -257,14 +263,35 @@ class Generator(private val bin: ByteArray, private val from: String) {
         descs.append("    ").append(descDecl(quoted(layout(live)), id)).append('\n')
     }
 
+    /** A Kotlin name Kotlin keeps for itself ends in `_`, as Java's do (`for_`). */
+    private fun kprop(name: String): String {
+        val p = prop(name).trim('`')
+        require(p !in setOf("request", "wireDesc", "wireValues", "equals", "hashCode", "toString")) { "an argument named $name" }
+        return if (p in keywords) p + "_" else p
+    }
+
+    /** An argument's type in Kotlin. */
+    private fun ktType(t: TypeOf): String = when (t.isa) {
+        "text" -> "String"
+        "bytes" -> "ByteArray"
+        "uint", "int" -> "Long"
+        "bool" -> "Boolean"
+        "ref" -> "Ref"
+        "kind" -> "Kind"
+        "int or text" -> "Scalar"
+        "list" -> "List<${ktType(t.item!!)}>"
+        "record" -> "Records." + recordClass[t.record!!]!!
+        else -> throw IllegalStateException("the export has no type ${t.isa}")
+    }
+
     /**
-     * A request's arguments, in Java as the rest: every argument may be left
-     * out, so each is a field the app sets (`Asks.Files().apply { path = p }`),
-     * null till then, and nothing more.
+     * A request's arguments: a Kotlin class whose constructor takes each by
+     * name, every one optional (null, left out of the message, where not
+     * given), and nothing more; made whole, and never changed after.
      */
-    private fun jargs(q: RequestOf, c: String, replyType: String, desc: String) {
+    private fun kargs(q: RequestOf, c: String, replyType: String, desc: String) {
         val live = live(q.args, q.name)
-        require(live.all { it.optional }) { "${q.name} has an argument always sent: a constructor would take it" }
+        require(live.all { it.optional }) { "${q.name} has an argument always sent: it would have no default" }
         val about = listOfNotNull(
             "`${q.name}` (${q.n})",
             "the node's own".takeIf { q.own },
@@ -273,25 +300,22 @@ class Generator(private val bin: ByteArray, private val from: String) {
         ).joinToString("; ")
         aline()
         aline("    /** $about */")
-        aline("    public static final class $c extends Args<$replyType> {")
-        for (g in gone(q.args)) aline("        // $g")
-        for (f in live) {
-            aline("        /** ${doc(f)} */")
-            aline("        public @Nullable ${javaType(f.type, true)} ${jprop(f.name)};")
+        if (live.isEmpty()) {
+            aline("    class $c : Args<$replyType>(Descs.$desc) {")
+        } else {
+            aline("    class $c(")
+            for (f in live) {
+                aline("        /** ${doc(f)} */")
+                aline("        @JvmField val ${kprop(f.name)}: ${ktType(f.type)}? = null,")
+            }
+            aline("    ) : Args<$replyType>(Descs.$desc) {")
         }
-        if (live.isNotEmpty()) aline()
-        aline("        public $c() {")
-        aline("            super(Descs.$desc);")
-        aline("        }")
-        aline()
-        aline("        @Override")
-        aline("        public @NotNull Object[] wireValues() {")
-        aline("            return new Object[] {${live.joinToString(", ") { jprop(it.name) }}};")
-        aline("        }")
+        for (g in gone(q.args)) aline("        // $g")
+        aline("        override fun wireValues() = arrayOf<Any?>(${live.joinToString(", ") { kprop(it.name) }})")
         aline("    }")
         val id = makers[1].cases.size
-        val sets = live.withIndex().joinToString(" ") { (i, f) -> "a.${jprop(f.name)} = (${javaType(f.type, true)}) v[$i];" }
-        makers[1].cases += "case $id: { Asks.$c a = new Asks.$c(); $sets return a; }"
+        val args = live.withIndex().joinToString(", ") { (i, f) -> "(${javaType(f.type, true)}) v[$i]" }
+        makers[1].cases += "case $id: return new Asks.$c($args);"
         val page = "Page." + q.page.replaceFirstChar { it.uppercase() }
         descs.append("    ").append(
             "static final Request<$replyType> $desc = new Request<>(${q.n}L, ${quoted(q.name)}, $page, " +
@@ -308,7 +332,7 @@ class Generator(private val bin: ByteArray, private val from: String) {
         "$comment of the app checks it is what interface.bin gives (:generator:checkGenerated).",
     )
 
-    /** The two files: Asks.java (the requests' arguments) and Records.java (the rest). */
+    /** The two files: Asks.kt (the requests' arguments) and Records.java (the rest). */
     fun files(): Map<String, String> {
         require(error.map { Triple(it.n, it.name, it.type.isa) } == listOf(Triple(2L, "at", "uint"), Triple(3L, "id", "bytes"))) {
             "an error carries more than Wire reads of it: ${error.map { it.name }}"
@@ -342,18 +366,16 @@ class Generator(private val bin: ByteArray, private val from: String) {
         jline("    public static final class Replies {")
         jline("        private Replies() {}")
         header(sha, "//").forEach(::aline)
-        aline("package network.cardinal.client.wire;")
-        aline()
-        aline("import java.util.List;")
-        aline("import org.jetbrains.annotations.NotNull;")
-        aline("import org.jetbrains.annotations.Nullable;")
+        aline("package network.cardinal.client.wire")
         aline()
         aline("/**")
-        aline(" * Every request answered (`apps.md`, and the node's own), by number: each its")
-        aline(" * arguments, any of them left out (null) till set.")
+        aline(" * Every request answered (`apps.md`, and the node's own), by number: each")
+        aline(" * its arguments, all of them optional, named where the request is made")
+        aline(" * (`Asks.Files(path = p)`) and null where left out. A request is made")
+        aline(" * whole and never set after: set inside `apply { }`, an argument could be")
+        aline(" * shadowed by a property of its name around the call, and send nothing.")
         aline(" */")
-        aline("public final class Asks {")
-        aline("    private Asks() {}")
+        aline("object Asks {")
         val names = mutableSetOf<String>()
         for (q in requests.sortedBy { it.n }) {
             if (q.gone) {
@@ -372,7 +394,7 @@ class Generator(private val bin: ByteArray, private val from: String) {
                     "static final Desc<Records.Replies.$c> ${d}_REPLY = new Desc<>(${quoted(q.name + " reply")}, $l, ReplyMaker.ONE, $id);"
                 }, public = false)
             }
-            jargs(q, c, if (hasReply) "Records.Replies.$c" else "Done", d)
+            kargs(q, c, if (hasReply) "Records.Replies.$c" else "Done", d)
         }
         aline("}")
         jline("    }")
@@ -426,7 +448,7 @@ class Generator(private val bin: ByteArray, private val from: String) {
             jline("    }")
             jline("}")
         }
-        return mapOf("Asks.java" to asks.toString(), "Records.java" to java.toString())
+        return mapOf("Asks.kt" to asks.toString(), "Records.java" to java.toString())
     }
 
     private fun streams(name: String, doc: String, messages: List<MessageOf>, prefix: String) {
@@ -452,7 +474,7 @@ class Generator(private val bin: ByteArray, private val from: String) {
 }
 
 /**
- * `generate write ROOT` writes ROOT's app/.../wire/Asks.java and
+ * `generate write ROOT` writes ROOT's app/.../wire/Asks.kt and
  * Records.java from ROOT/interface/interface.bin, its node commit named by
  * ROOT/interface/FROM; `generate check ROOT` fails where they are not what
  * that gives.

@@ -1,4 +1,4 @@
-// Writes the typed records, app/src/main/java/network/cardinal/client/wire/Asks.java and Records.java,
+// Writes the typed records, app/src/main/java/network/cardinal/client/wire/Asks.kt and Records.java,
 // from the node's export, interface/interface.bin, read with the app's own Base.kt.
 // `./gradlew :generator:generate` writes it; every build of the app runs
 // `checkGenerated` first, which fails while it is out of date.
@@ -14,7 +14,7 @@ sourceSets {
 }
 
 val export = rootProject.files("interface/interface.bin", "interface/FROM")
-val generated = rootProject.files("app/src/main/java/network/cardinal/client/wire/Asks.java", "app/src/main/java/network/cardinal/client/wire/Records.java")
+val generated = rootProject.files("app/src/main/java/network/cardinal/client/wire/Asks.kt", "app/src/main/java/network/cardinal/client/wire/Records.java")
 
 tasks.register<JavaExec>("generate") {
     group = "build"

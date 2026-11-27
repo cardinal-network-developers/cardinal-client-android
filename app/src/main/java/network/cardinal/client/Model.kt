@@ -127,13 +127,13 @@ fun groupOf(id: String): Ref? = if (id.startsWith(GROUP_ID)) refOf(id.removePref
  * notification's Reply does: in reply to a message where given, with
  * the files attached where given (none sends no list).
  */
-fun saying(conversation: String, text: String, replyTo: String? = null, attach: List<String>? = null) = Asks.Say().apply {
-    who = whoOf(conversation)
-    group = groupOf(conversation)
-    this.text = text
-    this.replyTo = replyTo?.let(::refOf)
-    this.attach = attach
-}
+fun saying(conversation: String, text: String, replyTo: String? = null, attach: List<String>? = null) = Asks.Say(
+    who = whoOf(conversation),
+    group = groupOf(conversation),
+    text = text,
+    replyTo = replyTo?.let(::refOf),
+    attach = attach,
+)
 
 /**
  * What the people in a group are told of where this person's always-on

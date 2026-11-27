@@ -1,5 +1,6 @@
 package network.cardinal.client
 
+import java.io.File
 import network.cardinal.client.wire.Args
 import network.cardinal.client.wire.Asks
 import network.cardinal.client.wire.Desc
@@ -34,43 +35,85 @@ class TypedTest {
     fun every_request_of_the_piece_is_the_bytes_it_was() {
         for (id in listOf(person, GROUP_ID + groupId, "not an id")) {
             same("messages $id", request("messages", target(id), "before" to null, "limit" to 200),
-                Asks.Messages().apply { who = whoOf(id); this.group = groupOf(id); limit = 200 })
+                Asks.Messages(who = whoOf(id), group = groupOf(id), limit = 200))
             same("messages before $id", request("messages", target(id), "before" to Id(message), "limit" to 200),
-                Asks.Messages().apply { who = whoOf(id); this.group = groupOf(id); before = Ref.Id(message.hexBytes()!!); limit = 200 })
-            same("mark-read $id", request("mark-read", target(id)), Asks.MarkRead().apply { who = whoOf(id); this.group = groupOf(id) })
+                Asks.Messages(who = whoOf(id), group = groupOf(id), before = Ref.Id(message.hexBytes()!!), limit = 200))
+            same("mark-read $id", request("mark-read", target(id)), Asks.MarkRead(who = whoOf(id), group = groupOf(id)))
             same("say $id", request("say", target(id), "text" to "héllo 👍", "reply_to" to Id(message), "attach" to listOf("/a/b.jpg", "c")),
-                Asks.Say().apply {
-                    who = whoOf(id); this.group = groupOf(id); text = "héllo 👍"; replyTo = refOf(message); attach = listOf("/a/b.jpg", "c")
-                })
+                Asks.Say(who = whoOf(id), group = groupOf(id), text = "héllo 👍", replyTo = refOf(message), attach = listOf("/a/b.jpg", "c")))
             same("say plain $id", request("say", target(id), "text" to "x", "reply_to" to null, "attach" to emptyList<String>()),
-                Asks.Say().apply { who = whoOf(id); this.group = groupOf(id); text = "x"; attach = emptyList() })
+                Asks.Say(who = whoOf(id), group = groupOf(id), text = "x", attach = emptyList()))
             same("call-start $id", request("call-start", target(id)).put("format_names", taking(true)),
-                Asks.CallStart().apply { who = whoOf(id); this.group = groupOf(id); formatNames = taking(true) })
+                Asks.CallStart(who = whoOf(id), group = groupOf(id), formatNames = taking(true)))
         }
         same("say from the share sheet", request("say", "who" to Id(person), "text" to "t", "attach" to listOf("f")),
-            Asks.Say().apply { who = refOf(person); text = "t"; attach = listOf("f") })
+            Asks.Say(who = refOf(person), text = "t", attach = listOf("f")))
         same("call-start voice", request("call-start", target(person)).put("format_names", taking(false)),
-            Asks.CallStart().apply { who = whoOf(person); formatNames = taking(false) })
-        same("call-start group", request("call-start", "group" to Id(groupId)), Asks.CallStart().apply { this.group = refOf(groupId) })
+            Asks.CallStart(who = whoOf(person), formatNames = taking(false)))
+        same("call-start group", request("call-start", "group" to Id(groupId)), Asks.CallStart(group = refOf(groupId)))
         same("call-start ring", request("call-start", "group" to Id(groupId), "ring" to listOf(Id(person), Id("fc2e61cd63c29126"))),
-            Asks.CallStart().apply { this.group = refOf(groupId); ring = listOf(refOf(person), refOf("fc2e61cd63c29126")) })
+            Asks.CallStart(group = refOf(groupId), ring = listOf(refOf(person), refOf("fc2e61cd63c29126"))))
         for (video in listOf(true, false)) {
-            same("call-answer $video", request("call-answer").put("format_names", taking(video)), Asks.CallAnswer().apply { formatNames = taking(video) })
+            same("call-answer $video", request("call-answer").put("format_names", taking(video)), Asks.CallAnswer(formatNames = taking(video)))
         }
         same("call-answer joining", request("call-answer").put("join", true).put("reach", false),
-            Asks.CallAnswer().apply { join = true; reach = false })
+            Asks.CallAnswer(join = true, reach = false))
         same("call-answer in a group", request("call-answer"), Asks.CallAnswer())
         same("call-end", request("call-end"), Asks.CallEnd())
         same("call", request("call"), Asks.Call())
         same("call-media", request("call-media"), Asks.CallMedia())
         same("conversations", request("conversations"), Asks.Conversations())
-        same("conversations after", request("conversations", "after" to 7L), Asks.Conversations().apply { after = 7 })
-        same("groups after", request("groups", "after" to 3L), Asks.Groups().apply { after = 3 })
-        same("contacts after", request("contacts", "after" to 3L), Asks.Contacts().apply { after = 3 })
+        same("conversations after", request("conversations", "after" to 7L), Asks.Conversations(after = 7))
+        same("groups after", request("groups", "after" to 3L), Asks.Groups(after = 3))
+        same("contacts after", request("contacts", "after" to 3L), Asks.Contacts(after = 3))
         for (path in listOf("", "Documents", "People/Sam/a b.txt", "Groups/Choir")) {
-            same("files $path", request("files", "path" to path), Asks.Files().apply { this.path = path })
-            same("files $path after", request("files", "path" to path, "after" to 100L), Asks.Files().apply { this.path = path; after = 100 })
+            same("files $path", request("files", "path" to path), Asks.Files(path = path))
+            same("files $path after", request("files", "path" to path, "after" to 100L), Asks.Files(path = path, after = 100))
         }
+    }
+
+    /**
+     * Every request the app and its tests make names each argument it
+     * gives (`Asks.Files(path = p)`), and none is set after: the records'
+     * fields cannot be set (they are `val`), and an argument given by its
+     * place alone, which two of a type could take each other's places in,
+     * fails here.
+     */
+    @Test
+    fun every_request_is_made_with_its_arguments_named() {
+        val roots = listOf("src/main/java", "src/test/java", "app/src/main/java", "app/src/test/java").map(::File).filter { it.isDirectory }
+        assertTrue("the sources are found from ${File(".").absolutePath}", roots.size >= 2)
+        val made = Regex("""\bAsks\.([A-Z][A-Za-z0-9]*)\(""")
+        var asks = 0
+        val unnamed = mutableListOf<String>()
+        for (f in roots.flatMap { r -> r.walk().filter { it.isFile && it.extension == "kt" && "/wire/" !in it.path }.toList() }) {
+            val text = f.readText()
+            for (m in made.findAll(text)) {
+                asks += 1
+                // The arguments, to the parenthesis that closes them.
+                var depth = 1
+                var i = m.range.last + 1
+                var quoted = false
+                val parts = mutableListOf(StringBuilder())
+                while (i < text.length && depth > 0) {
+                    val c = text[i]
+                    when {
+                        quoted -> if (c == '\\') i += 1 else if (c == '"') quoted = false
+                        c == '"' -> quoted = true
+                        c in "([{" -> depth += 1
+                        c in ")]}" -> depth -= 1
+                        c == ',' && depth == 1 -> parts += StringBuilder()
+                    }
+                    if (depth > 0 && !(c == ',' && depth == 1 && !quoted)) parts.last().append(c)
+                    i += 1
+                }
+                for (a in parts.map { it.toString().trim() }.filter { it.isNotEmpty() }) {
+                    if (!Regex("""^[a-z][A-Za-z0-9_]* = """).containsMatchIn(a)) unnamed += "${f.name}: Asks.${m.groupValues[1]}(… $a …)"
+                }
+            }
+        }
+        assertTrue("asks were found: $asks", asks > 40)
+        assertEquals("arguments given by place, not by name", emptyList<String>(), unnamed)
     }
 
     /**
@@ -82,7 +125,7 @@ class TypedTest {
      */
     @Test
     fun text_with_a_lone_surrogate_is_sent_as_it_was() {
-        assertEquals("15009802021b613f62", Wire.encode(Asks.Say().apply { text = "a\uD800b" }).toHex())
+        assertEquals("15009802021b613f62", Wire.encode(Asks.Say(text = "a\uD800b")).toHex())
         for (text in listOf("a\uD800b", "\uDC00", "x\uD83D", "\uD83D\uDC4D\uD800", "\uDBFF\uDBFF", "\uD83D\uDC4D")) {
             for (id in listOf(person, GROUP_ID + groupId)) {
                 // A notification's Reply: the conversation and the words.
@@ -94,8 +137,8 @@ class TypedTest {
                     saying(id, text, message, listOf("/a/$text", "b")),
                 )
             }
-            same("files $text", request("files", "path" to text), Asks.Files().apply { path = text })
-            same("a name typed $text", request("messages", "who" to text), Asks.Messages().apply { who = Ref.Typed(text) })
+            same("files $text", request("files", "path" to text), Asks.Files(path = text))
+            same("a name typed $text", request("messages", "who" to text), Asks.Messages(who = Ref.Typed(text)))
         }
     }
 
@@ -429,10 +472,10 @@ class TypedTest {
         }
         assertEquals(listOf("too large", 4L, 3L, "0102"), listOf(no.message, no.status, no.at, no.id))
         // What the app would send that the tables refuse is refused before it goes.
-        assertThrows(IllegalArgumentException::class.java) { Wire.encode(Asks.Files().apply { after = 1L shl 60 }) }
+        assertThrows(IllegalArgumentException::class.java) { Wire.encode(Asks.Files(after = 1L shl 60)) }
         assertThrows(IllegalArgumentException::class.java) { Frames.level(byteArrayOf(1), 1) }
         // Written, it is the record the tables number.
-        val m = Asks.Messages().apply { who = Ref.Typed("Sam"); before = Ref.Id(ByteArray(16)); limit = 5 }
+        val m = Asks.Messages(who = Ref.Typed("Sam"), before = Ref.Id(ByteArray(16)), limit = 5)
         assertEquals("{0: 34, 1: \"Sam\", 3: h'${"00".repeat(16)}', 4: 5}", Base.render(Base.decode(Wire.encode(m))))
     }
 

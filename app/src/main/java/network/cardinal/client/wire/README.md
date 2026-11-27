@@ -9,7 +9,7 @@ and no hex between the socket and the record: bytes stay bytes.
   `interface.txt` beside it is its text rendering, for reading and diffs.
 - `./gradlew :generator:generate` writes `Records.java` (every record,
   reply, `call-media` frame, `watch` event and what the program writes)
-  and `Asks.java` (every request's arguments) from it, with the app's own
+  and `Asks.kt` (every request's arguments) from it, with the app's own
   `Base.kt`. Every build of the app runs `:generator:checkGenerated` first,
   which fails while they are not what the export gives. To move to a newer
   node: copy its `crates/interface/interface.bin` and `interface.txt`, say
@@ -21,7 +21,9 @@ and no hex between the socket and the record: bytes stay bytes.
   constructor, its values in order and its layout string. They are Java
   because a Kotlin class carries its metadata and a check of each
   argument: the same records in Kotlin were 760 KB of dex, 467 KB with the
-  shared routines; in Java 282 KB, `Wire.kt` included.
+  shared routines; in Java 282 KB, `Wire.kt` included. The requests'
+  arguments are Kotlin, for their constructors' named arguments (Asking,
+  below): 58 KB of dex more than they were in Java.
 
 ## How they read in Kotlin
 
@@ -33,10 +35,27 @@ gives one (checked when written and read); uint and int `Long`; bool
 records, found by name when first read). A field a message may leave out
 is nullable; one always sent is not. A number no longer used has no field:
 it is never sent and is passed over when read, as any number not declared
-is; the class says it in a comment. A name Java keeps ends in `_`
-(`public_`, `new_`). A request's arguments are all optional, so each is a
-field the app sets: `service.ask(Asks.Files().apply { path = p })` gives a
-`Records.Replies.Files`.
+is; the class says it in a comment. A name Java or Kotlin keeps ends in `_`
+(`public_`, `new_`, `for_`).
+
+## Asking
+
+A request's arguments are all optional, and each is given by name where
+the request is made, in Kotlin: `service.ask(Asks.Files(path = p))` gives a
+`Records.Replies.Files`. A request is made whole and never changed after:
+its fields are `val`s, so nothing can set one later. Not `Asks.Files()
+.apply { path = path }`: inside `apply` the request's own field stands for
+`path` on both sides, shadowing a property of the same name around the
+call, and the request went with no path, compiling without a word (the
+review of the first piece found it). Named, the left side can only be the
+argument and the right side only what is around the call. An argument
+given by its place alone, where two of one type could swap places, fails
+`TypedTest.every_request_is_made_with_its_arguments_named`, which reads
+every `Asks.X(…)` in the app and its tests. A request built in steps (some
+arguments only sometimes) chooses each argument where it is named:
+`Asks.CallAnswer(formatNames = if (group) null else taking(video), join =
+join)`. Answers that ask again with something added (the recovery words)
+keep how to make the request, and make it again.
 
 Reading is strict: not the base encoding is `Malformed` (a link that broke,
 as before); the base encoding but not as declared (a field always sent
@@ -46,9 +65,9 @@ in `call-media` such a frame is dropped, as a broken one always was.
 
 ## Converting a request
 
-1. Ask it typed: `service.ask(Asks.X().apply { ... })`; ids from the app's
-   model go as `refOf(hex)` (bytes, or text where not hex, as `Id` sent),
-   a conversation as `whoOf(id)` and `groupOf(id)`.
+1. Ask it typed: `service.ask(Asks.X(name = value, …))`; ids from the
+   app's model go as `refOf(hex)` (bytes, or text where not hex, as `Id`
+   sent), a conversation as `whoOf(id)` and `groupOf(id)`.
 2. Read the reply's fields, and give each converter a typed overload
    beside the one by name (`personFrom(c: Records.Conversation)`).
 3. Move the reading by name, whole and unchanged, to the tests

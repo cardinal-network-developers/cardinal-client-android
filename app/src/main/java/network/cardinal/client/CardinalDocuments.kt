@@ -39,7 +39,7 @@ class CardinalDocuments : DocumentsProvider() {
 
     /** A folder's listing, typed: one of the service's no is no such document. */
     private fun listing(at: String): Records.Replies.Files = try {
-        service.askNow(Asks.Files().apply { path = at })
+        service.askNow(Asks.Files(path = at))
     } catch (e: Exception) {
         throw FileNotFoundException(e.message ?: "Cardinal is not running")
     }
