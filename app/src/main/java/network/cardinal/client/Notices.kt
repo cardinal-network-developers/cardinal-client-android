@@ -252,7 +252,7 @@ object Notices {
      */
     private suspend fun offers(app: Context, link: ServiceLink, talks: List<Talk>, priming: Boolean) {
         val now = try {
-            hostingsFrom(link.ask(request("hosting")))
+            hostingsFrom(link.ask(Asks.Hosting()))
         } catch (_: ServiceError) {
             return
         }
@@ -311,14 +311,7 @@ object Notices {
     private suspend fun post(context: Context, link: ServiceLink, t: Talk, lines: List<Said>, alert: Boolean) {
         // In a group, each writer with their picture, where this person has one for them.
         val pictures = if (t.group) {
-            runCatching {
-                val all = link.ask(request("group-members", target(t.id))).optList("members")
-                all?.let { a ->
-                    (0 until a.length()).map { a.getRec(it) }
-                        .filter { !it.isNull("picture") }
-                        .associate { it.optString("name") to it.optString("picture") }
-                }
-            }.getOrNull().orEmpty()
+            runCatching { writersPictures(link.ask(Asks.GroupMembers(group = groupOf(t.id)))) }.getOrNull().orEmpty()
         } else {
             emptyMap()
         }

@@ -155,7 +155,11 @@ typed request (`group-join`, `group-decline`, `group-reach`,
 way by name sent. The second: `status` (devices, copies, network, routers,
 Bluetooth, pairing, what was not saved), `bluetooth`, `recovery-sheet`,
 and setting up and pairing (`setup-begin`, `setup-finish`, `pair-show`,
-`pair-type`, `pair-status`).
+`pair-type`, `pair-status`). The third: `group-members` (About the group,
+a call group's members, a notification's writers' pictures, the ring's
+words), `group-leaving`, `contact` (every setting, name and picture),
+`contact-status`, `hosting`, `host-offer`, `host-accept`, `host-end`,
+`invite`, `accept`, `introductions`, `space-usage`.
 
 Left by name (2026-11-26): 74 requests, about 101 asks in AppModel.kt, 4 in
 Notices.kt, 3 in CardinalService.kt, 6 in CardinalDocuments.kt, 1 each in

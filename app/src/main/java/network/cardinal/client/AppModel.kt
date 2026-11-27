@@ -629,7 +629,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             val offers = offersWaiting(groups, api)
             waiting = listOfNotNull(stillSees) + offers.map(::offerFrom) +
                 theirs.mapNotNull(::addedFrom) +
-                list(service.ask(request("introductions")), "introductions", ::introductionFrom)
+                service.ask(Asks.Introductions()).introductions.map(::introductionFrom)
             // A group on show that moved on is on show under its new id,
             // as it was: the same group.
             when (val s = screen) {
@@ -690,7 +690,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     keepOld = status.old.keep
                     // A service that cannot count them shows no figures.
                     usage = try {
-                        list(service.ask(request("space-usage")), "spaces", ::usageFrom)
+                        service.ask(Asks.SpaceUsage()).spaces.map(::usageFrom)
                     } catch (_: ServiceError) {
                         null
                     }
@@ -843,7 +843,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Whether a person can be reached now, as `contact-status` says. */
     private suspend fun loadReach(id: String) {
         try {
-            val s = service.ask(request("contact-status", "who" to Id(id)))
+            val s = service.ask(Asks.ContactStatus(who = refOf(id)))
             reachNow = reachNowLine(s)
             neighbour = neighbourLine(s)
         } catch (_: ServiceError) {
@@ -856,7 +856,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** What `hosting` says; nothing is shown of it by a service that cannot say. */
     private suspend fun loadHostings() {
         hostings = try {
-            hostingsFrom(service.ask(request("hosting")))
+            hostingsFrom(service.ask(Asks.Hosting()))
         } catch (e: ServiceError) {
             // What was shown stays through a passing error; nothing is shown
             // by a service that has no such request.
@@ -872,13 +872,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * quota: [envelopes] and [relayMb] where given, the service's own otherwise.
      */
     fun hostOffer(who: String, devices: List<String>, envelopes: Long?, relayMb: Long?) = act {
-        val said = service.ask(
-            request(
-                "host-offer", "who" to Id(who), "devices" to devices.ifEmpty { null },
-                "envelopes" to envelopes, "relay_mb" to relayMb,
-            ),
-        )
-        said.optString("sees").ifEmpty { null }?.let { hostSaid = hostSaid.filterKeys { k -> !sameWho(k, who) } + (who to it) }
+        val said = service.ask(Asks.HostOffer(who = refOf(who), devices = devices.ifEmpty { null }, envelopes = envelopes, relayMb = relayMb))
+        said.sees.ifEmpty { null }?.let { hostSaid = hostSaid.filterKeys { k -> !sameWho(k, who) } + (who to it) }
     }
 
     /**
@@ -893,12 +888,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** Says yes to a contact's offer to host this person. */
     fun hostAccept(who: String) = waiting("accept $who") {
-        service.ask(request("host-accept", "who" to Id(who)))
+        service.ask(Asks.HostAccept(who = refOf(who)))
     }
 
     /** Ends a hosting on either side, or declines or withdraws an offer. */
     fun hostEnd(who: String, what: String = "end") = waiting("$what $who") {
-        service.ask(request("host-end", "who" to Id(who)))
+        service.ask(Asks.HostEnd(who = refOf(who)))
     }
 
     /**
@@ -1143,7 +1138,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * beneath them.
      */
     private suspend fun loadMembers(id: String) {
-        val all = list(service.ask(request("group-members", target(id))), "members", ::memberFrom)
+        val all = service.ask(Asks.GroupMembers(group = groupOf(id))).members.map(::memberFrom)
         members = membersShown(all)
         leftTheGroup = leftLine(all)
         takenOutOfGroup = takenOutMembersLine(all)
@@ -1252,7 +1247,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private suspend fun membersOf(group: String, asked: String?): List<Member> {
         if (asked != null) callMembersSeen[group]?.takeIf { it.first == asked }?.let { return it.second }
         val all = try {
-            list(service.ask(request("group-members", "group" to Id(group))), "members", ::memberFrom)
+            service.ask(Asks.GroupMembers(group = refOf(group))).members.map(::memberFrom)
         } catch (_: ServiceError) {
             emptyList()
         }
@@ -1494,7 +1489,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     fun askLeave(group: Person) = act {
         val asked = try {
-            leaveAskFrom(service.ask(request("group-leaving", target(group.id))), group.group ?: "", group.name)
+            leaveAskFrom(service.ask(Asks.GroupLeaving(group = groupOf(group.id))), group.group ?: "", group.name)
         } catch (_: ServiceError) {
             LeaveAsk(group.group ?: "", group.name)
         }
@@ -2003,26 +1998,26 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** The person says yes or no to telling someone where their always-on devices are (D75). */
     fun tellWhere(id: String, name: String, yes: Boolean) = act {
-        val reply = service.ask(request("contact", "who" to Id(id), "setting" to if (yes) "name-hosts" else "no-hosts"))
-        namedLine(reply.optString("named"), name)?.let { note = it }
+        val reply = service.ask(Asks.Contact(who = refOf(id), setting = if (yes) "name-hosts" else "no-hosts"))
+        namedLine(reply.named.orEmpty(), name)?.let { note = it }
     }
 
     /** Takes one always-on device out, for someone. */
     fun takeOut(id: String, name: String, device: String) = act {
-        val reply = service.ask(request("contact", "who" to Id(id), "setting" to "no-host", "host" to device))
-        namedLine(reply.optString("named"), name, device)?.let { note = it }
+        val reply = service.ask(Asks.Contact(who = refOf(id), setting = "no-host", host = device))
+        namedLine(reply.named.orEmpty(), name, device)?.let { note = it }
     }
 
     fun regard(id: String, setting: String) = act {
-        service.ask(request("contact", "who" to Id(id), "setting" to setting))
+        service.ask(Asks.Contact(who = refOf(id), setting = setting))
     }
 
     fun rename(id: String, name: String) = act {
-        service.ask(request("contact", "who" to Id(id), "name" to name))
+        service.ask(Asks.Contact(who = refOf(id), name = name))
     }
 
     fun refuse(id: String, name: String) = act {
-        val reply = service.ask(request("contact", "who" to Id(id), "setting" to "refuse"))
+        val reply = service.ask(Asks.Contact(who = refOf(id), setting = "refuse"))
         // The service names the groups where they still see the always-on
         // device's address, now and not again.
         stillSees = stillSeesFrom(name, reply)
@@ -2241,9 +2236,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun makeInvitation(hostsOnly: Boolean, address: String) = act {
-        val req = request("invite", "hosts_only" to hostsOnly)
-        if (address.isNotBlank()) req.put("address", address.trim())
-        invitation = service.ask(req).optString("code")
+        invitation = service.ask(Asks.Invite(hostsOnly = hostsOnly, address = if (address.isNotBlank()) address.trim() else null)).code
     }
 
     fun arrive(link: String) {
@@ -2262,8 +2255,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var askingWhom by mutableStateOf<Pair<String, List<String>>?>(null)
 
     fun useInvitation(code: String, whom: String? = null) = viewModelScope.launch {
-        val req = request("accept", "code" to code.trim())
-        if (whom != null) req.put("for", whom)
+        val req = Asks.Accept(code = code.trim(), for_ = whom?.let { Ref.Typed(it) })
         // Connect waits on the service: its button says so, and why it failed stays by the field.
         pending = CONNECT
         failed = failed - CONNECT
@@ -2271,7 +2263,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             val r = service.ask(req)
             if (whom != null) {
                 note = whomTakenUp(whom)
-            } else if (!r.isNull("recovery_of")) {
+            } else if (r.recoveryOf != null) {
                 note = RECOVERY_TAKEN_UP
             } else {
                 note = "Connected."
@@ -2388,7 +2380,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** Calls someone by the name they gave themselves again. */
     fun clearName(id: String) = act {
-        service.ask(request("contact", "who" to Id(id), "name" to ""))
+        service.ask(Asks.Contact(who = refOf(id), name = ""))
     }
 
     /**
@@ -2396,7 +2388,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * folder or on this phone; empty clears it. Only this person sees it.
      */
     fun setPicture(id: String, from: String) = act {
-        service.ask(request("contact", "who" to Id(id), "picture" to from))
+        service.ask(Asks.Contact(who = refOf(id), picture = from))
         if (from.isNotEmpty()) note = "Picture set"
     }
 
@@ -2409,7 +2401,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 copy.outputStream().use { input.copyTo(it) }
             }
         }
-        service.ask(request("contact", "who" to Id(id), "picture" to copy.path))
+        service.ask(Asks.Contact(who = refOf(id), picture = copy.path))
         copy.delete()
         note = "Picture set"
     }
@@ -2422,7 +2414,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 Asks.SaveAttachment(who = whoOf(who), group = groupOf(who), id = refOf(a.messageId), index = a.index.toLong(), to = kept.path),
             )
         }
-        service.ask(request("contact", "who" to Id(who), "picture" to kept.path))
+        service.ask(Asks.Contact(who = refOf(who), picture = kept.path))
         note = "Picture set"
     }
 

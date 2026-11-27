@@ -260,6 +260,12 @@ class TypedTest {
         "bluetooth" to Asks.Bluetooth().request.reply,
         "pair-status" to Asks.PairStatus().request.reply,
         "recovery-sheet" to Asks.RecoverySheet().request.reply,
+        "group-members" to Asks.GroupMembers().request.reply,
+        "contact-status" to Asks.ContactStatus().request.reply,
+        "hosting" to Asks.Hosting().request.reply,
+        "introductions" to Asks.Introductions().request.reply,
+        "group-leaving" to Asks.GroupLeaving().request.reply,
+        "space-usage" to Asks.SpaceUsage().request.reply,
     )
 
     /** People and groups as a reply's conversations and groups would give them: the names the call groups are keyed by. */
@@ -319,6 +325,17 @@ class TypedTest {
         "bluetooth" -> listOf(bluetoothFrom(r))
         "pair-status" -> listOf(r.optString("state"), joinedLine(r), (if (r.isNull("code")) "" else r.optString("code")), pairingLine(r))
         "recovery-sheet" -> listOf(alwaysOnFrom(r))
+        // AppModel.kt, Notices.kt, CardinalService.kt (main c7d55cd): members and writers' pictures,
+        // reach and neighbours, hosting, introductions, leaving, what each space keeps.
+        "group-members" -> listOf(
+            r.recs("members").map(::memberFrom),
+            r.recs("members").filter { !it.isNull("picture") }.associate { it.optString("name") to it.optString("picture") },
+        )
+        "contact-status" -> listOf(reachNowLine(r), neighbourLine(r))
+        "hosting" -> listOf(hostingsFrom(r))
+        "introductions" -> listOf(r.recs("introductions").map(::introductionFrom))
+        "group-leaving" -> listOf(leaveAskFrom(r, "the group", "Choir"))
+        "space-usage" -> listOf(r.recs("spaces").map(::usageFrom))
         "call" -> listOf(
             callEndByName(r.optRec("ended")),
             r.optRec("call")?.let(::callNowByName),
@@ -363,6 +380,12 @@ class TypedTest {
         is Records.Replies.Bluetooth -> listOf(bluetoothFrom(t))
         is Records.Replies.PairStatus -> listOf(t.state, joinedLine(t), t.code.orEmpty(), pairingLine(t))
         is Records.Replies.RecoverySheet -> listOf(alwaysOnFrom(t))
+        is Records.Replies.GroupMembers -> listOf(t.members.map(::memberFrom), writersPictures(t))
+        is Records.Replies.ContactStatus -> listOf(reachNowLine(t), neighbourLine(t))
+        is Records.Replies.Hosting -> listOf(hostingsFrom(t))
+        is Records.Replies.Introductions -> listOf(t.introductions.map(::introductionFrom))
+        is Records.Replies.GroupLeaving -> listOf(leaveAskFrom(t, "the group", "Choir"))
+        is Records.Replies.SpaceUsage -> listOf(t.spaces.map(::usageFrom))
         is Records.Replies.Call -> listOf(
             callEndFrom(t.ended),
             t.call?.let(::callNowFrom),

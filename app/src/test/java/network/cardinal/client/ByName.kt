@@ -1,5 +1,7 @@
 package network.cardinal.client
 
+import network.cardinal.client.wire.Asks
+
 /*
  * The app's readings by name of what the typed records' first piece reads
  * (`conversations`, `groups`, `contacts`, `messages`, `call`, `files`, and
@@ -660,3 +662,137 @@ fun joinedLine(p: Rec?): String? = when (p?.takeIf { it.optString("state") == "j
     "device" -> "This device joined as one of your devices."
     else -> null
 }
+
+// Model.kt, Hosting.kt, Wake.kt, Leaving.kt (main c7d55cd): what the window reads of a
+// contact, its status, `hosting`, `introductions`, `group-members`, `group-leaving`,
+// `space-usage`, kept whole (stillSeesFrom and introductionFrom make the app's Answer,
+// now typed, as the window's do).
+fun stillSeesFrom(who: String, reply: Rec): Waiting? {
+    val reach = reply.optList("reach") ?: return null
+    val groups = (0 until reach.length()).map { reach.getRec(it) }
+    if (groups.isEmpty()) return null
+    val names = groups.joinToString(", ") { it.optString("name") }
+    val stop = groups.map { Answer(STOP_SHARING_THERE, Asks.GroupReach(group = refOf(it.getString("group")), share = false)) }
+    return Waiting(
+        listOf("$who is in $names and can still see your always-on device's address there."),
+        listOf(stop.first().copy(then = stop.drop(1)), Answer(KEEP_SHARING, null)),
+        refusing = true,
+    )
+}
+
+fun introductionFrom(i: Rec): Waiting {
+    val meet = i.optString("kind") == "meet"
+    val from = i.getString("from")
+    val name = i.getString("name")
+    var line = if (meet) "$from would like you to meet $name." else "$from introduced you to $name, who said yes."
+    val note = if (i.isNull("note")) "" else i.optString("note")
+    if (note.isNotBlank()) line += " “$note”"
+    val id = refOf(i.getString("id"))
+    return Waiting(
+        listOf(line),
+        listOf(
+            Answer(if (meet) "Meet" else "Connect", Asks.IntroductionAccept(id = id)),
+            Answer("No thanks", Asks.IntroductionDecline(id = id)),
+        ),
+    )
+}
+
+fun memberFrom(m: Rec) = Member(
+    role = m.optString("role", "member"),
+    takenOut = m.optBoolean("taken_out"),
+    picture = if (m.isNull("picture")) null else m.optString("picture"),
+    name = m.getString("name"),
+    shown = if (m.isNull("shown")) null else m.optString("shown"),
+    you = m.optBoolean("you"),
+    contact = m.optBoolean("contact"),
+    admin = m.optString("role") in setOf("owner", "admin"),
+    left = m.optBoolean("left"),
+    id = m.optString("id"),
+    reach = m.optString("reach").ifEmpty { null },
+    through = m.optString("through").ifEmpty { null },
+    reachesYou = if (m.has("reaches_you")) m.optBoolean("reaches_you") else null,
+)
+
+fun usageFrom(u: Rec) = SpaceUsage(
+    space = u.optString("space"),
+    name = u.optString("name").ifEmpty { "A space" },
+    live = u.optLong("live_bytes"),
+    history = u.optLong("history_bytes"),
+    log = u.optLong("log_bytes"),
+)
+
+fun hostableFrom(r: Rec) = Hostable(
+    name = r.optString("name"),
+    outside = r.optBoolean("outside"),
+    sees = r.optString("sees"),
+    services = r.texts("services"),
+)
+
+private fun Rec.longOrNull(key: String): Long? = if (isNull(key)) null else optLong(key)
+
+fun hostedFrom(it: Rec) = Hosted(
+    who = it.optString("who"),
+    name = it.optString("name"),
+    mine = it.optBoolean("mine"),
+    accepted = it.optBoolean("accepted"),
+    devices = it.texts("devices"),
+    envelopes = it.longOrNull("envelopes"),
+    relayBytes = it.longOrNull("relay_bytes"),
+    waiting = it.longOrNull("waiting"),
+    sees = it.optString("sees"),
+    serving = it.recs("serving").map(::hostableFrom),
+    ended = it.optBoolean("ended"),
+    offeredAt = it.longOrNull("offered_at"),
+    acceptedAt = it.longOrNull("accepted_at"),
+    endedAt = it.longOrNull("ended_at"),
+    endedBy = if (it.isNull("ended_by")) null else it.optString("ended_by").ifEmpty { null },
+    declined = it.optBoolean("declined"),
+    after = if (it.isNull("after")) null else it.optString("after").ifEmpty { null },
+)
+
+fun hostingsFrom(r: Rec): Hostings {
+    val history = r.recs("hosting").map(::hostedFrom)
+    return Hostings(
+        can = r.texts("can"),
+        all = history.filter { !it.ended },
+        whyNot = if (r.isNull("why_not")) null else r.optString("why_not").ifEmpty { null },
+        devices = r.recs("devices").map(::hostableFrom),
+        history = history,
+    )
+}
+
+fun neighbourLine(s: Rec): String? {
+    val devices = s.recs("devices")
+    if (devices.none { it.has("neighbour") }) return null
+    return if (devices.any { it.optBoolean("neighbour") }) NEIGHBOUR else NOT_NEIGHBOUR
+}
+
+fun reachNowLine(s: Rec): String {
+    val devices = s.recs("devices")
+    val online = devices.filter { it.optBoolean("online") }
+    if (online.isNotEmpty()) {
+        return if (online.any { it.optString("route") != "relay" }) REACHABLE_NOW
+        else "$REACHABLE_NOW, through an always-on device"
+    }
+    val paths = devices.mapNotNull { it.optRec("path") }
+    val seen = paths.filter { it.has("confirmed_s_ago") }.minOfOrNull { it.optLong("confirmed_s_ago") }
+    val looking = s.optBoolean("looking") || paths.any { it.optBoolean("checking") }
+    val last = seen?.let { "last seen ${agoWords(it)}" }
+    return when {
+        looking && last != null -> "Looking for them now, $last"
+        looking -> "Looking for them now"
+        last != null -> last.replaceFirstChar { it.uppercase() }
+        devices.isEmpty() -> "Not reached yet"
+        else -> "Not reachable now"
+    }
+}
+
+fun leaveAskFrom(r: Rec, fallbackGroup: String, fallbackName: String) = LeaveAsk(
+    group = r.optString("group").ifEmpty { fallbackGroup },
+    name = r.optString("name").ifEmpty { fallbackName },
+    admins = r.texts("admins"),
+    chooseAdmin = r.optBoolean("choose_admin"),
+    relayedFor = r.recs("relayed_for").map {
+        RelayedFor(it.optString("a"), it.optString("a_id"), it.optString("b"), it.optString("b_id"))
+    },
+)

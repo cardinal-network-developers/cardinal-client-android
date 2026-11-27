@@ -1,5 +1,7 @@
 package network.cardinal.client
 
+import network.cardinal.client.wire.Records
+
 /**
  * What the phone tells its service when it wakes (`wake`) or its network
  * changes (`network-changed`), since a phone asleep runs no timers of its own
@@ -101,16 +103,16 @@ class Conditions {
  * otherwise whether this device is looking for them, and when a path to them
  * last worked (`hosts.md#known-paths`).
  */
-fun reachNowLine(s: Rec): String {
-    val devices = s.recs("devices")
-    val online = devices.filter { it.optBoolean("online") }
+fun reachNowLine(s: Records.Replies.ContactStatus): String {
+    val devices = s.devices
+    val online = devices.filter { it.online }
     if (online.isNotEmpty()) {
-        return if (online.any { it.optString("route") != "relay" }) REACHABLE_NOW
+        return if (online.any { it.route != Records.ContactsDevice.ROUTE_RELAY }) REACHABLE_NOW
         else "$REACHABLE_NOW, through an always-on device"
     }
-    val paths = devices.mapNotNull { it.optRec("path") }
-    val seen = paths.filter { it.has("confirmed_s_ago") }.minOfOrNull { it.optLong("confirmed_s_ago") }
-    val looking = s.optBoolean("looking") || paths.any { it.optBoolean("checking") }
+    val paths = devices.mapNotNull { it.path }
+    val seen = paths.mapNotNull { it.confirmedSAgo }.minOrNull()
+    val looking = s.looking || paths.any { it.checking }
     val last = seen?.let { "last seen ${agoWords(it)}" }
     return when {
         looking && last != null -> "Looking for them now, $last"

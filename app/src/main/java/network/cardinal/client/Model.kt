@@ -431,12 +431,11 @@ fun offerFrom(o: Records.Offer): Waiting {
  * person's always-on device is shared, from the service's answer to the
  * refusal: once, then, and not again. Nothing where there is no such group.
  */
-fun stillSeesFrom(who: String, reply: Rec): Waiting? {
-    val reach = reply.optList("reach") ?: return null
-    val groups = (0 until reach.length()).map { reach.getRec(it) }
+fun stillSeesFrom(who: String, reply: Records.Replies.Contact): Waiting? {
+    val groups = reply.reach ?: return null
     if (groups.isEmpty()) return null
-    val names = groups.joinToString(", ") { it.optString("name") }
-    val stop = groups.map { Answer(STOP_SHARING_THERE, Asks.GroupReach(group = refOf(it.getString("group")), share = false)) }
+    val names = groups.joinToString(", ") { it.name }
+    val stop = groups.map { Answer(STOP_SHARING_THERE, Asks.GroupReach(group = Ref.Id(it.group), share = false)) }
     return Waiting(
         listOf("$who is in $names and can still see your always-on device's address there."),
         listOf(stop.first().copy(then = stop.drop(1)), Answer(KEEP_SHARING, null)),
@@ -588,14 +587,12 @@ fun startAgainRemoves(store: Store): String {
     }
 }
 
-fun introductionFrom(i: Rec): Waiting {
-    val meet = i.optString("kind") == "meet"
-    val from = i.getString("from")
-    val name = i.getString("name")
-    var line = if (meet) "$from would like you to meet $name." else "$from introduced you to $name, who said yes."
-    val note = if (i.isNull("note")) "" else i.optString("note")
+fun introductionFrom(i: Records.Introduction): Waiting {
+    val meet = i.kind == Records.Introduction.KIND_MEET
+    var line = if (meet) "${i.from} would like you to meet ${i.name}." else "${i.from} introduced you to ${i.name}, who said yes."
+    val note = i.note.orEmpty()
     if (note.isNotBlank()) line += " “$note”"
-    val id = refOf(i.getString("id"))
+    val id = Ref.Id(i.id)
     return Waiting(
         listOf(line),
         listOf(
@@ -630,21 +627,25 @@ data class Member(
     val reachesYou: Boolean? = null,
 )
 
-fun memberFrom(m: Rec) = Member(
-    role = m.optString("role", "member"),
-    takenOut = m.optBoolean("taken_out"),
-    picture = if (m.isNull("picture")) null else m.optString("picture"),
-    name = m.getString("name"),
-    shown = if (m.isNull("shown")) null else m.optString("shown"),
-    you = m.optBoolean("you"),
-    contact = m.optBoolean("contact"),
-    admin = m.optString("role") in setOf("owner", "admin"),
-    left = m.optBoolean("left"),
-    id = m.optString("id"),
-    reach = m.optString("reach").ifEmpty { null },
-    through = m.optString("through").ifEmpty { null },
-    reachesYou = if (m.has("reaches_you")) m.optBoolean("reaches_you") else null,
+fun memberFrom(m: Records.Member) = Member(
+    role = m.role,
+    takenOut = m.takenOut == true,
+    picture = m.picture,
+    name = m.name,
+    shown = m.shown,
+    you = m.you,
+    contact = m.contact,
+    admin = m.role in setOf(Records.Member.ROLE_OWNER, Records.Member.ROLE_ADMIN),
+    left = m.left,
+    id = m.id.toHex(),
+    reach = m.reach?.ifEmpty { null },
+    through = m.through?.ifEmpty { null },
+    reachesYou = m.reachesYou,
 )
+
+/** The pictures of a group's writers, by name, where this person has one for them: for a notification. */
+fun writersPictures(r: Records.Replies.GroupMembers): Map<String, String> =
+    r.members.mapNotNull { m -> m.picture?.let { m.name to it } }.toMap()
 
 /**
  * The members of a group to show. The service goes on listing someone who
@@ -1250,12 +1251,12 @@ const val BLUETOOTH_REFUSED = "Without the phone's permission, Cardinal cannot u
  */
 data class SpaceUsage(val space: String, val name: String, val live: Long, val history: Long, val log: Long)
 
-fun usageFrom(u: Rec) = SpaceUsage(
-    space = u.optString("space"),
-    name = u.optString("name").ifEmpty { "A space" },
-    live = u.optLong("live_bytes"),
-    history = u.optLong("history_bytes"),
-    log = u.optLong("log_bytes"),
+fun usageFrom(u: Records.SpaceUsage) = SpaceUsage(
+    space = u.space.toHex(),
+    name = u.name.ifEmpty { "A space" },
+    live = u.liveBytes,
+    history = u.historyBytes,
+    log = u.logBytes,
 )
 
 /** "Files 1.2 MB, history 300.0 kB, log 40.0 kB". */

@@ -28,14 +28,12 @@ data class LeaveAsk(
     val holds: String? = null,
 )
 
-fun leaveAskFrom(r: Rec, fallbackGroup: String, fallbackName: String) = LeaveAsk(
-    group = r.optString("group").ifEmpty { fallbackGroup },
-    name = r.optString("name").ifEmpty { fallbackName },
-    admins = r.texts("admins"),
-    chooseAdmin = r.optBoolean("choose_admin"),
-    relayedFor = r.recs("relayed_for").map {
-        RelayedFor(it.optString("a"), it.optString("a_id"), it.optString("b"), it.optString("b_id"))
-    },
+fun leaveAskFrom(r: Records.Replies.GroupLeaving, fallbackGroup: String, fallbackName: String) = LeaveAsk(
+    group = r.group.toHex().ifEmpty { fallbackGroup },
+    name = r.name.ifEmpty { fallbackName },
+    admins = r.admins,
+    chooseAdmin = r.chooseAdmin,
+    relayedFor = r.relayedFor.map { RelayedFor(it.a, it.aId.toHex(), it.b, it.bId.toHex()) },
 )
 
 /** The question an owner leaving with nobody else to look after a group is asked. */

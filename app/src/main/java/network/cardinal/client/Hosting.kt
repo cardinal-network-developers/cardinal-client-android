@@ -2,6 +2,7 @@ package network.cardinal.client
 
 // glossary: technical (Details › Connection: hosting and its details)
 
+import network.cardinal.client.wire.Records
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -55,12 +56,7 @@ data class Hostable(
     val services: List<String>,
 )
 
-fun hostableFrom(r: Rec) = Hostable(
-    name = r.optString("name"),
-    outside = r.optBoolean("outside"),
-    sees = r.optString("sees"),
-    services = r.texts("services"),
-)
+fun hostableFrom(r: Records.Hostable) = Hostable(name = r.name, outside = r.outside, sees = r.sees, services = r.services)
 
 /** How a device that hosts is reached, in words. */
 fun reachedLine(d: Hostable) =
@@ -123,35 +119,34 @@ data class Hostings(
     fun theirsOf(id: String) = all.firstOrNull { !it.mine && sameWho(it.who, id) }
 }
 
-private fun Rec.longOrNull(key: String): Long? = if (isNull(key)) null else optLong(key)
 
-fun hostedFrom(it: Rec) = Hosted(
-    who = it.optString("who"),
-    name = it.optString("name"),
-    mine = it.optBoolean("mine"),
-    accepted = it.optBoolean("accepted"),
-    devices = it.texts("devices"),
-    envelopes = it.longOrNull("envelopes"),
-    relayBytes = it.longOrNull("relay_bytes"),
-    waiting = it.longOrNull("waiting"),
-    sees = it.optString("sees"),
-    serving = it.recs("serving").map(::hostableFrom),
-    ended = it.optBoolean("ended"),
-    offeredAt = it.longOrNull("offered_at"),
-    acceptedAt = it.longOrNull("accepted_at"),
-    endedAt = it.longOrNull("ended_at"),
-    endedBy = if (it.isNull("ended_by")) null else it.optString("ended_by").ifEmpty { null },
-    declined = it.optBoolean("declined"),
-    after = if (it.isNull("after")) null else it.optString("after").ifEmpty { null },
+fun hostedFrom(it: Records.Hosting) = Hosted(
+    who = it.who.toHex(),
+    name = it.name,
+    mine = it.mine,
+    accepted = it.accepted,
+    devices = it.devices,
+    envelopes = it.envelopes,
+    relayBytes = it.relayBytes,
+    waiting = it.waiting,
+    sees = it.sees,
+    serving = it.serving.map(::hostableFrom),
+    ended = it.ended,
+    offeredAt = it.offeredAt,
+    acceptedAt = it.acceptedAt,
+    endedAt = it.endedAt,
+    endedBy = it.endedBy?.toHex()?.ifEmpty { null },
+    declined = it.declined,
+    after = it.after?.toHex()?.ifEmpty { null },
 )
 
-fun hostingsFrom(r: Rec): Hostings {
-    val history = r.recs("hosting").map(::hostedFrom)
+fun hostingsFrom(r: Records.Replies.Hosting): Hostings {
+    val history = r.hosting.map(::hostedFrom)
     return Hostings(
-        can = r.texts("can"),
+        can = r.can,
         all = history.filter { !it.ended },
-        whyNot = if (r.isNull("why_not")) null else r.optString("why_not").ifEmpty { null },
-        devices = r.recs("devices").map(::hostableFrom),
+        whyNot = r.whyNot?.ifEmpty { null },
+        devices = r.devices.map(::hostableFrom),
         history = history,
     )
 }
@@ -194,10 +189,9 @@ fun quotaLine(h: Hosted): String? {
 }
 
 /** Whether they are a neighbour (D86), as `contact-status` says of their devices. */
-fun neighbourLine(s: Rec): String? {
-    val devices = s.recs("devices")
-    if (devices.none { it.has("neighbour") }) return null
-    return if (devices.any { it.optBoolean("neighbour") }) NEIGHBOUR else NOT_NEIGHBOUR
+fun neighbourLine(s: Records.Replies.ContactStatus): String? {
+    if (s.devices.isEmpty()) return null
+    return if (s.devices.any { it.neighbour }) NEIGHBOUR else NOT_NEIGHBOUR
 }
 
 const val NEIGHBOUR = "A neighbour: your devices keep in touch with theirs."

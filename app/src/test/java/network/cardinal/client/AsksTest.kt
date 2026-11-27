@@ -116,6 +116,51 @@ class AsksTest {
         same("pair-show", request("pair-show", "device" to "Pixel 8"), Asks.PairShow(device = "Pixel 8"))
     }
 
+    /** The third family: a group's members, a contact and its status, hosting, invitations and introductions. */
+    @Test
+    fun contacts_hosting_and_invitations_are_the_bytes_they_were() {
+        for (id in listOf(person, "ab".repeat(32), "not an id")) {
+            same("contact-status $id", request("contact-status", "who" to Id(id)), Asks.ContactStatus(who = refOf(id)))
+            for (yes in listOf(true, false)) {
+                same("contact hosts $id $yes", request("contact", "who" to Id(id), "setting" to if (yes) "name-hosts" else "no-hosts"),
+                    Asks.Contact(who = refOf(id), setting = if (yes) "name-hosts" else "no-hosts"))
+            }
+            same("contact no-host $id", request("contact", "who" to Id(id), "setting" to "no-host", "host" to "nuc"),
+                Asks.Contact(who = refOf(id), setting = "no-host", host = "nuc"))
+            for (setting in listOf("trust", "untrust", "refuse")) {
+                same("contact $setting $id", request("contact", "who" to Id(id), "setting" to setting), Asks.Contact(who = refOf(id), setting = setting))
+            }
+            for (name in listOf("Sammy", "")) same("contact name $id $name", request("contact", "who" to Id(id), "name" to name), Asks.Contact(who = refOf(id), name = name))
+            for (pic in listOf("/c/p.png", "")) same("contact picture $id", request("contact", "who" to Id(id), "picture" to pic), Asks.Contact(who = refOf(id), picture = pic))
+            for ((devices, envelopes, mb) in listOf(Triple(emptyList<String>(), null, null), Triple(listOf("nuc", "pi"), 50L, 2000L))) {
+                same("host-offer $id $devices", request("host-offer", "who" to Id(id), "devices" to devices.ifEmpty { null }, "envelopes" to envelopes, "relay_mb" to mb),
+                    Asks.HostOffer(who = refOf(id), devices = devices.ifEmpty { null }, envelopes = envelopes, relayMb = mb))
+            }
+            same("host-accept $id", request("host-accept", "who" to Id(id)), Asks.HostAccept(who = refOf(id)))
+            same("host-end $id", request("host-end", "who" to Id(id)), Asks.HostEnd(who = refOf(id)))
+        }
+        for (id in listOf(GROUP_ID + group, GROUP_ID + "not an id")) {
+            same("group-members $id", request("group-members", target(id)), Asks.GroupMembers(group = groupOf(id)))
+            same("group-leaving $id", request("group-leaving", target(id)), Asks.GroupLeaving(group = groupOf(id)))
+        }
+        same("group-members by id", request("group-members", "group" to Id(group)), Asks.GroupMembers(group = refOf(group)))
+        same("hosting", request("hosting"), Asks.Hosting())
+        same("introductions", request("introductions"), Asks.Introductions())
+        same("space-usage", request("space-usage"), Asks.SpaceUsage())
+        for (hostsOnly in listOf(true, false)) {
+            for (address in listOf("", " 203.0.113.9:7171 ")) {
+                val old = request("invite", "hosts_only" to hostsOnly)
+                if (address.isNotBlank()) old.put("address", address.trim())
+                same("invite $hostsOnly $address", old, Asks.Invite(hostsOnly = hostsOnly, address = if (address.isNotBlank()) address.trim() else null))
+            }
+        }
+        for (whom in listOf(null, "Bo")) {
+            val old = request("accept", "code" to "cardinal:abc")
+            if (whom != null) old.put("for", whom)
+            same("accept $whom", old, Asks.Accept(code = "cardinal:abc", for_ = whom?.let { Ref.Typed(it) }))
+        }
+    }
+
     /**
      * What waits above everything answers with typed requests now: each
      * answer sends the bytes main's `Answer` sent for it, by name.
@@ -143,19 +188,24 @@ class AsksTest {
             addedFrom(g)!!.answers.map(::bytes),
         )
         assertEquals(group, addedFrom(g)!!.answers[0].group)
-        val still = stillSeesFrom("Cy", fixture(JSONObject().put("reach", org.json.JSONArray()
-            .put(JSONObject().put("group", group).put("name", "Choir"))
-            .put(JSONObject().put("group", "ab".repeat(32)).put("name", "Club")))))!!
+        val stillIn = listOf(Record().with(1, group.hexBytes()!!).with(2, "Choir").with(3, emptyList<Any>()),
+            Record().with(1, "ab".repeat(32).hexBytes()!!).with(2, "Club").with(3, emptyList<Any>()))
+        val still = stillSeesFrom("Cy", ServiceLink.replyTo(Asks.Contact(), Base.encode(Record().with(0, 0L).with(6, stillIn))))!!
         assertEquals(
             listOf(listOf(old("group-reach", "group" to Id(group), "share" to false), old("group-reach", "group" to Id("ab".repeat(32)), "share" to false)), emptyList()),
             still.answers.map(::bytes),
         )
+        val intro = "0a0b0c0d".repeat(4)
         for (kind in listOf("meet", "introduced")) {
-            val i = introductionFrom(fixture(JSONObject().put("id", "0a0b0c0d").put("kind", kind).put("from", "Ana").put("name", "Bo")))
+            val one = Record().with(1, "Ana").with(3, intro.hexBytes()!!).with(4, kind).with(5, "Bo")
+            val i = ServiceLink.replyTo(Asks.Introductions(), Base.encode(Record().with(0, 0L).with(2, listOf(one)).with(3, false)))
+                .introductions.map(::introductionFrom).single()
             assertEquals(
-                listOf(listOf(old("introduction-accept", "id" to Id("0a0b0c0d"))), listOf(old("introduction-decline", "id" to Id("0a0b0c0d")))),
+                listOf(listOf(old("introduction-accept", "id" to Id(intro))), listOf(old("introduction-decline", "id" to Id(intro)))),
                 i.answers.map(::bytes),
             )
+            // As the way by name reads it, too.
+            assertEquals(i, introductionFrom(fixture(JSONObject().put("id", intro).put("kind", kind).put("from", "Ana").put("name", "Bo"))))
         }
     }
 }

@@ -2,6 +2,7 @@ package network.cardinal.client
 
 import network.cardinal.client.wire.Asks
 import network.cardinal.client.wire.Records
+import network.cardinal.client.wire.Ref
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -402,7 +403,7 @@ class CardinalService : Service() {
         val title = if (now.forCall) {
             runCatching {
                 callGroupShown(
-                    link.ask(request("group-members", "group" to Id(group.toHex()))).recs("members").map(::memberFrom),
+                    link.ask(Asks.GroupMembers(group = Ref.Id(group))).members.map(::memberFrom),
                 )
             }.getOrNull() ?: name
         } else {
