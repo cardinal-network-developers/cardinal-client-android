@@ -64,17 +64,6 @@ data class Moves(
     val open: Boolean get() = ended == null
 }
 
-private fun objects(a: Items?): List<Rec> =
-    if (a == null) emptyList() else (0 until a.length()).mapNotNull { a.optRec(it) }
-
-private fun Rec.textOrNull(key: String): String? = if (isNull(key)) null else optString(key).ifEmpty { null }
-
-fun changeFrom(c: Rec) = GroupChange(
-    takenOut = strings(c.optList("taken_out")),
-    roles = objects(c.optList("roles")).map {
-        RoleChange(it.optString("name"), it.optString("from"), it.optString("to"))
-    },
-)
 
 /** What a group's moving on changed, typed: as [changeFrom] reads it by name. */
 fun changeFrom(c: Records.GroupChange) = GroupChange(

@@ -109,10 +109,6 @@ const val EARLIER_MESSAGES = "Earlier messages"
 /** How many are in a group, as a person says it. */
 fun peopleWord(n: Int) = if (n == 1) "1 person" else "$n people"
 
-/** A request's field for a conversation: `who` for a person, `group` for a group. */
-fun target(id: String): Pair<String, Any?> =
-    if (id.startsWith(GROUP_ID)) "group" to Id(id.removePrefix(GROUP_ID)) else "who" to Id(id)
-
 /**
  * An id the app holds as hex, as a ref: its bytes, which name that id alone;
  * what is not hex goes as typed, as [Id] has always sent it.
@@ -205,16 +201,6 @@ data class Reach(
      * a choice to offer in About it.
      */
     val canShare: Boolean get() = what.isNotEmpty()
-}
-
-fun reachFrom(r: Rec?): Reach {
-    if (r == null) return Reach()
-    fun names(key: String): List<String> =
-        r.optList(key)?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
-    return Reach(
-        r.optBoolean("shared"), r.optBoolean("ask"), names("who"), names("what"), names("added"),
-        r.optBoolean("public"), r.optBoolean("waiting"), r.optBoolean("said_no"), names("named"),
-    )
 }
 
 /** A group's reach, typed: as [reachFrom] reads it by name. */
@@ -804,17 +790,6 @@ data class Device(
     val unreadable: String? = null,
 )
 
-/**
- * The service's sentence for a device it cannot read, most often one on
- * another release: a device's or a contact's device's `unreadable` record
- * (its `says`), or a contact's `unreadable` text. Null where all is well.
- */
-fun unreadableLine(r: Rec?): String? {
-    if (r == null || !r.has("unreadable") || r.isNull("unreadable")) return null
-    val said = r.optRec("unreadable")?.let { if (it.isNull("says")) "" else it.optString("says") } ?: r.optString("unreadable")
-    return said.trim().ifEmpty { null }
-}
-
 /** A conversation with a person, typed: as [personFrom] reads it by name. */
 fun personFrom(c: Records.Conversation): Person {
     val last = c.last
@@ -997,9 +972,6 @@ fun andList(names: List<String>): String = when (names.size) {
     1 -> names[0]
     else -> names.dropLast(1).joinToString(", ") + " and " + names.last()
 }
-
-internal fun strings(a: Items?): List<String> =
-    if (a == null) emptyList() else (0 until a.length()).map { a.optString(it) }
 
 /** In About a person: whether they are told where this person's always-on devices are (D75). */
 fun tellWhere(name: String) = "Tell $name where your always-on devices are"

@@ -1100,3 +1100,34 @@ fun storeFrom(s: Rec): Store {
         local = holds.optLong("local"),
     )
 }
+
+// Model.kt, Succession.kt (main c7d55cd): the rest of the readers by name, which only
+// the readers above and the tests use now.
+fun target(id: String): Pair<String, Any?> =
+    if (id.startsWith(GROUP_ID)) "group" to Id(id.removePrefix(GROUP_ID)) else "who" to Id(id)
+
+fun reachFrom(r: Rec?): Reach {
+    if (r == null) return Reach()
+    fun names(key: String): List<String> =
+        r.optList(key)?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
+    return Reach(
+        r.optBoolean("shared"), r.optBoolean("ask"), names("who"), names("what"), names("added"),
+        r.optBoolean("public"), r.optBoolean("waiting"), r.optBoolean("said_no"), names("named"),
+    )
+}
+
+fun unreadableLine(r: Rec?): String? {
+    if (r == null || !r.has("unreadable") || r.isNull("unreadable")) return null
+    val said = r.optRec("unreadable")?.let { if (it.isNull("says")) "" else it.optString("says") } ?: r.optString("unreadable")
+    return said.trim().ifEmpty { null }
+}
+
+internal fun strings(a: Items?): List<String> =
+    if (a == null) emptyList() else (0 until a.length()).map { a.optString(it) }
+
+fun changeFrom(c: Rec) = GroupChange(
+    takenOut = strings(c.optList("taken_out")),
+    roles = objects(c.optList("roles")).map {
+        RoleChange(it.optString("name"), it.optString("from"), it.optString("to"))
+    },
+)

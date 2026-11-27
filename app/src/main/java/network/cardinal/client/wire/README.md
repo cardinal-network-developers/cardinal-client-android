@@ -172,34 +172,25 @@ the person gave; `Heed.ask` makes a guardian's three. The fifth: `watch`
 (`--store`, `--clear`: `ServiceLink.programSaid`). Every request the app
 makes is typed now.
 
-Left by name (2026-11-26): 74 requests, about 101 asks in AppModel.kt, 4 in
-Notices.kt, 3 in CardinalService.kt, 6 in CardinalDocuments.kt, 1 each in
-Service.kt, Bluetooth.kt (`watch`), ShareToDevices.kt, and 9 answers kept
-as requests by name (`Answer`: group-join, -decline, -reach,
-introduction-accept, -decline); about 330 reads by name: Model.kt 119,
-Guardianship.kt 69, AppModel.kt 50, Hosting.kt 25, Succession.kt 14,
-Guardians.kt 9, Leaving.kt 9, Notices.kt 8, Wake.kt 8, Bluetooth.kt 8,
-Notify.kt 5, Service.kt 3. In order:
+Left (2026-11-26, after the fifth family): no request is asked by name
+and no reply read by name anywhere in the app. Every reader by name was
+moved whole to the tests (`ByName.kt`), where the tests written against
+them still run, and where `TypedTest` and `AsksTest` hold the typed way to
+them. What is left of the way by name is the tree itself, which nothing in
+the app calls: `Api.kt` (its encoder and reader by name, `Rec`, `Items`,
+`Ask`, `Id`, `request`; its status constants are the export's now),
+`ApiTable.kt`, `scripts/api-table.py`, and `ServiceLink`'s asks by name
+(`ask(Ask)`, `askNow(Ask)`, `paged`, `replyTo(Ask)`), which the tests use.
+In order, still to do:
 
-1. The requests whose answer is only done or ignored (edit-message,
-   react, delete-message, the group writes, put, move, share, me,
-   device-rename and the rest), and `Answer` holding `Args`: little to
-   read, bytes to compare.
-2. `status`, the largest reply (most of Model.kt's reads: sync, copies,
-   holders, network, routers, Bluetooth, pairing), with `devices` and
-   `me`.
-3. `group-members` (memberFrom), `contact-status`, `contact`, `hosting`
-   and its kin (Hosting.kt), invitations and introductions.
-4. Guardians and recovery (Guardianship.kt, Guardians.kt): the riskiest,
-   with the answer that needs words (error 5) and requests kept to ask
-   again with them.
-5. `watch`, `clip`, `conditions`, `wake`, what the program writes
-   (`--store`, `--clear`: `Records.Program`).
-6. The model's ids as bytes; then `Api.kt`, `ApiTable.kt`, `Rec`, `Items`,
-   `Ask`, `Id` and `scripts/api-table.py` go, the tests move to the typed
-   readings, and `scripts/cardinal_api.py` (the drives) reads the export
-   instead of `ApiTable.kt`. `ByName.kt` stays until the typed app has
-   been through one release's full drive.
+1. The model's ids as bytes: Person, Message, FileEntry, Moves, Member,
+   KeptChange and the rest still key by hex, turned to bytes as they are
+   asked (`refOf`, `bytesOf`) and to hex as they are read (`toHex`).
+2. Then `Api.kt`, `ApiTable.kt` and `scripts/api-table.py` go, and the
+   asks by name in `Service.kt`; the readers and asks by name move to the
+   tests with `ByName.kt`, and `scripts/cardinal_api.py` (the drives)
+   reads the export instead of `ApiTable.kt`. `ByName.kt` stays until the
+   typed app has been through one release's full drive.
 
 ## The Bluetooth bridge (not converted yet)
 

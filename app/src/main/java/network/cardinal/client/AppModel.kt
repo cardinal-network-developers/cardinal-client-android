@@ -1553,11 +1553,6 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         note = "Asked $to whether to meet $who"
     }
 
-    private fun <T> list(reply: Rec, key: String, make: (Rec) -> T): List<T> {
-        val items: Items = reply.optList(key) ?: return emptyList()
-        return (0 until items.length()).map { make(items.getRec(it)) }
-    }
-
     /** This person's own guardians, as the service says; null for a service without them. */
     var mine by mutableStateOf<Mine?>(null)
         private set
