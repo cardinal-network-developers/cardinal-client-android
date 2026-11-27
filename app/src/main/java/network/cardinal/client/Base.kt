@@ -135,7 +135,9 @@ object Base {
                     if (depth + 1 > MAX_DEPTH) throw Malformed("too deep")
                     // Every item takes a byte at least.
                     if (n > left) throw Malformed("length exceeds input")
-                    List(n.toInt()) { value(depth + 1) }
+                    // Room for at most 256 before they are read: no header
+                    // makes this take more than the input holds.
+                    ArrayList<Any>(minOf(n, 256L).toInt()).also { l -> repeat(n.toInt()) { l.add(value(depth + 1)) } }
                 }
                 5 -> {
                     if (depth + 1 > MAX_DEPTH) throw Malformed("too deep")

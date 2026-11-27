@@ -99,6 +99,56 @@ class TypedTest {
         }
     }
 
+    /**
+     * A list's header claims as many items as it likes, and reading it makes
+     * room for 256 at most before they come, as the reference does: the
+     * review's reply of 256 KiB, `inspect-entry`'s `header` holding lists
+     * 15 deep, each claiming as many items as there are bytes left, then
+     * one too deep, is refused having taken little more than itself
+     * (18.5 MB before), by both readers.
+     */
+    @Test
+    fun a_header_claiming_many_items_reserves_room_for_few() {
+        val l = 262144
+        val m = java.io.ByteArrayOutputStream()
+        fun varint(x: Long) {
+            var v = x
+            while (v and 0x7fL.inv() != 0L) {
+                m.write(((v and 0x7f) or 0x80).toInt())
+                v = v ushr 7
+            }
+            m.write(v.toInt())
+        }
+        fun head(type: Int, n: Long) = varint((n shl 3) or type.toLong())
+        head(5, 2); varint(0); head(0, 0); varint(5)
+        repeat(15) {
+            head(5, 1); varint(5)
+            // a header of three bytes, claiming what is left after it
+            head(4, (l - (m.size() + 3)).toLong())
+        }
+        head(5, 1); varint(5); head(4, 1)
+        m.write(ByteArray(l - m.size()))
+        val msg = m.toByteArray()
+        assertEquals(l, msg.size)
+        // The JVM's count of what this thread allocated (com.sun.management),
+        // by reflection: the tests compile against android.jar, which lacks it.
+        val threads = Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null)
+        val allocated = Class.forName("com.sun.management.ThreadMXBean").getMethod("getThreadAllocatedBytes", Long::class.javaPrimitiveType)
+        val me = Thread.currentThread().id
+        fun taken(read: () -> Unit): Long {
+            val before = allocated.invoke(threads, me) as Long
+            assertThrows(Malformed::class.java) { read() }
+            return (allocated.invoke(threads, me) as Long) - before
+        }
+        // Warmed once, so that loading classes is not counted.
+        taken { Wire.reply(Asks.InspectEntry().request.reply, msg) }
+        val typed = taken { Wire.reply(Asks.InspectEntry().request.reply, msg) }
+        val byName = taken { Base.decode(msg) }
+        println("the review's 256 KiB reply, refused: read typed in $typed bytes, by name in $byName")
+        assertTrue("typed reading took $typed bytes", typed < 1_000_000)
+        assertTrue("reading by name took $byName bytes", byName < 1_000_000)
+    }
+
     @Test
     fun every_frame_is_the_bytes_it_was() {
         val packet = ByteArray(321) { it.toByte() }

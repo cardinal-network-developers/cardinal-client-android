@@ -225,6 +225,9 @@ object Wire {
     private const val MIN_INT = -(1L shl 60)
     const val MAX_DEPTH = 32
 
+    /** The most items a list's header makes room for before they are read, as the reference's `MOST_RESERVED`. */
+    const val MOST_RESERVED = 256L
+
     /** A request as a message: key 0 its number, then its arguments. */
     fun encode(args: Args<*>): ByteArray = write(args.request, args.wireValues(), args.request.n)
 
@@ -660,7 +663,11 @@ object Wire {
                     // Every item takes a byte at least.
                     if (n > b.size - at) throw Malformed("length exceeds input")
                     val item = ty.item!!
-                    val out = ArrayList<Any>(n.toInt())
+                    // Room for no more than [MOST_RESERVED] at first, however
+                    // many the header claims: the list grows as items come, so
+                    // no header can make a reader take more than the input
+                    // holds (`encoding.md`, Limits), as the reference reads.
+                    val out = ArrayList<Any>(minOf(n, MOST_RESERVED).toInt())
                     repeat(n.toInt()) { out.add(value(desc, f, item, depth + 1)) }
                     out
                 }
