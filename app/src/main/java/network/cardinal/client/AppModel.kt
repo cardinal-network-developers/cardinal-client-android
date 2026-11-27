@@ -524,12 +524,6 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private companion object {
         /** How often the program is asked again, counted in looks for the service, a second apart. */
         const val ASK_WHY_EVERY = 15
-
-        /** The most messages a page of a conversation holds. */
-        const val MESSAGES_PAGE = 200
-
-        /** The most messages too large to show passed over for one page. */
-        const val MOST_PASSED_OVER = 20
     }
 
     fun clearNote() {
@@ -720,10 +714,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val endedId = ended?.id?.toHex().orEmpty()
         val before = endedSeen
         endedSeen = endedId
-        if (before != null && before != endedId && ended?.how == "busy") {
+        if (before != null && before != endedId && ended?.how == Records.CallEnded.HOW_BUSY) {
             note = "${ended.name} is on another call."
         }
-        val talk = call?.state in setOf("live", "calling")
+        val talk = call?.state in setOf(Records.Call.STATE_LIVE, Records.Call.STATE_CALLING)
         if (talk != inCall) {
             inCall = talk
             talking(talk)
@@ -1132,45 +1126,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         refresh()
     }
 
-    /**
-     * A page of a conversation, back from the message `before` names, or
-     * from the newest. A message too large for a reply on its own (error 4,
-     * saying which) is passed over, and the page before it is shown.
-     */
-    private suspend fun messagesPage(id: String, before: ByteArray?): Records.Replies.Messages {
-        var from = before
-        var skipped = 0
-        while (true) {
-            try {
-                return service.ask(
-                    Asks.Messages(
-                        who = whoOf(id),
-                        group = groupOf(id),
-                        before = from?.let { Ref.Id(it) },
-                        limit = MESSAGES_PAGE.toLong(),
-                    ),
-                )
-            } catch (e: ServiceError) {
-                val past = e.idBytes
-                if (e.status != Api.TOO_LARGE || past == null || skipped >= MOST_PASSED_OVER) throw e
-                from = past
-                skipped += 1
-            }
-        }
-    }
-
     private suspend fun loadChat(id: String) {
-        // A page at a time back from the newest, as many as the person went back.
-        var page = messagesPage(id, null)
-        var all = page.messages.map(::messageFrom)
-        var pages = 1
-        while (pages < pagesBack && page.more && page.next != null) {
-            page = messagesPage(id, page.next)
-            all = page.messages.map(::messageFrom) + all
-            pages += 1
-        }
-        messages = all.distinctBy { it.id }
-        earlier = page.more
+        val (all, more) = messagesBack(id, pagesBack) { service.ask(it) }
+        messages = all
+        earlier = more
         if (id.startsWith(GROUP_ID)) {
             loadMembers(id)
         } else {

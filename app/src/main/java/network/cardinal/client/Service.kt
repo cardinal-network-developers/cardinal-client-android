@@ -85,6 +85,15 @@ class ServiceLink(private val path: String) {
     fun <R : Typed> askNow(args: Args<R>): R =
         connect(path).use { socket -> Wire.paged(args, MAX_PAGES) { once(socket, it) } }
 
+    /**
+     * Asks once, typed, and takes the first page as the service cuts it,
+     * however many more there are: of a conversation, its newest
+     * messages. Not page after page, as [ask] asks where the arguments
+     * ask for no page of their own.
+     */
+    suspend fun <R : Typed> askFirstPage(args: Args<R>): R =
+        withContext(Dispatchers.IO) { connect(path).use { socket -> once(socket, args) } }
+
     private fun <R : Typed> once(socket: LocalSocket, args: Args<R>): R {
         val name = args.request.name
         val message = try {

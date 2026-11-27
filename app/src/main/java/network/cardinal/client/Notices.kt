@@ -212,7 +212,7 @@ object Notices {
             val messages = if (t.unread == 0) {
                 emptyList()
             } else {
-                link.ask(Asks.Messages(who = whoOf(t.id), group = groupOf(t.id))).messages.map(::saidFrom)
+                link.askFirstPage(Asks.Messages(who = whoOf(t.id), group = groupOf(t.id))).messages.map(::saidFrom)
             }
             val there = active.any { it.tag == t.id && it.id == MESSAGES }
             val d = decide(

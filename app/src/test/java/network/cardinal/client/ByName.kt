@@ -365,3 +365,41 @@ object FramesByName {
         }
     }
 }
+
+// AppModel.kt (main c7d55cd): messagesPage and loadChat's paging, kept whole.
+/** The most messages too large to show passed over for one page. */
+private const val MOST_PASSED_OVER = 20
+
+/**
+ * A page of a conversation, back from the message `before` names, or
+ * from the newest. A message too large for a reply on its own (error 4,
+ * saying which) is passed over, and the page before it is shown.
+ */
+private suspend fun messagesPageByName(id: String, before: Id?, ask: suspend (Ask) -> Rec): Rec {
+    var from = before
+    var skipped = 0
+    while (true) {
+        try {
+            return ask(request("messages", target(id), "before" to from, "limit" to MESSAGES_PAGE))
+        } catch (e: ServiceError) {
+            val past = e.id
+            if (e.status != Api.TOO_LARGE || past == null || skipped >= MOST_PASSED_OVER) throw e
+            from = Id(past)
+            skipped += 1
+        }
+    }
+}
+
+/** What loadChat showed of a conversation, [pages] back from the newest, and whether there were earlier ones. */
+suspend fun messagesBackByName(id: String, pages: Int, ask: suspend (Ask) -> Rec): Pair<List<Message>, Boolean> {
+    // A page at a time back from the newest, as many as the person went back.
+    var page = messagesPageByName(id, null, ask)
+    var all = page.recs("messages").map(::messageFrom)
+    var n = 1
+    while (n < pages && page.optBoolean("more") && page.has("next")) {
+        page = messagesPageByName(id, Id(page.getString("next")), ask)
+        all = page.recs("messages").map(::messageFrom) + all
+        n += 1
+    }
+    return all.distinctBy { it.id } to page.optBoolean("more")
+}

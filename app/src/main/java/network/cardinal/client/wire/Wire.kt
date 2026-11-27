@@ -164,7 +164,11 @@ open class Desc<R : Typed>(@JvmField val name: String, private val layout: Strin
 /** A message of a stream (`watch`'s events, `call-media`'s frames): its number is key 0. */
 class MessageDesc<R : Typed>(@JvmField val n: Long, name: String, layout: String, maker: Maker, id: Int) : Desc<R>(name, layout, maker, id)
 
-/** How a request's answer comes (`apps.md`, Pages). */
+/**
+ * How a request's answer comes (`apps.md`, Pages): whole; by position
+ * (`after`, through its lists in turn); or back from the newest of its one
+ * list (`before` an id, `next` the oldest given).
+ */
 enum class Page { Whole, After, Before }
 
 /** A request's arguments, and so the request: [request] says which. */
@@ -172,14 +176,17 @@ abstract class Args<R : Typed>(@JvmField val request: Request<R>) : Typed(reques
 
 /**
  * A request: its number and name, how its answer pages and through which
- * of the reply's [lists] (apart by commas), its reply's fields, whether a
- * stream follows it, and its arguments' fields (this list).
+ * of the reply's [lists] (apart by commas), which of its arguments ask for
+ * one page when any is given ([onePage], the export's `one_page`), its
+ * reply's fields, whether a stream follows it, and its arguments' fields
+ * (this list).
  */
 class Request<R : Typed>(
     @JvmField val n: Long,
     name: String,
     @JvmField val page: Page,
     lists: String,
+    onePage: String,
     @JvmField val reply: Desc<R>,
     @JvmField val stream: Boolean,
     layout: String,
@@ -187,12 +194,14 @@ class Request<R : Typed>(
     id: Int,
 ) : Desc<Args<R>>(name, layout, maker, id) {
     internal val after by lazy { indexOf("after") }
+    internal val before by lazy { indexOf("before") }
     internal val more by lazy { reply.indexOf("more") }
     internal val next by lazy { reply.indexOf("next") }
-    internal val lists: IntArray by lazy {
-        lists.split(',').filter { it.isNotEmpty() }
-            .map { l -> reply.indexOf(l).also { require(it >= 0) { "$name pages $l" } } }.toIntArray()
-    }
+    internal val lists: IntArray by lazy { places(lists) { reply.indexOf(it) } }
+    internal val onePage: IntArray by lazy { places(onePage) { indexOf(it) } }
+
+    private fun places(names: String, of: (String) -> Int) = names.split(',').filter { it.isNotEmpty() }
+        .map { l -> of(l).also { require(it >= 0) { "$name pages by $l" } } }.toIntArray()
 }
 
 /** A reply with nothing in it but that it was done. */
@@ -217,10 +226,11 @@ class NotAsDeclared(why: String) : Malformed(why)
 
 /** Writing and reading the interface's messages. */
 object Wire {
-    /** The most a message may be (`apps.md#the-local-interface`). */
-    const val MAX_MESSAGE = 256 * 1024
-    const val TOO_LARGE = 4L
-    private const val MALFORMED = 2L
+    /** The most a message may be (`apps.md#the-local-interface`), as the export says. */
+    const val MAX_MESSAGE = Records.MAX_MESSAGE
+    const val TOO_LARGE = Records.STATUS_TOO_LARGE
+    private const val OK = Records.STATUS_OK
+    private const val MALFORMED = Records.STATUS_MALFORMED
     private const val MAX_INT = (1L shl 60) - 1
     private const val MIN_INT = -(1L shl 60)
     const val MAX_DEPTH = 32
@@ -253,10 +263,12 @@ object Wire {
         if (h and 7 >= 6L) throw Malformed("reserved type")
         if (h and 7 != 0L) throw NotAsDeclared("a reply's key 0 is its status")
         val status = h ushr 3
-        if (status != 0L) {
+        if (status != OK) {
+            // Read as strictly as the reference: why always there, and text;
+            // `at` and `id` of their types, or the reply is not as declared.
             val e = r.fields(ERROR, count - 1, 0, 0L, 1L)
             r.end()
-            val why = (e[0] as String?).orEmpty().ifEmpty { errorName(status) }
+            val why = (e[0] as String).ifEmpty { errorName(status) }
             throw ServiceError(why, status, e[1] as Long?, (e[2] as ByteArray?)?.toHex(), e[2] as ByteArray?)
         }
         val v = r.fields(desc, count - 1, 0, 0L, 2L)
@@ -287,64 +299,155 @@ object Wire {
         return kind.make(v)
     }
 
-    /** What the errors' numbers are called, where the service gave no words. */
-    fun errorName(status: Long) = when (status) {
-        1L -> "failed"
-        2L -> "malformed"
-        3L -> "unknown request"
-        4L -> "too large"
-        5L -> "needs words"
-        6L -> "needs for"
-        else -> "error $status"
-    }
+    /**
+     * What a refusal that gave no why is called: its status's name, or, for
+     * a status this build has no name for, the export's word for one
+     * (`failed`), as the crate's `Failed::words` says it.
+     */
+    fun errorName(status: Long): String = Records.statusName(status) ?: Records.UNNAMED_STATUS
 
-    /** What an error's reply carries: why (key 1), and of error 4 where (`at`, `id`). */
-    private val ERROR = Desc<Done>("error", "1:why:?T|2:at:?U|3:id:?B", Done, 0)
+    /** What an error's reply carries: why (key 1), and of error 4 where (`at`, `id`), as the export declares them. */
+    private val ERROR = Desc<Done>("error", Descs.ERROR_LAYOUT, Done, 0)
 
     /**
-     * Asks with [once], and where the answer comes in pages by position
-     * (`after`), page by page, put together, unless [args] ask for a page of
-     * their own. An item too large for a message on its own (error 4, saying
-     * where) is left out, and what comes after it is still asked for; with
-     * nothing else to show, the error is the answer.
+     * Whether a service of [version] (`hello`'s) is one these records read:
+     * [Records.MIN_SERVICE] or later, read as the crate's `new_enough`
+     * reads it. Three decimal numbers apart by dots, nothing before them
+     * (no `v`), no leading zeros; then nothing, or a pre-release (`-` and
+     * dot-separated parts of ASCII letters, digits and `-`), which comes
+     * before the release of its numbers: `0.1.27-rc1` is older than
+     * `0.1.27`. Anything else is not new enough.
+     */
+    fun newEnough(version: String): Boolean {
+        fun three(v: String): Array<ULong>? {
+            val parts = v.split('.')
+            if (parts.size != 3) return null
+            return Array(3) { i ->
+                val p = parts[i]
+                if (p.isEmpty() || !p.all { it in '0'..'9' } || (p.length > 1 && p[0] == '0')) return null
+                p.toULongOrNull() ?: return null
+            }
+        }
+        val dash = version.indexOf('-')
+        val numbers = if (dash < 0) version else version.substring(0, dash)
+        val pre = if (dash < 0) null else version.substring(dash + 1)
+        val ascii = { c: Char -> c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '-' }
+        if (pre != null && !pre.split('.').all { part -> part.isNotEmpty() && part.all(ascii) }) return false
+        val have = three(numbers) ?: return false
+        val least = three(Records.MIN_SERVICE) ?: return false
+        for (i in 0..2) if (have[i] != least[i]) return have[i] > least[i]
+        return pre == null
+    }
+
+    /**
+     * Asks with [once], and where the answer comes in pages, page after
+     * page, put together, as the crate's client pages it (`client::Pages`,
+     * going past what is too large, as `ask_past` does):
+     *
+     * - [args] giving any of their request's [Request.onePage] arguments
+     *   (its cursor, `limit`) ask for that page alone, as it comes.
+     * - Otherwise each page after the last (`after` its `next`), or back
+     *   from the newest (`before` its `next`, the oldest given), until one
+     *   says no more comes; a page that adds nothing ends the asking. The
+     *   pages' lists are joined (oldest first, back from the newest), the
+     *   first page's other fields kept, with no `more` or `next`.
+     * - An item too large for a message on its own (error 4) is left out,
+     *   and the page from past it asked: from one more than its place, or
+     *   before its id. The place must be at or after where the page began
+     *   (`at` no less than `after`), or the id another than `before`, or
+     *   the error is the answer. A listing whose every item is too large
+     *   is answered empty, as a page past the last one is.
+     *
+     * At most [maxPages] are asked, so that no service can hold a client.
      */
     fun <R : Typed> paged(args: Args<R>, maxPages: Int, once: (Args<R>) -> R): R {
         val q = args.request
+        if (q.page == Page.Whole) return once(args)
         val given = args.wireValues()
-        if (q.page != Page.After || q.after < 0 || given[q.after] != null) return once(args)
-        val pages = mutableListOf<R>()
-        var after: Long? = null
-        var tooLarge: ServiceError? = null
-        for (asked in 0 until maxPages) {
-            val next = q.make(given.copyOf().also { it[q.after] = after }) as Args<R>
+        val onePage = q.onePage.any { given[it] != null }
+        var asked = args
+        var all: Array<Any?>? = null
+        var refused: ServiceError? = null
+        for (n in 0 until maxPages) {
             val page = try {
-                once(next)
+                once(asked)
             } catch (e: ServiceError) {
-                val at = e.at
-                if (e.status != TOO_LARGE || at == null || at < (after ?: 0L)) throw e
-                tooLarge = e
-                after = at + 1
+                asked = past(asked, e) ?: throw e
+                refused = e
                 continue
             }
-            pages += page
             val v = page.wireValues()
-            if (v[q.more] != true || v[q.next] == null) break
-            after = v[q.next] as Long
+            if (all == null) {
+                if (onePage) return page
+                all = v.copyOf()
+            } else if (!join(q, all, v)) {
+                break
+            }
+            asked = nextPage(asked, all) ?: break
         }
-        return when {
-            pages.isEmpty() -> throw tooLarge ?: ServiceError("${q.name}: no answer", MALFORMED)
-            pages.size == 1 && tooLarge == null -> pages[0]
-            else -> {
-                val v = pages[0].wireValues().copyOf()
-                for (l in q.lists) {
-                    val all = pages.mapNotNull { it.wireValues()[l] as List<*>? }
-                    if (all.isNotEmpty()) v[l] = all.flatten()
-                }
-                v[q.more] = false
-                v[q.next] = null
-                q.reply.make(v)
+        val whole = all ?: throw refused ?: ServiceError("${q.name}: no answer", MALFORMED)
+        whole[q.more] = false
+        whole[q.next] = null
+        return q.reply.make(whole)
+    }
+
+    /** The page after what [all] holds, where its last page said more comes; null where none. */
+    private fun <R : Typed> nextPage(asked: Args<R>, all: Array<Any?>): Args<R>? {
+        val q = asked.request
+        val next = all[q.next]
+        if (all[q.more] != true || next == null) return null
+        return moved(asked) { v -> if (q.page == Page.After) v[q.after] = next else v[q.before] = Ref.Id(next as ByteArray) }
+    }
+
+    /**
+     * Where to ask from past the item error 4, [e], names: one more than its
+     * place, if no earlier than where [asked] began; before its id, if not
+     * where [asked] began. Null for any other refusal, and where the place
+     * would not move forward.
+     */
+    private fun <R : Typed> past(asked: Args<R>, e: ServiceError): Args<R>? {
+        if (e.status != TOO_LARGE) return null
+        val q = asked.request
+        val v = asked.wireValues()
+        return when (q.page) {
+            Page.After -> {
+                val at = e.at ?: return null
+                if (at < ((v[q.after] as Long?) ?: 0L) || at >= MAX_INT) return null
+                moved(asked) { it[q.after] = at + 1 }
+            }
+            Page.Before -> {
+                val id = e.idBytes ?: return null
+                if ((v[q.before] as? Ref.Id)?.bytes?.contentEquals(id) == true) return null
+                moved(asked) { it[q.before] = Ref.Id(id) }
+            }
+            Page.Whole -> null
+        }
+    }
+
+    /** [asked], made again with its values changed by [change]. */
+    private inline fun <R : Typed> moved(asked: Args<R>, change: (Array<Any?>) -> Unit): Args<R> =
+        asked.request.make(asked.wireValues().copyOf().also(change)) as Args<R>
+
+    /**
+     * A page put into what the pages before it hold, [all]: each of the
+     * request's lists joined (after them, or, back from the newest, before
+     * them), `more` and `next` the page's. Whether it added anything.
+     */
+    private fun join(q: Request<*>, all: Array<Any?>, page: Array<Any?>): Boolean {
+        var grew = false
+        for (l in q.lists) {
+            val p = page[l] as List<*>? ?: continue
+            if (p.isNotEmpty()) grew = true
+            val had = all[l] as List<*>?
+            all[l] = when {
+                had == null -> p
+                q.page == Page.Before -> p + had
+                else -> had + p
             }
         }
+        all[q.more] = page[q.more]
+        all[q.next] = page[q.next]
+        return grew
     }
 
     // Writing: measured first, then written into one array of exactly that size.

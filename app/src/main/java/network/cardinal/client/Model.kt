@@ -122,6 +122,39 @@ fun whoOf(id: String): Ref? = if (id.startsWith(GROUP_ID)) null else refOf(id)
 /** A conversation's `group`: a group's id; null for a person's. */
 fun groupOf(id: String): Ref? = if (id.startsWith(GROUP_ID)) refOf(id.removePrefix(GROUP_ID)) else null
 
+/** The most messages a page of a conversation holds. */
+const val MESSAGES_PAGE = 200
+
+/**
+ * A conversation's messages as the window shows them, a page of
+ * [MESSAGES_PAGE] at a time back from the newest, as many pages as the
+ * person went back ([pages]), oldest first; and whether there are earlier
+ * ones. Each page is asked for itself (`limit`), so [ask] pages no further:
+ * a message too large for a message on its own (error 4, saying which) is
+ * passed over by the pager, which asks the page before it.
+ */
+suspend fun messagesBack(
+    conversation: String,
+    pages: Int,
+    ask: suspend (Asks.Messages) -> Records.Replies.Messages,
+): Pair<List<Message>, Boolean> {
+    fun asking(before: ByteArray?) = Asks.Messages(
+        who = whoOf(conversation),
+        group = groupOf(conversation),
+        before = before?.let { Ref.Id(it) },
+        limit = MESSAGES_PAGE.toLong(),
+    )
+    var page = ask(asking(null))
+    var all = page.messages.map(::messageFrom)
+    var n = 1
+    while (n < pages && page.more && page.next != null) {
+        page = ask(asking(page.next))
+        all = page.messages.map(::messageFrom) + all
+        n += 1
+    }
+    return all.distinctBy { it.id } to page.more
+}
+
 /**
  * What is said in a conversation, as the window sends it and a
  * notification's Reply does: in reply to a message where given, with

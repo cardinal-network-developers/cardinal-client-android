@@ -5,7 +5,7 @@ once, in the node (`crates/interface`), and generated here. No tree by name
 and no hex between the socket and the record: bytes stay bytes.
 
 - `interface/interface.bin` (repo root) is the node's export of its tables;
-  `interface/FROM` names the node commit it is from (now main 4ded0c3).
+  `interface/FROM` names the node commit it is from (now main 4320b4e).
   `interface.txt` beside it is its text rendering, for reading and diffs.
 - `./gradlew :generator:generate` writes `Records.java` (every record,
   reply, `call-media` frame, `watch` event and what the program writes)
@@ -13,11 +13,15 @@ and no hex between the socket and the record: bytes stay bytes.
   `Base.kt`. Every build of the app runs `:generator:checkGenerated` first,
   which fails while they are not what the export gives. To move to a newer
   node: copy its `crates/interface/interface.bin` and `interface.txt`, say
-  its commit in `FROM`, generate, build.
+  its commit in `FROM`, generate, build. The generator refuses an export
+  of another `schema` than the one it was written for (1), whose layout of
+  a message is not what `Wire.kt` reads (key 0 a request's number or a
+  reply's status, why key 1, a reply's fields from 2, a stream's from 1),
+  or whose `why` is not always-sent text.
 - `Wire.kt` is everything else, written once: measuring, writing, reading
   straight from the bytes, checking, comparing, showing (`toString` is the
   text rendering with names) and paging (`Wire.paged`, driven by each
-  request's `page` and `lists`). A generated class is only its fields, a
+  request's `page`, `lists` and `one_page`). A generated class is only its fields, a
   constructor, its values in order and its layout string. They are Java
   because a Kotlin class carries its metadata and a check of each
   argument: the same records in Kotlin were 760 KB of dex, 467 KB with the
@@ -57,11 +61,56 @@ arguments only sometimes) chooses each argument where it is named:
 join)`. Answers that ask again with something added (the recovery words)
 keep how to make the request, and make it again.
 
-Reading is strict: not the base encoding is `Malformed` (a link that broke,
-as before); the base encoding but not as declared (a field always sent
-missing, another type, bytes of another length) is `NotAsDeclared`, which
-`ServiceLink.ask` turns into a `ServiceError` naming the record and field;
-in `call-media` such a frame is dropped, as a broken one always was.
+From the export, besides the records: `Records.MAX_MESSAGE`, the statuses
+(`Records.STATUS_TOO_LARGE`, `statusName`), `MIN_SERVICE`, `UNNAMED_STATUS`
+and the error's layout; and of text whose values are a closed set, those
+values as constants of its record (`Records.Call.STATE_LIVE`,
+`Records.CallEnded.HOW_BUSY`). The field stays text, and a value not among
+them is shown as it came.
+
+## Reading
+
+Reading is strict, as the reference (the node's crate) reads:
+
+- Not the base encoding is `Malformed`; the base encoding but not as
+  declared (a field always sent missing, another type, bytes of another
+  length, a reply whose key 0 is not its status) is `NotAsDeclared`. A
+  reply either way is said in words naming the request, as the Windows
+  window says it, through `ServiceLink.replyTo`: "The answer to say was
+  not one record (trailing bytes)." or "The answer to say could not be
+  read: …", an `UnreadableReply`, which the window shows as any refusal,
+  and never takes for the service being away. In `call-media` such a
+  frame is dropped, as a broken one always was.
+- A refusal's why is always there and text, and its `at` and `id` of
+  their types, or the reply is not as declared; the reply by name is read
+  by the same reader of refusals. A why that is empty is said as its
+  status's name, or "failed" for a status this build has no name for
+  (`Wire.errorName`, as the crate's `Failed::words`).
+- A list's header makes room for 256 items at most before they are read.
+- A stream's message of a kind this build does not know is read to its
+  end before it is passed over.
+
+## Paging
+
+`Wire.paged`, as the crate's client pages (`client::Pages`, going past
+what is too large, as `ask_past`):
+
+- Arguments giving any of their request's `one_page` (its cursor and
+  `limit`: `after limit`, or `before limit` back from the newest) ask for
+  that page alone, as it comes, `more` and `next` as it says them.
+- Otherwise page after page, after the last one's `next`, or back from the
+  newest before the oldest given, until one says no more comes; a page
+  that adds nothing ends the asking. The pages' lists are joined (oldest
+  first back from the newest), with no `more` or `next`.
+- An item too large for a message on its own (error 4) is left out, and
+  the page from past it asked: from one more than its place, if that is
+  no earlier than where the page began, or before its id, if not the one
+  it was asked before; otherwise that error is the answer. A listing whose
+  every item is too large is answered empty.
+- No more than 1,000 asks for one answer.
+
+A request that wants the newest page alone with no `limit` of its own (a
+notification's look at a conversation) asks once: `askFirstPage`.
 
 ## Converting a request
 

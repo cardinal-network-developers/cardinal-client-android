@@ -1,5 +1,7 @@
 package network.cardinal.client
 
+import network.cardinal.client.wire.Wire
+
 /**
  * The local interface's messages (`apps.md#the-local-interface`): each one
  * record of the base encoding, its fields numbered as the spec's tables say
@@ -41,17 +43,17 @@ object Api {
         fun field(n: Long) = reply.firstOrNull { it.n == n }
     }
 
-    /** A reply's key 0 when it was done, and the errors' numbers. */
-    const val OK = 0L
-    const val FAILED = 1L
-    const val MALFORMED = 2L
-    const val UNKNOWN = 3L
-    const val TOO_LARGE = 4L
-    const val NEEDS_WORDS = 5L
-    const val NEEDS_FOR = 6L
+    /** A reply's key 0 when it was done, and the errors' numbers, as the export names them. */
+    const val OK = network.cardinal.client.wire.Records.STATUS_OK
+    const val FAILED = network.cardinal.client.wire.Records.STATUS_FAILED
+    const val MALFORMED = network.cardinal.client.wire.Records.STATUS_MALFORMED
+    const val UNKNOWN = network.cardinal.client.wire.Records.STATUS_UNKNOWN_REQUEST
+    const val TOO_LARGE = network.cardinal.client.wire.Records.STATUS_TOO_LARGE
+    const val NEEDS_WORDS = network.cardinal.client.wire.Records.STATUS_NEEDS_WORDS
+    const val NEEDS_FOR = network.cardinal.client.wire.Records.STATUS_NEEDS_FOR
 
-    /** The most a message may be. */
-    const val MAX_MESSAGE = 256 * 1024
+    /** The most a message may be, as the export says. */
+    const val MAX_MESSAGE = network.cardinal.client.wire.Records.MAX_MESSAGE
 
     private val fieldPattern = Regex("""(\d+) `([^`]+)` (.+?)(?=, \d+ `|$)""")
 
@@ -223,8 +225,16 @@ object Api {
         return Base.encode(r)
     }
 
-    /** A reply to `req` off the wire: its fields by name, or the service's no. */
-    fun reply(req: Ask, msg: ByteArray): Rec = done(Base.decodeRecord(msg), spec(req.name).reply)
+    /**
+     * A reply to `req` off the wire: its fields by name, or the service's
+     * no, read as strictly as a typed reply's ([Wire.reply]): by the one
+     * reader of refusals.
+     */
+    fun reply(req: Ask, msg: ByteArray): Rec {
+        val r = Base.decodeRecord(msg)
+        if (r[0] is Long && r[0] != OK) Wire.reply(network.cardinal.client.wire.DONE, msg)
+        return done(r, spec(req.name).reply)
+    }
 
     /**
      * What the service's program wrote when asked with `option` (`--store`,
@@ -233,7 +243,9 @@ object Api {
      */
     fun said(option: String, msg: ByteArray): Rec {
         val fields = program[option] ?: throw IllegalArgumentException("the program says nothing for $option")
-        return done(Base.decodeRecord(msg), fields)
+        val r = Base.decodeRecord(msg)
+        if (r[0] is Long && r[0] != OK) Wire.reply(network.cardinal.client.wire.DONE, msg)
+        return done(r, fields)
     }
 
     /**
@@ -265,15 +277,8 @@ object Api {
         return Base.encode(r)
     }
 
-    fun errorName(status: Long) = when (status) {
-        FAILED -> "failed"
-        MALFORMED -> "malformed"
-        UNKNOWN -> "unknown request"
-        TOO_LARGE -> "too large"
-        NEEDS_WORDS -> "needs words"
-        NEEDS_FOR -> "needs for"
-        else -> "error $status"
-    }
+    /** What a refusal with no why is called: as [Wire.errorName] says. */
+    fun errorName(status: Long) = Wire.errorName(status)
 
     /**
      * Pages of an answer put together (`apps.md`, Pages): the first page's

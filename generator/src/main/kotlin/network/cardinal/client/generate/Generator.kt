@@ -38,14 +38,19 @@ import network.cardinal.client.toHex
  * so no property around the call can stand in for one of them. A unit test
  * (`TypedTest`) holds every call in the app to naming its arguments.
  */
+/** The version of the export's own records this generator was written for. */
+private const val SCHEMA = 1L
+
 class Generator(private val bin: ByteArray, private val from: String) {
     private val export = Base.decodeRecord(bin)
 
     private class TypeOf(val isa: String, val item: TypeOf?, val record: String?, val size: Long?)
-    private class FieldOf(val gone: Boolean, val n: Long, val name: String, val optional: Boolean, val type: TypeOf)
+    private class FieldOf(
+        val gone: Boolean, val n: Long, val name: String, val optional: Boolean, val type: TypeOf, val known: List<String>,
+    )
     private class RequestOf(
         val args: List<FieldOf>, val gone: Boolean, val lists: List<String>, val n: Long, val name: String,
-        val own: Boolean, val page: String, val reply: List<FieldOf>, val stream: Boolean,
+        val own: Boolean, val page: String, val reply: List<FieldOf>, val stream: Boolean, val onePage: List<String>,
     )
     private class MessageOf(val fields: List<FieldOf>, val n: Long, val name: String)
     private class RecordOf(val fields: List<FieldOf>, val name: String)
@@ -62,13 +67,25 @@ class Generator(private val bin: ByteArray, private val from: String) {
     private fun Record.recs(k: Long) = (this[k] as? List<*> ?: throw IllegalStateException("the export's key $k is not a list"))
         .map { it as Record }
 
+    private fun Record.texts(k: Long) = (this[k] as? List<*>)?.map { it as? String ?: throw IllegalStateException("the export's key $k holds not text") }
+        ?: if (this[k] == null) emptyList() else throw IllegalStateException("the export's key $k is not a list")
+
     private fun typeOf(r: Record): TypeOf = TypeOf(r.text(1), (r[2] as Record?)?.let(::typeOf), r[3] as String?, r[4] as Long?)
-    private fun fieldOf(r: Record) = FieldOf(r.bool(1), r.uint(2), r.text(3), r.bool(4), typeOf(r[5] as Record))
+    private fun fieldOf(r: Record) = FieldOf(r.bool(1), r.uint(2), r.text(3), r.bool(4), typeOf(r[5] as Record), r.texts(6))
     private fun requestOf(r: Record) = RequestOf(
         r.recs(1).map(::fieldOf), r.bool(2), r.recs(3).map { it.text(2) }, r.uint(4), r.text(5), r.bool(6), r.text(7),
-        r.recs(8).map(::fieldOf), r.bool(9),
+        r.recs(8).map(::fieldOf), r.bool(9), r.texts(12),
     )
     private fun messageOf(r: Record) = MessageOf(r.recs(1).map(::fieldOf), r.uint(2), r.text(3))
+
+    /**
+     * The version of the export's own records this generator reads
+     * (crates/interface/src/export.rs, `SCHEMA`): one of another it
+     * refuses, since what they say may have changed.
+     */
+    private val schema = (export[11] as? Long).also {
+        require(it == SCHEMA) { "the export is of schema ${it ?: "none (before 1)"}; this generator reads schema $SCHEMA" }
+    }
 
     private val error = export.recs(1).map(::fieldOf)
     private val events = export.recs(2).map(::messageOf)
@@ -77,6 +94,12 @@ class Generator(private val bin: ByteArray, private val from: String) {
     private val records = export.recs(5).map { RecordOf(it.recs(1).map(::fieldOf), it.text(2)) }
     private val requests = export.recs(6).map(::requestOf)
     private val version = export.uint(7)
+    private val layout = export[8] as? Record ?: throw IllegalStateException("the export has no layout")
+    private val maxMessage = export.uint(9)
+    private val statuses = export.recs(10).map { it.uint(1) to it.text(2) }
+    private val minService = export.text(12)
+    private val unnamedStatus = export.text(13)
+    private val why = fieldOf(export[14] as? Record ?: throw IllegalStateException("the export has no why"))
 
     // Kotlin names.
 
@@ -159,7 +182,27 @@ class Generator(private val bin: ByteArray, private val from: String) {
         else -> t.isa
     }
 
-    private fun doc(f: FieldOf) = "${f.n} `${f.name}` ${shown(f.type)}${if (f.optional) ", optional" else ""}"
+    private fun doc(f: FieldOf) = "${f.n} `${f.name}` ${shown(f.type)}${if (f.optional) ", optional" else ""}" +
+        if (f.known.isEmpty()) "" else ", one of ${f.known.joinToString(", ") { "`$it`" }}"
+
+    /**
+     * The values text of a closed set is declared with, as constants of its
+     * record: `STATE_LIVE`, its field's name and the value's. The field is
+     * still text, and a value not among them is shown as it came.
+     */
+    private fun known(indent: String, name: String, fields: List<FieldOf>) {
+        val names = mutableSetOf<String>()
+        for (f in fields) {
+            if (f.known.isEmpty()) continue
+            require(f.type.isa == "text") { "$name.${f.name} names values, and is not text" }
+            for (v in f.known) {
+                val c = descName(f.name) + "_" + descName(v)
+                require(names.add(c)) { "$name names $c twice" }
+                jline("$indent    /** `${f.name}` ${quoted(v).replace("\\$", "$")}. */")
+                jline("$indent    public static final String $c = ${quoted(v).replace("\\$", "$")};")
+            }
+        }
+    }
 
     // Java, for what the app reads and the frames it writes: a Java class is
     // its fields and nothing else (Kotlin's would carry its metadata, and a
@@ -242,6 +285,7 @@ class Generator(private val bin: ByteArray, private val from: String) {
             jline("$indent    /** ${doc(f)} */")
             jline("$indent    ${ann}public final $t ${jprop(f.name)};")
         }
+        known(indent, name, live)
         jline()
         val params = live.joinToString(", ") { f ->
             val t = javaType(f.type, f.optional)
@@ -319,7 +363,8 @@ class Generator(private val bin: ByteArray, private val from: String) {
         val page = "Page." + q.page.replaceFirstChar { it.uppercase() }
         descs.append("    ").append(
             "static final Request<$replyType> $desc = new Request<>(${q.n}L, ${quoted(q.name)}, $page, " +
-                "${quoted(q.lists.joinToString(","))}, ${if (replyType == "Done") "WireKt.DONE" else "${desc}_REPLY"}, " +
+                "${quoted(q.lists.joinToString(","))}, ${quoted(q.onePage.joinToString(","))}, " +
+                "${if (replyType == "Done") "WireKt.DONE" else "${desc}_REPLY"}, " +
                 "${q.stream}, ${quoted(layout(live))}, ArgsMaker.ONE, $id);",
         ).append('\n')
     }
@@ -337,6 +382,22 @@ class Generator(private val bin: ByteArray, private val from: String) {
         require(error.map { Triple(it.n, it.name, it.type.isa) } == listOf(Triple(2L, "at", "uint"), Triple(3L, "id", "bytes"))) {
             "an error carries more than Wire reads of it: ${error.map { it.name }}"
         }
+        // Where a message's parts are, as Wire.kt reads them.
+        val parts = mapOf(1L to "arguments_from", 2L to "fields_from", 3L to "kind", 4L to "number", 5L to "status", 6L to "stream_fields_from", 7L to "why")
+            .mapValues { (k, name) -> layout[k] as? Long ?: throw IllegalStateException("the export's layout has no $name") }
+        val read = mapOf(1L to 1L, 2L to 2L, 3L to 0L, 4L to 0L, 5L to 0L, 6L to 1L, 7L to 1L)
+        require(parts == read) { "the export's layout is not what Wire.kt reads: $parts" }
+        require(why.n == 1L && why.name == "why" && why.type.isa == "text" && !why.optional && !why.gone) {
+            "an error's why is not what Wire.kt reads: always sent text, key 1"
+        }
+        val named = statuses.toMap()
+        require(named.size == statuses.size) { "the export names a status twice" }
+        require(named[0L] == "ok" && named[2L] == "malformed" && named[4L] == "too large") { "the statuses Wire.kt reads are not these: $named" }
+        require(maxMessage in 1L..Int.MAX_VALUE) { "a message as large as $maxMessage" }
+        for (q in requests.filter { !it.gone && it.page != "whole" }) {
+            val args = q.args.filter { !it.gone }.map { it.name }.toSet()
+            require(q.onePage.isNotEmpty() && args.containsAll(q.onePage)) { "${q.name} asks one page by ${q.onePage}, of $args" }
+        }
         val sha = MessageDigest.getInstance("SHA-256").digest(bin).toHex()
         header(sha, "//").forEach(::jline)
         jline("package network.cardinal.client.wire;")
@@ -353,6 +414,26 @@ class Generator(private val bin: ByteArray, private val from: String) {
         jline()
         jline("    /** The interface these records are of, as `hello` answers it. */")
         jline("    public static final long VERSION = ${version}L;")
+        jline()
+        jline("    /** The most a message may be, either way, in bytes. */")
+        jline("    public static final int MAX_MESSAGE = $maxMessage;")
+        jline()
+        jline("    /** The oldest service these records read (`hello`'s `version`, compared as `Wire.newEnough` says). */")
+        jline("    public static final String MIN_SERVICE = ${quoted(minService).replace("\\$", "$")};")
+        jline()
+        jline("    /** What a refusal with no why is called where its status has no name here: one of a later service's. */")
+        jline("    public static final String UNNAMED_STATUS = ${quoted(unnamedStatus).replace("\\$", "$")};")
+        for ((n, name) in statuses) {
+            jline()
+            jline("    /** Status $n, ${quoted(name).replace("\\$", "$")}. */")
+            jline("    public static final long STATUS_${descName(name)} = ${n}L;")
+        }
+        jline()
+        jline("    /** A status's name; null for one this build does not know. */")
+        jline("    public static @Nullable String statusName(long status) {")
+        for ((n, name) in statuses) jline("        if (status == ${n}L) return ${quoted(name).replace("\\$", "$")};")
+        jline("        return null;")
+        jline("    }")
         for (r in records) {
             jline()
             val c = recordClass[r.name]!!
@@ -418,6 +499,9 @@ class Generator(private val bin: ByteArray, private val from: String) {
         jline("/** Every record's list of fields, as `Desc` reads it: `number:name:type`, `?` before a type a message may leave out. */")
         jline("final class Descs {")
         jline("    private Descs() {}")
+        jline()
+        jline("    /** What an error's reply holds after its status: why, always, and of error 4 where. */")
+        jline("    static final String ERROR_LAYOUT = ${quoted(layout(listOf(why) + error.filter { !it.gone }))};")
         java.append(descs)
         jline()
         jline("    private static final HashMap<String, Desc<?>> RECORDS = new HashMap<>();")

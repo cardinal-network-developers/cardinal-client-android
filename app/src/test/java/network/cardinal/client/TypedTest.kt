@@ -3,6 +3,7 @@ package network.cardinal.client
 import java.io.File
 import network.cardinal.client.wire.Args
 import network.cardinal.client.wire.Asks
+import network.cardinal.client.wire.DONE
 import network.cardinal.client.wire.Desc
 import network.cardinal.client.wire.NotAsDeclared
 import network.cardinal.client.wire.Records
@@ -11,6 +12,7 @@ import network.cardinal.client.wire.Typed
 import network.cardinal.client.wire.Wire
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -507,9 +509,9 @@ class TypedTest {
         assertEquals("live", ok.call!!.state)
         // Not the base encoding at all is Malformed, as before.
         assertThrows(Malformed::class.java) { Wire.reply(reply, byteArrayOf(0x2d, 0, 0)) }
-        // A no is the service's error, with where.
+        // A no is the service's error, with where; with no words, its status's name.
         val no = assertThrows(ServiceError::class.java) {
-            Wire.reply(reply, Base.encode(Record().with(0, 4L).with(2, 3L).with(3, byteArrayOf(1, 2))))
+            Wire.reply(reply, Base.encode(Record().with(0, 4L).with(1, "").with(2, 3L).with(3, byteArrayOf(1, 2))))
         }
         assertEquals(listOf("too large", 4L, 3L, "0102"), listOf(no.message, no.status, no.at, no.id))
         // What the app would send that the tables refuse is refused before it goes.
@@ -518,6 +520,82 @@ class TypedTest {
         // Written, it is the record the tables number.
         val m = Asks.Messages(who = Ref.Typed("Sam"), before = Ref.Id(ByteArray(16)), limit = 5)
         assertEquals("{0: 34, 1: \"Sam\", 3: h'${"00".repeat(16)}', 4: 5}", Base.render(Base.decode(Wire.encode(m))))
+    }
+
+    /**
+     * A refusal is read as strictly as the reference reads one: its why is
+     * always there, and text, and `at` and `id` are of their types, or the
+     * reply is not as declared (an [UnreadableReply] through the link),
+     * typed and by name alike. With no words, it is called by its status's
+     * name, or, for a status this build has no name for, "failed", as the
+     * crate's `Failed::words` says it.
+     */
+    @Test
+    fun a_refusal_is_read_strictly_and_worded_as_the_crate_words_it() {
+        fun error(vararg fields: Pair<Long, Any>) = Base.encode(Record().with(0, 1L).also { r -> fields.forEach { r[it.first] = it.second } })
+        val mistyped = listOf(
+            "error: why is always sent, and is not there" to error(),
+            "error: why should be text" to error(1L to 7L),
+            "error: at should be a uint" to error(1L to "x", 2L to "two"),
+            "error: id should be bytes" to error(1L to "x", 3L to "ab"),
+            "error: why is always sent, and is not there" to error(2L to 3L),
+        )
+        for ((why, msg) in mistyped) {
+            assertEquals(why, assertThrows(NotAsDeclared::class.java) { Wire.reply(DONE, msg) }.message)
+            for (e in listOf(
+                assertThrows(UnreadableReply::class.java) { ServiceLink.replyTo(Asks.CallEnd(), msg) },
+                assertThrows(UnreadableReply::class.java) { ServiceLink.replyTo(request("call-end"), msg) },
+            )) {
+                assertEquals("The answer to call-end could not be read: $why.", e.message)
+            }
+        }
+        // Words, as they came; none, the status's name; a later status's, "failed".
+        val worded = listOf(
+            Triple(1L, "no such folder", "no such folder"),
+            Triple(1L, "", "failed"),
+            Triple(3L, "", "unknown request"),
+            Triple(5L, "", "needs words"),
+            Triple(7L, "", "failed"),
+            Triple(99L, "", "failed"),
+            Triple(99L, "a later service's words", "a later service's words"),
+        )
+        for ((status, why, shown) in worded) {
+            val msg = Base.encode(Record().with(0, status).with(1, why))
+            for (e in listOf(
+                assertThrows(ServiceError::class.java) { ServiceLink.replyTo(Asks.CallEnd(), msg) },
+                assertThrows(ServiceError::class.java) { ServiceLink.replyTo(request("call-end"), msg) },
+            )) {
+                assertEquals(listOf(shown, status), listOf(e.message, e.status))
+                assertTrue(e !is UnreadableReply)
+            }
+        }
+        // What the program says when it will not is read alike.
+        assertEquals("failed", assertThrows(ServiceError::class.java) {
+            Api.said("--clear", Base.encode(Record().with(0, 1L).with(1, "")))
+        }.message)
+        assertThrows(NotAsDeclared::class.java) { Api.said("--clear", Base.encode(Record().with(0, 1L))) }
+    }
+
+    /**
+     * The statuses, the largest message and the oldest service are the
+     * export's; a version is read as the crate's `new_enough` reads it.
+     */
+    @Test
+    fun what_every_message_shares_is_the_exports() {
+        assertEquals(listOf(0L, 1L, 2L, 3L, 4L, 5L, 6L), listOf(Api.OK, Api.FAILED, Api.MALFORMED, Api.UNKNOWN, Api.TOO_LARGE, Api.NEEDS_WORDS, Api.NEEDS_FOR))
+        assertEquals(262144, Wire.MAX_MESSAGE)
+        assertEquals(Wire.MAX_MESSAGE, Api.MAX_MESSAGE)
+        assertEquals("0.1.27", Records.MIN_SERVICE)
+        val newEnough = listOf("0.1.27", "0.1.28", "0.1.28-rc1", "0.2.0", "1.0.0", "0.1.100", "18446744073709551615.0.0")
+        val older = listOf(
+            "0.1.26", "0.1.9", "0.0.99", "0.1.27-rc1", "0.1.27-rc.1", "0.1.27-0",
+        )
+        val unreadable = listOf(
+            "0.1", "", "x.1.27", "v0.1.27", "0.1.27.0", "00.1.27", "0.01.27", "0.1.027", "0.1.27-", "0.1.27-rc..1",
+            "0.1.27-rc_1", "0.1.27+build", " 0.1.27", "0.1.27 ", "0.1.-27", "0.1.2x", "1.0", "18446744073709551616.0.0",
+        )
+        for (v in newEnough) assertTrue("$v is new enough", Wire.newEnough(v))
+        for (v in older + unreadable) assertFalse("$v is not new enough", Wire.newEnough(v))
     }
 
     @Test

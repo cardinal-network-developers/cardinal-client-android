@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node 4ded0c3 (cardinal_node main: the merge of interface-crate a6b2c18; the export is the same as a6b2c18's); sha-256 894e3a0a3e95f296ed4206cf5ac4364a2149d3e8687f38572cfe176304ce6de7)
+// Generated from interface/interface.bin (node 4320b4e (cardinal_node main: the merge of interface-gaps ccc1d18); sha-256 ce1f29632d0be797a32268ca334cfbd2796cd95962b7dc426870854ec93824fa)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire;
@@ -15,6 +15,48 @@ public final class Records {
 
     /** The interface these records are of, as `hello` answers it. */
     public static final long VERSION = 3L;
+
+    /** The most a message may be, either way, in bytes. */
+    public static final int MAX_MESSAGE = 262144;
+
+    /** The oldest service these records read (`hello`'s `version`, compared as `Wire.newEnough` says). */
+    public static final String MIN_SERVICE = "0.1.27";
+
+    /** What a refusal with no why is called where its status has no name here: one of a later service's. */
+    public static final String UNNAMED_STATUS = "failed";
+
+    /** Status 0, "ok". */
+    public static final long STATUS_OK = 0L;
+
+    /** Status 1, "failed". */
+    public static final long STATUS_FAILED = 1L;
+
+    /** Status 2, "malformed". */
+    public static final long STATUS_MALFORMED = 2L;
+
+    /** Status 3, "unknown request". */
+    public static final long STATUS_UNKNOWN_REQUEST = 3L;
+
+    /** Status 4, "too large". */
+    public static final long STATUS_TOO_LARGE = 4L;
+
+    /** Status 5, "needs words". */
+    public static final long STATUS_NEEDS_WORDS = 5L;
+
+    /** Status 6, "needs for". */
+    public static final long STATUS_NEEDS_FOR = 6L;
+
+    /** A status's name; null for one this build does not know. */
+    public static @Nullable String statusName(long status) {
+        if (status == 0L) return "ok";
+        if (status == 1L) return "failed";
+        if (status == 2L) return "malformed";
+        if (status == 3L) return "unknown request";
+        if (status == 4L) return "too large";
+        if (status == 5L) return "needs words";
+        if (status == 6L) return "needs for";
+        return null;
+    }
 
     /** *app offer* */
     public static final class AppOffer extends Typed {
@@ -46,7 +88,7 @@ public final class Records {
 
     /** *app question* */
     public static final class AppQuestion extends Typed {
-        /** 1 `asks` text */
+        /** 1 `asks` text, one of `family`, `new-space`, `share` */
         @NotNull public final String asks;
         /** 2 `id` uint */
         public final long id;
@@ -54,10 +96,20 @@ public final class Records {
         @NotNull public final String name;
         /** 4 `program` text */
         @NotNull public final String program;
-        /** 5 `role` text, optional */
+        /** 5 `role` text, optional, one of `reader`, `writer` */
         @Nullable public final String role;
         /** 6 `what` text */
         @NotNull public final String what;
+        /** `asks` "family". */
+        public static final String ASKS_FAMILY = "family";
+        /** `asks` "new-space". */
+        public static final String ASKS_NEW_SPACE = "new-space";
+        /** `asks` "share". */
+        public static final String ASKS_SHARE = "share";
+        /** `role` "reader". */
+        public static final String ROLE_READER = "reader";
+        /** `role` "writer". */
+        public static final String ROLE_WRITER = "writer";
 
         AppQuestion(@NotNull String asks, long id, @NotNull String name, @NotNull String program, @Nullable String role, @NotNull String what) {
             super(Descs.R_APP_QUESTION);
@@ -167,7 +219,7 @@ public final class Records {
         public final long channelsIn;
         /** 3 `error` text, optional */
         @Nullable public final String error;
-        /** 4 `mode` text */
+        /** 4 `mode` text, one of `off`, `open`, `always` */
         @NotNull public final String mode;
         /** 5 `on` bool */
         public final boolean on;
@@ -185,6 +237,12 @@ public final class Records {
         public final long windows;
         /** 12 `too_old` bool, optional */
         @Nullable public final Boolean tooOld;
+        /** `mode` "off". */
+        public static final String MODE_OFF = "off";
+        /** `mode` "open". */
+        public static final String MODE_OPEN = "open";
+        /** `mode` "always". */
+        public static final String MODE_ALWAYS = "always";
 
         Bluetooth(@Nullable Boolean available, long channelsIn, @Nullable String error, @NotNull String mode, boolean on, @Nullable Long psm, @Nullable String radio, long recognized, long seen, @Nullable String whyNot, long windows, @Nullable Boolean tooOld) {
             super(Descs.R_BLUETOOTH);
@@ -228,7 +286,7 @@ public final class Records {
         @Nullable public final String picture;
         /** 9 `seconds` uint, optional */
         @Nullable public final Long seconds;
-        /** 10 `state` text */
+        /** 10 `state` text, one of `calling`, `ringing`, `live` */
         @NotNull public final String state;
         /** 11 `taken` [bytes (32)], optional */
         @Nullable public final List<byte[]> taken;
@@ -250,6 +308,12 @@ public final class Records {
         @Nullable public final Records.GroupReach reach;
         /** 20 `for_call` bool, optional */
         @Nullable public final Boolean forCall;
+        /** `state` "calling". */
+        public static final String STATE_CALLING = "calling";
+        /** `state` "ringing". */
+        public static final String STATE_RINGING = "ringing";
+        /** `state` "live". */
+        public static final String STATE_LIVE = "live";
 
         Call(@Nullable Records.Frames frames, @Nullable byte[] group, @NotNull byte[] id, @Nullable Long linked, @NotNull String name, @Nullable List<byte[]> offered, @Nullable Long people, @Nullable String picture, @Nullable Long seconds, @NotNull String state, @Nullable List<byte[]> taken, @NotNull byte[] who, @Nullable List<Records.Voice> voices, @Nullable List<byte[]> theyTake, @Nullable Boolean camera, @Nullable Records.Member caller, @Nullable List<Records.Member> admins, @Nullable Boolean joins, @Nullable Records.GroupReach reach, @Nullable Boolean forCall) {
             super(Descs.R_CALL);
@@ -285,7 +349,7 @@ public final class Records {
     public static final class CallEnded extends Typed {
         /** 1 `group` bytes (32), optional */
         @Nullable public final byte[] group;
-        /** 2 `how` text */
+        /** 2 `how` text, one of `missed`, `answered_elsewhere`, `declined_elsewhere`, `declined`, `over`, `not_answered`, `they_declined`, `busy`, `cancelled` */
         @NotNull public final String how;
         /** 3 `id` bytes (16) */
         @NotNull public final byte[] id;
@@ -295,6 +359,24 @@ public final class Records {
         @NotNull public final byte[] who;
         /** 6 `at` uint, optional */
         @Nullable public final Long at;
+        /** `how` "missed". */
+        public static final String HOW_MISSED = "missed";
+        /** `how` "answered_elsewhere". */
+        public static final String HOW_ANSWERED_ELSEWHERE = "answered_elsewhere";
+        /** `how` "declined_elsewhere". */
+        public static final String HOW_DECLINED_ELSEWHERE = "declined_elsewhere";
+        /** `how` "declined". */
+        public static final String HOW_DECLINED = "declined";
+        /** `how` "over". */
+        public static final String HOW_OVER = "over";
+        /** `how` "not_answered". */
+        public static final String HOW_NOT_ANSWERED = "not_answered";
+        /** `how` "they_declined". */
+        public static final String HOW_THEY_DECLINED = "they_declined";
+        /** `how` "busy". */
+        public static final String HOW_BUSY = "busy";
+        /** `how` "cancelled". */
+        public static final String HOW_CANCELLED = "cancelled";
 
         CallEnded(@Nullable byte[] group, @NotNull String how, @NotNull byte[] id, @NotNull String name, @NotNull byte[] who, @Nullable Long at) {
             super(Descs.R_CALL_ENDED);
@@ -471,13 +553,13 @@ public final class Records {
         public final boolean online;
         /** 9 `open_for_s` uint, optional */
         @Nullable public final Long openForS;
-        /** 10 `opened_by` text, optional */
+        /** 10 `opened_by` text, optional, one of `you`, `them` */
         @Nullable public final String openedBy;
         /** 11 `packets_dropped` uint, optional */
         @Nullable public final Long packetsDropped;
         /** 12 `packets_lost` uint, optional */
         @Nullable public final Long packetsLost;
-        /** 13 `route` text, optional */
+        /** 13 `route` text, optional, one of `direct`, `relay` */
         @Nullable public final String route;
         /** 14 `rtt_ms` uint, optional */
         @Nullable public final Long rttMs;
@@ -493,6 +575,14 @@ public final class Records {
         @Nullable public final Records.KnownPath path;
         /** 20 `neighbour` bool */
         public final boolean neighbour;
+        /** `opened_by` "you". */
+        public static final String OPENED_BY_YOU = "you";
+        /** `opened_by` "them". */
+        public static final String OPENED_BY_THEM = "them";
+        /** `route` "direct". */
+        public static final String ROUTE_DIRECT = "direct";
+        /** `route` "relay". */
+        public static final String ROUTE_RELAY = "relay";
 
         ContactsDevice(@Nullable String addr, @Nullable Long bytesReceived, @Nullable Long bytesSent, @Nullable String carrier, @Nullable Long heardMsAgo, boolean keptInTouch, @NotNull byte[] key, boolean online, @Nullable Long openForS, @Nullable String openedBy, @Nullable Long packetsDropped, @Nullable Long packetsLost, @Nullable String route, @Nullable Long rttMs, @Nullable String theySeeYouAt, @Nullable String through, @Nullable Records.Unreadable unreadable, @Nullable Long keptAliveS, @Nullable Records.KnownPath path, boolean neighbour) {
             super(Descs.R_CONTACT_S_DEVICE);
@@ -698,7 +788,7 @@ public final class Records {
         @NotNull public final String name;
         /** 6 `online` bool */
         public final boolean online;
-        /** 7 `power` text */
+        /** 7 `power` text, one of `device`, `admin`, `root` */
         @NotNull public final String power;
         /** 8 `this` bool */
         public final boolean this_;
@@ -710,6 +800,12 @@ public final class Records {
         @Nullable public final Long dials;
         /** 12 `redial_s` uint, optional */
         @Nullable public final Long redialS;
+        /** `power` "device". */
+        public static final String POWER_DEVICE = "device";
+        /** `power` "admin". */
+        public static final String POWER_ADMIN = "admin";
+        /** `power` "root". */
+        public static final String POWER_ROOT = "root";
 
         Device(@Nullable String addr, @Nullable String carrier, @Nullable Records.Fetch fetch, @NotNull byte[] key, @NotNull String name, boolean online, @NotNull String power, boolean this_, @Nullable String through, @Nullable Records.Unreadable unreadable, @Nullable Long dials, @Nullable Long redialS) {
             super(Descs.R_DEVICE);
@@ -1542,12 +1638,16 @@ public final class Records {
         @Nullable public final String group;
         /** 3 `id` bytes (16) */
         @NotNull public final byte[] id;
-        /** 4 `kind` text */
+        /** 4 `kind` text, one of `meet`, `introduced` */
         @NotNull public final String kind;
         /** 5 `name` text */
         @NotNull public final String name;
         /** 6 `note` text, optional */
         @Nullable public final String note;
+        /** `kind` "meet". */
+        public static final String KIND_MEET = "meet";
+        /** `kind` "introduced". */
+        public static final String KIND_INTRODUCED = "introduced";
 
         Introduction(@NotNull String from, @Nullable String group, @NotNull byte[] id, @NotNull String kind, @NotNull String name, @Nullable String note) {
             super(Descs.R_INTRODUCTION);
@@ -1832,7 +1932,7 @@ public final class Records {
         @Nullable public final Boolean own;
         /** 7 `picture` text, optional */
         @Nullable public final String picture;
-        /** 8 `role` text */
+        /** 8 `role` text, one of `owner`, `admin`, `member`, `reader`, `taken out` */
         @NotNull public final String role;
         /** 9 `shown` text, optional */
         @Nullable public final String shown;
@@ -1848,6 +1948,16 @@ public final class Records {
         @Nullable public final Boolean reachesYou;
         /** 15 `through` text, optional */
         @Nullable public final String through;
+        /** `role` "owner". */
+        public static final String ROLE_OWNER = "owner";
+        /** `role` "admin". */
+        public static final String ROLE_ADMIN = "admin";
+        /** `role` "member". */
+        public static final String ROLE_MEMBER = "member";
+        /** `role` "reader". */
+        public static final String ROLE_READER = "reader";
+        /** `role` "taken out". */
+        public static final String ROLE_TAKEN_OUT = "taken out";
 
         Member(boolean contact, @NotNull byte[] id, boolean introduce, boolean left, @NotNull String name, @Nullable Boolean own, @Nullable String picture, @NotNull String role, @Nullable String shown, @Nullable String suggested, @Nullable Boolean takenOut, boolean you, @Nullable String reach, @Nullable Boolean reachesYou, @Nullable String through) {
             super(Descs.R_MEMBER);
@@ -1894,12 +2004,18 @@ public final class Records {
         @Nullable public final Long readBy;
         /** 9 `reply_to` bytes (16), optional */
         @Nullable public final byte[] replyTo;
-        /** 10 `state` text, optional */
+        /** 10 `state` text, optional, one of `sent`, `waiting`, `read` */
         @Nullable public final String state;
         /** 11 `text` text */
         @NotNull public final String text;
         /** 12 `time` uint, optional */
         @Nullable public final Long time;
+        /** `state` "sent". */
+        public static final String STATE_SENT = "sent";
+        /** `state` "waiting". */
+        public static final String STATE_WAITING = "waiting";
+        /** `state` "read". */
+        public static final String STATE_READ = "read";
 
         Message(@NotNull List<Records.Attachment> attachments, boolean edited, @Nullable String from, @NotNull byte[] id, boolean mine, @Nullable String picture, @NotNull List<Records.Reaction> reactions, @Nullable Long readBy, @Nullable byte[] replyTo, @Nullable String state, @NotNull String text, @Nullable Long time) {
             super(Descs.R_MESSAGE);
@@ -2326,10 +2442,16 @@ public final class Records {
         @Nullable public final String code;
         /** 3 `error` text, optional */
         @Nullable public final String error;
-        /** 4 `state` text */
+        /** 4 `state` text, one of `showing`, `joining`, `failed` */
         @NotNull public final String state;
         /** 5 `power` text, optional */
         @Nullable public final String power;
+        /** `state` "showing". */
+        public static final String STATE_SHOWING = "showing";
+        /** `state` "joining". */
+        public static final String STATE_JOINING = "joining";
+        /** `state` "failed". */
+        public static final String STATE_FAILED = "failed";
 
         Pairing(@Nullable String admin, @Nullable String code, @Nullable String error, @NotNull String state, @Nullable String power) {
             super(Descs.R_PAIRING);
@@ -2367,7 +2489,7 @@ public final class Records {
 
     /** *place* */
     public static final class Place extends Typed {
-        /** 1 `kind` text */
+        /** 1 `kind` text, one of `mine`, `category`, `shared` */
         @NotNull public final String kind;
         /** 2 `name` text, optional */
         @Nullable public final String name;
@@ -2375,6 +2497,12 @@ public final class Records {
         @Nullable public final byte[] who;
         /** 4 `group` bytes (32), optional */
         @Nullable public final byte[] group;
+        /** `kind` "mine". */
+        public static final String KIND_MINE = "mine";
+        /** `kind` "category". */
+        public static final String KIND_CATEGORY = "category";
+        /** `kind` "shared". */
+        public static final String KIND_SHARED = "shared";
 
         Place(@NotNull String kind, @Nullable String name, @Nullable byte[] who, @Nullable byte[] group) {
             super(Descs.R_PLACE);
@@ -2745,12 +2873,16 @@ public final class Records {
         @Nullable public final Boolean here;
         /** 2 `id` bytes (32), optional */
         @Nullable public final byte[] id;
-        /** 3 `is` text */
+        /** 3 `is` text, one of `blob reference`, `epoch key` */
         @NotNull public final String is;
         /** 4 `levels` uint, optional */
         @Nullable public final Long levels;
         /** 5 `size` uint, optional */
         @Nullable public final Long size;
+        /** `is` "blob reference". */
+        public static final String IS_BLOB_REFERENCE = "blob reference";
+        /** `is` "epoch key". */
+        public static final String IS_EPOCH_KEY = "epoch key";
 
         Shape(@Nullable Boolean here, @Nullable byte[] id, @NotNull String is, @Nullable Long levels, @Nullable Long size) {
             super(Descs.R_SHAPE);
@@ -2793,12 +2925,20 @@ public final class Records {
         public final long entries;
         /** 2 `id` bytes (8) */
         @NotNull public final byte[] id;
-        /** 3 `kind` text */
+        /** 3 `kind` text, one of `account`, `files`, `other`, `arriving` */
         @NotNull public final String kind;
         /** 4 `set_aside` uint */
         public final long setAside;
         /** 5 `valid` uint */
         public final long valid;
+        /** `kind` "account". */
+        public static final String KIND_ACCOUNT = "account";
+        /** `kind` "files". */
+        public static final String KIND_FILES = "files";
+        /** `kind` "other". */
+        public static final String KIND_OTHER = "other";
+        /** `kind` "arriving". */
+        public static final String KIND_ARRIVING = "arriving";
 
         Space(long entries, @NotNull byte[] id, @NotNull String kind, long setAside, long valid) {
             super(Descs.R_SPACE);
@@ -2924,10 +3064,18 @@ public final class Records {
         public final long logBytes;
         /** 6 `name` text */
         @NotNull public final String name;
-        /** 7 `retention` text */
+        /** 7 `retention` text, one of `on-demand`, `history`, `full`, `history-days` */
         @NotNull public final String retention;
         /** 8 `space` bytes (32) */
         @NotNull public final byte[] space;
+        /** `retention` "on-demand". */
+        public static final String RETENTION_ON_DEMAND = "on-demand";
+        /** `retention` "history". */
+        public static final String RETENTION_HISTORY = "history";
+        /** `retention` "full". */
+        public static final String RETENTION_FULL = "full";
+        /** `retention` "history-days". */
+        public static final String RETENTION_HISTORY_DAYS = "history-days";
 
         SpaceUsage(boolean full, long historyBytes, @Nullable Long historyDays, long liveBytes, long logBytes, @NotNull String name, @NotNull String retention, @NotNull byte[] space) {
             super(Descs.R_SPACE_USAGE);
@@ -3123,7 +3271,7 @@ public final class Records {
         public final boolean dirty;
         /** 2 `ino` uint */
         public final long ino;
-        /** 3 `kind` text */
+        /** 3 `kind` text, one of `dir`, `file`, `link`, `conflict` */
         @NotNull public final String kind;
         /** 4 `local` bool */
         public final boolean local;
@@ -3133,6 +3281,14 @@ public final class Records {
         @NotNull public final String path;
         /** 7 `size` uint */
         public final long size;
+        /** `kind` "dir". */
+        public static final String KIND_DIR = "dir";
+        /** `kind` "file". */
+        public static final String KIND_FILE = "file";
+        /** `kind` "link". */
+        public static final String KIND_LINK = "link";
+        /** `kind` "conflict". */
+        public static final String KIND_CONFLICT = "conflict";
 
         TreeItem(boolean dirty, long ino, @NotNull String kind, boolean local, @Nullable byte[] node, @NotNull String path, long size) {
             super(Descs.R_TREE_ITEM);
@@ -3219,7 +3375,7 @@ public final class Records {
         @Nullable public final Long n;
         /** 8 `shape` *shape*, optional */
         @Nullable public final Records.Shape shape;
-        /** 9 `t` text */
+        /** 9 `t` text, one of `int`, `bytes`, `text`, `list`, `record`, `secret`, `deep`, `cleared` */
         @NotNull public final String t;
         /** 10 `v` int or text, optional */
         @Nullable public final Scalar v;
@@ -3227,6 +3383,22 @@ public final class Records {
         @Nullable public final String what;
         /** 12 `withheld` text, optional */
         @Nullable public final String withheld;
+        /** `t` "int". */
+        public static final String T_INT = "int";
+        /** `t` "bytes". */
+        public static final String T_BYTES = "bytes";
+        /** `t` "text". */
+        public static final String T_TEXT = "text";
+        /** `t` "list". */
+        public static final String T_LIST = "list";
+        /** `t` "record". */
+        public static final String T_RECORD = "record";
+        /** `t` "secret". */
+        public static final String T_SECRET = "secret";
+        /** `t` "deep". */
+        public static final String T_DEEP = "deep";
+        /** `t` "cleared". */
+        public static final String T_CLEARED = "cleared";
 
         Value(@Nullable Boolean cut, @Nullable List<Records.ValueField> fields, @Nullable byte[] data, @Nullable Records.Value inner, @Nullable List<Records.Value> items, @Nullable Long len, @Nullable Long n, @Nullable Records.Shape shape, @NotNull String t, @Nullable Scalar v, @Nullable String what, @Nullable String withheld) {
             super(Descs.R_VALUE);
@@ -3730,10 +3902,24 @@ public final class Records {
             @Nullable public final String error;
             /** 5 `files` bool, optional */
             @Nullable public final Boolean files;
-            /** 6 `state` text */
+            /** 6 `state` text, one of `idle`, `showing`, `joining`, `joined`, `failed` */
             @NotNull public final String state;
-            /** 7 `power` text, optional */
+            /** 7 `power` text, optional, one of `device`, `admin` */
             @Nullable public final String power;
+            /** `state` "idle". */
+            public static final String STATE_IDLE = "idle";
+            /** `state` "showing". */
+            public static final String STATE_SHOWING = "showing";
+            /** `state` "joining". */
+            public static final String STATE_JOINING = "joining";
+            /** `state` "joined". */
+            public static final String STATE_JOINED = "joined";
+            /** `state` "failed". */
+            public static final String STATE_FAILED = "failed";
+            /** `power` "device". */
+            public static final String POWER_DEVICE = "device";
+            /** `power` "admin". */
+            public static final String POWER_ADMIN = "admin";
 
             PairStatus(@Nullable String admin, @Nullable String code, @Nullable String error, @Nullable Boolean files, @NotNull String state, @Nullable String power) {
                 super(Descs.Q_PAIR_STATUS_REPLY);
@@ -6536,10 +6722,18 @@ public final class Records {
             @NotNull public final Records.DataHeld holds;
             /** 3 `refusal` text, optional */
             @Nullable public final String refusal;
-            /** 4 `store` text */
+            /** 4 `store` text, one of `empty`, `current`, `other`, `unreadable` */
             @NotNull public final String store;
             /** 5 `written_by` text, optional */
             @Nullable public final String writtenBy;
+            /** `store` "empty". */
+            public static final String STORE_EMPTY = "empty";
+            /** `store` "current". */
+            public static final String STORE_CURRENT = "current";
+            /** `store` "other". */
+            public static final String STORE_OTHER = "other";
+            /** `store` "unreadable". */
+            public static final String STORE_UNREADABLE = "unreadable";
 
             Store(@NotNull Records.DataHeld holds, @Nullable String refusal, @NotNull String store, @Nullable String writtenBy) {
                 super(Descs.P_STORE);
@@ -6573,6 +6767,9 @@ public final class Records {
 /** Every record's list of fields, as `Desc` reads it: `number:name:type`, `?` before a type a message may leave out. */
 final class Descs {
     private Descs() {}
+
+    /** What an error's reply holds after its status: why, always, and of error 4 where. */
+    static final String ERROR_LAYOUT = "1:why:T|2:at:?U|3:id:?B";
     static final Desc<Records.AppOffer> R_APP_OFFER = new Desc<>("app offer", "1:application:?T|2:from:T|3:name:T|4:sentence:?T|5:space:B32", RecordMaker.ONE, 0);
     static final Desc<Records.AppQuestion> R_APP_QUESTION = new Desc<>("app question", "1:asks:T|2:id:U|3:name:T|4:program:T|5:role:?T|6:what:T", RecordMaker.ONE, 1);
     static final Desc<Records.Approval> R_APPROVAL = new Desc<>("approval", "1:change:O|2:covers:T|3:device:?T|4:family:B32|5:id:B16|6:name:T|7:program:T|8:revoked:O|9:this_device:O", RecordMaker.ONE, 2);
@@ -6676,261 +6873,261 @@ final class Descs {
     static final Desc<Records.WeighedOp> R_WEIGHED_OP = new Desc<>("weighed op", "1:bytes:U|2:kind:?K|3:op:?K|4:reach:?O", RecordMaker.ONE, 100);
     static final Desc<Records.Weight> R_WEIGHT = new Desc<>("weight", "1:aead:U|2:ciphertext:U|3:fields:?U|4:header:U|5:ops:?L@weighed op|6:sealed:U|7:signature:?U|8:wraps:U", RecordMaker.ONE, 101);
     static final Desc<Records.Replies.Hello> Q_HELLO_REPLY = new Desc<>("hello reply", "2:api:U|3:version:T", ReplyMaker.ONE, 0);
-    static final Request<Records.Replies.Hello> Q_HELLO = new Request<>(1L, "hello", Page.Whole, "", Q_HELLO_REPLY, false, "", ArgsMaker.ONE, 0);
+    static final Request<Records.Replies.Hello> Q_HELLO = new Request<>(1L, "hello", Page.Whole, "", "", Q_HELLO_REPLY, false, "", ArgsMaker.ONE, 0);
     static final Desc<Records.Replies.Status> Q_STATUS_REPLY = new Desc<>("status reply", "2:bluetooth:@bluetooth|3:carrying_calls:U|4:conditions:@conditions|5:conflicts:U|6:copies:?@copies|7:devices:L@device|8:files_ready:O|9:home:T|10:hosts:?U|11:identity:?B8|12:identity_id:?B32|13:inspection:@inspection|14:left_behind:LT|15:listen:T|16:mount:?T|17:mount_unavailable:?T|18:mounted:?T|19:moved_from:?U|20:name:T|21:network:@network|22:not_saved:U|23:not_saved_undone:U|24:old:@old versions|25:pairing:?@pairing|26:peers:LT|27:pending_changes:O|28:progress:@progress|29:read_markers:O|30:removed:O|31:retention:T|32:router:@router|33:spaces:L@space|34:uptime_s:U|35:more:O|36:next:?U|37:redial:@redial|38:always_on:LT", ReplyMaker.ONE, 1);
-    static final Request<Records.Replies.Status> Q_STATUS = new Request<>(2L, "status", Page.After, "devices,left_behind,peers,spaces,always_on", Q_STATUS_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 1);
-    static final Request<Done> Q_WATCH = new Request<>(3L, "watch", Page.Whole, "", WireKt.DONE, true, "1:window:?O", ArgsMaker.ONE, 2);
-    static final Request<Done> Q_STOP = new Request<>(4L, "stop", Page.Whole, "", WireKt.DONE, false, "", ArgsMaker.ONE, 3);
-    static final Request<Done> Q_RELOAD = new Request<>(5L, "reload", Page.Whole, "", WireKt.DONE, false, "", ArgsMaker.ONE, 4);
+    static final Request<Records.Replies.Status> Q_STATUS = new Request<>(2L, "status", Page.After, "devices,left_behind,peers,spaces,always_on", "after,limit", Q_STATUS_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 1);
+    static final Request<Done> Q_WATCH = new Request<>(3L, "watch", Page.Whole, "", "", WireKt.DONE, true, "1:window:?O", ArgsMaker.ONE, 2);
+    static final Request<Done> Q_STOP = new Request<>(4L, "stop", Page.Whole, "", "", WireKt.DONE, false, "", ArgsMaker.ONE, 3);
+    static final Request<Done> Q_RELOAD = new Request<>(5L, "reload", Page.Whole, "", "", WireKt.DONE, false, "", ArgsMaker.ONE, 4);
     static final Desc<Records.Replies.Conditions> Q_CONDITIONS_REPLY = new Desc<>("conditions reply", "2:helps:O|3:metered:O|4:plugged_in:?O", ReplyMaker.ONE, 2);
-    static final Request<Records.Replies.Conditions> Q_CONDITIONS = new Request<>(6L, "conditions", Page.Whole, "", Q_CONDITIONS_REPLY, false, "1:plugged_in:?O|2:metered:?O", ArgsMaker.ONE, 5);
+    static final Request<Records.Replies.Conditions> Q_CONDITIONS = new Request<>(6L, "conditions", Page.Whole, "", "", Q_CONDITIONS_REPLY, false, "1:plugged_in:?O|2:metered:?O", ArgsMaker.ONE, 5);
     static final Desc<Records.Replies.NetworkChanged> Q_NETWORK_CHANGED_REPLY = new Desc<>("network-changed reply", "2:checking:U", ReplyMaker.ONE, 3);
-    static final Request<Records.Replies.NetworkChanged> Q_NETWORK_CHANGED = new Request<>(7L, "network-changed", Page.Whole, "", Q_NETWORK_CHANGED_REPLY, false, "1:why:?T", ArgsMaker.ONE, 6);
+    static final Request<Records.Replies.NetworkChanged> Q_NETWORK_CHANGED = new Request<>(7L, "network-changed", Page.Whole, "", "", Q_NETWORK_CHANGED_REPLY, false, "1:why:?T", ArgsMaker.ONE, 6);
     static final Desc<Records.Replies.SetupBegin> Q_SETUP_BEGIN_REPLY = new Desc<>("setup-begin reply", "2:ask:LU|3:words:LT", ReplyMaker.ONE, 4);
-    static final Request<Records.Replies.SetupBegin> Q_SETUP_BEGIN = new Request<>(8L, "setup-begin", Page.Whole, "", Q_SETUP_BEGIN_REPLY, false, "", ArgsMaker.ONE, 7);
+    static final Request<Records.Replies.SetupBegin> Q_SETUP_BEGIN = new Request<>(8L, "setup-begin", Page.Whole, "", "", Q_SETUP_BEGIN_REPLY, false, "", ArgsMaker.ONE, 7);
     static final Desc<Records.Replies.SetupFinish> Q_SETUP_FINISH_REPLY = new Desc<>("setup-finish reply", "2:device:T|3:name:T", ReplyMaker.ONE, 5);
-    static final Request<Records.Replies.SetupFinish> Q_SETUP_FINISH = new Request<>(9L, "setup-finish", Page.Whole, "", Q_SETUP_FINISH_REPLY, false, "1:name:?T|2:answers:?LT|3:device:?T", ArgsMaker.ONE, 8);
+    static final Request<Records.Replies.SetupFinish> Q_SETUP_FINISH = new Request<>(9L, "setup-finish", Page.Whole, "", "", Q_SETUP_FINISH_REPLY, false, "1:name:?T|2:answers:?LT|3:device:?T", ArgsMaker.ONE, 8);
     static final Desc<Records.Replies.Me> Q_ME_REPLY = new Desc<>("me reply", "2:name:T|3:set:O", ReplyMaker.ONE, 6);
-    static final Request<Records.Replies.Me> Q_ME = new Request<>(10L, "me", Page.Whole, "", Q_ME_REPLY, false, "1:name:?T", ArgsMaker.ONE, 9);
+    static final Request<Records.Replies.Me> Q_ME = new Request<>(10L, "me", Page.Whole, "", "", Q_ME_REPLY, false, "1:name:?T", ArgsMaker.ONE, 9);
     static final Desc<Records.Replies.Devices> Q_DEVICES_REPLY = new Desc<>("devices reply", "2:devices:L@device|3:more:O|4:next:?U", ReplyMaker.ONE, 7);
-    static final Request<Records.Replies.Devices> Q_DEVICES = new Request<>(11L, "devices", Page.After, "devices", Q_DEVICES_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 10);
+    static final Request<Records.Replies.Devices> Q_DEVICES = new Request<>(11L, "devices", Page.After, "devices", "after,limit", Q_DEVICES_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 10);
     static final Desc<Records.Replies.DeviceRename> Q_DEVICE_RENAME_REPLY = new Desc<>("device-rename reply", "2:key:B8|3:name:T", ReplyMaker.ONE, 8);
-    static final Request<Records.Replies.DeviceRename> Q_DEVICE_RENAME = new Request<>(12L, "device-rename", Page.Whole, "", Q_DEVICE_RENAME_REPLY, false, "1:device:?R|2:name:?T", ArgsMaker.ONE, 11);
+    static final Request<Records.Replies.DeviceRename> Q_DEVICE_RENAME = new Request<>(12L, "device-rename", Page.Whole, "", "", Q_DEVICE_RENAME_REPLY, false, "1:device:?R|2:name:?T", ArgsMaker.ONE, 11);
     static final Desc<Records.Replies.RemoveDevice> Q_REMOVE_DEVICE_REPLY = new Desc<>("remove-device reply", "2:dropped:U|3:name:T", ReplyMaker.ONE, 9);
-    static final Request<Records.Replies.RemoveDevice> Q_REMOVE_DEVICE = new Request<>(13L, "remove-device", Page.Whole, "", Q_REMOVE_DEVICE_REPLY, false, "1:who:?R|2:lost:?O|3:words:?T", ArgsMaker.ONE, 12);
+    static final Request<Records.Replies.RemoveDevice> Q_REMOVE_DEVICE = new Request<>(13L, "remove-device", Page.Whole, "", "", Q_REMOVE_DEVICE_REPLY, false, "1:who:?R|2:lost:?O|3:words:?T", ArgsMaker.ONE, 12);
     static final Desc<Records.Replies.PairShow> Q_PAIR_SHOW_REPLY = new Desc<>("pair-show reply", "2:addrs:LT|3:code:T", ReplyMaker.ONE, 10);
-    static final Request<Records.Replies.PairShow> Q_PAIR_SHOW = new Request<>(14L, "pair-show", Page.Whole, "", Q_PAIR_SHOW_REPLY, false, "2:device:?T", ArgsMaker.ONE, 13);
+    static final Request<Records.Replies.PairShow> Q_PAIR_SHOW = new Request<>(14L, "pair-show", Page.Whole, "", "", Q_PAIR_SHOW_REPLY, false, "2:device:?T", ArgsMaker.ONE, 13);
     static final Desc<Records.Replies.PairStatus> Q_PAIR_STATUS_REPLY = new Desc<>("pair-status reply", "2:admin:?T|3:code:?T|4:error:?T|5:files:?O|6:state:T|7:power:?T", ReplyMaker.ONE, 11);
-    static final Request<Records.Replies.PairStatus> Q_PAIR_STATUS = new Request<>(15L, "pair-status", Page.Whole, "", Q_PAIR_STATUS_REPLY, false, "", ArgsMaker.ONE, 14);
+    static final Request<Records.Replies.PairStatus> Q_PAIR_STATUS = new Request<>(15L, "pair-status", Page.Whole, "", "", Q_PAIR_STATUS_REPLY, false, "", ArgsMaker.ONE, 14);
     static final Desc<Records.Replies.PairType> Q_PAIR_TYPE_REPLY = new Desc<>("pair-type reply", "2:name:T", ReplyMaker.ONE, 12);
-    static final Request<Records.Replies.PairType> Q_PAIR_TYPE = new Request<>(16L, "pair-type", Page.Whole, "", Q_PAIR_TYPE_REPLY, false, "1:code:?T|2:at:?T|3:admin:?O|4:words:?T|5:device:?T", ArgsMaker.ONE, 15);
+    static final Request<Records.Replies.PairType> Q_PAIR_TYPE = new Request<>(16L, "pair-type", Page.Whole, "", "", Q_PAIR_TYPE_REPLY, false, "1:code:?T|2:at:?T|3:admin:?O|4:words:?T|5:device:?T", ArgsMaker.ONE, 15);
     static final Desc<Records.Replies.Contacts> Q_CONTACTS_REPLY = new Desc<>("contacts reply", "2:contacts:L@contact|3:more:O|4:next:?U", ReplyMaker.ONE, 13);
-    static final Request<Records.Replies.Contacts> Q_CONTACTS = new Request<>(30L, "contacts", Page.After, "contacts", Q_CONTACTS_REPLY, false, "1:all:?O|2:after:?U|3:limit:?U", ArgsMaker.ONE, 16);
+    static final Request<Records.Replies.Contacts> Q_CONTACTS = new Request<>(30L, "contacts", Page.After, "contacts", "after,limit", Q_CONTACTS_REPLY, false, "1:all:?O|2:after:?U|3:limit:?U", ArgsMaker.ONE, 16);
     static final Desc<Records.Replies.Contact> Q_CONTACT_REPLY = new Desc<>("contact reply", "2:category:?T|3:name:?T|4:own:?O|5:picture:?T|6:reach:?L@group shown|7:suggested:?T|8:named:?T", ReplyMaker.ONE, 14);
-    static final Request<Records.Replies.Contact> Q_CONTACT = new Request<>(31L, "contact", Page.Whole, "", Q_CONTACT_REPLY, false, "1:who:?R|2:setting:?T|3:name:?T|4:picture:?T|5:category:?T|6:host:?T", ArgsMaker.ONE, 17);
+    static final Request<Records.Replies.Contact> Q_CONTACT = new Request<>(31L, "contact", Page.Whole, "", "", Q_CONTACT_REPLY, false, "1:who:?R|2:setting:?T|3:name:?T|4:picture:?T|5:category:?T|6:host:?T", ArgsMaker.ONE, 17);
     static final Desc<Records.Replies.ContactStatus> Q_CONTACT_STATUS_REPLY = new Desc<>("contact-status reply", "2:devices:L@contact's device|3:direct_sessions:O|4:identity:B8|5:in_use_for_s:?U|6:introductions:O|7:last_look:L@step|8:look_every_s:U|9:looked_for:T|10:looked_s_ago:?U|11:looking:O|12:looking_since:?U|13:looks_without_session:U|14:name:T|15:nearby:@nearby|16:nearby_tries:L@step|17:own:O|18:refused:O|19:router:@router|20:sessions:L@step|21:suggested:?T|22:their_reach:L@reach seen|23:trusted:O|24:your_reach:L@reach seen|25:more:O|26:next:?U", ReplyMaker.ONE, 15);
-    static final Request<Records.Replies.ContactStatus> Q_CONTACT_STATUS = new Request<>(32L, "contact-status", Page.After, "devices,last_look,nearby_tries,sessions,their_reach,your_reach", Q_CONTACT_STATUS_REPLY, false, "1:who:?R|2:look:?O|3:at:?T|4:after:?U|5:limit:?U", ArgsMaker.ONE, 18);
+    static final Request<Records.Replies.ContactStatus> Q_CONTACT_STATUS = new Request<>(32L, "contact-status", Page.After, "devices,last_look,nearby_tries,sessions,their_reach,your_reach", "after,limit", Q_CONTACT_STATUS_REPLY, false, "1:who:?R|2:look:?O|3:at:?T|4:after:?U|5:limit:?U", ArgsMaker.ONE, 18);
     static final Desc<Records.Replies.Conversations> Q_CONVERSATIONS_REPLY = new Desc<>("conversations reply", "2:conversations:L@conversation|3:more:O|4:next:?U", ReplyMaker.ONE, 16);
-    static final Request<Records.Replies.Conversations> Q_CONVERSATIONS = new Request<>(33L, "conversations", Page.After, "conversations", Q_CONVERSATIONS_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 19);
+    static final Request<Records.Replies.Conversations> Q_CONVERSATIONS = new Request<>(33L, "conversations", Page.After, "conversations", "after,limit", Q_CONVERSATIONS_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 19);
     static final Desc<Records.Replies.Messages> Q_MESSAGES_REPLY = new Desc<>("messages reply", "2:group:?B32|3:messages:L@message|4:name:?T|5:more:O|6:next:?B16", ReplyMaker.ONE, 17);
-    static final Request<Records.Replies.Messages> Q_MESSAGES = new Request<>(34L, "messages", Page.Before, "messages", Q_MESSAGES_REPLY, false, "1:who:?R|2:group:?R|3:before:?R|4:limit:?U", ArgsMaker.ONE, 20);
+    static final Request<Records.Replies.Messages> Q_MESSAGES = new Request<>(34L, "messages", Page.Before, "messages", "before,limit", Q_MESSAGES_REPLY, false, "1:who:?R|2:group:?R|3:before:?R|4:limit:?U", ArgsMaker.ONE, 20);
     static final Desc<Records.Replies.Say> Q_SAY_REPLY = new Desc<>("say reply", "2:reachable:?O", ReplyMaker.ONE, 18);
-    static final Request<Records.Replies.Say> Q_SAY = new Request<>(35L, "say", Page.Whole, "", Q_SAY_REPLY, false, "1:who:?R|2:text:?T|3:reply_to:?R|4:attach:?LT|5:group:?R", ArgsMaker.ONE, 21);
+    static final Request<Records.Replies.Say> Q_SAY = new Request<>(35L, "say", Page.Whole, "", "", Q_SAY_REPLY, false, "1:who:?R|2:text:?T|3:reply_to:?R|4:attach:?LT|5:group:?R", ArgsMaker.ONE, 21);
     static final Desc<Records.Replies.SaveAttachment> Q_SAVE_ATTACHMENT_REPLY = new Desc<>("save-attachment reply", "2:path:T|3:size:U", ReplyMaker.ONE, 19);
-    static final Request<Records.Replies.SaveAttachment> Q_SAVE_ATTACHMENT = new Request<>(36L, "save-attachment", Page.Whole, "", Q_SAVE_ATTACHMENT_REPLY, false, "1:who:?R|2:id:?R|3:index:?U|4:to:?T|5:group:?R", ArgsMaker.ONE, 22);
-    static final Request<Done> Q_EDIT_MESSAGE = new Request<>(37L, "edit-message", Page.Whole, "", WireKt.DONE, false, "1:who:?R|2:id:?R|3:text:?T|4:group:?R", ArgsMaker.ONE, 23);
-    static final Request<Done> Q_DELETE_MESSAGE = new Request<>(38L, "delete-message", Page.Whole, "", WireKt.DONE, false, "1:who:?R|2:id:?R|3:group:?R", ArgsMaker.ONE, 24);
-    static final Request<Done> Q_REACT = new Request<>(39L, "react", Page.Whole, "", WireKt.DONE, false, "1:who:?R|2:id:?R|3:text:?T|4:group:?R", ArgsMaker.ONE, 25);
+    static final Request<Records.Replies.SaveAttachment> Q_SAVE_ATTACHMENT = new Request<>(36L, "save-attachment", Page.Whole, "", "", Q_SAVE_ATTACHMENT_REPLY, false, "1:who:?R|2:id:?R|3:index:?U|4:to:?T|5:group:?R", ArgsMaker.ONE, 22);
+    static final Request<Done> Q_EDIT_MESSAGE = new Request<>(37L, "edit-message", Page.Whole, "", "", WireKt.DONE, false, "1:who:?R|2:id:?R|3:text:?T|4:group:?R", ArgsMaker.ONE, 23);
+    static final Request<Done> Q_DELETE_MESSAGE = new Request<>(38L, "delete-message", Page.Whole, "", "", WireKt.DONE, false, "1:who:?R|2:id:?R|3:group:?R", ArgsMaker.ONE, 24);
+    static final Request<Done> Q_REACT = new Request<>(39L, "react", Page.Whole, "", "", WireKt.DONE, false, "1:who:?R|2:id:?R|3:text:?T|4:group:?R", ArgsMaker.ONE, 25);
     static final Desc<Records.Replies.MarkRead> Q_MARK_READ_REPLY = new Desc<>("mark-read reply", "2:kept:O|3:marked:O|4:why:?T", ReplyMaker.ONE, 20);
-    static final Request<Records.Replies.MarkRead> Q_MARK_READ = new Request<>(40L, "mark-read", Page.Whole, "", Q_MARK_READ_REPLY, false, "1:who:?R|2:group:?R", ArgsMaker.ONE, 26);
+    static final Request<Records.Replies.MarkRead> Q_MARK_READ = new Request<>(40L, "mark-read", Page.Whole, "", "", Q_MARK_READ_REPLY, false, "1:who:?R|2:group:?R", ArgsMaker.ONE, 26);
     static final Desc<Records.Replies.ReadMarkers> Q_READ_MARKERS_REPLY = new Desc<>("read-markers reply", "2:on:O", ReplyMaker.ONE, 21);
-    static final Request<Records.Replies.ReadMarkers> Q_READ_MARKERS = new Request<>(41L, "read-markers", Page.Whole, "", Q_READ_MARKERS_REPLY, false, "1:on:?O", ArgsMaker.ONE, 27);
+    static final Request<Records.Replies.ReadMarkers> Q_READ_MARKERS = new Request<>(41L, "read-markers", Page.Whole, "", "", Q_READ_MARKERS_REPLY, false, "1:on:?O", ArgsMaker.ONE, 27);
     static final Desc<Records.Replies.Invite> Q_INVITE_REPLY = new Desc<>("invite reply", "2:code:T", ReplyMaker.ONE, 22);
-    static final Request<Records.Replies.Invite> Q_INVITE = new Request<>(42L, "invite", Page.Whole, "", Q_INVITE_REPLY, false, "1:address:?T|2:name:?T|3:hosts_only:?O|4:no_introductions:?O", ArgsMaker.ONE, 28);
+    static final Request<Records.Replies.Invite> Q_INVITE = new Request<>(42L, "invite", Page.Whole, "", "", Q_INVITE_REPLY, false, "1:address:?T|2:name:?T|3:hosts_only:?O|4:no_introductions:?O", ArgsMaker.ONE, 28);
     static final Desc<Records.Replies.Accept> Q_ACCEPT_REPLY = new Desc<>("accept reply", "2:name:T|3:recovery_of:?B32", ReplyMaker.ONE, 23);
-    static final Request<Records.Replies.Accept> Q_ACCEPT = new Request<>(43L, "accept", Page.Whole, "", Q_ACCEPT_REPLY, false, "1:code:?T|2:name:?T|3:via:?T|4:hosts_only:?O|5:no_introductions:?O|6:for:?R", ArgsMaker.ONE, 29);
+    static final Request<Records.Replies.Accept> Q_ACCEPT = new Request<>(43L, "accept", Page.Whole, "", "", Q_ACCEPT_REPLY, false, "1:code:?T|2:name:?T|3:via:?T|4:hosts_only:?O|5:no_introductions:?O|6:for:?R", ArgsMaker.ONE, 29);
     static final Desc<Records.Replies.Invitations> Q_INVITATIONS_REPLY = new Desc<>("invitations reply", "2:invitations:L@invitation|3:more:O|4:next:?U", ReplyMaker.ONE, 24);
-    static final Request<Records.Replies.Invitations> Q_INVITATIONS = new Request<>(44L, "invitations", Page.After, "invitations", Q_INVITATIONS_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 30);
-    static final Request<Done> Q_CANCEL_INVITATION = new Request<>(45L, "cancel-invitation", Page.Whole, "", WireKt.DONE, false, "1:id:?R", ArgsMaker.ONE, 31);
+    static final Request<Records.Replies.Invitations> Q_INVITATIONS = new Request<>(44L, "invitations", Page.After, "invitations", "after,limit", Q_INVITATIONS_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 30);
+    static final Request<Done> Q_CANCEL_INVITATION = new Request<>(45L, "cancel-invitation", Page.Whole, "", "", WireKt.DONE, false, "1:id:?R", ArgsMaker.ONE, 31);
     static final Desc<Records.Replies.Introductions> Q_INTRODUCTIONS_REPLY = new Desc<>("introductions reply", "2:introductions:L@introduction|3:more:O|4:next:?U", ReplyMaker.ONE, 25);
-    static final Request<Records.Replies.Introductions> Q_INTRODUCTIONS = new Request<>(46L, "introductions", Page.After, "introductions", Q_INTRODUCTIONS_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 32);
-    static final Request<Done> Q_INTRODUCE = new Request<>(47L, "introduce", Page.Whole, "", WireKt.DONE, false, "1:who:?R|2:to:?R|3:note:?T", ArgsMaker.ONE, 33);
+    static final Request<Records.Replies.Introductions> Q_INTRODUCTIONS = new Request<>(46L, "introductions", Page.After, "introductions", "after,limit", Q_INTRODUCTIONS_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 32);
+    static final Request<Done> Q_INTRODUCE = new Request<>(47L, "introduce", Page.Whole, "", "", WireKt.DONE, false, "1:who:?R|2:to:?R|3:note:?T", ArgsMaker.ONE, 33);
     static final Desc<Records.Replies.IntroductionAccept> Q_INTRODUCTION_ACCEPT_REPLY = new Desc<>("introduction-accept reply", "2:name:?T|3:recovery_of:?B32", ReplyMaker.ONE, 26);
-    static final Request<Records.Replies.IntroductionAccept> Q_INTRODUCTION_ACCEPT = new Request<>(48L, "introduction-accept", Page.Whole, "", Q_INTRODUCTION_ACCEPT_REPLY, false, "1:id:?R", ArgsMaker.ONE, 34);
-    static final Request<Done> Q_INTRODUCTION_DECLINE = new Request<>(49L, "introduction-decline", Page.Whole, "", WireKt.DONE, false, "1:id:?R", ArgsMaker.ONE, 35);
+    static final Request<Records.Replies.IntroductionAccept> Q_INTRODUCTION_ACCEPT = new Request<>(48L, "introduction-accept", Page.Whole, "", "", Q_INTRODUCTION_ACCEPT_REPLY, false, "1:id:?R", ArgsMaker.ONE, 34);
+    static final Request<Done> Q_INTRODUCTION_DECLINE = new Request<>(49L, "introduction-decline", Page.Whole, "", "", WireKt.DONE, false, "1:id:?R", ArgsMaker.ONE, 35);
     static final Desc<Records.Replies.Groups> Q_GROUPS_REPLY = new Desc<>("groups reply", "2:groups:L@group|3:offers:L@offer|4:more:O|5:next:?U|6:rejoin:?L@rejoin", ReplyMaker.ONE, 27);
-    static final Request<Records.Replies.Groups> Q_GROUPS = new Request<>(70L, "groups", Page.After, "groups,offers,rejoin", Q_GROUPS_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 36);
+    static final Request<Records.Replies.Groups> Q_GROUPS = new Request<>(70L, "groups", Page.After, "groups,offers,rejoin", "after,limit", Q_GROUPS_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 36);
     static final Desc<Records.Replies.GroupCreate> Q_GROUP_CREATE_REPLY = new Desc<>("group-create reply", "2:group:B32|3:name:T", ReplyMaker.ONE, 28);
-    static final Request<Records.Replies.GroupCreate> Q_GROUP_CREATE = new Request<>(71L, "group-create", Page.Whole, "", Q_GROUP_CREATE_REPLY, false, "1:name:?T|2:people:?LR|3:for_call:?O|4:history:?O", ArgsMaker.ONE, 37);
+    static final Request<Records.Replies.GroupCreate> Q_GROUP_CREATE = new Request<>(71L, "group-create", Page.Whole, "", "", Q_GROUP_CREATE_REPLY, false, "1:name:?T|2:people:?LR|3:for_call:?O|4:history:?O", ArgsMaker.ONE, 37);
     static final Desc<Records.Replies.GroupJoin> Q_GROUP_JOIN_REPLY = new Desc<>("group-join reply", "2:group:?B32|3:name:?T|4:shared:?O|5:waiting:?O", ReplyMaker.ONE, 29);
-    static final Request<Records.Replies.GroupJoin> Q_GROUP_JOIN = new Request<>(72L, "group-join", Page.Whole, "", Q_GROUP_JOIN_REPLY, false, "1:group:?R|2:reach:?O", ArgsMaker.ONE, 38);
-    static final Request<Done> Q_GROUP_DECLINE = new Request<>(73L, "group-decline", Page.Whole, "", WireKt.DONE, false, "1:group:?R", ArgsMaker.ONE, 39);
+    static final Request<Records.Replies.GroupJoin> Q_GROUP_JOIN = new Request<>(72L, "group-join", Page.Whole, "", "", Q_GROUP_JOIN_REPLY, false, "1:group:?R|2:reach:?O", ArgsMaker.ONE, 38);
+    static final Request<Done> Q_GROUP_DECLINE = new Request<>(73L, "group-decline", Page.Whole, "", "", WireKt.DONE, false, "1:group:?R", ArgsMaker.ONE, 39);
     static final Desc<Records.Replies.GroupLeave> Q_GROUP_LEAVE_REPLY = new Desc<>("group-leave reply", "2:admins:LT", ReplyMaker.ONE, 30);
-    static final Request<Records.Replies.GroupLeave> Q_GROUP_LEAVE = new Request<>(74L, "group-leave", Page.Whole, "", Q_GROUP_LEAVE_REPLY, false, "1:group:?R|2:admins:?LR|3:anyway:?O", ArgsMaker.ONE, 40);
+    static final Request<Records.Replies.GroupLeave> Q_GROUP_LEAVE = new Request<>(74L, "group-leave", Page.Whole, "", "", Q_GROUP_LEAVE_REPLY, false, "1:group:?R|2:admins:?LR|3:anyway:?O", ArgsMaker.ONE, 40);
     static final Desc<Records.Replies.GroupReach> Q_GROUP_REACH_REPLY = new Desc<>("group-reach reply", "2:shared:?O|3:waiting:?O|4:taken_out:?O", ReplyMaker.ONE, 31);
-    static final Request<Records.Replies.GroupReach> Q_GROUP_REACH = new Request<>(75L, "group-reach", Page.Whole, "", Q_GROUP_REACH_REPLY, false, "1:group:?R|2:share:?O|3:host:?T", ArgsMaker.ONE, 41);
-    static final Request<Done> Q_GROUP_ADD = new Request<>(76L, "group-add", Page.Whole, "", WireKt.DONE, false, "1:group:?R|2:people:?LR|3:shown:?T", ArgsMaker.ONE, 42);
+    static final Request<Records.Replies.GroupReach> Q_GROUP_REACH = new Request<>(75L, "group-reach", Page.Whole, "", "", Q_GROUP_REACH_REPLY, false, "1:group:?R|2:share:?O|3:host:?T", ArgsMaker.ONE, 41);
+    static final Request<Done> Q_GROUP_ADD = new Request<>(76L, "group-add", Page.Whole, "", "", WireKt.DONE, false, "1:group:?R|2:people:?LR|3:shown:?T", ArgsMaker.ONE, 42);
     static final Desc<Records.Replies.GroupRemove> Q_GROUP_REMOVE_REPLY = new Desc<>("group-remove reply", "2:group:B32|3:left_out:LB32|4:was:B32", ReplyMaker.ONE, 32);
-    static final Request<Records.Replies.GroupRemove> Q_GROUP_REMOVE = new Request<>(77L, "group-remove", Page.Whole, "", Q_GROUP_REMOVE_REPLY, false, "1:group:?R|2:who:?R", ArgsMaker.ONE, 43);
+    static final Request<Records.Replies.GroupRemove> Q_GROUP_REMOVE = new Request<>(77L, "group-remove", Page.Whole, "", "", Q_GROUP_REMOVE_REPLY, false, "1:group:?R|2:who:?R", ArgsMaker.ONE, 43);
     static final Desc<Records.Replies.GroupMembers> Q_GROUP_MEMBERS_REPLY = new Desc<>("group-members reply", "2:group:B32|3:members:L@member|4:name:T|5:more:O|6:next:?U", ReplyMaker.ONE, 33);
-    static final Request<Records.Replies.GroupMembers> Q_GROUP_MEMBERS = new Request<>(78L, "group-members", Page.After, "members", Q_GROUP_MEMBERS_REPLY, false, "1:group:?R|2:after:?U|3:limit:?U", ArgsMaker.ONE, 44);
-    static final Request<Done> Q_GROUP_SET = new Request<>(79L, "group-set", Page.Whole, "", WireKt.DONE, false, "1:group:?R|2:name:?T|3:introductions:?O|4:for_call:?O", ArgsMaker.ONE, 45);
-    static final Request<Done> Q_GROUP_MEMBER = new Request<>(80L, "group-member", Page.Whole, "", WireKt.DONE, false, "1:group:?R|2:who:?R|3:shown:?T|4:introduce:?O", ArgsMaker.ONE, 46);
+    static final Request<Records.Replies.GroupMembers> Q_GROUP_MEMBERS = new Request<>(78L, "group-members", Page.After, "members", "after,limit", Q_GROUP_MEMBERS_REPLY, false, "1:group:?R|2:after:?U|3:limit:?U", ArgsMaker.ONE, 44);
+    static final Request<Done> Q_GROUP_SET = new Request<>(79L, "group-set", Page.Whole, "", "", WireKt.DONE, false, "1:group:?R|2:name:?T|3:introductions:?O|4:for_call:?O", ArgsMaker.ONE, 45);
+    static final Request<Done> Q_GROUP_MEMBER = new Request<>(80L, "group-member", Page.Whole, "", "", WireKt.DONE, false, "1:group:?R|2:who:?R|3:shown:?T|4:introduce:?O", ArgsMaker.ONE, 46);
     static final Desc<Records.Replies.GroupConnect> Q_GROUP_CONNECT_REPLY = new Desc<>("group-connect reply", "2:asked:?O", ReplyMaker.ONE, 34);
-    static final Request<Records.Replies.GroupConnect> Q_GROUP_CONNECT = new Request<>(81L, "group-connect", Page.Whole, "", Q_GROUP_CONNECT_REPLY, false, "1:group:?R|2:who:?R|3:note:?T", ArgsMaker.ONE, 47);
+    static final Request<Records.Replies.GroupConnect> Q_GROUP_CONNECT = new Request<>(81L, "group-connect", Page.Whole, "", "", Q_GROUP_CONNECT_REPLY, false, "1:group:?R|2:who:?R|3:note:?T", ArgsMaker.ONE, 47);
     static final Desc<Records.Replies.GroupRole> Q_GROUP_ROLE_REPLY = new Desc<>("group-role reply", "2:group:B32|3:was:?B32", ReplyMaker.ONE, 35);
-    static final Request<Records.Replies.GroupRole> Q_GROUP_ROLE = new Request<>(82L, "group-role", Page.Whole, "", Q_GROUP_ROLE_REPLY, false, "1:group:?R|2:who:?R|3:role:?T", ArgsMaker.ONE, 48);
+    static final Request<Records.Replies.GroupRole> Q_GROUP_ROLE = new Request<>(82L, "group-role", Page.Whole, "", "", Q_GROUP_ROLE_REPLY, false, "1:group:?R|2:who:?R|3:role:?T", ArgsMaker.ONE, 48);
     static final Desc<Records.Replies.GroupPostAgain> Q_GROUP_POST_AGAIN_REPLY = new Desc<>("group-post-again reply", "2:posted:U", ReplyMaker.ONE, 36);
-    static final Request<Records.Replies.GroupPostAgain> Q_GROUP_POST_AGAIN = new Request<>(83L, "group-post-again", Page.Whole, "", Q_GROUP_POST_AGAIN_REPLY, false, "1:group:?R", ArgsMaker.ONE, 49);
-    static final Request<Done> Q_GROUP_MOVED_SEEN = new Request<>(84L, "group-moved-seen", Page.Whole, "", WireKt.DONE, false, "1:group:?R", ArgsMaker.ONE, 50);
+    static final Request<Records.Replies.GroupPostAgain> Q_GROUP_POST_AGAIN = new Request<>(83L, "group-post-again", Page.Whole, "", "", Q_GROUP_POST_AGAIN_REPLY, false, "1:group:?R", ArgsMaker.ONE, 49);
+    static final Request<Done> Q_GROUP_MOVED_SEEN = new Request<>(84L, "group-moved-seen", Page.Whole, "", "", WireKt.DONE, false, "1:group:?R", ArgsMaker.ONE, 50);
     static final Desc<Records.Replies.GroupConfirmMove> Q_GROUP_CONFIRM_MOVE_REPLY = new Desc<>("group-confirm-move reply", "2:kept:U", ReplyMaker.ONE, 37);
-    static final Request<Records.Replies.GroupConfirmMove> Q_GROUP_CONFIRM_MOVE = new Request<>(85L, "group-confirm-move", Page.Whole, "", Q_GROUP_CONFIRM_MOVE_REPLY, false, "1:group:?R|2:moves:?LB|3:to:?LB", ArgsMaker.ONE, 51);
+    static final Request<Records.Replies.GroupConfirmMove> Q_GROUP_CONFIRM_MOVE = new Request<>(85L, "group-confirm-move", Page.Whole, "", "", Q_GROUP_CONFIRM_MOVE_REPLY, false, "1:group:?R|2:moves:?LB|3:to:?LB", ArgsMaker.ONE, 51);
     static final Desc<Records.Replies.GroupLeaving> Q_GROUP_LEAVING_REPLY = new Desc<>("group-leaving reply", "2:admins:LT|3:choose_admin:O|4:group:B32|5:name:T|6:relayed_for:L@relayed for", ReplyMaker.ONE, 38);
-    static final Request<Records.Replies.GroupLeaving> Q_GROUP_LEAVING = new Request<>(86L, "group-leaving", Page.Whole, "", Q_GROUP_LEAVING_REPLY, false, "1:group:?R", ArgsMaker.ONE, 52);
+    static final Request<Records.Replies.GroupLeaving> Q_GROUP_LEAVING = new Request<>(86L, "group-leaving", Page.Whole, "", "", Q_GROUP_LEAVING_REPLY, false, "1:group:?R", ArgsMaker.ONE, 52);
     static final Desc<Records.Replies.GroupRejoin> Q_GROUP_REJOIN_REPLY = new Desc<>("group-rejoin reply", "2:group:B32|3:name:T", ReplyMaker.ONE, 39);
-    static final Request<Records.Replies.GroupRejoin> Q_GROUP_REJOIN = new Request<>(87L, "group-rejoin", Page.Whole, "", Q_GROUP_REJOIN_REPLY, false, "1:group:?R", ArgsMaker.ONE, 53);
+    static final Request<Records.Replies.GroupRejoin> Q_GROUP_REJOIN = new Request<>(87L, "group-rejoin", Page.Whole, "", "", Q_GROUP_REJOIN_REPLY, false, "1:group:?R", ArgsMaker.ONE, 53);
     static final Desc<Records.Replies.Call> Q_CALL_REPLY = new Desc<>("call reply", "2:call:?@call|3:ended:?@call ended", ReplyMaker.ONE, 40);
-    static final Request<Records.Replies.Call> Q_CALL = new Request<>(100L, "call", Page.Whole, "", Q_CALL_REPLY, false, "", ArgsMaker.ONE, 54);
-    static final Request<Done> Q_CALL_START = new Request<>(101L, "call-start", Page.Whole, "", WireKt.DONE, false, "1:who:?R|2:group:?R|3:formats:?LB|4:format_names:?LT|5:ring:?LR", ArgsMaker.ONE, 55);
-    static final Request<Done> Q_CALL_ANSWER = new Request<>(102L, "call-answer", Page.Whole, "", WireKt.DONE, false, "1:formats:?LB|2:format_names:?LT|3:reach:?O|4:join:?O", ArgsMaker.ONE, 56);
-    static final Request<Done> Q_CALL_END = new Request<>(103L, "call-end", Page.Whole, "", WireKt.DONE, false, "", ArgsMaker.ONE, 57);
-    static final Request<Done> Q_CALL_MEDIA = new Request<>(104L, "call-media", Page.Whole, "", WireKt.DONE, true, "", ArgsMaker.ONE, 58);
+    static final Request<Records.Replies.Call> Q_CALL = new Request<>(100L, "call", Page.Whole, "", "", Q_CALL_REPLY, false, "", ArgsMaker.ONE, 54);
+    static final Request<Done> Q_CALL_START = new Request<>(101L, "call-start", Page.Whole, "", "", WireKt.DONE, false, "1:who:?R|2:group:?R|3:formats:?LB|4:format_names:?LT|5:ring:?LR", ArgsMaker.ONE, 55);
+    static final Request<Done> Q_CALL_ANSWER = new Request<>(102L, "call-answer", Page.Whole, "", "", WireKt.DONE, false, "1:formats:?LB|2:format_names:?LT|3:reach:?O|4:join:?O", ArgsMaker.ONE, 56);
+    static final Request<Done> Q_CALL_END = new Request<>(103L, "call-end", Page.Whole, "", "", WireKt.DONE, false, "", ArgsMaker.ONE, 57);
+    static final Request<Done> Q_CALL_MEDIA = new Request<>(104L, "call-media", Page.Whole, "", "", WireKt.DONE, true, "", ArgsMaker.ONE, 58);
     static final Desc<Records.Replies.ClipCopy> Q_CLIP_COPY_REPLY = new Desc<>("clip-copy reply", "2:devices:U", ReplyMaker.ONE, 41);
-    static final Request<Records.Replies.ClipCopy> Q_CLIP_COPY = new Request<>(105L, "clip-copy", Page.Whole, "", Q_CLIP_COPY_REPLY, false, "1:text:?T", ArgsMaker.ONE, 59);
+    static final Request<Records.Replies.ClipCopy> Q_CLIP_COPY = new Request<>(105L, "clip-copy", Page.Whole, "", "", Q_CLIP_COPY_REPLY, false, "1:text:?T", ArgsMaker.ONE, 59);
     static final Desc<Records.Replies.Clip> Q_CLIP_REPLY = new Desc<>("clip reply", "2:from:?T|3:here:?O|4:seconds:?U|5:text:?T", ReplyMaker.ONE, 42);
-    static final Request<Records.Replies.Clip> Q_CLIP = new Request<>(106L, "clip", Page.Whole, "", Q_CLIP_REPLY, false, "", ArgsMaker.ONE, 60);
+    static final Request<Records.Replies.Clip> Q_CLIP = new Request<>(106L, "clip", Page.Whole, "", "", Q_CLIP_REPLY, false, "", ArgsMaker.ONE, 60);
     static final Desc<Records.Replies.Files> Q_FILES_REPLY = new Desc<>("files reply", "2:files:L@file|3:path:T|4:place:@place|5:more:O|6:next:?U", ReplyMaker.ONE, 43);
-    static final Request<Records.Replies.Files> Q_FILES = new Request<>(120L, "files", Page.After, "files", Q_FILES_REPLY, false, "1:path:?T|2:after:?U|3:limit:?U", ArgsMaker.ONE, 61);
+    static final Request<Records.Replies.Files> Q_FILES = new Request<>(120L, "files", Page.After, "files", "after,limit", Q_FILES_REPLY, false, "1:path:?T|2:after:?U|3:limit:?U", ArgsMaker.ONE, 61);
     static final Desc<Records.Replies.Mkdir> Q_MKDIR_REPLY = new Desc<>("mkdir reply", "2:path:T", ReplyMaker.ONE, 44);
-    static final Request<Records.Replies.Mkdir> Q_MKDIR = new Request<>(121L, "mkdir", Page.Whole, "", Q_MKDIR_REPLY, false, "1:path:?T", ArgsMaker.ONE, 62);
+    static final Request<Records.Replies.Mkdir> Q_MKDIR = new Request<>(121L, "mkdir", Page.Whole, "", "", Q_MKDIR_REPLY, false, "1:path:?T", ArgsMaker.ONE, 62);
     static final Desc<Records.Replies.Move> Q_MOVE_REPLY = new Desc<>("move reply", "2:path:T", ReplyMaker.ONE, 45);
-    static final Request<Records.Replies.Move> Q_MOVE = new Request<>(122L, "move", Page.Whole, "", Q_MOVE_REPLY, false, "1:from:?T|2:to:?T", ArgsMaker.ONE, 63);
+    static final Request<Records.Replies.Move> Q_MOVE = new Request<>(122L, "move", Page.Whole, "", "", Q_MOVE_REPLY, false, "1:from:?T|2:to:?T", ArgsMaker.ONE, 63);
     static final Desc<Records.Replies.Remove> Q_REMOVE_REPLY = new Desc<>("remove reply", "2:path:T", ReplyMaker.ONE, 46);
-    static final Request<Records.Replies.Remove> Q_REMOVE = new Request<>(123L, "remove", Page.Whole, "", Q_REMOVE_REPLY, false, "1:path:?T", ArgsMaker.ONE, 64);
+    static final Request<Records.Replies.Remove> Q_REMOVE = new Request<>(123L, "remove", Page.Whole, "", "", Q_REMOVE_REPLY, false, "1:path:?T", ArgsMaker.ONE, 64);
     static final Desc<Records.Replies.Copy> Q_COPY_REPLY = new Desc<>("copy reply", "2:path:T", ReplyMaker.ONE, 47);
-    static final Request<Records.Replies.Copy> Q_COPY = new Request<>(124L, "copy", Page.Whole, "", Q_COPY_REPLY, false, "1:from:?T|2:to:?T", ArgsMaker.ONE, 65);
+    static final Request<Records.Replies.Copy> Q_COPY = new Request<>(124L, "copy", Page.Whole, "", "", Q_COPY_REPLY, false, "1:from:?T|2:to:?T", ArgsMaker.ONE, 65);
     static final Desc<Records.Replies.Put> Q_PUT_REPLY = new Desc<>("put reply", "2:path:T", ReplyMaker.ONE, 48);
-    static final Request<Records.Replies.Put> Q_PUT = new Request<>(125L, "put", Page.Whole, "", Q_PUT_REPLY, false, "1:from:?T|2:to:?T", ArgsMaker.ONE, 66);
+    static final Request<Records.Replies.Put> Q_PUT = new Request<>(125L, "put", Page.Whole, "", "", Q_PUT_REPLY, false, "1:from:?T|2:to:?T", ArgsMaker.ONE, 66);
     static final Desc<Records.Replies.Save> Q_SAVE_REPLY = new Desc<>("save reply", "2:path:T|3:size:U", ReplyMaker.ONE, 49);
-    static final Request<Records.Replies.Save> Q_SAVE = new Request<>(126L, "save", Page.Whole, "", Q_SAVE_REPLY, false, "1:path:?T|2:to:?T|3:version:?U", ArgsMaker.ONE, 67);
+    static final Request<Records.Replies.Save> Q_SAVE = new Request<>(126L, "save", Page.Whole, "", "", Q_SAVE_REPLY, false, "1:path:?T|2:to:?T|3:version:?U", ArgsMaker.ONE, 67);
     static final Desc<Records.Replies.Write> Q_WRITE_REPLY = new Desc<>("write reply", "2:path:T", ReplyMaker.ONE, 50);
-    static final Request<Records.Replies.Write> Q_WRITE = new Request<>(127L, "write", Page.Whole, "", Q_WRITE_REPLY, false, "1:from:?T|2:path:?T", ArgsMaker.ONE, 68);
+    static final Request<Records.Replies.Write> Q_WRITE = new Request<>(127L, "write", Page.Whole, "", "", Q_WRITE_REPLY, false, "1:from:?T|2:path:?T", ArgsMaker.ONE, 68);
     static final Desc<Records.Replies.Share> Q_SHARE_REPLY = new Desc<>("share reply", "2:message:O|3:path:T", ReplyMaker.ONE, 51);
-    static final Request<Records.Replies.Share> Q_SHARE = new Request<>(128L, "share", Page.Whole, "", Q_SHARE_REPLY, false, "1:who:?R|2:paths:?LT|3:text:?T|4:group:?R", ArgsMaker.ONE, 69);
+    static final Request<Records.Replies.Share> Q_SHARE = new Request<>(128L, "share", Page.Whole, "", "", Q_SHARE_REPLY, false, "1:who:?R|2:paths:?LT|3:text:?T|4:group:?R", ArgsMaker.ONE, 69);
     static final Desc<Records.Replies.Mount> Q_MOUNT_REPLY = new Desc<>("mount reply", "2:path:T", ReplyMaker.ONE, 52);
-    static final Request<Records.Replies.Mount> Q_MOUNT = new Request<>(129L, "mount", Page.Whole, "", Q_MOUNT_REPLY, false, "1:path:?T", ArgsMaker.ONE, 70);
-    static final Request<Done> Q_UNMOUNT = new Request<>(130L, "unmount", Page.Whole, "", WireKt.DONE, false, "", ArgsMaker.ONE, 71);
+    static final Request<Records.Replies.Mount> Q_MOUNT = new Request<>(129L, "mount", Page.Whole, "", "", Q_MOUNT_REPLY, false, "1:path:?T", ArgsMaker.ONE, 70);
+    static final Request<Done> Q_UNMOUNT = new Request<>(130L, "unmount", Page.Whole, "", "", WireKt.DONE, false, "", ArgsMaker.ONE, 71);
     static final Desc<Records.Replies.Flush> Q_FLUSH_REPLY = new Desc<>("flush reply", "2:entries:U", ReplyMaker.ONE, 53);
-    static final Request<Records.Replies.Flush> Q_FLUSH = new Request<>(131L, "flush", Page.Whole, "", Q_FLUSH_REPLY, false, "", ArgsMaker.ONE, 72);
+    static final Request<Records.Replies.Flush> Q_FLUSH = new Request<>(131L, "flush", Page.Whole, "", "", Q_FLUSH_REPLY, false, "", ArgsMaker.ONE, 72);
     static final Desc<Records.Replies.Conflicts> Q_CONFLICTS_REPLY = new Desc<>("conflicts reply", "2:conflicts:L@conflict|3:more:O|4:next:?U", ReplyMaker.ONE, 54);
-    static final Request<Records.Replies.Conflicts> Q_CONFLICTS = new Request<>(132L, "conflicts", Page.After, "conflicts", Q_CONFLICTS_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 73);
+    static final Request<Records.Replies.Conflicts> Q_CONFLICTS = new Request<>(132L, "conflicts", Page.After, "conflicts", "after,limit", Q_CONFLICTS_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 73);
     static final Desc<Records.Replies.History> Q_HISTORY_REPLY = new Desc<>("history reply", "2:path:T|3:versions:L@version|4:more:O|5:next:?U", ReplyMaker.ONE, 55);
-    static final Request<Records.Replies.History> Q_HISTORY = new Request<>(133L, "history", Page.After, "versions", Q_HISTORY_REPLY, false, "1:path:?T|2:after:?U|3:limit:?U", ArgsMaker.ONE, 74);
+    static final Request<Records.Replies.History> Q_HISTORY = new Request<>(133L, "history", Page.After, "versions", "after,limit", Q_HISTORY_REPLY, false, "1:path:?T|2:after:?U|3:limit:?U", ArgsMaker.ONE, 74);
     static final Desc<Records.Replies.Restore> Q_RESTORE_REPLY = new Desc<>("restore reply", "2:path:T|3:version:U", ReplyMaker.ONE, 56);
-    static final Request<Records.Replies.Restore> Q_RESTORE = new Request<>(134L, "restore", Page.Whole, "", Q_RESTORE_REPLY, false, "1:path:?T|2:version:?U", ArgsMaker.ONE, 75);
+    static final Request<Records.Replies.Restore> Q_RESTORE = new Request<>(134L, "restore", Page.Whole, "", "", Q_RESTORE_REPLY, false, "1:path:?T|2:version:?U", ArgsMaker.ONE, 75);
     static final Desc<Records.Replies.Pin> Q_PIN_REPLY = new Desc<>("pin reply", "2:on_demand:O|3:path:T", ReplyMaker.ONE, 57);
-    static final Request<Records.Replies.Pin> Q_PIN = new Request<>(135L, "pin", Page.Whole, "", Q_PIN_REPLY, false, "1:path:?T", ArgsMaker.ONE, 76);
+    static final Request<Records.Replies.Pin> Q_PIN = new Request<>(135L, "pin", Page.Whole, "", "", Q_PIN_REPLY, false, "1:path:?T", ArgsMaker.ONE, 76);
     static final Desc<Records.Replies.Unpin> Q_UNPIN_REPLY = new Desc<>("unpin reply", "2:on_demand:O|3:path:T", ReplyMaker.ONE, 58);
-    static final Request<Records.Replies.Unpin> Q_UNPIN = new Request<>(136L, "unpin", Page.Whole, "", Q_UNPIN_REPLY, false, "1:path:?T", ArgsMaker.ONE, 77);
+    static final Request<Records.Replies.Unpin> Q_UNPIN = new Request<>(136L, "unpin", Page.Whole, "", "", Q_UNPIN_REPLY, false, "1:path:?T", ArgsMaker.ONE, 77);
     static final Desc<Records.Replies.Retention> Q_RETENTION_REPLY = new Desc<>("retention reply", "2:retention:T", ReplyMaker.ONE, 59);
-    static final Request<Records.Replies.Retention> Q_RETENTION = new Request<>(137L, "retention", Page.Whole, "", Q_RETENTION_REPLY, false, "1:mode:?T", ArgsMaker.ONE, 78);
+    static final Request<Records.Replies.Retention> Q_RETENTION = new Request<>(137L, "retention", Page.Whole, "", "", Q_RETENTION_REPLY, false, "1:mode:?T", ArgsMaker.ONE, 78);
     static final Desc<Records.Replies.KeepOld> Q_KEEP_OLD_REPLY = new Desc<>("keep-old reply", "2:keep:T", ReplyMaker.ONE, 60);
-    static final Request<Records.Replies.KeepOld> Q_KEEP_OLD = new Request<>(138L, "keep-old", Page.Whole, "", Q_KEEP_OLD_REPLY, false, "1:keep:?T|2:space:?R", ArgsMaker.ONE, 79);
+    static final Request<Records.Replies.KeepOld> Q_KEEP_OLD = new Request<>(138L, "keep-old", Page.Whole, "", "", Q_KEEP_OLD_REPLY, false, "1:keep:?T|2:space:?R", ArgsMaker.ONE, 79);
     static final Desc<Records.Replies.FreeSpace> Q_FREE_SPACE_REPLY = new Desc<>("free-space reply", "2:bytes:U|3:deleted:?O|4:left:?U|5:objects:U|6:only_here:?@only here|7:unchecked:?O|8:unsure:?LT", ReplyMaker.ONE, 61);
-    static final Request<Records.Replies.FreeSpace> Q_FREE_SPACE = new Request<>(139L, "free-space", Page.Whole, "", Q_FREE_SPACE_REPLY, false, "1:dry_run:?O|2:unnamed:?O|3:delete:?O", ArgsMaker.ONE, 80);
+    static final Request<Records.Replies.FreeSpace> Q_FREE_SPACE = new Request<>(139L, "free-space", Page.Whole, "", "", Q_FREE_SPACE_REPLY, false, "1:dry_run:?O|2:unnamed:?O|3:delete:?O", ArgsMaker.ONE, 80);
     static final Desc<Records.Replies.SpaceUsage> Q_SPACE_USAGE_REPLY = new Desc<>("space-usage reply", "2:spaces:L@space usage|3:more:O|4:next:?U", ReplyMaker.ONE, 62);
-    static final Request<Records.Replies.SpaceUsage> Q_SPACE_USAGE = new Request<>(140L, "space-usage", Page.After, "spaces", Q_SPACE_USAGE_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 81);
+    static final Request<Records.Replies.SpaceUsage> Q_SPACE_USAGE = new Request<>(140L, "space-usage", Page.After, "spaces", "after,limit", Q_SPACE_USAGE_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 81);
     static final Desc<Records.Replies.HistoryEmpty> Q_HISTORY_EMPTY_REPLY = new Desc<>("history-empty reply", "2:bytes:U|3:left:U|4:objects:U", ReplyMaker.ONE, 63);
-    static final Request<Records.Replies.HistoryEmpty> Q_HISTORY_EMPTY = new Request<>(141L, "history-empty", Page.Whole, "", Q_HISTORY_EMPTY_REPLY, false, "1:space:?R", ArgsMaker.ONE, 82);
+    static final Request<Records.Replies.HistoryEmpty> Q_HISTORY_EMPTY = new Request<>(141L, "history-empty", Page.Whole, "", "", Q_HISTORY_EMPTY_REPLY, false, "1:space:?R", ArgsMaker.ONE, 82);
     static final Desc<Records.Replies.Guardians> Q_GUARDIANS_REPLY = new Desc<>("guardians reply", "2:asked:LT|3:changes:L@guardian change|4:copy_full:LT|5:data:O|6:delay:U|7:delay_text:T|8:frozen:O|9:guardians:U|10:names:LT|11:ready:LT|12:recoveries:L@recovery|13:threshold:U", ReplyMaker.ONE, 64);
-    static final Request<Records.Replies.Guardians> Q_GUARDIANS = new Request<>(150L, "guardians", Page.Whole, "", Q_GUARDIANS_REPLY, false, "", ArgsMaker.ONE, 83);
+    static final Request<Records.Replies.Guardians> Q_GUARDIANS = new Request<>(150L, "guardians", Page.Whole, "", "", Q_GUARDIANS_REPLY, false, "", ArgsMaker.ONE, 83);
     static final Desc<Records.Replies.GuardiansSet> Q_GUARDIANS_SET_REPLY = new Desc<>("guardians-set reply", "2:delay:U|3:delay_text:T|4:names:LT|5:pending:O|6:threshold:U", ReplyMaker.ONE, 65);
-    static final Request<Records.Replies.GuardiansSet> Q_GUARDIANS_SET = new Request<>(151L, "guardians-set", Page.Whole, "", Q_GUARDIANS_SET_REPLY, false, "1:who:?LR|2:threshold:?U|3:delay:?U|4:words:?T", ArgsMaker.ONE, 84);
-    static final Request<Done> Q_GUARDIANS_OBJECT = new Request<>(152L, "guardians-object", Page.Whole, "", WireKt.DONE, false, "1:fingerprint:?T", ArgsMaker.ONE, 85);
+    static final Request<Records.Replies.GuardiansSet> Q_GUARDIANS_SET = new Request<>(151L, "guardians-set", Page.Whole, "", "", Q_GUARDIANS_SET_REPLY, false, "1:who:?LR|2:threshold:?U|3:delay:?U|4:words:?T", ArgsMaker.ONE, 84);
+    static final Request<Done> Q_GUARDIANS_OBJECT = new Request<>(152L, "guardians-object", Page.Whole, "", "", WireKt.DONE, false, "1:fingerprint:?T", ArgsMaker.ONE, 85);
     static final Desc<Records.Replies.GuardiansAsk> Q_GUARDIANS_ASK_REPLY = new Desc<>("guardians-ask reply", "2:name:T", ReplyMaker.ONE, 66);
-    static final Request<Records.Replies.GuardiansAsk> Q_GUARDIANS_ASK = new Request<>(153L, "guardians-ask", Page.Whole, "", Q_GUARDIANS_ASK_REPLY, false, "1:who:?R", ArgsMaker.ONE, 86);
+    static final Request<Records.Replies.GuardiansAsk> Q_GUARDIANS_ASK = new Request<>(153L, "guardians-ask", Page.Whole, "", "", Q_GUARDIANS_ASK_REPLY, false, "1:who:?R", ArgsMaker.ONE, 86);
     static final Desc<Records.Replies.Guarding> Q_GUARDING_REPLY = new Desc<>("guarding reply", "2:accepted:LT|3:asked:LT|4:guarding:L@guarded|5:named_in_change:LT|6:now_ms:U|7:no_longer_needed:L@no longer needed", ReplyMaker.ONE, 67);
-    static final Request<Records.Replies.Guarding> Q_GUARDING = new Request<>(154L, "guarding", Page.Whole, "", Q_GUARDING_REPLY, false, "", ArgsMaker.ONE, 87);
+    static final Request<Records.Replies.Guarding> Q_GUARDING = new Request<>(154L, "guarding", Page.Whole, "", "", Q_GUARDING_REPLY, false, "", ArgsMaker.ONE, 87);
     static final Desc<Records.Replies.GuardingInvite> Q_GUARDING_INVITE_REPLY = new Desc<>("guarding-invite reply", "2:code:T|3:name:T", ReplyMaker.ONE, 68);
-    static final Request<Records.Replies.GuardingInvite> Q_GUARDING_INVITE = new Request<>(155L, "guarding-invite", Page.Whole, "", Q_GUARDING_INVITE_REPLY, false, "1:who:?R|2:at:?T", ArgsMaker.ONE, 88);
+    static final Request<Records.Replies.GuardingInvite> Q_GUARDING_INVITE = new Request<>(155L, "guarding-invite", Page.Whole, "", "", Q_GUARDING_INVITE_REPLY, false, "1:who:?R|2:at:?T", ArgsMaker.ONE, 88);
     static final Desc<Records.Replies.GuardingAccept> Q_GUARDING_ACCEPT_REPLY = new Desc<>("guarding-accept reply", "2:already:O|3:name:T|4:persona:B32", ReplyMaker.ONE, 69);
-    static final Request<Records.Replies.GuardingAccept> Q_GUARDING_ACCEPT = new Request<>(156L, "guarding-accept", Page.Whole, "", Q_GUARDING_ACCEPT_REPLY, false, "1:who:?R", ArgsMaker.ONE, 89);
+    static final Request<Records.Replies.GuardingAccept> Q_GUARDING_ACCEPT = new Request<>(156L, "guarding-accept", Page.Whole, "", "", Q_GUARDING_ACCEPT_REPLY, false, "1:who:?R", ArgsMaker.ONE, 89);
     static final Desc<Records.Replies.GuardingConfirmChange> Q_GUARDING_CONFIRM_CHANGE_REPLY = new Desc<>("guarding-confirm-change reply", "2:accepted:LT|3:asked:LT|4:guarding:L@guarded|5:named_in_change:LT|6:now_ms:U|7:no_longer_needed:L@no longer needed", ReplyMaker.ONE, 70);
-    static final Request<Records.Replies.GuardingConfirmChange> Q_GUARDING_CONFIRM_CHANGE = new Request<>(157L, "guarding-confirm-change", Page.Whole, "", Q_GUARDING_CONFIRM_CHANGE_REPLY, false, "1:who:?R|2:fingerprint:?T|3:understood:?O", ArgsMaker.ONE, 90);
+    static final Request<Records.Replies.GuardingConfirmChange> Q_GUARDING_CONFIRM_CHANGE = new Request<>(157L, "guarding-confirm-change", Page.Whole, "", "", Q_GUARDING_CONFIRM_CHANGE_REPLY, false, "1:who:?R|2:fingerprint:?T|3:understood:?O", ArgsMaker.ONE, 90);
     static final Desc<Records.Replies.GuardingNever> Q_GUARDING_NEVER_REPLY = new Desc<>("guarding-never reply", "2:accepted:LT|3:asked:LT|4:guarding:L@guarded|5:named_in_change:LT|6:now_ms:U|7:no_longer_needed:L@no longer needed", ReplyMaker.ONE, 71);
-    static final Request<Records.Replies.GuardingNever> Q_GUARDING_NEVER = new Request<>(158L, "guarding-never", Page.Whole, "", Q_GUARDING_NEVER_REPLY, false, "1:who:?R|2:fingerprint:?T", ArgsMaker.ONE, 91);
+    static final Request<Records.Replies.GuardingNever> Q_GUARDING_NEVER = new Request<>(158L, "guarding-never", Page.Whole, "", "", Q_GUARDING_NEVER_REPLY, false, "1:who:?R|2:fingerprint:?T", ArgsMaker.ONE, 91);
     static final Desc<Records.Replies.GuardingCaution> Q_GUARDING_CAUTION_REPLY = new Desc<>("guarding-caution reply", "2:caution:T|3:name:T", ReplyMaker.ONE, 72);
-    static final Request<Records.Replies.GuardingCaution> Q_GUARDING_CAUTION = new Request<>(159L, "guarding-caution", Page.Whole, "", Q_GUARDING_CAUTION_REPLY, false, "1:who:?R", ArgsMaker.ONE, 92);
+    static final Request<Records.Replies.GuardingCaution> Q_GUARDING_CAUTION = new Request<>(159L, "guarding-caution", Page.Whole, "", "", Q_GUARDING_CAUTION_REPLY, false, "1:who:?R", ArgsMaker.ONE, 92);
     static final Desc<Records.Replies.GuardingEndorse> Q_GUARDING_ENDORSE_REPLY = new Desc<>("guarding-endorse reply", "2:accepted:LT|3:asked:LT|4:guarding:L@guarded|5:named_in_change:LT|6:now_ms:U|7:no_longer_needed:L@no longer needed", ReplyMaker.ONE, 73);
-    static final Request<Records.Replies.GuardingEndorse> Q_GUARDING_ENDORSE = new Request<>(160L, "guarding-endorse", Page.Whole, "", Q_GUARDING_ENDORSE_REPLY, false, "1:who:?R|2:fingerprint:?T|3:understood:?O", ArgsMaker.ONE, 93);
+    static final Request<Records.Replies.GuardingEndorse> Q_GUARDING_ENDORSE = new Request<>(160L, "guarding-endorse", Page.Whole, "", "", Q_GUARDING_ENDORSE_REPLY, false, "1:who:?R|2:fingerprint:?T|3:understood:?O", ArgsMaker.ONE, 93);
     static final Desc<Records.Replies.GuardingConfirm> Q_GUARDING_CONFIRM_REPLY = new Desc<>("guarding-confirm reply", "2:accepted:LT|3:asked:LT|4:guarding:L@guarded|5:named_in_change:LT|6:now_ms:U|7:no_longer_needed:L@no longer needed", ReplyMaker.ONE, 74);
-    static final Request<Records.Replies.GuardingConfirm> Q_GUARDING_CONFIRM = new Request<>(161L, "guarding-confirm", Page.Whole, "", Q_GUARDING_CONFIRM_REPLY, false, "1:who:?R|2:fingerprint:?T|3:understood:?O", ArgsMaker.ONE, 94);
+    static final Request<Records.Replies.GuardingConfirm> Q_GUARDING_CONFIRM = new Request<>(161L, "guarding-confirm", Page.Whole, "", "", Q_GUARDING_CONFIRM_REPLY, false, "1:who:?R|2:fingerprint:?T|3:understood:?O", ArgsMaker.ONE, 94);
     static final Desc<Records.Replies.Recover> Q_RECOVER_REPLY = new Desc<>("recover reply", "2:asked:?O|3:confirmed:?U|4:endorsed:?U|5:fingerprint:?T|6:guardians:?U|7:held:?U|8:helper:?O|9:identity:?B32|10:in_effect:?O|11:lost_at:?U|12:lost_devices:?L@lost device|13:pair_again:?L@pair again|14:proposed:?U|16:threshold:?U|17:under_way:O|18:finished:?O|19:words:?T|20:kept_changes:?L@kept change|21:not_heard:?LT", ReplyMaker.ONE, 75);
-    static final Request<Records.Replies.Recover> Q_RECOVER = new Request<>(162L, "recover", Page.Whole, "", Q_RECOVER_REPLY, false, "", ArgsMaker.ONE, 95);
+    static final Request<Records.Replies.Recover> Q_RECOVER = new Request<>(162L, "recover", Page.Whole, "", "", Q_RECOVER_REPLY, false, "", ArgsMaker.ONE, 95);
     static final Desc<Records.Replies.RecoverStart> Q_RECOVER_START_REPLY = new Desc<>("recover-start reply", "2:fingerprint:T|3:identity:?B32", ReplyMaker.ONE, 76);
-    static final Request<Records.Replies.RecoverStart> Q_RECOVER_START = new Request<>(163L, "recover-start", Page.Whole, "", Q_RECOVER_START_REPLY, false, "1:code:?T|2:identity:?R", ArgsMaker.ONE, 96);
+    static final Request<Records.Replies.RecoverStart> Q_RECOVER_START = new Request<>(163L, "recover-start", Page.Whole, "", "", Q_RECOVER_START_REPLY, false, "1:code:?T|2:identity:?R", ArgsMaker.ONE, 96);
     static final Desc<Records.Replies.RecoverInvite> Q_RECOVER_INVITE_REPLY = new Desc<>("recover-invite reply", "2:code:T|3:fingerprint:T", ReplyMaker.ONE, 77);
-    static final Request<Records.Replies.RecoverInvite> Q_RECOVER_INVITE = new Request<>(164L, "recover-invite", Page.Whole, "", Q_RECOVER_INVITE_REPLY, false, "1:at:?T", ArgsMaker.ONE, 97);
+    static final Request<Records.Replies.RecoverInvite> Q_RECOVER_INVITE = new Request<>(164L, "recover-invite", Page.Whole, "", "", Q_RECOVER_INVITE_REPLY, false, "1:at:?T", ArgsMaker.ONE, 97);
     static final Desc<Records.Replies.RecoverLostAt> Q_RECOVER_LOST_AT_REPLY = new Desc<>("recover-lost-at reply", "2:lost_devices:L@lost device", ReplyMaker.ONE, 78);
-    static final Request<Records.Replies.RecoverLostAt> Q_RECOVER_LOST_AT = new Request<>(166L, "recover-lost-at", Page.Whole, "", Q_RECOVER_LOST_AT_REPLY, false, "1:lost_at:?U", ArgsMaker.ONE, 98);
+    static final Request<Records.Replies.RecoverLostAt> Q_RECOVER_LOST_AT = new Request<>(166L, "recover-lost-at", Page.Whole, "", "", Q_RECOVER_LOST_AT_REPLY, false, "1:lost_at:?U", ArgsMaker.ONE, 98);
     static final Desc<Records.Replies.RecoverCancel> Q_RECOVER_CANCEL_REPLY = new Desc<>("recover-cancel reply", "2:fingerprint:?T", ReplyMaker.ONE, 79);
-    static final Request<Records.Replies.RecoverCancel> Q_RECOVER_CANCEL = new Request<>(167L, "recover-cancel", Page.Whole, "", Q_RECOVER_CANCEL_REPLY, false, "", ArgsMaker.ONE, 99);
+    static final Request<Records.Replies.RecoverCancel> Q_RECOVER_CANCEL = new Request<>(167L, "recover-cancel", Page.Whole, "", "", Q_RECOVER_CANCEL_REPLY, false, "", ArgsMaker.ONE, 99);
     static final Desc<Records.Replies.RecoverFinish> Q_RECOVER_FINISH_REPLY = new Desc<>("recover-finish reply", "2:account:O|3:lost_devices:L@lost device|4:pair_again:L@pair again|5:words:T|6:not_heard:?LT", ReplyMaker.ONE, 80);
-    static final Request<Records.Replies.RecoverFinish> Q_RECOVER_FINISH = new Request<>(168L, "recover-finish", Page.Whole, "", Q_RECOVER_FINISH_REPLY, false, "1:without_account:?O|2:lost_at:?U", ArgsMaker.ONE, 100);
+    static final Request<Records.Replies.RecoverFinish> Q_RECOVER_FINISH = new Request<>(168L, "recover-finish", Page.Whole, "", "", Q_RECOVER_FINISH_REPLY, false, "1:without_account:?O|2:lost_at:?U", ArgsMaker.ONE, 100);
     static final Desc<Records.Replies.KeepWork> Q_KEEP_WORK_REPLY = new Desc<>("keep-work reply", "2:kept:U|3:set_aside:L@set aside", ReplyMaker.ONE, 81);
-    static final Request<Records.Replies.KeepWork> Q_KEEP_WORK = new Request<>(169L, "keep-work", Page.Whole, "", Q_KEEP_WORK_REPLY, false, "1:name:?T|2:up_to:?T", ArgsMaker.ONE, 101);
-    static final Request<Done> Q_RECOVERY_CHECK = new Request<>(170L, "recovery-check", Page.Whole, "", WireKt.DONE, false, "1:words:?T", ArgsMaker.ONE, 102);
+    static final Request<Records.Replies.KeepWork> Q_KEEP_WORK = new Request<>(169L, "keep-work", Page.Whole, "", "", Q_KEEP_WORK_REPLY, false, "1:name:?T|2:up_to:?T", ArgsMaker.ONE, 101);
+    static final Request<Done> Q_RECOVERY_CHECK = new Request<>(170L, "recovery-check", Page.Whole, "", "", WireKt.DONE, false, "1:words:?T", ArgsMaker.ONE, 102);
     static final Desc<Records.Replies.RecoverySheet> Q_RECOVERY_SHEET_REPLY = new Desc<>("recovery-sheet reply", "2:hosts:L@host", ReplyMaker.ONE, 82);
-    static final Request<Records.Replies.RecoverySheet> Q_RECOVERY_SHEET = new Request<>(171L, "recovery-sheet", Page.Whole, "", Q_RECOVERY_SHEET_REPLY, false, "", ArgsMaker.ONE, 103);
+    static final Request<Records.Replies.RecoverySheet> Q_RECOVERY_SHEET = new Request<>(171L, "recovery-sheet", Page.Whole, "", "", Q_RECOVERY_SHEET_REPLY, false, "", ArgsMaker.ONE, 103);
     static final Desc<Records.Replies.RestoreFromHost> Q_RESTORE_FROM_HOST_REPLY = new Desc<>("restore-from-host reply", "2:at:T", ReplyMaker.ONE, 83);
-    static final Request<Records.Replies.RestoreFromHost> Q_RESTORE_FROM_HOST = new Request<>(172L, "restore-from-host", Page.Whole, "", Q_RESTORE_FROM_HOST_REPLY, false, "1:words:?T|2:at:?T|4:key:?B", ArgsMaker.ONE, 104);
+    static final Request<Records.Replies.RestoreFromHost> Q_RESTORE_FROM_HOST = new Request<>(172L, "restore-from-host", Page.Whole, "", "", Q_RESTORE_FROM_HOST_REPLY, false, "1:words:?T|2:at:?T|4:key:?B", ArgsMaker.ONE, 104);
     static final Desc<Records.Replies.RecoverUndo> Q_RECOVER_UNDO_REPLY = new Desc<>("recover-undo reply", "2:group:B32|3:kept_changes:L@kept change", ReplyMaker.ONE, 84);
-    static final Request<Records.Replies.RecoverUndo> Q_RECOVER_UNDO = new Request<>(173L, "recover-undo", Page.Whole, "", Q_RECOVER_UNDO_REPLY, false, "1:to:?B", ArgsMaker.ONE, 105);
+    static final Request<Records.Replies.RecoverUndo> Q_RECOVER_UNDO = new Request<>(173L, "recover-undo", Page.Whole, "", "", Q_RECOVER_UNDO_REPLY, false, "1:to:?B", ArgsMaker.ONE, 105);
     static final Desc<Records.Replies.RecoverKeptSeen> Q_RECOVER_KEPT_SEEN_REPLY = new Desc<>("recover-kept-seen reply", "2:kept_changes:L@kept change", ReplyMaker.ONE, 85);
-    static final Request<Records.Replies.RecoverKeptSeen> Q_RECOVER_KEPT_SEEN = new Request<>(174L, "recover-kept-seen", Page.Whole, "", Q_RECOVER_KEPT_SEEN_REPLY, false, "1:to:?LB", ArgsMaker.ONE, 106);
+    static final Request<Records.Replies.RecoverKeptSeen> Q_RECOVER_KEPT_SEEN = new Request<>(174L, "recover-kept-seen", Page.Whole, "", "", Q_RECOVER_KEPT_SEEN_REPLY, false, "1:to:?LB", ArgsMaker.ONE, 106);
     static final Desc<Records.Replies.RecoverStopWaiting> Q_RECOVER_STOP_WAITING_REPLY = new Desc<>("recover-stop-waiting reply", "2:not_heard:LT|3:stopped:LT", ReplyMaker.ONE, 86);
-    static final Request<Records.Replies.RecoverStopWaiting> Q_RECOVER_STOP_WAITING = new Request<>(175L, "recover-stop-waiting", Page.Whole, "", Q_RECOVER_STOP_WAITING_REPLY, false, "1:all:?O|2:who:?R", ArgsMaker.ONE, 107);
+    static final Request<Records.Replies.RecoverStopWaiting> Q_RECOVER_STOP_WAITING = new Request<>(175L, "recover-stop-waiting", Page.Whole, "", "", Q_RECOVER_STOP_WAITING_REPLY, false, "1:all:?O|2:who:?R", ArgsMaker.ONE, 107);
     static final Desc<Records.Replies.Router> Q_ROUTER_REPLY = new Desc<>("router reply", "2:error:?T|3:everywhere:O|4:external:?T|5:named:LT|6:network:@network|7:on:O|8:protocol:?T|9:seconds_left:?U|10:this_device:O", ReplyMaker.ONE, 87);
-    static final Request<Records.Replies.Router> Q_ROUTER = new Request<>(180L, "router", Page.Whole, "", Q_ROUTER_REPLY, false, "1:on:?O|2:this_device:?O", ArgsMaker.ONE, 108);
+    static final Request<Records.Replies.Router> Q_ROUTER = new Request<>(180L, "router", Page.Whole, "", "", Q_ROUTER_REPLY, false, "1:on:?O|2:this_device:?O", ArgsMaker.ONE, 108);
     static final Desc<Records.Replies.Bluetooth> Q_BLUETOOTH_REPLY = new Desc<>("bluetooth reply", "2:available:?O|3:channels_in:U|4:error:?T|5:mode:T|6:on:O|7:psm:?U|8:radio:?T|9:recognized:U|10:seen:U|11:why_not:?T|12:windows:U|13:too_old:?O", ReplyMaker.ONE, 88);
-    static final Request<Records.Replies.Bluetooth> Q_BLUETOOTH = new Request<>(181L, "bluetooth", Page.Whole, "", Q_BLUETOOTH_REPLY, false, "1:mode:?T", ArgsMaker.ONE, 109);
+    static final Request<Records.Replies.Bluetooth> Q_BLUETOOTH = new Request<>(181L, "bluetooth", Page.Whole, "", "", Q_BLUETOOTH_REPLY, false, "1:mode:?T", ArgsMaker.ONE, 109);
     static final Desc<Records.Replies.Network> Q_NETWORK_REPLY = new Desc<>("network reply", "2:answered:?O|3:ask:O|4:known:O|5:mine:O|6:name:?T|7:router:?T|8:routers:O", ReplyMaker.ONE, 89);
-    static final Request<Records.Replies.Network> Q_NETWORK = new Request<>(182L, "network", Page.Whole, "", Q_NETWORK_REPLY, false, "1:mine:?O|2:name:?T", ArgsMaker.ONE, 110);
+    static final Request<Records.Replies.Network> Q_NETWORK = new Request<>(182L, "network", Page.Whole, "", "", Q_NETWORK_REPLY, false, "1:mine:?O|2:name:?T", ArgsMaker.ONE, 110);
     static final Desc<Records.Replies.Host> Q_HOST_REPLY = new Desc<>("host reply", "2:hosts:L@host|3:warnings:LT", ReplyMaker.ONE, 90);
-    static final Request<Records.Replies.Host> Q_HOST = new Request<>(183L, "host", Page.Whole, "", Q_HOST_REPLY, false, "1:addresses:?LT", ArgsMaker.ONE, 111);
+    static final Request<Records.Replies.Host> Q_HOST = new Request<>(183L, "host", Page.Whole, "", "", Q_HOST_REPLY, false, "1:addresses:?LT", ArgsMaker.ONE, 111);
     static final Desc<Records.Replies.HostOff> Q_HOST_OFF_REPLY = new Desc<>("host-off reply", "2:hosts:L@host", ReplyMaker.ONE, 91);
-    static final Request<Records.Replies.HostOff> Q_HOST_OFF = new Request<>(184L, "host-off", Page.Whole, "", Q_HOST_OFF_REPLY, false, "", ArgsMaker.ONE, 112);
+    static final Request<Records.Replies.HostOff> Q_HOST_OFF = new Request<>(184L, "host-off", Page.Whole, "", "", Q_HOST_OFF_REPLY, false, "", ArgsMaker.ONE, 112);
     static final Desc<Records.Replies.PeerAdd> Q_PEER_ADD_REPLY = new Desc<>("peer-add reply", "2:addr:T", ReplyMaker.ONE, 92);
-    static final Request<Records.Replies.PeerAdd> Q_PEER_ADD = new Request<>(185L, "peer-add", Page.Whole, "", Q_PEER_ADD_REPLY, false, "1:addr:?T", ArgsMaker.ONE, 113);
-    static final Request<Done> Q_PEER_REMOVE = new Request<>(186L, "peer-remove", Page.Whole, "", WireKt.DONE, false, "1:addr:?T", ArgsMaker.ONE, 114);
+    static final Request<Records.Replies.PeerAdd> Q_PEER_ADD = new Request<>(185L, "peer-add", Page.Whole, "", "", Q_PEER_ADD_REPLY, false, "1:addr:?T", ArgsMaker.ONE, 113);
+    static final Request<Done> Q_PEER_REMOVE = new Request<>(186L, "peer-remove", Page.Whole, "", "", WireKt.DONE, false, "1:addr:?T", ArgsMaker.ONE, 114);
     static final Desc<Records.Replies.PeerList> Q_PEER_LIST_REPLY = new Desc<>("peer-list reply", "2:peers:L@peer|3:more:O|4:next:?U", ReplyMaker.ONE, 93);
-    static final Request<Records.Replies.PeerList> Q_PEER_LIST = new Request<>(187L, "peer-list", Page.After, "peers", Q_PEER_LIST_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 115);
+    static final Request<Records.Replies.PeerList> Q_PEER_LIST = new Request<>(187L, "peer-list", Page.After, "peers", "after,limit", Q_PEER_LIST_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 115);
     static final Desc<Records.Replies.HostOffer> Q_HOST_OFFER_REPLY = new Desc<>("host-offer reply", "2:devices:LT|3:sees:T|4:on:L@hostable", ReplyMaker.ONE, 94);
-    static final Request<Records.Replies.HostOffer> Q_HOST_OFFER = new Request<>(188L, "host-offer", Page.Whole, "", Q_HOST_OFFER_REPLY, false, "1:who:?R|2:devices:?LT|3:envelopes:?U|4:relay_mb:?U", ArgsMaker.ONE, 116);
+    static final Request<Records.Replies.HostOffer> Q_HOST_OFFER = new Request<>(188L, "host-offer", Page.Whole, "", "", Q_HOST_OFFER_REPLY, false, "1:who:?R|2:devices:?LT|3:envelopes:?U|4:relay_mb:?U", ArgsMaker.ONE, 116);
     static final Desc<Records.Replies.HostAccept> Q_HOST_ACCEPT_REPLY = new Desc<>("host-accept reply", "2:sees:T", ReplyMaker.ONE, 95);
-    static final Request<Records.Replies.HostAccept> Q_HOST_ACCEPT = new Request<>(189L, "host-accept", Page.Whole, "", Q_HOST_ACCEPT_REPLY, false, "1:who:?R", ArgsMaker.ONE, 117);
+    static final Request<Records.Replies.HostAccept> Q_HOST_ACCEPT = new Request<>(189L, "host-accept", Page.Whole, "", "", Q_HOST_ACCEPT_REPLY, false, "1:who:?R", ArgsMaker.ONE, 117);
     static final Desc<Records.Replies.HostEnd> Q_HOST_END_REPLY = new Desc<>("host-end reply", "2:ended:O", ReplyMaker.ONE, 96);
-    static final Request<Records.Replies.HostEnd> Q_HOST_END = new Request<>(190L, "host-end", Page.Whole, "", Q_HOST_END_REPLY, false, "1:who:?R", ArgsMaker.ONE, 118);
+    static final Request<Records.Replies.HostEnd> Q_HOST_END = new Request<>(190L, "host-end", Page.Whole, "", "", Q_HOST_END_REPLY, false, "1:who:?R", ArgsMaker.ONE, 118);
     static final Desc<Records.Replies.Hosting> Q_HOSTING_REPLY = new Desc<>("hosting reply", "2:can:LT|3:hosting:L@hosting|4:why_not:?T|5:devices:L@hostable", ReplyMaker.ONE, 97);
-    static final Request<Records.Replies.Hosting> Q_HOSTING = new Request<>(191L, "hosting", Page.Whole, "", Q_HOSTING_REPLY, false, "", ArgsMaker.ONE, 119);
+    static final Request<Records.Replies.Hosting> Q_HOSTING = new Request<>(191L, "hosting", Page.Whole, "", "", Q_HOSTING_REPLY, false, "", ArgsMaker.ONE, 119);
     static final Desc<Records.Replies.InspectOn> Q_INSPECT_ON_REPLY = new Desc<>("inspect-on reply", "2:token:B32|3:until:U", ReplyMaker.ONE, 98);
-    static final Request<Records.Replies.InspectOn> Q_INSPECT_ON = new Request<>(200L, "inspect-on", Page.Whole, "", Q_INSPECT_ON_REPLY, false, "1:minutes:?U", ArgsMaker.ONE, 120);
+    static final Request<Records.Replies.InspectOn> Q_INSPECT_ON = new Request<>(200L, "inspect-on", Page.Whole, "", "", Q_INSPECT_ON_REPLY, false, "1:minutes:?U", ArgsMaker.ONE, 120);
     static final Desc<Records.Replies.InspectOff> Q_INSPECT_OFF_REPLY = new Desc<>("inspect-off reply", "2:was_on:O", ReplyMaker.ONE, 99);
-    static final Request<Records.Replies.InspectOff> Q_INSPECT_OFF = new Request<>(201L, "inspect-off", Page.Whole, "", Q_INSPECT_OFF_REPLY, false, "", ArgsMaker.ONE, 121);
+    static final Request<Records.Replies.InspectOff> Q_INSPECT_OFF = new Request<>(201L, "inspect-off", Page.Whole, "", "", Q_INSPECT_OFF_REPLY, false, "", ArgsMaker.ONE, 121);
     static final Desc<Records.Replies.Inspect> Q_INSPECT_REPLY = new Desc<>("inspect reply", "2:device:@this device|3:identity:?@identity|4:others:L@other log|5:spaces:L@space held|6:store:@store|7:version:T|8:more:O|9:next:?U", ReplyMaker.ONE, 100);
-    static final Request<Records.Replies.Inspect> Q_INSPECT = new Request<>(202L, "inspect", Page.After, "others,spaces", Q_INSPECT_REPLY, false, "1:token:?R|2:after:?U|3:limit:?U", ArgsMaker.ONE, 122);
+    static final Request<Records.Replies.Inspect> Q_INSPECT = new Request<>(202L, "inspect", Page.After, "others,spaces", "after,limit", Q_INSPECT_REPLY, false, "1:token:?R|2:after:?U|3:limit:?U", ArgsMaker.ONE, 122);
     static final Desc<Records.Replies.InspectIdentity> Q_INSPECT_IDENTITY_REPLY = new Desc<>("inspect-identity reply", "2:attached:?L@attached log|3:entries:?L@identity entry|4:id:?B32|5:stalled:?LB32|6:value:?@value|7:more:O|8:next:?U", ReplyMaker.ONE, 101);
-    static final Request<Records.Replies.InspectIdentity> Q_INSPECT_IDENTITY = new Request<>(203L, "inspect-identity", Page.After, "attached,entries,stalled", Q_INSPECT_IDENTITY_REPLY, false, "1:token:?R|2:who:?R|3:entry:?R|4:path:?LS|5:value_bytes:?U|6:items:?U|7:after:?U|8:limit:?U", ArgsMaker.ONE, 123);
+    static final Request<Records.Replies.InspectIdentity> Q_INSPECT_IDENTITY = new Request<>(203L, "inspect-identity", Page.After, "attached,entries,stalled", "after,limit", Q_INSPECT_IDENTITY_REPLY, false, "1:token:?R|2:who:?R|3:entry:?R|4:path:?LS|5:value_bytes:?U|6:items:?U|7:after:?U|8:limit:?U", ArgsMaker.ONE, 123);
     static final Desc<Records.Replies.InspectSpace> Q_INSPECT_SPACE_REPLY = new Desc<>("inspect-space reply", "2:account:O|3:bytes:U|4:conflicts:?U|5:created:?U|6:creator:?B32|7:current_epoch:?B16|8:entries:?U|9:epochs:?L@epoch|10:files:O|11:heads:?LB32|12:id:B32|13:kinds:?L@kind count|14:label:?T|15:members:?L@space member|16:my_role:?U|17:nodes:?U|18:opened:O|19:owner:?B32|20:pending:U|21:policy:?@policy|22:profile:?K|23:reach:?L@reach node|24:rejected:?U|25:root:?@root|26:sealed:U|27:stats:?@stats|28:successor:?B32|29:unwitnessed:?U|30:valid:?U|31:more:O|32:next:?U", ReplyMaker.ONE, 102);
-    static final Request<Records.Replies.InspectSpace> Q_INSPECT_SPACE = new Request<>(204L, "inspect-space", Page.After, "epochs,heads,kinds,members,reach", Q_INSPECT_SPACE_REPLY, false, "1:token:?R|2:space:?R|3:value_bytes:?U|4:items:?U|5:after:?U|6:limit:?U", ArgsMaker.ONE, 124);
+    static final Request<Records.Replies.InspectSpace> Q_INSPECT_SPACE = new Request<>(204L, "inspect-space", Page.After, "epochs,heads,kinds,members,reach", "after,limit", Q_INSPECT_SPACE_REPLY, false, "1:token:?R|2:space:?R|3:value_bytes:?U|4:items:?U|5:after:?U|6:limit:?U", ArgsMaker.ONE, 124);
     static final Desc<Records.Replies.InspectEntries> Q_INSPECT_ENTRIES_REPLY = new Desc<>("inspect-entries reply", "2:entries:L@entry|4:pending:?U|5:total:U|6:more:O|7:next:?U", ReplyMaker.ONE, 103);
-    static final Request<Records.Replies.InspectEntries> Q_INSPECT_ENTRIES = new Request<>(205L, "inspect-entries", Page.After, "entries", Q_INSPECT_ENTRIES_REPLY, false, "1:token:?R|2:space:?R|3:view:?T|6:after:?U|7:limit:?U", ArgsMaker.ONE, 125);
+    static final Request<Records.Replies.InspectEntries> Q_INSPECT_ENTRIES = new Request<>(205L, "inspect-entries", Page.After, "entries", "after,limit", Q_INSPECT_ENTRIES_REPLY, false, "1:token:?R|2:space:?R|3:view:?T|6:after:?U|7:limit:?U", ArgsMaker.ONE, 125);
     static final Desc<Records.Replies.InspectEntry> Q_INSPECT_ENTRY_REPLY = new Desc<>("inspect-entry reply", "2:accepted:?O|3:children:?LB32|4:entry:?B32|5:header:?@value|6:ops:?L@op|7:position:?U|8:sealed:?@value|9:sealed_id:?B32|10:signatures:?L@signature|11:valid:?O|12:weigh:?@weight|13:value:?@value|14:more:O|15:next:?U", ReplyMaker.ONE, 104);
-    static final Request<Records.Replies.InspectEntry> Q_INSPECT_ENTRY = new Request<>(206L, "inspect-entry", Page.After, "children,ops,signatures", Q_INSPECT_ENTRY_REPLY, false, "1:token:?R|2:space:?R|3:entry:?R|4:sealed_id:?R|5:path:?LS|6:value_bytes:?U|7:items:?U|8:after:?U|9:limit:?U", ArgsMaker.ONE, 126);
+    static final Request<Records.Replies.InspectEntry> Q_INSPECT_ENTRY = new Request<>(206L, "inspect-entry", Page.After, "children,ops,signatures", "after,limit", Q_INSPECT_ENTRY_REPLY, false, "1:token:?R|2:space:?R|3:entry:?R|4:sealed_id:?R|5:path:?LS|6:value_bytes:?U|7:items:?U|8:after:?U|9:limit:?U", ArgsMaker.ONE, 126);
     static final Desc<Records.Replies.InspectNodes> Q_INSPECT_NODES_REPLY = new Desc<>("inspect-nodes reply", "2:nodes:L@node|4:total:U|5:more:O|6:next:?U", ReplyMaker.ONE, 105);
-    static final Request<Records.Replies.InspectNodes> Q_INSPECT_NODES = new Request<>(207L, "inspect-nodes", Page.After, "nodes", Q_INSPECT_NODES_REPLY, false, "1:token:?R|2:space:?R|3:kind:?K|4:parent:?R|7:after:?U|8:limit:?U", ArgsMaker.ONE, 127);
+    static final Request<Records.Replies.InspectNodes> Q_INSPECT_NODES = new Request<>(207L, "inspect-nodes", Page.After, "nodes", "after,limit", Q_INSPECT_NODES_REPLY, false, "1:token:?R|2:space:?R|3:kind:?K|4:parent:?R|7:after:?U|8:limit:?U", ArgsMaker.ONE, 127);
     static final Desc<Records.Replies.InspectNode> Q_INSPECT_NODE_REPLY = new Desc<>("inspect-node reply", "2:bytes:?U|3:children:?U|4:created:?U|5:created_in:?B32|6:creator:?B32|7:delete_conflict:?O|8:deleted:?O|9:fields:?LLU|10:history:?L@node history|11:id:?B16|12:kind:?K|13:name:?T|14:parent:?B16|15:position:?U|16:special:?T|17:values:?L@node field|18:value:?@value|19:more:O|20:next:?U", ReplyMaker.ONE, 106);
-    static final Request<Records.Replies.InspectNode> Q_INSPECT_NODE = new Request<>(208L, "inspect-node", Page.After, "fields,history,values", Q_INSPECT_NODE_REPLY, false, "1:token:?R|2:space:?R|3:node:?R|4:path:?LS|5:value_bytes:?U|6:items:?U|7:after:?U|8:limit:?U", ArgsMaker.ONE, 128);
+    static final Request<Records.Replies.InspectNode> Q_INSPECT_NODE = new Request<>(208L, "inspect-node", Page.After, "fields,history,values", "after,limit", Q_INSPECT_NODE_REPLY, false, "1:token:?R|2:space:?R|3:node:?R|4:path:?LS|5:value_bytes:?U|6:items:?U|7:after:?U|8:limit:?U", ArgsMaker.ONE, 128);
     static final Desc<Records.Replies.DebugTree> Q_DEBUG_TREE_REPLY = new Desc<>("debug-tree reply", "2:deleted:?U|3:epoch:?B16|4:heads:B16|5:items:?L@tree item|6:mounted:O|7:pending:?O|8:settle:?U|9:state:?B8|10:stuck:?L@stuck item|11:unshown:?L@unshown node|12:more:O|13:next:?U", ReplyMaker.ONE, 107);
-    static final Request<Records.Replies.DebugTree> Q_DEBUG_TREE = new Request<>(209L, "debug-tree", Page.After, "items,stuck,unshown", Q_DEBUG_TREE_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 129);
+    static final Request<Records.Replies.DebugTree> Q_DEBUG_TREE = new Request<>(209L, "debug-tree", Page.After, "items,stuck,unshown", "after,limit", Q_DEBUG_TREE_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 129);
     static final Desc<Records.Replies.Speedtest> Q_SPEEDTEST_REPLY = new Desc<>("speedtest reply", "2:device:T|3:ms:U|4:receive:U|5:received_bytes:U|6:rtt_median_us:U|7:rtt_min_us:U|8:send:U|9:sent_bytes:U", ReplyMaker.ONE, 108);
-    static final Request<Records.Replies.Speedtest> Q_SPEEDTEST = new Request<>(210L, "speedtest", Page.Whole, "", Q_SPEEDTEST_REPLY, false, "1:device:?R", ArgsMaker.ONE, 130);
+    static final Request<Records.Replies.Speedtest> Q_SPEEDTEST = new Request<>(210L, "speedtest", Page.Whole, "", "", Q_SPEEDTEST_REPLY, false, "1:device:?R", ArgsMaker.ONE, 130);
     static final Desc<Records.Replies.AppQuestions> Q_APP_QUESTIONS_REPLY = new Desc<>("app-questions reply", "2:questions:L@app question|3:more:O|4:next:?U", ReplyMaker.ONE, 109);
-    static final Request<Records.Replies.AppQuestions> Q_APP_QUESTIONS = new Request<>(220L, "app-questions", Page.After, "questions", Q_APP_QUESTIONS_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 131);
-    static final Request<Done> Q_APP_ANSWER = new Request<>(221L, "app-answer", Page.Whole, "", WireKt.DONE, false, "1:id:?U|2:yes:?O|3:people:?LR|4:role:?T", ArgsMaker.ONE, 132);
+    static final Request<Records.Replies.AppQuestions> Q_APP_QUESTIONS = new Request<>(220L, "app-questions", Page.After, "questions", "after,limit", Q_APP_QUESTIONS_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 131);
+    static final Request<Done> Q_APP_ANSWER = new Request<>(221L, "app-answer", Page.Whole, "", "", WireKt.DONE, false, "1:id:?U|2:yes:?O|3:people:?LR|4:role:?T", ArgsMaker.ONE, 132);
     static final Desc<Records.Replies.Approvals> Q_APPROVALS_REPLY = new Desc<>("approvals reply", "2:approvals:L@approval|3:more:O|4:next:?U", ReplyMaker.ONE, 110);
-    static final Request<Records.Replies.Approvals> Q_APPROVALS = new Request<>(222L, "approvals", Page.After, "approvals", Q_APPROVALS_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 133);
-    static final Request<Done> Q_APPROVAL_REVOKE = new Request<>(223L, "approval-revoke", Page.Whole, "", WireKt.DONE, false, "1:id:?R", ArgsMaker.ONE, 134);
+    static final Request<Records.Replies.Approvals> Q_APPROVALS = new Request<>(222L, "approvals", Page.After, "approvals", "after,limit", Q_APPROVALS_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 133);
+    static final Request<Done> Q_APPROVAL_REVOKE = new Request<>(223L, "approval-revoke", Page.Whole, "", "", WireKt.DONE, false, "1:id:?R", ArgsMaker.ONE, 134);
     static final Desc<Records.Replies.AppOffers> Q_APP_OFFERS_REPLY = new Desc<>("app-offers reply", "2:offers:L@app offer|3:more:O|4:next:?U", ReplyMaker.ONE, 111);
-    static final Request<Records.Replies.AppOffers> Q_APP_OFFERS = new Request<>(224L, "app-offers", Page.After, "offers", Q_APP_OFFERS_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 135);
+    static final Request<Records.Replies.AppOffers> Q_APP_OFFERS = new Request<>(224L, "app-offers", Page.After, "offers", "after,limit", Q_APP_OFFERS_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 135);
     static final Desc<Records.Replies.AppJoin> Q_APP_JOIN_REPLY = new Desc<>("app-join reply", "2:space:B32|3:name:T", ReplyMaker.ONE, 112);
-    static final Request<Records.Replies.AppJoin> Q_APP_JOIN = new Request<>(225L, "app-join", Page.Whole, "", Q_APP_JOIN_REPLY, false, "1:space:?R", ArgsMaker.ONE, 136);
+    static final Request<Records.Replies.AppJoin> Q_APP_JOIN = new Request<>(225L, "app-join", Page.Whole, "", "", Q_APP_JOIN_REPLY, false, "1:space:?R", ArgsMaker.ONE, 136);
     static final Desc<Records.Replies.Wake> Q_WAKE_REPLY = new Desc<>("wake reply", "2:checking:U", ReplyMaker.ONE, 113);
-    static final Request<Records.Replies.Wake> Q_WAKE = new Request<>(226L, "wake", Page.Whole, "", Q_WAKE_REPLY, false, "", ArgsMaker.ONE, 137);
+    static final Request<Records.Replies.Wake> Q_WAKE = new Request<>(226L, "wake", Page.Whole, "", "", Q_WAKE_REPLY, false, "", ArgsMaker.ONE, 137);
     static final Desc<Records.Replies.Deleted> Q_DELETED_REPLY = new Desc<>("deleted reply", "2:files:L@deleted file|3:path:T|4:more:O|5:next:?U", ReplyMaker.ONE, 114);
-    static final Request<Records.Replies.Deleted> Q_DELETED = new Request<>(227L, "deleted", Page.After, "files", Q_DELETED_REPLY, false, "1:path:?T|2:after:?U|3:limit:?U|4:hidden:?O", ArgsMaker.ONE, 138);
+    static final Request<Records.Replies.Deleted> Q_DELETED = new Request<>(227L, "deleted", Page.After, "files", "after,limit", Q_DELETED_REPLY, false, "1:path:?T|2:after:?U|3:limit:?U|4:hidden:?O", ArgsMaker.ONE, 138);
     static final Desc<Records.Replies.Undelete> Q_UNDELETE_REPLY = new Desc<>("undelete reply", "2:id:B16|3:path:T", ReplyMaker.ONE, 115);
-    static final Request<Records.Replies.Undelete> Q_UNDELETE = new Request<>(228L, "undelete", Page.Whole, "", Q_UNDELETE_REPLY, false, "1:path:?T|2:id:?R", ArgsMaker.ONE, 139);
+    static final Request<Records.Replies.Undelete> Q_UNDELETE = new Request<>(228L, "undelete", Page.Whole, "", "", Q_UNDELETE_REPLY, false, "1:path:?T|2:id:?R", ArgsMaker.ONE, 139);
     static final MessageDesc<Records.CallMedia.Audio> F_AUDIO = new MessageDesc<>(1L, "audio", "1:audio:B|3:from:?B8", MessageMaker.ONE, 0);
     static final MessageDesc<Records.CallMedia.Frame> F_FRAME = new MessageDesc<>(2L, "frame", "1:frame:B|2:format:B32|3:from:?B8|4:size:?U", MessageMaker.ONE, 1);
     static final MessageDesc<Records.CallMedia.Viewport> F_VIEWPORT = new MessageDesc<>(3L, "viewport", "1:width:U|2:height:U|3:from:?B8", MessageMaker.ONE, 2);

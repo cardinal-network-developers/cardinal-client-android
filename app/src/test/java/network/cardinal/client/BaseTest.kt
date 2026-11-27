@@ -109,8 +109,13 @@ class BaseTest {
         val e = assertThrows(ServiceError::class.java) { Api.reply(request("accept"), no) }
         assertEquals("say whom", e.message)
         assertEquals(Api.NEEDS_FOR, e.status)
-        val bare = Base.encode(Record().with(0, Api.UNKNOWN))
+        // No words: called by its status's name.
+        val bare = Base.encode(Record().with(0, Api.UNKNOWN).with(1, ""))
         assertEquals("unknown request", assertThrows(ServiceError::class.java) { Api.reply(request("me"), bare) }.message)
+        // Without why at all, it is not what an error's reply is (read as strictly as the reference).
+        assertThrows(network.cardinal.client.wire.NotAsDeclared::class.java) {
+            Api.reply(request("me"), Base.encode(Record().with(0, Api.UNKNOWN)))
+        }
     }
 
     @Test

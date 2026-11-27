@@ -333,13 +333,13 @@ class CardinalService : Service() {
             missedOrNot(call, state, reply?.ended)
             // A copy on another of the person's devices (a service before 0.1.18 has none).
             if (alive) runCatching { Notices.clip(this, link.ask(request("clip"))) }
-            if (state == "ringing" && who != null && call != null) {
+            if (state == Records.Call.STATE_RINGING && who != null && call != null) {
                 val (title, text) = ringWords(link, call, who)
                 ring(title, text)
             } else {
                 stopRinging()
             }
-            val calling = state == "live" || state == "calling"
+            val calling = state == Records.Call.STATE_LIVE || state == Records.Call.STATE_CALLING
             if (calling != onCall) {
                 onCall = calling
                 foreground(calling)
@@ -376,14 +376,14 @@ class CardinalService : Service() {
      * person's devices. (A service from before 0.1.18 does not say.)
      */
     private fun missedOrNot(call: Records.Call?, state: String?, ended: Records.CallEnded?) {
-        if (state == "ringing") {
+        if (state == Records.Call.STATE_RINGING) {
             rang = call
             return
         }
         val was = rang ?: return
         rang = null
         val id = was.id.toHex()
-        if (state == "live" && call?.id?.toHex() == id) return
+        if (state == Records.Call.STATE_LIVE && call?.id?.toHex() == id) return
         if (Notices.declined == id) return
         if (takenElsewhere(id, ended?.id?.toHex(), ended?.how)) return
         Notices.missed(this, was, rangShown)
