@@ -403,3 +403,109 @@ suspend fun messagesBackByName(id: String, pages: Int, ask: suspend (Ask) -> Rec
     }
     return all.distinctBy { it.id } to page.optBoolean("more")
 }
+
+// AppModel.kt (main c7d55cd): what loadCall, camerasFrom and groupCallFrom
+// read of `call`, kept whole, into what the app now reads it into.
+fun callEndByName(ended: Rec?): CallEnd? =
+    ended?.let { CallEnd(it.optString("id"), it.optString("how"), it.optString("name", "They")) }
+
+fun callNowByName(call: Rec): CallNow {
+    val callInGroup = !call.isNull("group")
+    val voices = call.recs("voices")
+    val caller = call.optRec("caller")?.takeIf { !it.optBoolean("you") }
+    return CallNow(
+        name = call.getString("name"),
+        id = call.optString("id"),
+        picture = if (call.isNull("picture")) null else call.optString("picture"),
+        state = call.getString("state"),
+        seconds = call.optLong("seconds"),
+        inGroup = callInGroup,
+        who = if (callInGroup) null else call.optString("who"),
+        group = if (callInGroup) call.optString("group") else null,
+        people = if (call.isNull("people")) null else call.optInt("people"),
+        voices = voicesFrom(call),
+        offersVideo = names(call.optList("offered"), VIDEO_FORMAT_ID),
+        theyTakeVideo = theyTakeVideo(call.optList("they_take"), call.optList("taken")),
+        camerasSaid = if (callInGroup) voices.any { it.has("camera") } else call.has("camera"),
+        camerasOn = if (callInGroup) {
+            voices.filter { it.optBoolean("camera") }.mapNotNullTo(LinkedHashSet()) { it.optString("voice").ifEmpty { null } }
+        } else {
+            if (call.optBoolean("camera")) setOf(Cameras.THEM) else emptySet()
+        },
+        onTheCall = voices.mapNotNull { it.optString("identity").lowercase().ifEmpty { null } }.toSet(),
+        admins = call.recs("admins").mapNotNull { if (it.optBoolean("you")) "you" else it.optString("name").ifEmpty { null } },
+        forCall = call.optBoolean("for_call"),
+        callerId = caller?.optString("id")?.lowercase(),
+        callerName = caller?.optString("name")?.ifEmpty { null },
+        callerPicture = caller?.takeIf { !it.isNull("picture") }?.optString("picture")?.ifEmpty { null },
+        joins = call.optBoolean("joins"),
+        reach = reachFrom(call.optRec("reach")),
+        // Notices.kt
+        conversation = if (call.isNull("group")) call.optString("who") else GROUP_ID + call.optString("group"),
+    )
+}
+
+// Notices.kt (main c7d55cd): missed, what its notice says.
+fun missedCallByName(call: Rec, shown: String?): MissedCall {
+    val conversation = if (call.isNull("group")) call.optString("who") else GROUP_ID + call.optString("group")
+    val name = call.optString("name").ifEmpty { "someone" }
+    val picture = if (call.isNull("picture")) null else call.optString("picture")
+    return MissedCall(conversation, missedRingLine(call, shown ?: name), picture)
+}
+
+// AppModel.kt (main c7d55cd): loadCalls, the group calls and what their members are asked for.
+fun callGroupsByName(groups: Rec, made: List<Person>, them: List<Person>): List<Pair<CallGroup, String>> {
+    val names = them.joinToString("\u0000") { it.id + "=" + it.name }.hashCode()
+    val out = mutableListOf<Pair<CallGroup, String>>()
+    for (g in groups.recs("groups").filter { it.optBoolean("for_call") }) {
+        val id = g.getString("group")
+        out += CallGroup(
+            id, g.optString("name"), lastCallFrom(g.optRec("last_call")),
+            person = made.firstOrNull { it.group == id }, role = g.optString("role"),
+        ) to "${g.optInt("members")}/$names"
+    }
+    for (o in groups.recs("offers").filter { it.optBoolean("for_call") }) {
+        val id = o.getString("group")
+        out += CallGroup(
+            id, o.optString("name"), lastCallFrom(o.optRec("last_call")),
+            offer = offerFrom(o), from = o.optString("from"),
+        ) to "${o.optInt("members")}/$names"
+    }
+    return out
+}
+
+// AppModel.kt (main c7d55cd): load's groupRoles and the offers that wait.
+fun groupRolesByName(groups: Rec): Map<String, String> = groups.recs("groups").associate { it.getString("group") to it.optString("role") }
+
+fun offersWaitingByName(groups: Rec, api: Int): List<Rec> =
+    groups.recs("offers").filter { api < CALL_GROUPS_API || !it.optBoolean("for_call") }
+
+// AppModel.kt (main c7d55cd): loadChat's lines of a person, trustedContacts, sharable.
+fun contactLinesByName(contacts: Rec, id: String, people: List<Person>): Triple<String, Recovered?, String?> {
+    val all = contacts.optList("contacts")
+    val theirs = all?.let { a -> (0 until a.length()).map { a.getRec(it) } }
+        ?.firstOrNull { it.optString("identity") == id }
+    return Triple(
+        metLine(theirs?.optRec("met")),
+        recoveredLine(people.firstOrNull { it.id == id }?.name ?: theirs?.optString("name") ?: "", theirs),
+        unreadableLine(theirs),
+    )
+}
+
+fun trustedNamesByName(contacts: Rec): List<String> {
+    val all = contacts.optList("contacts") ?: Items(emptyList())
+    return (0 until all.length()).map { all.getRec(it) }
+        .filter { it.optBoolean("trusted") && !it.optBoolean("refused") }
+        .map { it.optString("name") }
+}
+
+fun sharableByName(contacts: Rec): List<Triple<String, String, String>> {
+    val all = contacts.optList("contacts") ?: return emptyList()
+    return (0 until all.length()).map { all.getRec(it) }
+        .filter { !it.optBoolean("refused") }
+        .map { Triple(it.getString("name"), it.getString("identity"), it.optString("category", "People")) } // glossary: ok (the People folder)
+        .sortedWith(compareBy({ it.third }, { it.first.lowercase() }))
+}
+
+// AppModel.kt (main c7d55cd): sharedFolder, whose a folder in a category is.
+fun conversationOfByName(f: Rec): String = if (f.isNull("group")) f.optString("who") else GROUP_ID + f.optString("group")

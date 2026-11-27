@@ -396,9 +396,10 @@ class CardinalService : Service() {
      */
     private suspend fun ringWords(link: ServiceLink, call: Records.Call, name: String): Pair<String, String> {
         rangShown = null
+        val now = callNowFrom(call)
         val group = call.group ?: return name to "Is calling you"
-        val caller = call.caller?.takeIf { !it.you }?.name?.ifEmpty { null }
-        val title = if (call.forCall == true) {
+        val caller = now.callerName
+        val title = if (now.forCall) {
             runCatching {
                 callGroupShown(
                     link.ask(request("group-members", "group" to Id(group.toHex()))).recs("members").map(::memberFrom),

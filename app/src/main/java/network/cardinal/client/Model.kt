@@ -1297,6 +1297,146 @@ fun voicesFrom(call: Records.Call): Map<String, CallVoice> = call.voices.orEmpty
     v.voice.toHex() to CallVoice(v.name, v.picture?.takeIf { it.isNotEmpty() }, v.contact, v.you)
 }
 
+/** How the last call ended, as `call` says it: its id, how, and the other side's name. */
+data class CallEnd(val id: String, val how: String, val name: String)
+
+fun callEndFrom(e: Records.CallEnded?): CallEnd? = e?.let { CallEnd(it.id.toHex(), it.how, it.name) }
+
+/**
+ * The call under way, as the window takes it from `call`, read once:
+ * AppModel's call (loadCall, its cameras, a group call's ring), the ring's
+ * notice and the missed call's take all of it from here, and nothing else
+ * of the reply.
+ */
+data class CallNow(
+    val name: String,
+    val id: String,
+    val picture: String?,
+    val state: String,
+    val seconds: Long,
+    val inGroup: Boolean,
+    /** Between two, who; in a group, null. */
+    val who: String?,
+    val group: String?,
+    val people: Int?,
+    val voices: Map<String, CallVoice>,
+    /** Between two, whether the ring offers video. */
+    val offersVideo: Boolean,
+    /** Between two, whether the other side takes video. */
+    val theyTakeVideo: Boolean,
+    /** Whether the service says whose cameras are on (one before them does not); and whose are, in its order. */
+    val camerasSaid: Boolean,
+    val camerasOn: Set<String>,
+    /** In a group: who is on the call, by identity. */
+    val onTheCall: Set<String>,
+    /** Who looks after the group, this person among them as "you". */
+    val admins: List<String>,
+    val forCall: Boolean,
+    /** Who rang, never this person: their id, name and picture, where the service says. */
+    val callerId: String?,
+    val callerName: String?,
+    val callerPicture: String?,
+    val joins: Boolean,
+    val reach: Reach,
+    /** The conversation the call is of, as the app keys one. */
+    val conversation: String,
+)
+
+fun callNowFrom(c: Records.Call): CallNow {
+    val inGroup = c.group != null
+    val voices = c.voices.orEmpty()
+    val caller = c.caller?.takeIf { !it.you }
+    return CallNow(
+        name = c.name,
+        id = c.id.toHex(),
+        picture = c.picture,
+        state = c.state,
+        seconds = c.seconds ?: 0L,
+        inGroup = inGroup,
+        who = if (inGroup) null else c.who.toHex(),
+        group = c.group?.toHex(),
+        people = c.people?.toInt(),
+        voices = voicesFrom(c),
+        offersVideo = names(c.offered, VIDEO_FORMAT_BYTES),
+        theyTakeVideo = theyTakeVideo(c),
+        camerasSaid = if (inGroup) voices.isNotEmpty() else c.camera != null,
+        camerasOn = if (inGroup) {
+            voices.filter { it.camera }.mapTo(LinkedHashSet()) { it.voice.toHex() }
+        } else {
+            if (c.camera == true) setOf(Cameras.THEM) else emptySet()
+        },
+        onTheCall = voices.map { it.identity.toHex() }.toSet(),
+        admins = c.admins.orEmpty().mapNotNull { if (it.you) "you" else it.name.ifEmpty { null } },
+        forCall = c.forCall == true,
+        callerId = caller?.id?.toHex(),
+        callerName = caller?.name?.ifEmpty { null },
+        callerPicture = caller?.picture?.ifEmpty { null },
+        joins = c.joins == true,
+        reach = c.reach?.let(::reachFrom) ?: Reach(),
+        conversation = c.group?.let { GROUP_ID + it.toHex() } ?: c.who.toHex(),
+    )
+}
+
+/** What a missed call's notice says: in which conversation, headed how, and whose picture. */
+data class MissedCall(val conversation: String, val title: String, val picture: String?)
+
+/** A call that rang and was not answered, as its notice says it: [shown] is what the ring was headed by. */
+fun missedCallFrom(call: Records.Call, shown: String?): MissedCall {
+    val name = call.name.ifEmpty { "someone" }
+    return MissedCall(callNowFrom(call).conversation, missedRingLine(call, shown ?: name), call.picture)
+}
+
+/** The group calls under Calls, from `groups`: each, and what its members are asked again for (how many, and the names). */
+fun callGroupsFrom(groups: Records.Replies.Groups, made: List<Person>, them: List<Person>): List<Pair<CallGroup, String>> {
+    val names = them.joinToString("\u0000") { it.id + "=" + it.name }.hashCode()
+    val out = mutableListOf<Pair<CallGroup, String>>()
+    for (g in groups.groups.filter { it.forCall == true }) {
+        val id = g.group.toHex()
+        out += CallGroup(
+            id, g.name, lastCallFrom(g.lastCall),
+            person = made.firstOrNull { it.group == id }, role = g.role.orEmpty(),
+        ) to "${g.members.toInt()}/$names"
+    }
+    for (o in groups.offers.filter { it.forCall == true }) {
+        val id = o.group.toHex()
+        out += CallGroup(
+            id, o.name, lastCallFrom(o.lastCall),
+            offer = offerFrom(o), from = o.from,
+        ) to "${o.members.toInt()}/$names"
+    }
+    return out
+}
+
+/** This person's role in each group, by its id, from `groups`. */
+fun groupRolesFrom(groups: Records.Replies.Groups): Map<String, String> = groups.groups.associate { it.group.toHex() to it.role.orEmpty() }
+
+/** The groups offered that wait above everything: from a service with groups made for a call, not those. */
+fun offersWaiting(groups: Records.Replies.Groups, api: Int): List<Records.Offer> =
+    groups.offers.filter { api < CALL_GROUPS_API || it.forCall != true }
+
+/** What a conversation with a person shows of them from `contacts`: how they met, recovered, and unreadable. */
+fun contactLines(contacts: Records.Replies.Contacts, id: String, people: List<Person>): Triple<String, Recovered?, String?> {
+    val mine = id.hexBytes()
+    val theirs = contacts.contacts.firstOrNull { mine != null && it.identity.contentEquals(mine) }
+    return Triple(
+        metLine(theirs?.met),
+        theirs?.let { recoveredLine(people.firstOrNull { p -> p.id == id }?.name ?: it.name, it) },
+        theirs?.let(::unreadableLine),
+    )
+}
+
+/** Trusted contacts this person could ask to be a guardian, by name. */
+fun trustedNames(contacts: Records.Replies.Contacts): List<String> = contacts.contacts.filter { it.trusted && !it.refused }.map { it.name }
+
+/** The people a file can be shared with: name, id and category, in order. */
+fun sharableFrom(contacts: Records.Replies.Contacts): List<Triple<String, String, String>> = contacts.contacts
+    .filter { !it.refused }
+    .map { Triple(it.name, it.identity.toHex(), it.category) }
+    .sortedWith(compareBy({ it.third }, { it.first.lowercase() }))
+
+/** The conversation a folder in Files is shared with, as the app keys one: a group's, or a person's (none for one of neither). */
+fun conversationOf(f: Records.File): String = f.group?.let { GROUP_ID + it.toHex() } ?: f.who?.toHex().orEmpty()
+
 /** One earlier or current version of a file, as `history` lists it. */
 data class FileVersion(
     val version: Long,

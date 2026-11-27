@@ -399,15 +399,14 @@ object Notices {
      */
     fun missed(context: Context, call: Records.Call, shown: String? = null) {
         val app = context.applicationContext
-        val conversation = call.group?.let { GROUP_ID + it.toHex() } ?: call.who.toHex()
+        val missed = missedCallFrom(call, shown)
+        val conversation = missed.conversation
         if (conversation.isEmpty() || conversation == open) return
-        val name = call.name.ifEmpty { "someone" }
         val back = NotificationCompat.Action.Builder(null, "Call back", activity(app, CALL_BACK, conversation)).build()
-        val picture = call.picture
         val note = NotificationCompat.Builder(app, messagesChannel(quiet(app)))
             .setSmallIcon(android.R.drawable.sym_call_missed)
-            .setContentTitle(missedRingLine(call, shown ?: name))
-            .setLargeIcon(picture?.let(::bitmap))
+            .setContentTitle(missed.title)
+            .setLargeIcon(missed.picture?.let(::bitmap))
             .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
             .setContentIntent(activity(app, OPEN, conversation))
             .setAutoCancel(true)

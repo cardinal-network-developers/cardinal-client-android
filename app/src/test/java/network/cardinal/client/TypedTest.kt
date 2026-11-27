@@ -252,119 +252,79 @@ class TypedTest {
         "files" to Asks.Files().request.reply,
     )
 
-    /** What the app shows of a reply, read by name, as the app read it before. */
+    /** People and groups as a reply's conversations and groups would give them: the names the call groups are keyed by. */
+    private val them = listOf("Sam" to "0cb462a511ad81e3", "Bo" to "fc2e61cd63c29126").map { (name, id) ->
+        Person(name = name, id = id, trusted = true, introductions = true, unread = 0, preview = "")
+    }
+
+    /**
+     * What the app shows of a reply, read by name, as the app read it before:
+     * its converters, and the glue main's AppModel, CardinalService and
+     * Notices had, kept whole in ByName.kt.
+     */
     private fun shownByName(name: String, r: Rec): List<Any?> = when (name) {
         "conversations" -> r.recs("conversations").map { c -> listOf(personFrom(c), talkFrom(c).copy(seen = "")) } + listOf(r.optBoolean("more"))
-        "groups" -> listOf(
-            r.recs("groups").map(::groupFrom),
-            r.recs("rejoin").map(::rejoinFrom),
-            r.recs("groups").associate { it.getString("group") to it.optString("role") },
-            r.recs("groups").map { groupTalkFrom(it).copy(seen = "") },
-            r.recs("offers").map(::offerFrom),
-            r.recs("offers").map { it.optBoolean("for_call") },
-            r.recs("groups").filter { it.optBoolean("for_call") }.map {
-                listOf(it.getString("group"), it.optString("name"), lastCallFrom(it.optRec("last_call")), it.optString("role"), it.optInt("members"))
-            },
-            r.recs("offers").filter { it.optBoolean("for_call") }.map {
-                listOf(it.getString("group"), it.optString("name"), lastCallFrom(it.optRec("last_call")), it.optString("from"), it.optInt("members"))
-            },
-        )
-        "contacts" -> r.recs("contacts").map {
+        "groups" -> {
+            val made = r.recs("groups").map(::groupFrom)
             listOf(
-                it.optString("identity"), it.optString("name"), it.optBoolean("trusted"), it.optBoolean("refused"),
-                it.optString("category", "People"), metLine(it.optRec("met")), recoveredLine("Them", it), unreadableLine(it),
+                made,
+                r.recs("rejoin").map(::rejoinFrom),
+                groupRolesByName(r),
+                r.recs("groups").map { groupTalkFrom(it).copy(seen = "") },
+                (2..3).map { api -> offersWaitingByName(r, api).map(::offerFrom) },
+                callGroupsByName(r, made, them),
             )
         }
+        "contacts" -> listOf(
+            r.recs("contacts").map { c -> contactLinesByName(r, c.optString("identity"), them) },
+            trustedNamesByName(r),
+            sharableByName(r),
+        )
         "messages" -> listOf(
             r.recs("messages").map(::messageFrom), r.recs("messages").map(::saidFrom),
             r.optBoolean("more"), if (r.has("next")) r.getString("next") else null,
         )
         "files" -> listOf(
             r.recs("files").map(::fileFrom), placeFrom(r.optRec("place")), r.optBoolean("more"),
-            r.recs("files").map { f -> if (f.isNull("group")) f.optString("who") else GROUP_ID + f.optString("group") },
+            r.recs("files").map(::conversationOfByName),
         )
-        "call" -> callByName(r)
+        "call" -> listOf(
+            callEndByName(r.optRec("ended")),
+            r.optRec("call")?.let(::callNowByName),
+            r.optRec("call")?.let { missedCallByName(it, null) },
+            r.optRec("call")?.let { missedCallByName(it, "Shown") },
+        )
         else -> throw IllegalStateException(name)
     }
 
-    /** What the app shows of a reply, read typed. */
+    /** What the app shows of a reply, read typed: by the app's own functions, which AppModel, CardinalService and Notices call. */
     private fun shownTyped(name: String, t: Typed): List<Any?> = when (t) {
         is Records.Replies.Conversations -> t.conversations.map { c -> listOf(personFrom(c), talkFrom(c).copy(seen = "")) } + listOf(t.more)
-        is Records.Replies.Groups -> listOf(
-            t.groups.map(::groupFrom),
-            t.rejoin.orEmpty().map(::rejoinFrom),
-            t.groups.associate { it.group.toHex() to it.role.orEmpty() },
-            t.groups.map { groupTalkFrom(it).copy(seen = "") },
-            t.offers.map(::offerFrom),
-            t.offers.map { it.forCall == true },
-            t.groups.filter { it.forCall == true }.map { listOf(it.group.toHex(), it.name, lastCallFrom(it.lastCall), it.role.orEmpty(), it.members.toInt()) },
-            t.offers.filter { it.forCall == true }.map { listOf(it.group.toHex(), it.name, lastCallFrom(it.lastCall), it.from, it.members.toInt()) },
-        )
-        is Records.Replies.Contacts -> t.contacts.map {
+        is Records.Replies.Groups -> {
+            val made = t.groups.map(::groupFrom)
             listOf(
-                it.identity.toHex(), it.name, it.trusted, it.refused, it.category, metLine(it.met),
-                recoveredLine("Them", it), unreadableLine(it),
+                made,
+                t.rejoin.orEmpty().map(::rejoinFrom),
+                groupRolesFrom(t),
+                t.groups.map { groupTalkFrom(it).copy(seen = "") },
+                (2..3).map { api -> offersWaiting(t, api).map(::offerFrom) },
+                callGroupsFrom(t, made, them),
             )
         }
+        is Records.Replies.Contacts -> listOf(
+            t.contacts.map { c -> contactLines(t, c.identity.toHex(), them) },
+            trustedNames(t),
+            sharableFrom(t),
+        )
         is Records.Replies.Messages -> listOf(t.messages.map(::messageFrom), t.messages.map(::saidFrom), t.more, t.next?.toHex())
-        is Records.Replies.Files -> listOf(
-            t.files.map(::fileFrom), placeFrom(t.place), t.more,
-            t.files.map { f -> f.group?.let { GROUP_ID + it.toHex() } ?: f.who?.toHex().orEmpty() },
+        is Records.Replies.Files -> listOf(t.files.map(::fileFrom), placeFrom(t.place), t.more, t.files.map(::conversationOf))
+        is Records.Replies.Call -> listOf(
+            callEndFrom(t.ended),
+            t.call?.let(::callNowFrom),
+            t.call?.let { missedCallFrom(it, null) },
+            t.call?.let { missedCallFrom(it, "Shown") },
         )
-        is Records.Replies.Call -> callTyped(t)
         else -> throw IllegalStateException(name)
-    }
-
-    /** What AppModel.loadCall, groupCallFrom and camerasFrom, CardinalService and Notices took from `call`, by name. */
-    private fun callByName(r: Rec): List<Any?> {
-        val ended = r.optRec("ended")
-        val c = r.optRec("call") ?: return listOf(null, ended?.optString("id").orEmpty(), ended?.optString("how"), ended?.optString("name", "They"))
-        val inGroup = !c.isNull("group")
-        val voices = c.recs("voices")
-        val camerasSaid = if (inGroup) voices.any { it.has("camera") } else c.has("camera")
-        val camerasOn = if (inGroup) {
-            voices.filter { it.optBoolean("camera") }.mapNotNull { it.optString("voice").ifEmpty { null } }
-        } else {
-            listOf(c.optBoolean("camera"))
-        }
-        val caller = c.optRec("caller")?.takeIf { !it.optBoolean("you") }
-        return listOf(
-            ended?.optString("id").orEmpty(), ended?.optString("how"), ended?.optString("name", "They"),
-            c.getString("name"), c.optString("id"), if (c.isNull("picture")) null else c.optString("picture"),
-            c.getString("state"), c.optLong("seconds"), inGroup, if (inGroup) null else c.optString("who"),
-            if (inGroup) c.optString("group") else null, if (c.isNull("people")) null else c.optInt("people"),
-            voicesFrom(c), names(c.optList("offered"), VIDEO_FORMAT_ID), theyTakeVideo(c.optList("they_take"), c.optList("taken")),
-            camerasSaid, camerasOn,
-            voices.mapNotNull { it.optString("identity").lowercase().ifEmpty { null } }.toSet(),
-            c.recs("admins").mapNotNull { if (it.optBoolean("you")) "you" else it.optString("name").ifEmpty { null } },
-            c.optBoolean("for_call"), caller?.optString("id")?.lowercase(), caller?.optString("name")?.ifEmpty { null },
-            caller?.takeIf { !it.isNull("picture") }?.optString("picture")?.ifEmpty { null },
-            c.optBoolean("joins"), reachFrom(c.optRec("reach")), missedRingLine(c, "Shown"),
-            if (c.isNull("group")) c.optString("who") else GROUP_ID + c.optString("group"), c.optString("name").ifEmpty { "someone" },
-        )
-    }
-
-    private fun callTyped(r: Records.Replies.Call): List<Any?> {
-        val ended = r.ended
-        val c = r.call ?: return listOf(null, ended?.id?.toHex().orEmpty(), ended?.how, ended?.name)
-        val inGroup = c.group != null
-        val voices = c.voices.orEmpty()
-        val camerasSaid = if (inGroup) voices.isNotEmpty() else c.camera != null
-        val camerasOn = if (inGroup) voices.filter { it.camera }.map { it.voice.toHex() } else listOf(c.camera == true)
-        val caller = c.caller?.takeIf { !it.you }
-        return listOf(
-            ended?.id?.toHex().orEmpty(), ended?.how, ended?.name,
-            c.name, c.id.toHex(), c.picture,
-            c.state, c.seconds ?: 0L, inGroup, if (inGroup) null else c.who.toHex(),
-            c.group?.toHex(), c.people?.toInt(),
-            voicesFrom(c), names(c.offered, VIDEO_FORMAT_BYTES), theyTakeVideo(c),
-            camerasSaid, camerasOn,
-            voices.map { it.identity.toHex() }.toSet(),
-            c.admins.orEmpty().mapNotNull { if (it.you) "you" else it.name.ifEmpty { null } },
-            c.forCall == true, caller?.id?.toHex(), caller?.name?.ifEmpty { null }, caller?.picture?.ifEmpty { null },
-            c.joins == true, c.reach?.let(::reachFrom) ?: Reach(), missedRingLine(c, "Shown"),
-            c.group?.let { GROUP_ID + it.toHex() } ?: c.who.toHex(), c.name.ifEmpty { "someone" },
-        )
     }
 
     @Test
