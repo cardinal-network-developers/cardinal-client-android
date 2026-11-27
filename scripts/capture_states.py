@@ -8,7 +8,9 @@ leave out, there. Four services of CARDINAL_BIN on this computer, no phone:
 - Ana's groups: Band, with Sam; Choir, with all three, moves on when she takes Cy out (Sam
   and Bo see what it was and who moved it; Cy's has ended), and again when
   she makes Bo a reader;
-- Sam rings Ana, between two and in Choir, and the call is answered.
+- Sam rings Ana, between two and in Choir, and the call is answered;
+- Ana names Sam and Bo her guardians, asks Cy too, and recovers on a new
+  device: agreed, confirmed, finished.
 
 After each step every request the app makes that only reads (as the export
 says: `reads`) is asked of each, as it is and with pages small enough to need
@@ -112,7 +114,7 @@ def main():
     kept = Kept(out)
     root = tempfile.mkdtemp(dir=drive.TMP, prefix="capture-")
     try:
-        ana, _ = fresh(root, "Ana")
+        ana, ana_words = fresh(root, "Ana")
         sam, _ = fresh(root, "Sam")
         bo, _ = fresh(root, "Bo")
         cy, _ = fresh(root, "Cy")
@@ -180,6 +182,10 @@ def main():
 
         # Sam rings Ana: between two, and in Choir; answered.
         calls(kept, look, ana, sam, bo, sam_ana, third)
+
+        # Ana's guardians, Sam and Bo, then a change waiting for them, then
+        # her recovery on a new device, agreed, confirmed and finished.
+        guardians(kept, look, root, ana, ana_words, sam, bo, cy)
     finally:
         stop_people()
         shutil.rmtree(root, ignore_errors=True)
@@ -211,6 +217,57 @@ def calls(kept, look, ana, sam, bo, sam_ana, second):
     except TimeoutError as e:
         # What was kept before it stands.
         print(f"the calls stopped: {e}")
+
+
+def guardians(kept, look, root, ana, ana_words, sam, bo, cy):
+    try:
+        for g in (sam, bo):
+            ana.ask({"cmd": "guardians-ask", "who": g.name})
+            until(lambda: "Ana" in (g.ask({"cmd": "guarding"}).get("asked") or []), f"{g.name} is asked", 40)
+            look()
+            g.ask({"cmd": "guarding-accept", "who": "Ana"})
+        drive.name_guardians(ana, ["Sam", "Bo"], drive.phrase(ana_words), delay=4)
+        until(lambda: "Ana" in [x["name"] for x in sam.ask({"cmd": "guarding"}).get("guarding") or []], "Sam guards Ana", 60)
+        look()
+        # Cy asked too, and accepted, not chosen.
+        ana.ask({"cmd": "guardians-ask", "who": "Cy"})
+        until(lambda: "Ana" in (cy.ask({"cmd": "guarding"}).get("asked") or []), "Cy is asked", 40)
+        look()
+        cy.ask({"cmd": "guarding-accept", "who": "Ana"})
+        look()
+        # A new device of Ana's, with Sam's and Bo's invitations.
+        new = drive.Person(root, "NewAna")
+        try:
+            for g in (sam, bo):
+                code = g.ask({"cmd": "guarding-invite", "who": "Ana"})["code"]
+                new.ask({"cmd": "recover-start", "code": code})
+            recover = lambda: kept.ask(new, {"cmd": "recover"}) or {}  # noqa: E731
+            until(lambda: recover().get("asked"), "the recovery is asked", 60)
+            fp = until(lambda: recover().get("fingerprint"), "its words", 30)
+            until(lambda: any(r.get("fingerprint") == fp for x in sam.ask({"cmd": "guarding"}).get("guarding") or []
+                              for r in x.get("recoveries") or []), "Sam sees it", 60)
+            look()
+            recover()
+            for g in (sam, bo):
+                until(lambda: g.ask({"cmd": "guarding-endorse", "who": "Ana", "fingerprint": fp, "understood": True}).get("ok") is not False,
+                      f"{g.name} agrees", 60)
+            look()
+            recover()
+            for g in (sam, bo):
+                until(lambda: g.ask({"cmd": "guarding-confirm", "who": "Ana", "fingerprint": fp, "understood": True}).get("ok") is not False,
+                      f"{g.name} confirms", 60)
+            until(lambda: recover().get("in_effect"), "the recovery is in effect", 60)
+            look()
+            held = drive.until_true(lambda: recover().get("held"), 60)
+            kept.ask(new, {"cmd": "recover-finish", "without_account": not held})
+            kept.ask(new, {"cmd": "recover"})
+            kept.ask(new, {"cmd": "guardians"})
+            look()
+        finally:
+            new.stop()
+    except TimeoutError as e:
+        # What was kept before it stands.
+        print(f"the guardians stopped: {e}")
 
 
 if __name__ == "__main__":

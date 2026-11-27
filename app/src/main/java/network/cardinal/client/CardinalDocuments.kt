@@ -1,7 +1,9 @@
 package network.cardinal.client
 
+import network.cardinal.client.wire.Args
 import network.cardinal.client.wire.Asks
 import network.cardinal.client.wire.Records
+import network.cardinal.client.wire.Typed
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.os.CancellationSignal
@@ -31,8 +33,8 @@ class CardinalDocuments : DocumentsProvider() {
         return true
     }
 
-    private fun ask(cmd: String, vararg fields: Pair<String, Any?>): Rec = try {
-        service.askNow(request(cmd, *fields))
+    private fun <R : Typed> ask(args: Args<R>): R = try {
+        service.askNow(args)
     } catch (e: Exception) {
         throw FileNotFoundException(e.message ?: "Cardinal is not running")
     }
@@ -132,7 +134,7 @@ class CardinalDocuments : DocumentsProvider() {
         val writing = mode.contains('w')
         val truncating = mode.contains('t') || (writing && !mode.contains('r'))
         if (!truncating) {
-            ask("save", "path" to at, "to" to copy.path)
+            ask(Asks.Save(path = at, to = copy.path))
         } else {
             copy.createNewFile()
         }
@@ -140,7 +142,7 @@ class CardinalDocuments : DocumentsProvider() {
         if (!writing) return ParcelFileDescriptor.open(copy, access)
         return ParcelFileDescriptor.open(copy, access, closing) { failed ->
             try {
-                if (failed == null) ask("write", "from" to copy.path, "path" to at)
+                if (failed == null) ask(Asks.Write(from = copy.path, path = at))
                 changed(at.substringBeforeLast('/', ""))
             } finally {
                 dir.deleteRecursively()
@@ -153,12 +155,12 @@ class CardinalDocuments : DocumentsProvider() {
         val taken = listing(folder).files.map { it.name }.toSet()
         val name = free(displayName.replace('/', '-'), taken)
         if (mimeType == Document.MIME_TYPE_DIR) {
-            ask("mkdir", "path" to joined(folder, name))
+            ask(Asks.Mkdir(path = joined(folder, name)))
         } else {
             val empty = File(File(context!!.cacheDir, "documents"), System.nanoTime().toString()).apply { mkdirs() }
             val blank = File(empty, name).apply { createNewFile() }
             try {
-                ask("write", "from" to blank.path, "path" to joined(folder, name))
+                ask(Asks.Write(from = blank.path, path = joined(folder, name)))
             } finally {
                 empty.deleteRecursively()
             }
@@ -179,7 +181,7 @@ class CardinalDocuments : DocumentsProvider() {
 
     override fun deleteDocument(documentId: String) {
         val at = path(documentId)
-        ask("remove", "path" to at)
+        ask(Asks.Remove(path = at))
         changed(at.substringBeforeLast('/', ""))
     }
 
@@ -187,7 +189,7 @@ class CardinalDocuments : DocumentsProvider() {
         val at = path(documentId)
         val folder = at.substringBeforeLast('/', "")
         val to = joined(folder, displayName.replace('/', '-'))
-        ask("move", "from" to at, "to" to to)
+        ask(Asks.Move(from = at, to = to))
         changed(folder)
         return id(to)
     }

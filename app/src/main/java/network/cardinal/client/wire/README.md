@@ -159,7 +159,14 @@ and setting up and pairing (`setup-begin`, `setup-finish`, `pair-show`,
 a call group's members, a notification's writers' pictures, the ring's
 words), `group-leaving`, `contact` (every setting, name and picture),
 `contact-status`, `hosting`, `host-offer`, `host-accept`, `host-end`,
-`invite`, `accept`, `introductions`, `space-usage`.
+`invite`, `accept`, `introductions`, `space-usage`. The fourth: guardians
+and recovery (`guardians`, `guarding`, `guardians-ask`, `-set`, `-object`,
+`guarding-accept`, `-invite`, `-caution`, `-endorse`, `-confirm`,
+`-confirm-change`, `-never`, `recover`, `recover-start`, `-invite`,
+`-finish`, `-undo`, `-kept-seen`), `keep-old`, `history-empty`. A request
+asked again with something added (the recovery words to `guardians-set`,
+the words read out to `guarding-endorse`) is made again whole from what
+the person gave; `Heed.ask` makes a guardian's three.
 
 Left by name (2026-11-26): 74 requests, about 101 asks in AppModel.kt, 4 in
 Notices.kt, 3 in CardinalService.kt, 6 in CardinalDocuments.kt, 1 each in

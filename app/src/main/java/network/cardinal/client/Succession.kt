@@ -76,14 +76,6 @@ fun changeFrom(c: Rec) = GroupChange(
     },
 )
 
-/** What a group in `groups` says of how it moved on, or ended. */
-private fun movedFrom(it: Rec) = Moved(
-    it.optString("by").ifEmpty { "Its owner" },
-    if (it.isNull("at")) null else it.optLong("at"),
-    changeFrom(it),
-    it.textOrNull("device"),
-)
-
 /** What a group's moving on changed, typed: as [changeFrom] reads it by name. */
 fun changeFrom(c: Records.GroupChange) = GroupChange(
     takenOut = c.takenOut,
@@ -372,15 +364,19 @@ data class KeptChange(
     val undone: Boolean,
 )
 
-fun keptChangesFrom(r: Rec): List<KeptChange> = objects(r.optList("kept_changes")).mapNotNull { c ->
-    val to = c.textOrNull("to") ?: return@mapNotNull null
+fun keptChangesFrom(changes: List<Records.KeptChange>?): List<KeptChange> = changes.orEmpty().map { c ->
     KeptChange(
-        to = to,
-        group = c.optString("name").ifEmpty { "A group" },
-        moved = movedFrom(c),
-        undo = c.optString("undo"),
-        canUndo = c.optBoolean("can_undo") && c.isNull("undone"),
-        undone = !c.isNull("undone"),
+        to = c.to.toHex(),
+        group = c.name.ifEmpty { "A group" },
+        moved = Moved(
+            c.by.ifEmpty { "Its owner" },
+            c.at,
+            GroupChange(takenOut = c.takenOut, roles = c.roles.map { RoleChange(it.name, it.from, it.to) }),
+            c.device?.ifEmpty { null },
+        ),
+        undo = c.undo,
+        canUndo = c.canUndo && c.undone == null,
+        undone = c.undone != null,
     )
 }
 

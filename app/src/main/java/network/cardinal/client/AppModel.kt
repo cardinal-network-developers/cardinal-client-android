@@ -1265,12 +1265,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         findCallGroup(joined, chosen.map { it.id }.toSet())?.let { return it.group }
         val mine = service.ask(Asks.Me()).name
         val made = service.ask(
-            request(
-                "group-create", "name" to callGroupName(mine, chosen.map(::suggestedName)),
-                "people" to chosen.map { Id(it.id) }, "for_call" to true,
-            ),
+            Asks.GroupCreate(name = callGroupName(mine, chosen.map(::suggestedName)), people = chosen.map { refOf(it.id) }, forCall = true),
         )
-        return made.getString("group")
+        return made.group.toHex()
     }
 
     /** The contacts picked by what this person calls them. */
@@ -1574,13 +1571,13 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private suspend fun loadGuardians() {
         // An older service has no guardians: the page leaves them out.
         val own = try {
-            service.ask(request("guardians"))
+            service.ask(Asks.Guardians())
         } catch (_: ServiceError) {
             mine = null
             return
         }
         mine = mineFrom(own)
-        val theirs = service.ask(request("guarding"))
+        val theirs = service.ask(Asks.Guarding())
         guarding = guardingFrom(theirs)
         // A wait that ends offers, then, what it held back.
         waitEnds?.cancel()
@@ -1600,19 +1597,19 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Whom this person asked to be a guardian, not yet answered, and whom they have now. */
-    suspend fun guardiansNow(): Rec = try {
-        service.ask(request("guardians"))
+    suspend fun guardiansNow(): GuardiansNow = try {
+        guardiansNowFrom(service.ask(Asks.Guardians()))
     } catch (_: Exception) {
-        Rec()
+        GuardiansNow()
     }
 
     /** Asks someone to be a guardian: they accept on their own device. Null, or what went wrong. */
-    suspend fun askGuardian(who: String): String? = tried { service.ask(request("guardians-ask", "who" to who)) }
+    suspend fun askGuardian(who: String): String? = tried { service.ask(Asks.GuardiansAsk(who = Ref.Typed(who))) }
 
     /** Accepts guarding someone who asked. */
     fun acceptGuarding(who: String) = act {
-        val r = service.ask(request("guarding-accept", "who" to who))
-        note = accepted(r.optString("name").ifEmpty { who })
+        val r = service.ask(Asks.GuardingAccept(who = Ref.Typed(who)))
+        note = accepted(r.name.ifEmpty { who })
     }
 
     /**
@@ -1622,12 +1619,13 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      */
     fun setGuardians(who: List<String>, threshold: Int, delay: Long, words: String?, done: (String?) -> Unit) {
         viewModelScope.launch {
-            val req = request("guardians-set", "who" to who, "threshold" to threshold, "delay" to delay)
-            if (words != null) req.put("words", words.trim())
+            val req = Asks.GuardiansSet(
+                who = who.map { Ref.Typed(it) }, threshold = threshold.toLong(), delay = delay, words = words?.trim(),
+            )
             try {
                 val r = service.ask(req)
                 done(null)
-                note = if (r.optBoolean("pending")) {
+                note = if (r.pending) {
                     "Your guardians are asked to confirm the change."
                 } else {
                     "Your guardians are chosen."
@@ -1643,19 +1641,19 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** A recovery of this person's that is not them: it waits twice as long. */
     fun objectTo(fingerprint: String) = act {
-        service.ask(request("guardians-object", "fingerprint" to fingerprint))
+        service.ask(Asks.GuardiansObject(fingerprint = fingerprint))
         note = OBJECTED_NOW
     }
 
     /** A recovery invitation for someone this person guards, for their new device. */
     fun recoveryInvitation(who: String) = act {
-        val code = service.ask(request("guarding-invite", "who" to who)).optString("code")
+        val code = service.ask(Asks.GuardingInvite(who = Ref.Typed(who))).code
         shownInvitation = ShownInvitation("For $who's new device", recoveryInvitationSays(who), code)
     }
 
     /** The service's warning before agreeing or confirming, however `who` names them. */
     suspend fun caution(who: String): String? = try {
-        service.ask(request("guarding-caution", "who" to who)).optString("caution").ifEmpty { null }
+        service.ask(Asks.GuardingCaution(who = Ref.Typed(who))).caution.ifEmpty { null }
     } catch (_: Exception) {
         null
     }
@@ -1666,9 +1664,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * warning. Null, or what went wrong.
      */
     suspend fun heed(act: Heed, who: String, understood: Boolean, words: String, fingerprint: String?): String? {
-        val req = request(act.cmd, "who" to who, "understood" to understood)
-        if (act.asksWords) req.put("fingerprint", words.trim())
-        else if (fingerprint != null) req.put("fingerprint", fingerprint)
+        val req = act.ask(who, understood, if (act.asksWords) words.trim() else fingerprint)
         val wrong = tried { service.ask(req) }
         if (wrong == null) {
             note = act.done(who)
@@ -1679,7 +1675,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** Never to confirm a recovery of someone guarded, on all this person's devices. */
     suspend fun never(who: String, fingerprint: String): String? {
-        val wrong = tried { service.ask(request("guarding-never", "who" to who, "fingerprint" to fingerprint)) }
+        val wrong = tried { service.ask(Asks.GuardingNever(who = Ref.Typed(who), fingerprint = fingerprint)) }
         load()
         return wrong
     }
@@ -1713,43 +1709,41 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      */
     private suspend fun loadKept() {
         val now = try {
-            service.ask(request("recover"))
+            service.ask(Asks.Recover())
         } catch (_: ServiceError) {
             keptChanges = emptyList()
             return
         }
-        if (now.optBoolean("finished")) {
+        if (now.finished == true) {
             setup = SetupStep.NewWords(backFrom(now))
             needsSetup = true
             return
         }
-        keptChanges = keptChangesFrom(now)
+        keptChanges = keptChangesFrom(now.keptChanges)
     }
 
     /** Undoes a kept change, as the group's owner (`recover-undo`): it stays listed, undone, until dismissed. */
     fun undoKept(k: KeptChange) = act {
-        val r = service.ask(request("recover-undo", "to" to Id(k.to)))
-        keptChanges = keptChangesFrom(r)
+        val r = service.ask(Asks.RecoverUndo(to = bytesOf(k.to)))
+        keptChanges = keptChangesFrom(r.keptChanges)
         note = "${k.group} moved on again."
     }
 
     /** Dismisses the kept changes shown (`recover-kept-seen`): one that came after stays. */
     fun keptSeen(shown: List<KeptChange>) = act {
-        val r = service.ask(request("recover-kept-seen", "to" to shown.map { Id(it.to) }))
-        keptChanges = keptChangesFrom(r)
+        val r = service.ask(Asks.RecoverKeptSeen(to = shown.map { bytesOf(it.to) }))
+        keptChanges = keptChangesFrom(r.keptChanges)
     }
 
     /** Keeps history on this phone for so many days, or forever (`keep-old`). */
     fun keepHistory(keep: String) = act {
-        keepOld = service.ask(request("keep-old", "keep" to keep)).optString("keep")
+        keepOld = service.ask(Asks.KeepOld(keep = keep)).keep
     }
 
     /** Lets history go on this phone now (`history-empty`), from one space, or every one. */
     fun emptyHistory(space: String?) = act {
-        val req = request("history-empty")
-        if (space != null) req.put("space", Id(space))
-        val r = service.ask(req)
-        emptied = emptiedLine(r.optLong("bytes"), r.optLong("objects"))
+        val r = service.ask(Asks.HistoryEmpty(space = space?.let(::refOf)))
+        emptied = emptiedLine(r.bytes, r.objects)
     }
 
     /** "I lost my devices": one already under way on this phone goes on from where it was. */
@@ -1762,19 +1756,19 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Where a recovery on this phone stands, shown: true if there is one. */
     private suspend fun takeUpRecovery(): Boolean {
         val now = try {
-            service.ask(request("recover"))
+            service.ask(Asks.Recover())
         } catch (_: Exception) {
             return false
         }
         when {
-            now.optBoolean("finished") -> setup = SetupStep.NewWords(backFrom(now))
-            now.optBoolean("under_way") -> reading(now)
+            now.finished == true -> setup = SetupStep.NewWords(backFrom(now))
+            now.underWay -> reading(now)
             else -> return false
         }
         return true
     }
 
-    private fun reading(now: Rec) {
+    private fun reading(now: Records.Replies.Recover) {
         setup = SetupStep.Reading(recoveringFrom(now))
         follow()
     }
@@ -1787,14 +1781,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 delay(1_500)
                 if (finishing) continue
                 val now = try {
-                    service.ask(request("recover"))
+                    service.ask(Asks.Recover())
                 } catch (_: Exception) {
                     continue
                 }
                 if (setup !is SetupStep.Reading || finishing) continue
                 when {
-                    now.optBoolean("finished") -> setup = SetupStep.NewWords(backFrom(now))
-                    now.optBoolean("under_way") -> setup = SetupStep.Reading(recoveringFrom(now))
+                    now.finished == true -> setup = SetupStep.NewWords(backFrom(now))
+                    now.underWay -> setup = SetupStep.Reading(recoveringFrom(now))
                 }
             }
         }
@@ -1803,9 +1797,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Starts a recovery with a guardian's invitation, or none, for a guardian who is here. */
     fun startRecovery(code: String?) = viewModelScope.launch {
         recoverSaid = if (code != null) "Reaching your guardian's device…" else ""
-        val req = request("recover-start")
-        if (code != null) req.put("code", code.trim())
-        val wrong = tried { service.ask(req) }
+        val wrong = tried { service.ask(Asks.RecoverStart(code = code?.trim())) }
         if (wrong != null) {
             recoverSaid = wrong
             return@launch
@@ -1818,14 +1810,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** Another guardian's invitation, once one is under way. */
     fun anotherGuardian(code: String) = viewModelScope.launch {
-        finishSaid = tried { service.ask(request("recover-start", "code" to code.trim())) }
+        finishSaid = tried { service.ask(Asks.RecoverStart(code = code.trim())) }
             ?: "That guardian has your recovery too."
     }
 
     /** An invitation made here, for a guardian who is here with the person. */
     fun inviteHere() = viewModelScope.launch {
         try {
-            val code = service.ask(request("recover-invite")).optString("code")
+            val code = service.ask(Asks.RecoverInvite()).code
             shownInvitation = ShownInvitation("For a guardian here with you", HERE_SAYS, code)
         } catch (e: ServiceError) {
             finishSaid = e.message ?: ""
@@ -1836,9 +1828,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** Finishes a recovery in effect: this phone becomes the person's. */
     fun finishRecovery(lostWhen: Int, withoutAccount: Boolean) = viewModelScope.launch {
-        val req = request("recover-finish")
-        lostAt(lostWhen)?.let { req.put("lost_at", it) }
-        if (withoutAccount) req.put("without_account", true)
+        val req = Asks.RecoverFinish(lostAt = lostAt(lostWhen), withoutAccount = if (withoutAccount) true else null)
         finishing = true
         finishSaid = "Finishing…"
         try {
@@ -2272,7 +2262,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         } catch (e: ServiceError) {
             if (whom == null && asksWhom(e.message, e.status)) {
                 val guarded = try {
-                    guardingFrom(service.ask(request("guarding"))).people.map { it.name }
+                    guardingFrom(service.ask(Asks.Guarding())).people.map { it.name }
                 } catch (_: Exception) {
                     emptyList()
                 }

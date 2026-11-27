@@ -796,3 +796,287 @@ fun leaveAskFrom(r: Rec, fallbackGroup: String, fallbackName: String) = LeaveAsk
         RelayedFor(it.optString("a"), it.optString("a_id"), it.optString("b"), it.optString("b_id"))
     },
 )
+
+// Guardianship.kt, Succession.kt (main c7d55cd): what the window reads of `guardians`,
+// `guarding`, `recover` and what follows a recovery, kept whole.
+private fun Rec.msOrNull(key: String): Long? = if (has(key) && !isNull(key)) optLong(key) else null
+
+/** What main's Guardians.kt took of `guardians` for asking and choosing them. */
+fun guardiansNowByName(now: Rec) = GuardiansNow(
+    strings(now.optList("asked")), strings(now.optList("ready")), strings(now.optList("names")), now.optLong("guardians"),
+    now.optString("delay_text").ifEmpty { waitWords(now.optLong("delay")) },
+)
+
+private fun Rec.waitText(): String = textOrNull("delay_text") ?: waitWords(optLong("delay"))
+
+fun mineFrom(m: Rec, now: Long = System.currentTimeMillis()): Mine {
+    val names = strings(m.optList("names"))
+    val count = m.optLong("guardians")
+    val wait = m.waitText()
+    val text = if (count == 0L) {
+        "If you lose every device and your 24 words, people you trust can give " +
+            "you back who you are. Ask a few of them, and once they accept, choose them " +
+            "as your guardians."
+    } else {
+        val who = if (names.isEmpty()) "$count guardians" else andList(names)
+        val t = m.optLong("threshold")
+        if (t >= count) {
+            val all = if (count == 1L) "" else ", all of them,"
+            "$who$all can give you back who you are, after $wait."
+        } else {
+            "$who: any $t of them can give you back who you are, after $wait."
+        }
+    }
+    // A change waits for the guardians in office, as the service says it.
+    val changing = objects(m.optList("changes")).map { c ->
+        val until = c.msOrNull("waits_until_ms")
+        val whenSaid = if (until != null && until > now) {
+            "They can confirm it in about ${waitWords((until - now + 999) / 1000)}."
+        } else {
+            "They can confirm it now."
+        }
+        MyChange(
+            "A change of your guardians to ${andList(strings(c.optList("names")))}, any " +
+                "${c.optLong("threshold")} of them, waits for your guardians: ${c.optLong("confirmed")} of " +
+                "the ${c.optLong("needed")} needed confirmed. $whenSaid Until then your guardians stay as they are.",
+            c.optString("fingerprint"),
+            c.optBoolean("objected"),
+        )
+    }
+    val asked = strings(m.optList("asked"))
+    val ready = strings(m.optList("ready"))
+    val said = listOfNotNull(
+        if (ready.isEmpty()) null else "Accepted, and can be chosen: ${andList(ready)}.",
+        if (asked.isEmpty()) null else "Asked, with no answer yet: ${andList(asked)}.",
+    )
+    val recoveries = objects(m.optList("recoveries")).map { r ->
+        val print = r.optString("fingerprint")
+        if (r.optBoolean("in_effect")) {
+            MyRecovery(
+                print,
+                "Your guardians gave you back who you are, on the new device that showed “$print”.",
+                warning = false,
+                objected = false,
+            )
+        } else {
+            MyRecovery(
+                print,
+                "Someone asked your guardians to recover who you are, on a new device that shows " +
+                    "“$print”: ${r.optLong("endorsed")} of them agreed, ${r.optLong("confirmed")} " +
+                    "confirmed. If it is not you, say so here, and tell your guardians.",
+                warning = true,
+                objected = r.optBoolean("objected"),
+            )
+        }
+    }
+    return Mine(
+        text = text,
+        count = count,
+        changing = changing,
+        ready = if (said.isEmpty()) null else said.joinToString(" "),
+        full = strings(m.optList("copy_full")).map {
+            "$it holds as much of your account as a guardian takes: their copy no longer updates."
+        },
+        frozen = m.optBoolean("frozen"),
+        recoveries = recoveries,
+    )
+}
+
+
+/** The service's words for one who no longer needs this person, or the same said here. */
+private fun noLongerLine(n: Rec): String =
+    n.optString("text").trim().ifEmpty { null }?.let { if (it.endsWith(".")) it else "$it." }
+        ?: noLongerNeeds(n.optString("name").ifEmpty { "Someone" })
+
+
+fun guardingFrom(reply: Rec): Guarding {
+    val now = reply.optLong("now_ms")
+    val people = objects(reply.optList("guarding")).map { g -> guardedFrom(g, now) }
+    val named = strings(reply.optList("named_in_change"))
+    return Guarding(
+        asked = strings(reply.optList("asked")),
+        accepted = strings(reply.optList("accepted")).map {
+            if (it in named) {
+                "You accepted guarding $it, and they named you in a change of their guardians, which " +
+                    "waits for their guardians now to confirm it."
+            } else {
+                "You accepted guarding $it. They have not chosen you yet."
+            }
+        },
+        people = people,
+        noLongerNeeded = objects(reply.optList("no_longer_needed")).map(::noLongerLine),
+    )
+}
+
+private fun guardedFrom(g: Rec, now: Long): Guarded {
+    val name = g.optString("name", "?")
+    val threshold = g.optLong("threshold")
+    return Guarded(
+        name = name,
+        line = "$name: one of ${g.optLong("guardians")} guardians, any $threshold of them after ${g.waitText()}.",
+        accountCopy = if (g.optBoolean("account_copy")) {
+            "You hold a sealed copy of $name's account, which you cannot read, to give back if they recover."
+        } else {
+            null
+        },
+        recoveries = objects(g.optList("recoveries")).map { helping(name, threshold, it, now) },
+        warning = g.textOrNull("warning"),
+        never = strings(g.optList("never")).map { "You said never to confirm the recovery “$it”." },
+        changes = objects(g.optList("changes")).filter { !it.optBoolean("in_effect") }
+            .map { changeAsked(name, it, now) },
+    )
+}
+
+private fun helping(name: String, threshold: Long, r: Rec, now: Long): Helping {
+    val print = r.optString("fingerprint")
+    val caution = r.textOrNull("caution")
+    if (r.optBoolean("in_effect")) {
+        return Helping(print, "$name is back, on their new device.", "", "", null, null, caution)
+    }
+    val endorsed = r.optLong("endorsed")
+    val from = r.msOrNull("confirm_from_ms")
+    val (state, act) = when {
+        r.optBoolean("keeps_keys") ->
+            "Someone asked to recover $name keeping some of their old devices. Guardians never agree " +
+                "to that: someone else may be trying to take their identity." to null
+        r.optBoolean("confirmed_by_me") ->
+            "$name is recovering on a new device. You confirmed; ${r.optLong("confirmed")} of the " +
+                "$threshold needed have." to null
+        r.optBoolean("endorsed_by_me") && r.optBoolean("pending") ->
+            if (from != null && from > now) {
+                "$name is recovering on a new device, and enough of their guardians agreed. You can " +
+                    "confirm in ${waitWords((from - now + 999) / 1000)}, after checking with $name again." to null
+            } else {
+                "$name is recovering on a new device, and the wait is over. Confirm it only if it is " +
+                    "still them: check with them again." to Heed.Confirm
+            }
+        r.optBoolean("endorsed_by_me") ->
+            "$name is recovering on a new device. You agreed; $endorsed of the $threshold needed have." to null
+        else ->
+            "$name is recovering on a new device: $endorsed of the $threshold needed agreed. Agree only " +
+                "once $name has read you, themselves, the five words their new device shows." to Heed.Endorse
+    }
+    return Helping(
+        fingerprint = print,
+        back = null,
+        shows = "The new device shows “$print”.",
+        state = state,
+        objected = if (r.optBoolean("objected")) {
+            "One of $name's own devices said it is not them, so the wait is twice as long."
+        } else {
+            null
+        },
+        act = act,
+        caution = caution,
+    )
+}
+
+private fun changeAsked(name: String, c: Rec, now: Long): ChangeAsked {
+    val what = "$name asked to change their guardians: ${c.optLong("guardians")} guardians, any " +
+        "${c.optLong("threshold")} of them after ${c.waitText()}."
+    val from = c.msOrNull("confirm_from_ms")
+    val (state, act) = when {
+        c.optBoolean("confirmed_by_me") -> "You confirmed; ${c.optLong("confirmed")} have." to false
+        from != null && from > now ->
+            "You can confirm it in ${waitWords((from - now + 999) / 1000)}, after checking with $name " +
+                "that they asked." to false
+        else -> "Confirm it once $name tells you they asked for it." to true
+    }
+    return ChangeAsked(
+        text = "$what $state",
+        objected = if (c.optBoolean("objected")) {
+            "One of $name's own devices objected, so the wait is twice as long."
+        } else {
+            null
+        },
+        canConfirm = act,
+        caution = c.textOrNull("caution"),
+        fingerprint = c.textOrNull("fingerprint"),
+    )
+}
+
+fun nextWait(reply: Rec): Long? {
+    val now = reply.optLong("now_ms")
+    return objects(reply.optList("guarding")).flatMap { g ->
+        (objects(g.optList("recoveries")) + objects(g.optList("changes")))
+            .mapNotNull { it.msOrNull("confirm_from_ms") }
+    }.filter { it > now }.minOrNull()?.let { it - now }
+}
+
+fun recoveringFrom(v: Rec): Recovering {
+    val n = { k: String -> v.optLong(k) }
+    val met = n("guardians")
+    val threshold = n("threshold")
+    val inEffect = v.optBoolean("in_effect")
+    val asked = v.optBoolean("asked")
+    val held = n("held") > 0
+    val of = { k: String -> if (threshold == 0L) "${n(k)}" else "${n(k)} of the $threshold needed" }
+    val steps = listOf(
+        RecoveryStep(
+            met > 0,
+            when (met) {
+                0L -> "No guardian is in touch yet. Their device may be away; it can take a moment."
+                1L -> "1 guardian is in touch."
+                else -> "$met guardians are in touch."
+            },
+        ),
+        RecoveryStep(
+            asked,
+            if (asked) "Asked: a guardian's device proposed your recovery."
+            else "Waiting for a guardian's device to propose your recovery.",
+        ),
+        RecoveryStep(threshold > 0 && n("endorsed") >= threshold, "Agreed: ${of("endorsed")}."),
+        RecoveryStep(inEffect, "Confirmed, after the wait: ${of("confirmed")}."),
+        RecoveryStep(
+            inEffect,
+            if (inEffect) "In effect: you are you again, once you finish."
+            else "In effect once enough of them confirm.",
+        ),
+        RecoveryStep(
+            held,
+            if (held) "Your guardians gave back what they hold of yours, your account among it."
+            else "Your account comes back once a guardian who holds it and this device are in touch.",
+        ),
+    )
+    val lost = v.optList("lost_devices")
+    return Recovering(
+        fingerprint = v.optString("fingerprint"),
+        steps = steps,
+        inEffect = inEffect,
+        held = held,
+        lostDevices = lost != null && lost.length() > 0,
+    )
+}
+
+fun backFrom(v: Rec): Back = Back(
+    words = v.optString("words").split(Regex("\\s+")).filter { it.isNotEmpty() },
+    pairAgain = objects(v.optList("pair_again")).map {
+        PairAgain(it.textOrNull("name") ?: "A device whose name is not remembered", it.optString("key"))
+    },
+    setAside = objects(v.optList("lost_devices")).filter { it.optLong("set_aside") > 0 }.map {
+        val name = it.textOrNull("name") ?: "the device ${it.optString("key")}"
+        "${it.optLong("set_aside")} things written with $name are set aside, not kept, since they may " +
+            "not be yours."
+    },
+)
+
+fun keptChangesFrom(r: Rec): List<KeptChange> = objects(r.optList("kept_changes")).mapNotNull { c ->
+    val to = c.textOrNull("to") ?: return@mapNotNull null
+    KeptChange(
+        to = to,
+        group = c.optString("name").ifEmpty { "A group" },
+        moved = movedFrom(c),
+        undo = c.optString("undo"),
+        canUndo = c.optBoolean("can_undo") && c.isNull("undone"),
+        undone = !c.isNull("undone"),
+    )
+}
+
+// Guardianship.kt (main c7d55cd): a contact recovered by guardians, read by name.
+fun recoveredLine(name: String, contact: Rec?, locale: java.util.Locale = java.util.Locale.getDefault()): Recovered? {
+    val said = contact?.textOrNull("recovered") ?: return null
+    val newGuardians = contact.optBoolean("recovered_new_guardians")
+    val seen = contact.msOrNull("recovered_seen")?.takeIf { it > 0 && !newGuardians }
+    val delay = if (contact.isNull("recovered_delay")) null else contact.optLong("recovered_delay")
+    return recovered(name, said, newGuardians, seen, delay, locale)
+}

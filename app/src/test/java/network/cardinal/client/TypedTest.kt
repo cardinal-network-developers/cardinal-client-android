@@ -266,7 +266,14 @@ class TypedTest {
         "introductions" to Asks.Introductions().request.reply,
         "group-leaving" to Asks.GroupLeaving().request.reply,
         "space-usage" to Asks.SpaceUsage().request.reply,
+        "guardians" to Asks.Guardians().request.reply,
+        "guarding" to Asks.Guarding().request.reply,
+        "recover" to Asks.Recover().request.reply,
+        "recover-finish" to Asks.RecoverFinish().request.reply,
     )
+
+    /** The clock guardians' waits are told by, held still. */
+    private val NOW = 1_764_000_000_000L
 
     /** People and groups as a reply's conversations and groups would give them: the names the call groups are keyed by. */
     private val them = listOf("Sam" to "0cb462a511ad81e3", "Bo" to "fc2e61cd63c29126").map { (name, id) ->
@@ -336,6 +343,11 @@ class TypedTest {
         "introductions" -> listOf(r.recs("introductions").map(::introductionFrom))
         "group-leaving" -> listOf(leaveAskFrom(r, "the group", "Choir"))
         "space-usage" -> listOf(r.recs("spaces").map(::usageFrom))
+        // AppModel.kt and Guardians.kt (main c7d55cd): guardians, those guarded, a recovery here.
+        "guardians" -> listOf(mineFrom(r, NOW), guardiansNowByName(r))
+        "guarding" -> listOf(guardingFrom(r), nextWait(r))
+        "recover" -> listOf(r.optBoolean("finished"), r.optBoolean("under_way"), recoveringFrom(r), backFrom(r), keptChangesFrom(r))
+        "recover-finish" -> listOf(backFrom(r))
         "call" -> listOf(
             callEndByName(r.optRec("ended")),
             r.optRec("call")?.let(::callNowByName),
@@ -386,6 +398,10 @@ class TypedTest {
         is Records.Replies.Introductions -> listOf(t.introductions.map(::introductionFrom))
         is Records.Replies.GroupLeaving -> listOf(leaveAskFrom(t, "the group", "Choir"))
         is Records.Replies.SpaceUsage -> listOf(t.spaces.map(::usageFrom))
+        is Records.Replies.Guardians -> listOf(mineFrom(t, NOW), guardiansNowFrom(t))
+        is Records.Replies.Guarding -> listOf(guardingFrom(t), nextWait(t))
+        is Records.Replies.Recover -> listOf(t.finished == true, t.underWay, recoveringFrom(t), backFrom(t), keptChangesFrom(t.keptChanges))
+        is Records.Replies.RecoverFinish -> listOf(backFrom(t))
         is Records.Replies.Call -> listOf(
             callEndFrom(t.ended),
             t.call?.let(::callNowFrom),

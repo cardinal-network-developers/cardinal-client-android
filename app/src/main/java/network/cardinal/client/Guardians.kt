@@ -282,8 +282,8 @@ private fun AskGuardiansDialog(app: AppModel, dismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
         val now = app.guardiansNow()
-        asked = strings(now.optList("asked")).toSet()
-        ready = strings(now.optList("ready")).toSet()
+        asked = now.asked.toSet()
+        ready = now.ready.toSet()
         people = app.trustedContacts()
     }
     AlertDialog(
@@ -333,17 +333,17 @@ private fun ChooseGuardiansDialog(app: AppModel, dismiss: () -> Unit) {
     var days by remember { mutableStateOf(7) }
     var words by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    var said by remember { mutableStateOf(Rec()) }
+    var said by remember { mutableStateOf(GuardiansNow()) }
     LaunchedEffect(Unit) {
         val now = app.guardiansNow()
-        if (now.optLong("guardians") > 0) change = now.optString("delay_text").ifEmpty { waitWords(now.optLong("delay")) }
-        chosen = strings(now.optList("names")).toSet()
+        if (now.guardians > 0) change = now.wait
+        chosen = now.names.toSet()
         said = now
         people = app.trustedContacts()
     }
-    val ready = strings(said.optList("ready"))
-    val askedNow = strings(said.optList("asked"))
-    val namesNow = strings(said.optList("names"))
+    val ready = said.ready
+    val askedNow = said.asked
+    val namesNow = said.names
     val listed = people.orEmpty()
     val n = chosen.count { it in listed }
     val least = minOf(n / 2 + 1, maxOf(n, 1))

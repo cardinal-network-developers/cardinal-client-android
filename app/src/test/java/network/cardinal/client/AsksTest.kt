@@ -76,6 +76,11 @@ class AsksTest {
         same("group-create", request("group-create", "name" to "Choir", "people" to listOf("Sam", "Bo")),
             Asks.GroupCreate(name = "Choir", people = listOf("Sam", "Bo").map { Ref.Typed(it) }))
         same("group-rejoin", request("group-rejoin", "group" to group), Asks.GroupRejoin(group = Ref.Typed(group)))
+        same("group-create for a call", request("group-create", "name" to "Sam, Bo", "people" to chosen.map { Id(it) }, "for_call" to true),
+            Asks.GroupCreate(name = "Sam, Bo", people = chosen.map { refOf(it) }, forCall = true))
+        for (at in listOf("Documents/a b.txt", "x")) {
+            same("write $at", request("write", "from" to "/c/in", "path" to at), Asks.Write(from = "/c/in", path = at))
+        }
         same("introduce", request("introduce", "who" to "Sam", "to" to "Bo"), Asks.Introduce(who = Ref.Typed("Sam"), to = Ref.Typed("Bo")))
         same("device-rename", request("device-rename", "device" to Id(person), "name" to "Phone"), Asks.DeviceRename(device = refOf(person), name = "Phone"))
         for (at in listOf("Documents/a b.txt", "People/Sam/x", "")) {
@@ -158,6 +163,62 @@ class AsksTest {
             val old = request("accept", "code" to "cardinal:abc")
             if (whom != null) old.put("for", whom)
             same("accept $whom", old, Asks.Accept(code = "cardinal:abc", for_ = whom?.let { Ref.Typed(it) }))
+        }
+    }
+
+    /** The fourth family: guardians and recovery, the history kept. */
+    @Test
+    fun guardians_and_recovery_are_the_bytes_they_were() {
+        same("guardians", request("guardians"), Asks.Guardians())
+        same("guarding", request("guarding"), Asks.Guarding())
+        same("recover", request("recover"), Asks.Recover())
+        same("recover-invite", request("recover-invite"), Asks.RecoverInvite())
+        for (who in listOf("Sam", "0cb462a5")) {
+            same("guardians-ask $who", request("guardians-ask", "who" to who), Asks.GuardiansAsk(who = Ref.Typed(who)))
+            same("guarding-accept $who", request("guarding-accept", "who" to who), Asks.GuardingAccept(who = Ref.Typed(who)))
+            same("guarding-invite $who", request("guarding-invite", "who" to who), Asks.GuardingInvite(who = Ref.Typed(who)))
+            same("guarding-caution $who", request("guarding-caution", "who" to who), Asks.GuardingCaution(who = Ref.Typed(who)))
+            same("guarding-never $who", request("guarding-never", "who" to who, "fingerprint" to "apple rope"),
+                Asks.GuardingNever(who = Ref.Typed(who), fingerprint = "apple rope"))
+            for (act in Heed.values()) {
+                for (understood in listOf(true, false)) {
+                    for (fingerprint in listOf(null, "apple rope tide mint fox")) {
+                        val cmd = mapOf(Heed.Endorse to "guarding-endorse", Heed.Confirm to "guarding-confirm", Heed.Change to "guarding-confirm-change")[act]!!
+                        val old = request(cmd, "who" to who, "understood" to understood)
+                        if (fingerprint != null) old.put("fingerprint", fingerprint)
+                        same("$act $who $understood $fingerprint", old, act.ask(who, understood, fingerprint))
+                    }
+                }
+            }
+        }
+        for (words in listOf(null, "a b c")) {
+            val old = request("guardians-set", "who" to listOf("Sam", "Bo"), "threshold" to 2, "delay" to 86_400L)
+            if (words != null) old.put("words", words.trim())
+            same("guardians-set $words", old, Asks.GuardiansSet(who = listOf("Sam", "Bo").map { Ref.Typed(it) }, threshold = 2L, delay = 86_400L, words = words?.trim()))
+        }
+        same("guardians-object", request("guardians-object", "fingerprint" to "apple rope"), Asks.GuardiansObject(fingerprint = "apple rope"))
+        same("recover-undo", request("recover-undo", "to" to Id(group)), Asks.RecoverUndo(to = bytesOf(group)))
+        same("recover-kept-seen", request("recover-kept-seen", "to" to listOf(Id(group), Id("ab".repeat(32)))),
+            Asks.RecoverKeptSeen(to = listOf(bytesOf(group), bytesOf("ab".repeat(32)))))
+        for (keep in listOf("30 days", "all")) same("keep-old $keep", request("keep-old", "keep" to keep), Asks.KeepOld(keep = keep))
+        for (space in listOf(null, group)) {
+            val old = request("history-empty")
+            if (space != null) old.put("space", Id(space))
+            same("history-empty $space", old, Asks.HistoryEmpty(space = space?.let(::refOf)))
+        }
+        for (code in listOf(null, " cardinal:recover ")) {
+            val old = request("recover-start")
+            if (code != null) old.put("code", code.trim())
+            same("recover-start $code", old, Asks.RecoverStart(code = code?.trim()))
+        }
+        for (lost in 0..4) {
+            for (without in listOf(true, false)) {
+                val at = lostAt(lost)
+                val old = request("recover-finish")
+                at?.let { old.put("lost_at", it) }
+                if (without) old.put("without_account", true)
+                same("recover-finish $lost $without", old, Asks.RecoverFinish(lostAt = at, withoutAccount = if (without) true else null))
+            }
         }
     }
 
