@@ -244,6 +244,7 @@ class TypedTest {
     }
 
     private val typed: Map<String, Desc<*>> = mapOf(
+        "hello" to Asks.Hello().request.reply,
         "conversations" to Asks.Conversations().request.reply,
         "groups" to Asks.Groups().request.reply,
         "contacts" to Asks.Contacts().request.reply,
@@ -263,6 +264,8 @@ class TypedTest {
      * Notices had, kept whole in ByName.kt.
      */
     private fun shownByName(name: String, r: Rec): List<Any?> = when (name) {
+        // AppModel.load (main c7d55cd): what it took of `hello`.
+        "hello" -> listOf(r.optInt("api") !in API_OLDEST..API, r.optInt("api"), r.optString("version"))
         "conversations" -> r.recs("conversations").map { c -> listOf(personFrom(c), talkFrom(c).copy(seen = "")) } + listOf(r.optBoolean("more"))
         "groups" -> {
             val made = r.recs("groups").map(::groupFrom)
@@ -299,6 +302,7 @@ class TypedTest {
 
     /** What the app shows of a reply, read typed: by the app's own functions, which AppModel, CardinalService and Notices call. */
     private fun shownTyped(name: String, t: Typed): List<Any?> = when (t) {
+        is Records.Replies.Hello -> listOf(awayFrom(t) == DIFFERENT_VERSION, t.api.toInt(), t.version)
         is Records.Replies.Conversations -> t.conversations.map { c -> listOf(personFrom(c), talkFrom(c).copy(seen = "")) } + listOf(t.more)
         is Records.Replies.Groups -> {
             val made = t.groups.map(::groupFrom)
@@ -331,9 +335,12 @@ class TypedTest {
     fun every_captured_reply_shows_what_it_showed() {
         assertTrue("replies were captured", captured.size > 100)
         val counts = sortedMapOf<String, Int>()
+        val later = sortedMapOf<String, Int>()
         for ((name, _, reply) in captured) {
+            // Those of requests still asked by name are read typed with their families.
+            val desc = typed[name] ?: run { later.merge(name, 1, Int::plus); null } ?: continue
             val old = runCatching { Api.reply(Ask(name), reply) }
-            val new = runCatching { Wire.reply(typed.getValue(name), reply) }
+            val new = runCatching { Wire.reply(desc, reply) }
             if (old.isFailure || new.isFailure) {
                 assertEquals("$name: both fail alike", old.exceptionOrNull()?.message, new.exceptionOrNull()?.message)
                 continue
@@ -343,8 +350,17 @@ class TypedTest {
             seen(new.getOrThrow())
         }
         println("replies compared: $counts")
+        println("replies of requests not typed yet: $later")
         println("optional fields seen present/absent in them:")
         for ((k, v) in fields) println("  $k ${v.first}/${v.second}")
+        // Fields a reply may leave out, there in replies of real services
+        // (scripts/capture_states.py brings about the states that have them).
+        val present = listOf(
+            "conversations reply.next", "contacts reply.next", "groups reply.next", "files reply.next", "messages reply.next",
+            "conversation.picture", "contact.picture", "call.picture", "voice.picture",
+            "group.moved", "group.ended", "group.was", "message.reply_to", "message.read_by",
+        )
+        assertEquals("never present in a reply", emptyList<String>(), present.filter { (fields[it]?.first ?: 0) == 0 })
         // The cases that matter most were there: a call under way and none, a group's and a person's.
         assertTrue(captured.any { it.first == "call" && Wire.reply(Asks.Call().request.reply, it.third).call?.state == "live" })
         assertTrue(captured.any { it.first == "call" && Wire.reply(Asks.Call().request.reply, it.third).call?.state == "ringing" })
