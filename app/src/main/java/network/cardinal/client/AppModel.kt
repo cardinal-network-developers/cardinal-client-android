@@ -572,12 +572,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun load() {
         try {
-            val said = service.ask(request("hello")).optInt("api")
-            if (said !in API_OLDEST..API) {
-                away = "Cardinal on this phone is a different version."
+            val hello = service.ask(Asks.Hello())
+            awayFrom(hello)?.let {
+                away = it
                 return
             }
-            api = said
+            api = hello.api.toInt()
             val status = service.ask(request("status"))
             // Back with guardians' help, the person is shown their new
             // words before anything else, though the phone is theirs again.

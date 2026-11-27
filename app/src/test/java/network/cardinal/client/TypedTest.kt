@@ -577,6 +577,33 @@ class TypedTest {
     }
 
     /**
+     * What the window says in place of everything, from `hello` (AppModel's
+     * own [awayFrom]): an interface it does not speak, or a service older
+     * than any whose replies these records read, "Update the service", as
+     * Daniel decided on 2026-11-26; a service of 0.1.27 or later, nothing.
+     */
+    @Test
+    fun a_service_older_than_the_records_is_told_to_update() {
+        fun hello(api: Long, version: String) =
+            Wire.reply(Asks.Hello().request.reply, Base.encode(Record().with(0, 0L).with(2, api).with(3, version)))
+        assertEquals(null, awayFrom(hello(2, "0.1.27")))
+        assertEquals(null, awayFrom(hello(3, "0.1.28")))
+        assertEquals(null, awayFrom(hello(3, "0.2.0-rc1")))
+        for (old in listOf("0.1.26", "0.1.18", "0.1.27-rc1", "v0.1.27", "0.1", "")) {
+            assertEquals(old, UPDATE_THE_SERVICE, awayFrom(hello(3, old)))
+        }
+        assertTrue(UPDATE_THE_SERVICE.endsWith("Update the service."))
+        for (api in listOf(0L, 1L, 4L, 1L shl 40)) {
+            assertEquals("api $api", DIFFERENT_VERSION, awayFrom(hello(api, "0.1.27")))
+            assertEquals("api $api", DIFFERENT_VERSION, awayFrom(hello(api, "0.1.26")))
+        }
+        // The 0.1.27 services' own hello, captured.
+        val real = Wire.reply(Asks.Hello().request.reply, "1d000002100333302e312e3237".hexBytes()!!)
+        assertEquals(2L to "0.1.27", real.api to real.version)
+        assertEquals(null, awayFrom(real))
+    }
+
+    /**
      * The statuses, the largest message and the oldest service are the
      * export's; a version is read as the crate's `new_enough` reads it.
      */

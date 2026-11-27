@@ -89,6 +89,12 @@ Reading is strict, as the reference (the node's crate) reads:
 - A list's header makes room for 256 items at most before they are read.
 - A stream's message of a kind this build does not know is read to its
   end before it is passed over.
+- `hello`'s `version` older than `MIN_SERVICE`, read as the crate's
+  `new_enough` reads it (`Wire.newEnough`), is a service these records
+  cannot read: the window says "Cardinal's service on this phone is older
+  than this app. Update the service." in place of everything, and asks for
+  nothing more (`awayFrom`). The app brings its own service, so only one
+  left running from before an update could be older.
 
 ## Paging
 

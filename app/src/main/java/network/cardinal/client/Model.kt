@@ -3,6 +3,7 @@ package network.cardinal.client
 import network.cardinal.client.wire.Asks
 import network.cardinal.client.wire.Records
 import network.cardinal.client.wire.Ref
+import network.cardinal.client.wire.Wire
 import java.io.File
 import java.text.DateFormat
 import java.text.SimpleDateFormat
@@ -503,6 +504,29 @@ const val UNREADABLE_DATA = "Cardinal cannot tell what its data on this device i
 
 /** What is said where a service already holds the data this one would start on. */
 const val ALREADY_RUNNING = "Cardinal is already running."
+
+/**
+ * Said in place of everything where the service on the phone is older than
+ * any this app's records read (before 0.1.27): plainly, what to do. The
+ * app brings its own service, so this is one left running from before an
+ * update.
+ */
+const val UPDATE_THE_SERVICE = "Cardinal's service on this phone is older than this app. Update the service."
+
+/** Said in place of everything where the service speaks an interface this app does not. */
+const val DIFFERENT_VERSION = "Cardinal on this phone is a different version."
+
+/**
+ * What the window says in place of everything for the service that said
+ * [hello], or null where it works with it: the interface this app was
+ * written for, or the one before it (API_OLDEST to API); and a service of
+ * 0.1.27 or later, whose replies these records read (`Wire.newEnough`).
+ */
+fun awayFrom(hello: Records.Replies.Hello): String? = when {
+    hello.api !in API_OLDEST.toLong()..API.toLong() -> DIFFERENT_VERSION
+    !Wire.newEnough(hello.version) -> UPDATE_THE_SERVICE
+    else -> null
+}
 
 /**
  * Whether what the service's program said, on stopping or on being asked to
