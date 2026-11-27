@@ -96,6 +96,26 @@ class AsksTest {
         }
     }
 
+    /** The second family: `status`, and what is read with it; setting up and pairing. */
+    @Test
+    fun status_setup_and_pairing_are_the_bytes_they_were() {
+        same("status", request("status"), Asks.Status())
+        same("status page", request("status", "after" to 3L), Asks.Status(after = 3L))
+        same("recovery-sheet", request("recovery-sheet"), Asks.RecoverySheet())
+        same("bluetooth", request("bluetooth"), Asks.Bluetooth())
+        for (mode in listOf("off", "open", "always")) same("bluetooth $mode", request("bluetooth", "mode" to mode), Asks.Bluetooth(mode = mode))
+        same("pair-status", request("pair-status"), Asks.PairStatus())
+        for (admin in listOf(false, true)) {
+            val old = request("pair-type", "code" to "abc 123")
+            if (admin) old.put("admin", true)
+            same("pair-type $admin", old, Asks.PairType(code = "abc 123", admin = if (admin) true else null))
+        }
+        same("setup-begin", request("setup-begin"), Asks.SetupBegin())
+        same("setup-finish", request("setup-finish", "name" to "Ana", "device" to "Pixel 8", "answers" to listOf("apple", "rope")),
+            Asks.SetupFinish(name = "Ana", device = "Pixel 8", answers = listOf("apple", "rope")))
+        same("pair-show", request("pair-show", "device" to "Pixel 8"), Asks.PairShow(device = "Pixel 8"))
+    }
+
     /**
      * What waits above everything answers with typed requests now: each
      * answer sends the bytes main's `Answer` sent for it, by name.

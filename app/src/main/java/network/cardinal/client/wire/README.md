@@ -152,7 +152,10 @@ the group writes (`group-create`, `-add`, `-set`, `-remove`, `-role`,
 `undelete`) and its lists (`history`, `deleted`); and `Answer` holds a
 typed request (`group-join`, `group-decline`, `group-reach`,
 `introduction-accept`, `-decline`). AsksTest holds each to the bytes the
-way by name sent.
+way by name sent. The second: `status` (devices, copies, network, routers,
+Bluetooth, pairing, what was not saved), `bluetooth`, `recovery-sheet`,
+and setting up and pairing (`setup-begin`, `setup-finish`, `pair-show`,
+`pair-type`, `pair-status`).
 
 Left by name (2026-11-26): 74 requests, about 101 asks in AppModel.kt, 4 in
 Notices.kt, 3 in CardinalService.kt, 6 in CardinalDocuments.kt, 1 each in

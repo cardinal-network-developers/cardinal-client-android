@@ -295,11 +295,8 @@ const val NOT_NOW = "Not now"
 /** One always-on device, as the service lists them (`recovery-sheet`): its name, and its static key in hex. */
 data class AlwaysOn(val name: String, val key: String)
 
-fun alwaysOnFrom(sheet: Rec): List<AlwaysOn> {
-    val hosts = sheet.optList("hosts") ?: return emptyList()
-    return (0 until hosts.length()).map { hosts.getRec(it) }
-        .map { AlwaysOn(it.optString("name"), it.optString("key")) }
-}
+/** The always-on devices on the recovery sheet (`recovery-sheet`'s `hosts`), by name and key. */
+fun alwaysOnFrom(sheet: Records.Replies.RecoverySheet): List<AlwaysOn> = sheet.hosts.map { AlwaysOn(it.name, it.key.toHex()) }
 
 /**
  * The always-on devices that are new to this window: those there now that
@@ -314,9 +311,9 @@ fun newAlwaysOn(seen: Set<String>?, now: List<AlwaysOn>): List<AlwaysOn> =
  * where every change was. Of them, deletions and choices between two
  * versions are undone, not kept (`not_saved_undone`), and are said apart.
  */
-fun notSavedLine(status: Rec): String? {
-    val all = status.optLong("not_saved")
-    val undone = minOf(status.optLong("not_saved_undone"), all)
+fun notSavedLine(status: Records.Replies.Status): String? {
+    val all = status.notSaved
+    val undone = minOf(status.notSavedUndone, all)
     val kept = when (val n = all - undone) {
         0L -> null
         1L -> "1 change in your Cardinal folder could not be saved. It is still on this device."
@@ -340,22 +337,21 @@ fun notSavedLine(status: Rec): String? {
  * service's `missed`. One that passed within the week counts, unanswered
  * checks or not, and is not listed.
  */
-fun holderLines(status: Rec): List<String> {
-    val holders = status.optRec("copies")?.optList("holders") ?: return emptyList()
-    return (0 until holders.length()).mapNotNull { i ->
-        val h = holders.getRec(i)
-        if (h.optBoolean("counted")) return@mapNotNull null
-        val what = when (h.optString("state")) {
+fun holderLines(status: Records.Replies.Status): List<String> {
+    val holders = status.copies?.holders ?: return emptyList()
+    return holders.mapNotNull { h ->
+        if (h.counted) return@mapNotNull null
+        val what = when (h.state) {
             "copying" -> "still copying"
             "missing" -> "missing pieces"
-            "unconfirmed" -> when (val n = h.optLong("missed")) {
+            "unconfirmed" -> when (val n = h.missed) {
                 0L -> "has not answered yet"
                 1L -> "has not answered its last check"
                 else -> "has not answered its last $n checks"
             }
             else -> return@mapNotNull null
         }
-        "${h.optString("name").ifEmpty { "A device" }}: $what"
+        "${h.name.ifEmpty { "A device" }}: $what"
     }
 }
 
@@ -883,13 +879,13 @@ fun placeFrom(p: Records.Place) = Place(kind = p.kind, who = p.who?.toHex(), nam
 /** What a contact says of their devices it cannot read, typed: as [unreadableLine] reads it by name. */
 fun unreadableLine(c: Records.Contact): String? = c.unreadable?.trim()?.ifEmpty { null }
 
-fun deviceFrom(d: Rec): Device {
+fun deviceFrom(d: Records.Device): Device {
     val note = when {
-        d.optBoolean("this") -> "This device"
-        d.optString("power") == "admin" || d.optString("power") == "root" -> "Manages your other devices"
+        d.this_ -> "This device"
+        d.power == Records.Device.POWER_ADMIN || d.power == Records.Device.POWER_ROOT -> "Manages your other devices"
         else -> "One of your devices"
     }
-    return Device(d.optString("name", "?"), note, d.optBoolean("this") || d.optBoolean("online"), d.optString("key"), unreadableLine(d))
+    return Device(d.name, note, d.this_ || d.online, d.key.toHex(), d.unreadable?.says?.trim()?.ifEmpty { null })
 }
 
 /** What a message's state is called. The same words on every client. */
@@ -967,20 +963,20 @@ fun callLine(state: String, seconds: Long): String = when (state) {
 fun callsOff(name: String): String =
     "You reach $name through always-on devices only, so calls are off. You can change that in About $name."
 
-fun syncLine(status: Rec): String {
-    val files = status.optRec("progress")?.optInt("files_pending") ?: 0
+fun syncLine(status: Records.Replies.Status): String {
+    val files = status.progress.filesPending
     return when {
-        files == 1 -> "Fetching 1 file"
+        files == 1L -> "Fetching 1 file"
         files > 1 -> "Fetching $files files"
-        status.optBoolean("pending_changes") -> "Saving your changes"
+        status.pendingChanges -> "Saving your changes"
         else -> "Up to date"
     }
 }
 
-fun copiesLine(status: Rec): String {
-    return when (val n = status.optRec("copies")?.optInt("count") ?: 0) {
-        0 -> "No copies of your files have been checked yet"
-        1 -> "Your files older than an hour are on one device"
+fun copiesLine(status: Records.Replies.Status): String {
+    return when (val n = status.copies?.count ?: 0L) {
+        0L -> "No copies of your files have been checked yet"
+        1L -> "Your files older than an hour are on one device"
         else -> "Your files older than an hour are on $n devices"
     }
 }
@@ -1081,18 +1077,15 @@ data class Network(
         }
 }
 
-fun networkFrom(n: Rec?): Network {
-    if (n == null) return Network()
-    return Network(
-        known = n.optBoolean("known"),
-        router = if (n.isNull("router")) null else n.optString("router"),
-        name = if (n.isNull("name")) null else n.optString("name"),
-        answered = n.optBoolean("answered"),
-        mine = n.optBoolean("mine"),
-        ask = n.optBoolean("ask"),
-        routers = n.optBoolean("routers"),
-    )
-}
+fun networkFrom(n: Records.Network): Network = Network(
+    known = n.known,
+    router = n.router,
+    name = n.name,
+    answered = n.answered == true,
+    mine = n.mine,
+    ask = n.ask,
+    routers = n.routers,
+)
 
 /**
  * Whether this person's devices ask routers, as the service says it
@@ -1105,8 +1098,8 @@ data class Routers(
     val everywhere: Boolean = false,
 )
 
-fun routersFrom(r: Rec?): Routers =
-    if (r == null) Routers() else Routers(r.optBoolean("on"), r.optBoolean("this_device"), r.optBoolean("everywhere"))
+/** Whether this person's devices ask routers, from `status`'s `router`. */
+fun routersFrom(r: Records.Router) = Routers(r.on, r.thisDevice, r.everywhere)
 
 /** What `router` answers of asking routers, typed: as [routersFrom] reads it by name. */
 fun routersFrom(r: Records.Replies.Router) = Routers(r.on, r.thisDevice, r.everywhere)
@@ -1190,18 +1183,20 @@ fun bluetoothMode(nearby: Boolean, closedToo: Boolean): String = when {
     else -> "open"
 }
 
-fun bluetoothFrom(b: Rec?): BluetoothState {
-    if (b == null) return BluetoothState()
-    val text = { k: String -> if (b.isNull(k)) null else b.optString(k).ifBlank { null } }
-    return BluetoothState(
-        mode = b.optString("mode", "off"),
-        on = b.optBoolean("on"),
-        available = if (b.isNull("available")) null else b.optBoolean("available"),
-        whyNot = text("why_not"),
-        error = text("error"),
-        tooOld = b.optBoolean("too_old"),
-    )
-}
+/** Bluetooth on this phone, from `status`'s `bluetooth`. */
+fun bluetoothFrom(b: Records.Bluetooth) = bluetoothState(b.mode, b.on, b.available, b.whyNot, b.error, b.tooOld)
+
+/** Bluetooth on this phone, from `bluetooth`'s answer. */
+fun bluetoothFrom(b: Records.Replies.Bluetooth) = bluetoothState(b.mode, b.on, b.available, b.whyNot, b.error, b.tooOld)
+
+private fun bluetoothState(mode: String, on: Boolean, available: Boolean?, whyNot: String?, error: String?, tooOld: Boolean?) = BluetoothState(
+    mode = mode,
+    on = on,
+    available = available,
+    whyNot = whyNot?.ifBlank { null },
+    error = error?.ifBlank { null },
+    tooOld = tooOld == true,
+)
 
 /**
  * What a new device says of its pairing, from `pair-status` or `status`'s
@@ -1209,24 +1204,27 @@ fun bluetoothFrom(b: Rec?): BluetoothState {
  * (`power`), before it joins; or why the pairing stopped. Nothing while the
  * code waits to be typed.
  */
-fun pairingLine(p: Rec?): String? {
-    if (p == null) return null
-    val text = { k: String -> if (p.isNull(k)) null else p.optString(k).ifBlank { null } }
-    val by = text("admin")?.let { " $it is adding it." } ?: ""
-    return when (p.optString("state")) {
-        "joining", "joined" -> when (text("power")) {
+fun pairingLine(p: Records.Pairing?): String? = p?.let { pairingLine(it.state, it.power, it.admin, it.error) }
+
+/** The same, from `pair-status`. */
+fun pairingLine(p: Records.Replies.PairStatus): String? = pairingLine(p.state, p.power, p.admin, p.error)
+
+private fun pairingLine(state: String, power: String?, admin: String?, error: String?): String? {
+    val by = admin?.ifBlank { null }?.let { " $it is adding it." } ?: ""
+    return when (state) {
+        Records.Replies.PairStatus.STATE_JOINING, Records.Replies.PairStatus.STATE_JOINED -> when (power?.ifBlank { null }) {
             "admin" -> "This device will be able to manage your other devices: add and remove them.$by"
             "device" -> "This device will join as one of your devices. It cannot add or remove others.$by"
             else -> by.trim().ifEmpty { null }
         }
-        "failed" -> text("error")?.let { "Adding this device did not finish: ${sentence(it)}" }
+        Records.Replies.PairStatus.STATE_FAILED -> error?.ifBlank { null }?.let { "Adding this device did not finish: ${sentence(it)}" }
             ?: "Adding this device did not finish."
         else -> null
     }
 }
 
 /** Once a new device has joined (`pair-status` `joined`), what it joined as. */
-fun joinedLine(p: Rec?): String? = when (p?.takeIf { it.optString("state") == "joined" }?.optString("power")) {
+fun joinedLine(p: Records.Replies.PairStatus): String? = when (p.power.takeIf { p.state == Records.Replies.PairStatus.STATE_JOINED }) {
     "admin" -> "This device joined. It can manage your other devices."
     "device" -> "This device joined as one of your devices."
     else -> null

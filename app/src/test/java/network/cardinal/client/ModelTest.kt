@@ -591,7 +591,7 @@ class ModelTest {
 
     @Test
     fun a_new_device_says_the_power_it_joins_at_before_it_joins() {
-        assertEquals(null, pairingLine(null))
+        assertEquals(null, pairingLine(null as Rec?))
         assertEquals(null, pairingLine(fixture("""{"state":"showing","code":"4-anchor-harbor-quit"}""")))
         assertEquals(
             "This device will be able to manage your other devices: add and remove them. Ana's laptop is adding it.",

@@ -445,7 +445,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 kotlinx.coroutines.delay(2_000)
                 if (screen == Screen.Part(SettingsPart.NETWORK) && away == null && bluetooth.nearby) {
                     try {
-                        bluetooth = bluetoothFrom(service.ask(request("bluetooth")))
+                        bluetooth = bluetoothFrom(service.ask(Asks.Bluetooth()))
                     } catch (_: ServiceError) {
                     } catch (_: java.io.IOException) {
                     }
@@ -579,10 +579,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 return
             }
             api = hello.api.toInt()
-            val status = service.ask(request("status"))
+            val status = service.ask(Asks.Status())
             // Back with guardians' help, the person is shown their new
             // words before anything else, though the phone is theirs again.
-            if (status.isNull("identity") || setup.afterRecovery) {
+            if (status.identity == null || setup.afterRecovery) {
                 needsSetup = true
                 away = null
                 // A recovery under way on this phone goes on where it was.
@@ -591,9 +591,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     takeUpRecovery()
                 }
                 // A code already on show (the window opened again) is shown again, and followed.
-                val pairing = status.optRec("pairing")
-                if (setup == SetupStep.Start && pairing != null && pairing.optString("state") in setOf("showing", "joining")) {
-                    setup = SetupStep.Pairing(pairing.optString("code"), pairingLine(pairing))
+                val pairing = status.pairing
+                if (setup == SetupStep.Start && pairing != null && pairing.state in setOf(Records.Pairing.STATE_SHOWING, Records.Pairing.STATE_JOINING)) {
+                    setup = SetupStep.Pairing(pairing.code.orEmpty(), pairingLine(pairing))
                     followPairing()
                 }
                 return
@@ -601,11 +601,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             needsSetup = false
             away = null
             phoneKeeps(status)
-            metered = status.optRec("conditions")?.optBoolean("metered") == true
-            retention = status.optString("retention")
+            metered = status.conditions.metered
+            retention = status.retention
             sync = syncLine(status)
             notSaved = notSavedLine(status)
-            network = networkFrom(status.optRec("network"))
+            network = networkFrom(status.network)
             lookForNewDevices(status)
             loadCall()
             val them = service.ask(Asks.Conversations()).conversations.map(::personFrom)
@@ -664,7 +664,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 }
                 Screen.Devices -> {
                     myName = service.ask(Asks.Me()).name
-                    devices = list(status, "devices", ::deviceFrom)
+                    devices = status.devices.map(::deviceFrom)
                     copies = (listOf(copiesLine(status)) + holderLines(status)).joinToString("\n")
                     loadGuardians()
                 }
@@ -675,11 +675,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     fullScreenAllowed = fullScreenAllowedNow()
                     quietMessages = Notices.quiet(getApplication())
                     loadHostings()
-                    routers = routersFrom(status.optRec("router"))
+                    routers = routersFrom(status.router)
                     bluetooth = try {
-                        bluetoothFrom(service.ask(request("bluetooth")))
+                        bluetoothFrom(service.ask(Asks.Bluetooth()))
                     } catch (_: ServiceError) {
-                        bluetoothFrom(status.optRec("bluetooth"))
+                        bluetoothFrom(status.bluetooth)
                     }
                     // A service that cannot turn them off shows nothing to turn off.
                     readMarkers = try {
@@ -687,7 +687,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     } catch (_: ServiceError) {
                         null
                     }
-                    keepOld = status.optRec("old")?.optString("keep").orEmpty()
+                    keepOld = status.old.keep
                     // A service that cannot count them shows no figures.
                     usage = try {
                         list(service.ask(request("space-usage")), "spaces", ::usageFrom)
@@ -1178,14 +1178,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * itself only where everyone else is the person's contact (D75): the window asks once, when it is set up. A window
      * that has never looked notes what is there and asks about none of it.
      */
-    private suspend fun lookForNewDevices(status: Rec) {
+    private suspend fun lookForNewDevices(status: Records.Replies.Status) {
         // Noted by the hosts' static keys in hex: those noted under "always-on:"
         // were the recovery sheet's text, which no key now matches, so that a
         // window that had looked looks afresh, as for the first time.
-        whose = "always-on-key:" + status.optString("identity")
+        whose = "always-on-key:" + status.identity?.toHex().orEmpty()
         // Whatever the service says against listing them, the rest is still drawn.
         val now = try {
-            alwaysOnFrom(service.ask(request("recovery-sheet")))
+            alwaysOnFrom(service.ask(Asks.RecoverySheet()))
         } catch (_: ServiceError) {
             return
         }
@@ -1986,13 +1986,13 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** Bluetooth on this phone: `off`, `open` or `always` (`bluetooth`). */
     fun setBluetooth(mode: String) = act {
-        bluetooth = bluetoothFrom(service.ask(request("bluetooth", "mode" to mode)))
+        bluetooth = bluetoothFrom(service.ask(Asks.Bluetooth(mode = mode)))
         // The radio takes a moment to come on, or to say why it cannot.
         for (i in 0 until 10) {
             val b = bluetooth
             if (b.mode == "off" || b.on || b.whyNot != null || b.error != null) break
             delay(1000)
-            bluetooth = bluetoothFrom(service.ask(request("bluetooth")))
+            bluetooth = bluetoothFrom(service.ask(Asks.Bluetooth()))
         }
     }
 
@@ -2035,10 +2035,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * come (`profiles.md#shared-folder`). Said once, so a person who chooses
      * otherwise is not overruled.
      */
-    private suspend fun phoneKeeps(status: Rec) {
+    private suspend fun phoneKeeps(status: Records.Replies.Status) {
         val prefs = getApplication<Application>().getSharedPreferences("cardinal", 0)
         if (prefs.getBoolean("retention-chosen", false)) return
-        if (status.optString("retention") != "on-demand") {
+        if (status.retention != "on-demand") {
             service.ask(Asks.Retention(mode = "on-demand"))
         }
         prefs.edit().putBoolean("retention-chosen", true).apply()
@@ -2304,16 +2304,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * new device shows which before it joins.
      */
     fun addDevice(code: String, admin: Boolean = false) = act {
-        val req = request("pair-type", "code" to code.trim())
-        if (admin) req.put("admin", true)
-        val name = service.ask(req).optString("name")
+        val name = service.ask(Asks.PairType(code = code.trim(), admin = if (admin) true else null)).name
         note = if (admin) "$name is added. It can manage your other devices." else "$name is added."
     }
 
     fun beginSetup() = act {
-        val begun = service.ask(request("setup-begin"))
-        val words = begun.getList("words").let { w -> (0 until w.length()).map { w.getString(it) } }
-        val ask = begun.getList("ask").let { a -> (0 until a.length()).map { a.getInt(it) } }
+        val begun = service.ask(Asks.SetupBegin())
+        val words = begun.words
+        val ask = begun.ask.map { it.toInt() }
         setup = SetupStep.Words(words, ask)
     }
 
@@ -2327,9 +2325,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      */
     fun finishSetup(name: String, first: String, second: String) = waiting(SETUP) {
         val answers = listOf(first, second)
-        service.ask(
-            request("setup-finish", "name" to name.trim(), "device" to phoneName(), "answers" to answers),
-        )
+        service.ask(Asks.SetupFinish(name = name.trim(), device = phoneName(), answers = answers))
     }
 
     /** Asks what to call this phone before it is added; the person's own name is not asked again. */
@@ -2338,8 +2334,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun joinDevices(device: String) = act {
-        val code = service.ask(request("pair-show", "device" to device.trim().ifEmpty { phoneName() }))
-            .optString("code")
+        val code = service.ask(Asks.PairShow(device = device.trim().ifEmpty { phoneName() })).code
         setup = SetupStep.Pairing(code)
         followPairing()
     }
@@ -2359,8 +2354,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         pairingFollowed = viewModelScope.launch {
             while (setup is SetupStep.Pairing) {
                 try {
-                    val now = service.ask(request("pair-status"))
-                    if (now.optString("state") == "joined") {
+                    val now = service.ask(Asks.PairStatus())
+                    if (now.state == Records.Replies.PairStatus.STATE_JOINED) {
                         // Joining takes a moment only: what it joined as is said once it has.
                         joinedLine(now)?.let { note = it }
                         load()
@@ -2368,7 +2363,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     }
                     val step = setup
                     if (step is SetupStep.Pairing) {
-                        setup = step.copy(code = (if (now.isNull("code")) "" else now.optString("code")).ifEmpty { step.code }, said = pairingLine(now))
+                        setup = step.copy(code = now.code.orEmpty().ifEmpty { step.code }, said = pairingLine(now))
                     }
                 } catch (_: ServiceError) {
                 } catch (_: java.io.IOException) {

@@ -190,9 +190,7 @@ object Notices {
     suspend fun look(context: Context, force: String? = null) = one.withLock {
         val app = context.applicationContext
         val link = ServiceLink(CardinalService.socketPath(app))
-        val me = identity ?: link.ask(request("status")).let { s ->
-            if (s.isNull("identity")) null else s.optString("identity")
-        } ?: return@withLock
+        val me = identity ?: link.ask(Asks.Status()).identity?.toHex() ?: return@withLock
         identity = me
         val talks = mutableListOf<Talk>()
         for (c in link.ask(Asks.Conversations()).conversations) talks += talkFrom(c)

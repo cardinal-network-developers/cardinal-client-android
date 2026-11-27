@@ -256,6 +256,10 @@ class TypedTest {
         "history" to Asks.History().request.reply,
         "deleted" to Asks.Deleted().request.reply,
         "router" to Asks.Router().request.reply,
+        "status" to Asks.Status().request.reply,
+        "bluetooth" to Asks.Bluetooth().request.reply,
+        "pair-status" to Asks.PairStatus().request.reply,
+        "recovery-sheet" to Asks.RecoverySheet().request.reply,
     )
 
     /** People and groups as a reply's conversations and groups would give them: the names the call groups are keyed by. */
@@ -302,6 +306,19 @@ class TypedTest {
         "history" -> listOf(versionsShown(r.recs("versions").map(::versionFrom)))
         "deleted" -> listOf(r.recs("files").map(::deletedFrom))
         "router" -> listOf(routersFrom(r))
+        // AppModel.kt (main c7d55cd): load, lookForNewDevices, Notices.look; and Settings' Bluetooth, pairing.
+        "status" -> {
+            val pairing = r.optRec("pairing")
+            listOf(
+                r.isNull("identity"), r.optString("identity"), pairing?.optString("state"), pairing?.optString("code"), pairingLine(pairing),
+                r.optRec("conditions")?.optBoolean("metered") == true, r.optString("retention"), syncLine(r), notSavedLine(r),
+                networkFrom(r.optRec("network")), r.recs("devices").map(::deviceFrom), copiesLine(r), holderLines(r),
+                routersFrom(r.optRec("router")), bluetoothFrom(r.optRec("bluetooth")), r.optRec("old")?.optString("keep").orEmpty(),
+            )
+        }
+        "bluetooth" -> listOf(bluetoothFrom(r))
+        "pair-status" -> listOf(r.optString("state"), joinedLine(r), (if (r.isNull("code")) "" else r.optString("code")), pairingLine(r))
+        "recovery-sheet" -> listOf(alwaysOnFrom(r))
         "call" -> listOf(
             callEndByName(r.optRec("ended")),
             r.optRec("call")?.let(::callNowByName),
@@ -338,6 +355,14 @@ class TypedTest {
         is Records.Replies.History -> listOf(versionsShown(t.versions.map(::versionFrom)))
         is Records.Replies.Deleted -> listOf(t.files.map(::deletedFrom))
         is Records.Replies.Router -> listOf(routersFrom(t))
+        is Records.Replies.Status -> listOf(
+            t.identity == null, t.identity?.toHex().orEmpty(), t.pairing?.state, t.pairing?.code.orEmpty().takeIf { t.pairing != null },
+            pairingLine(t.pairing), t.conditions.metered, t.retention, syncLine(t), notSavedLine(t), networkFrom(t.network),
+            t.devices.map(::deviceFrom), copiesLine(t), holderLines(t), routersFrom(t.router), bluetoothFrom(t.bluetooth), t.old.keep,
+        )
+        is Records.Replies.Bluetooth -> listOf(bluetoothFrom(t))
+        is Records.Replies.PairStatus -> listOf(t.state, joinedLine(t), t.code.orEmpty(), pairingLine(t))
+        is Records.Replies.RecoverySheet -> listOf(alwaysOnFrom(t))
         is Records.Replies.Call -> listOf(
             callEndFrom(t.ended),
             t.call?.let(::callNowFrom),

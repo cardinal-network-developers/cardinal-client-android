@@ -538,3 +538,125 @@ fun deletedFrom(d: Rec) = DeletedFile(
     mine = d.optBoolean("mine"),
     size = if (d.isNull("size")) null else d.getLong("size"),
 )
+
+// Model.kt (main c7d55cd): what the window reads of `status`, `bluetooth`, `pair-status`
+// and `recovery-sheet`, kept whole.
+fun alwaysOnFrom(sheet: Rec): List<AlwaysOn> {
+    val hosts = sheet.optList("hosts") ?: return emptyList()
+    return (0 until hosts.length()).map { hosts.getRec(it) }
+        .map { AlwaysOn(it.optString("name"), it.optString("key")) }
+}
+
+fun notSavedLine(status: Rec): String? {
+    val all = status.optLong("not_saved")
+    val undone = minOf(status.optLong("not_saved_undone"), all)
+    val kept = when (val n = all - undone) {
+        0L -> null
+        1L -> "1 change in your Cardinal folder could not be saved. It is still on this device."
+        else -> "$n changes in your Cardinal folder could not be saved. They are still on this device."
+    }
+    val gone = when (undone) {
+        0L -> null
+        1L -> "1 deletion or choice between two versions could not be saved, and is undone: that file is as it was."
+        else -> "$undone deletions or choices between two versions could not be saved, and are undone: " +
+            "those files are as they were."
+    }
+    return listOfNotNull(kept, gone).takeIf { it.isNotEmpty() }?.joinToString(" ")
+}
+
+fun holderLines(status: Rec): List<String> {
+    val holders = status.optRec("copies")?.optList("holders") ?: return emptyList()
+    return (0 until holders.length()).mapNotNull { i ->
+        val h = holders.getRec(i)
+        if (h.optBoolean("counted")) return@mapNotNull null
+        val what = when (h.optString("state")) {
+            "copying" -> "still copying"
+            "missing" -> "missing pieces"
+            "unconfirmed" -> when (val n = h.optLong("missed")) {
+                0L -> "has not answered yet"
+                1L -> "has not answered its last check"
+                else -> "has not answered its last $n checks"
+            }
+            else -> return@mapNotNull null
+        }
+        "${h.optString("name").ifEmpty { "A device" }}: $what"
+    }
+}
+
+fun deviceFrom(d: Rec): Device {
+    val note = when {
+        d.optBoolean("this") -> "This device"
+        d.optString("power") == "admin" || d.optString("power") == "root" -> "Manages your other devices"
+        else -> "One of your devices"
+    }
+    return Device(d.optString("name", "?"), note, d.optBoolean("this") || d.optBoolean("online"), d.optString("key"), unreadableLine(d))
+}
+
+fun syncLine(status: Rec): String {
+    val files = status.optRec("progress")?.optInt("files_pending") ?: 0
+    return when {
+        files == 1 -> "Fetching 1 file"
+        files > 1 -> "Fetching $files files"
+        status.optBoolean("pending_changes") -> "Saving your changes"
+        else -> "Up to date"
+    }
+}
+
+fun copiesLine(status: Rec): String {
+    return when (val n = status.optRec("copies")?.optInt("count") ?: 0) {
+        0 -> "No copies of your files have been checked yet"
+        1 -> "Your files older than an hour are on one device"
+        else -> "Your files older than an hour are on $n devices"
+    }
+}
+
+fun networkFrom(n: Rec?): Network {
+    if (n == null) return Network()
+    return Network(
+        known = n.optBoolean("known"),
+        router = if (n.isNull("router")) null else n.optString("router"),
+        name = if (n.isNull("name")) null else n.optString("name"),
+        answered = n.optBoolean("answered"),
+        mine = n.optBoolean("mine"),
+        ask = n.optBoolean("ask"),
+        routers = n.optBoolean("routers"),
+    )
+}
+
+fun routersFrom(r: Rec?): Routers =
+    if (r == null) Routers() else Routers(r.optBoolean("on"), r.optBoolean("this_device"), r.optBoolean("everywhere"))
+
+fun bluetoothFrom(b: Rec?): BluetoothState {
+    if (b == null) return BluetoothState()
+    val text = { k: String -> if (b.isNull(k)) null else b.optString(k).ifBlank { null } }
+    return BluetoothState(
+        mode = b.optString("mode", "off"),
+        on = b.optBoolean("on"),
+        available = if (b.isNull("available")) null else b.optBoolean("available"),
+        whyNot = text("why_not"),
+        error = text("error"),
+        tooOld = b.optBoolean("too_old"),
+    )
+}
+
+fun pairingLine(p: Rec?): String? {
+    if (p == null) return null
+    val text = { k: String -> if (p.isNull(k)) null else p.optString(k).ifBlank { null } }
+    val by = text("admin")?.let { " $it is adding it." } ?: ""
+    return when (p.optString("state")) {
+        "joining", "joined" -> when (text("power")) {
+            "admin" -> "This device will be able to manage your other devices: add and remove them.$by"
+            "device" -> "This device will join as one of your devices. It cannot add or remove others.$by"
+            else -> by.trim().ifEmpty { null }
+        }
+        "failed" -> text("error")?.let { "Adding this device did not finish: ${sentence(it)}" }
+            ?: "Adding this device did not finish."
+        else -> null
+    }
+}
+
+fun joinedLine(p: Rec?): String? = when (p?.takeIf { it.optString("state") == "joined" }?.optString("power")) {
+    "admin" -> "This device joined. It can manage your other devices."
+    "device" -> "This device joined as one of your devices."
+    else -> null
+}
