@@ -140,9 +140,19 @@ last step, with the tree by name.
 
 ## What is typed, and what is left
 
-Typed: `conversations`, `groups`, `contacts`, `messages`, `say`,
+Typed: `hello`, `conversations`, `groups`, `contacts`, `messages`, `say`,
 `mark-read`, `call`, `call-start`, `call-answer`, `call-end`, `call-media`
 and its frames, `files` (the window, Files, and the system's file picker).
+The first family (2026-11-26): `me`, `read-markers`, `network`, `router`,
+`retention`, `edit-message`, `react`, `delete-message`, `save-attachment`,
+the group writes (`group-create`, `-add`, `-set`, `-remove`, `-role`,
+`-post-again`, `-moved-seen`, `-confirm-move`, `-connect`, `-reach`,
+`-leave`, `-rejoin`), `introduce`, `device-rename`, Files' writes (`save`,
+`copy`, `share`, `move`, `remove`, `restore`, `mkdir`, `put`,
+`undelete`) and its lists (`history`, `deleted`); and `Answer` holds a
+typed request (`group-join`, `group-decline`, `group-reach`,
+`introduction-accept`, `-decline`). AsksTest holds each to the bytes the
+way by name sent.
 
 Left by name (2026-11-26): 74 requests, about 101 asks in AppModel.kt, 4 in
 Notices.kt, 3 in CardinalService.kt, 6 in CardinalDocuments.kt, 1 each in

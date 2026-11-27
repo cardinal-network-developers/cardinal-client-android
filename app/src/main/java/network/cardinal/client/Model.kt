@@ -1,8 +1,10 @@
 package network.cardinal.client
 
+import network.cardinal.client.wire.Args
 import network.cardinal.client.wire.Asks
 import network.cardinal.client.wire.Records
 import network.cardinal.client.wire.Ref
+import network.cardinal.client.wire.Typed
 import network.cardinal.client.wire.Wire
 import java.io.File
 import java.text.DateFormat
@@ -254,8 +256,18 @@ fun waitingLine(group: String) =
     "Your always-on device cannot be reached right now. It will be shared with $group when it can."
 
 /** What the service's answer to joining or sharing says to tell the person, or nothing. */
-fun waitsFor(reply: Rec, group: String): String? =
-    if (reply.optBoolean("waiting")) waitingLine(reply.optString("name").ifEmpty { group }) else null
+fun waitsFor(reply: Typed, group: String): String? = when (reply) {
+    is Records.Replies.GroupJoin -> if (reply.waiting == true) waitingLine(reply.name.orEmpty().ifEmpty { group }) else null
+    is Records.Replies.GroupReach -> if (reply.waiting == true) waitingLine(group) else null
+    else -> null
+}
+
+/**
+ * The bytes of an id the app holds as hex. One that is not hex is the
+ * app's own mistake, said as the service would say it, as the way by name
+ * said it.
+ */
+fun bytesOf(hex: String): ByteArray = hex.hexBytes() ?: throw ServiceError("$hex is not an id", Api.MALFORMED)
 
 const val STOP_SHARING_THERE = "Stop sharing it there"
 
@@ -366,20 +378,26 @@ const val STOP_SHARING = "Stop sharing it"
 /** The same choice later, in About the group. */
 const val SHARE_HERE = "Share my always-on device with this group"
 
-/** One answer to something that waits: its words, and the request that says it to the service. */
 /**
  * One answer to something that waits: its words, and the request that says
- * it to the service, with any that follow it. An answer that changes
- * nothing has no request: its `cmd` is empty.
+ * it to the service, made whole, with any that follow it. An answer that
+ * changes nothing has no request.
  */
 data class Answer(
     val words: String,
-    val cmd: String,
-    val fields: List<Pair<String, Any?>>,
+    val ask: Args<*>?,
     val then: List<Answer> = emptyList(),
 ) {
     /** Every request this answer sends, in order. */
-    val requests: List<Answer> get() = (if (cmd.isEmpty()) emptyList() else listOf(this)) + then
+    val requests: List<Answer> get() = (if (ask == null) emptyList() else listOf(this)) + then
+
+    /** The group it answers about, as the app keys one (its id in hex), where it is about one. */
+    val group: String? get() = when (ask) {
+        is Asks.GroupJoin -> ask.group
+        is Asks.GroupDecline -> ask.group
+        is Asks.GroupReach -> ask.group
+        else -> null
+    }?.let { r -> if (r is Ref.Id) r.bytes.toHex() else (r as Ref.Typed).text }
 }
 
 /**
@@ -395,18 +413,18 @@ data class Waiting(val lines: List<String>, val answers: List<Answer>, val refus
 
 /** A group offered, typed: as [offerFrom] reads it by name. */
 fun offerFrom(o: Records.Offer): Waiting {
-    val group = "group" to Id(o.group.toHex())
+    val group = Ref.Id(o.group)
     val reach = reachFrom(o.reach)
     val lines = mutableListOf("${o.from} added you to ${o.name}.")
     if (o.public_) lines += publicLine(o.name)
-    val no = Answer("No thanks", "group-decline", listOf(group))
-    if (!reach.ask) return Waiting(lines, listOf(Answer("Join", "group-join", listOf(group)), no))
+    val no = Answer("No thanks", Asks.GroupDecline(group = group))
+    if (!reach.ask) return Waiting(lines, listOf(Answer("Join", Asks.GroupJoin(group = group)), no))
     lines += notConnected(reach.who, reach.what)
     return Waiting(
         lines,
         listOf(
-            Answer(JOIN_SHARING, "group-join", listOf(group, "reach" to true)),
-            Answer(JOIN_NOT_SHARING, "group-join", listOf(group, "reach" to false)),
+            Answer(JOIN_SHARING, Asks.GroupJoin(group = group, reach = true)),
+            Answer(JOIN_NOT_SHARING, Asks.GroupJoin(group = group, reach = false)),
             no,
         ),
     )
@@ -422,10 +440,10 @@ fun stillSeesFrom(who: String, reply: Rec): Waiting? {
     val groups = (0 until reach.length()).map { reach.getRec(it) }
     if (groups.isEmpty()) return null
     val names = groups.joinToString(", ") { it.optString("name") }
-    val stop = groups.map { Answer(STOP_SHARING_THERE, "group-reach", listOf("group" to Id(it.getString("group")), "share" to false)) }
+    val stop = groups.map { Answer(STOP_SHARING_THERE, Asks.GroupReach(group = refOf(it.getString("group")), share = false)) }
     return Waiting(
         listOf("$who is in $names and can still see your always-on device's address there."),
-        listOf(stop.first().copy(then = stop.drop(1)), Answer(KEEP_SHARING, "", emptyList())),
+        listOf(stop.first().copy(then = stop.drop(1)), Answer(KEEP_SHARING, null)),
         refusing = true,
     )
 }
@@ -437,12 +455,12 @@ fun stillSeesFrom(who: String, reply: Rec): Waiting? {
  */
 fun addedFrom(g: Person): Waiting? {
     if (g.group == null || g.reach.added.isEmpty()) return null
-    val group = "group" to Id(g.group)
+    val group = refOf(g.group)
     return Waiting(
         g.reach.added.map { wasAddedLine(it, g.name) },
         listOf(
-            Answer(KEEP_SHARING, "group-reach", listOf(group, "share" to true)),
-            Answer(STOP_SHARING, "group-reach", listOf(group, "share" to false)),
+            Answer(KEEP_SHARING, Asks.GroupReach(group = group, share = true)),
+            Answer(STOP_SHARING, Asks.GroupReach(group = group, share = false)),
         ),
     )
 }
@@ -581,12 +599,12 @@ fun introductionFrom(i: Rec): Waiting {
     var line = if (meet) "$from would like you to meet $name." else "$from introduced you to $name, who said yes."
     val note = if (i.isNull("note")) "" else i.optString("note")
     if (note.isNotBlank()) line += " “$note”"
-    val id = "id" to Id(i.getString("id"))
+    val id = refOf(i.getString("id"))
     return Waiting(
         listOf(line),
         listOf(
-            Answer(if (meet) "Meet" else "Connect", "introduction-accept", listOf(id)),
-            Answer("No thanks", "introduction-decline", listOf(id)),
+            Answer(if (meet) "Meet" else "Connect", Asks.IntroductionAccept(id = id)),
+            Answer("No thanks", Asks.IntroductionDecline(id = id)),
         ),
     )
 }
@@ -1090,12 +1108,14 @@ data class Routers(
 fun routersFrom(r: Rec?): Routers =
     if (r == null) Routers() else Routers(r.optBoolean("on"), r.optBoolean("this_device"), r.optBoolean("everywhere"))
 
+/** What `router` answers of asking routers, typed: as [routersFrom] reads it by name. */
+fun routersFrom(r: Records.Replies.Router) = Routers(r.on, r.thisDevice, r.everywhere)
+
 /**
  * Whether others see what this person has read, from `read-markers`
  * (`{on}`); null where the service cannot say, and nothing is shown.
  */
-fun readMarkersFrom(reply: Rec?): Boolean? =
-    if (reply == null || !reply.has("on") || reply.isNull("on")) null else reply.optBoolean("on", true)
+fun readMarkersFrom(reply: Records.Replies.ReadMarkers?): Boolean? = reply?.on
 
 /** The quiet question, and what it is for. */
 const val NETWORK_QUESTION = "Is this your network?"
@@ -1451,14 +1471,15 @@ data class FileVersion(
     val by: String? = null,
 )
 
-fun versionFrom(v: Rec) = FileVersion(
-    version = v.getLong("version"),
-    current = v.optBoolean("current"),
-    device = v.optString("device"),
-    time = if (v.isNull("time")) null else v.getLong("time"),
-    size = if (v.isNull("size")) null else v.getLong("size"),
-    here = if (v.isNull("here")) true else v.optBoolean("here"),
-    by = v.takeIf { !it.isNull("by") }?.optString("by")?.takeIf { it.isNotEmpty() },
+fun versionFrom(v: Records.Version) = FileVersion(
+    // A version is always numbered (the tables leave it optional for older services' sake).
+    version = v.version ?: throw NoSuchElementException("no version"),
+    current = v.current == true,
+    device = v.device,
+    time = v.time,
+    size = v.size,
+    here = v.here ?: true,
+    by = v.by?.takeIf { it.isNotEmpty() },
 )
 
 /** A name, unless it is only the start of an id: a name nobody gave is never shown. */
@@ -1529,14 +1550,14 @@ data class DeletedFile(
     val size: Long? = null,
 )
 
-fun deletedFrom(d: Rec) = DeletedFile(
-    id = d.optString("id"),
-    name = d.getString("name"),
-    folder = d.optBoolean("folder"),
-    time = if (d.isNull("time")) null else d.getLong("time"),
-    by = d.takeIf { !it.isNull("by") }?.optString("by")?.takeIf { it.isNotEmpty() },
-    mine = d.optBoolean("mine"),
-    size = if (d.isNull("size")) null else d.getLong("size"),
+fun deletedFrom(d: Records.DeletedFile) = DeletedFile(
+    id = d.id.toHex(),
+    name = d.name,
+    folder = d.folder,
+    time = d.time,
+    by = d.by?.takeIf { it.isNotEmpty() },
+    mine = d.mine == true,
+    size = d.size,
 )
 
 /** Under its name in Recently deleted: when, by whom, and how large. An id is never shown. */

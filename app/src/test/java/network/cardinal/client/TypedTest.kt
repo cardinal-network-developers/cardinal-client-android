@@ -251,6 +251,11 @@ class TypedTest {
         "messages" to Asks.Messages().request.reply,
         "call" to Asks.Call().request.reply,
         "files" to Asks.Files().request.reply,
+        "me" to Asks.Me().request.reply,
+        "read-markers" to Asks.ReadMarkers().request.reply,
+        "history" to Asks.History().request.reply,
+        "deleted" to Asks.Deleted().request.reply,
+        "router" to Asks.Router().request.reply,
     )
 
     /** People and groups as a reply's conversations and groups would give them: the names the call groups are keyed by. */
@@ -291,6 +296,12 @@ class TypedTest {
             r.recs("files").map(::fileFrom), placeFrom(r.optRec("place")), r.optBoolean("more"),
             r.recs("files").map(::conversationOfByName),
         )
+        // AppModel.kt (main c7d55cd): myName, read-markers, versions, deletedIn.
+        "me" -> listOf(r.optString("name"))
+        "read-markers" -> listOf(readMarkersFrom(r))
+        "history" -> listOf(versionsShown(r.recs("versions").map(::versionFrom)))
+        "deleted" -> listOf(r.recs("files").map(::deletedFrom))
+        "router" -> listOf(routersFrom(r))
         "call" -> listOf(
             callEndByName(r.optRec("ended")),
             r.optRec("call")?.let(::callNowByName),
@@ -322,6 +333,11 @@ class TypedTest {
         )
         is Records.Replies.Messages -> listOf(t.messages.map(::messageFrom), t.messages.map(::saidFrom), t.more, t.next?.toHex())
         is Records.Replies.Files -> listOf(t.files.map(::fileFrom), placeFrom(t.place), t.more, t.files.map(::conversationOf))
+        is Records.Replies.Me -> listOf(t.name)
+        is Records.Replies.ReadMarkers -> listOf(readMarkersFrom(t))
+        is Records.Replies.History -> listOf(versionsShown(t.versions.map(::versionFrom)))
+        is Records.Replies.Deleted -> listOf(t.files.map(::deletedFrom))
+        is Records.Replies.Router -> listOf(routersFrom(t))
         is Records.Replies.Call -> listOf(
             callEndFrom(t.ended),
             t.call?.let(::callNowFrom),

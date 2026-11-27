@@ -94,6 +94,6 @@ class NetworkTest {
         assertEquals(true, readMarkersFrom(fixture("""{"on":true}""")))
         assertEquals(false, readMarkersFrom(fixture("""{"on":false}""")))
         assertNull(readMarkersFrom(fixture("""{}""")))
-        assertNull(readMarkersFrom(null))
+        assertNull(readMarkersFrom(null as Rec?))
     }
 }

@@ -28,19 +28,20 @@ private fun movedFrom(it: Rec) = Moved(
  * joining takes their answer: with it, or without it.
  */
 fun offerFrom(o: Rec): Waiting {
-    val group = "group" to Id(o.getString("group"))
+    // As main had it, its answers now the app's typed requests: Id(hex) went as refOf(hex) goes.
+    val group = refOf(o.getString("group"))
     val name = o.getString("name")
     val reach = reachFrom(o.optRec("reach"))
     val lines = mutableListOf("${o.getString("from")} added you to $name.")
     if (o.optBoolean("public")) lines += publicLine(name)
-    val no = Answer("No thanks", "group-decline", listOf(group))
-    if (!reach.ask) return Waiting(lines, listOf(Answer("Join", "group-join", listOf(group)), no))
+    val no = Answer("No thanks", network.cardinal.client.wire.Asks.GroupDecline(group = group))
+    if (!reach.ask) return Waiting(lines, listOf(Answer("Join", network.cardinal.client.wire.Asks.GroupJoin(group = group)), no))
     lines += notConnected(reach.who, reach.what)
     return Waiting(
         lines,
         listOf(
-            Answer(JOIN_SHARING, "group-join", listOf(group, "reach" to true)),
-            Answer(JOIN_NOT_SHARING, "group-join", listOf(group, "reach" to false)),
+            Answer(JOIN_SHARING, network.cardinal.client.wire.Asks.GroupJoin(group = group, reach = true)),
+            Answer(JOIN_NOT_SHARING, network.cardinal.client.wire.Asks.GroupJoin(group = group, reach = false)),
             no,
         ),
     )
@@ -509,3 +510,31 @@ fun sharableByName(contacts: Rec): List<Triple<String, String, String>> {
 
 // AppModel.kt (main c7d55cd): sharedFolder, whose a folder in a category is.
 fun conversationOfByName(f: Rec): String = if (f.isNull("group")) f.optString("who") else GROUP_ID + f.optString("group")
+
+// Model.kt (main c7d55cd): what joining or sharing said to tell, read-markers, a version, a deleted file.
+/** What the service's answer to joining or sharing says to tell the person, or nothing. */
+fun waitsFor(reply: Rec, group: String): String? =
+    if (reply.optBoolean("waiting")) waitingLine(reply.optString("name").ifEmpty { group }) else null
+
+fun readMarkersFrom(reply: Rec?): Boolean? =
+    if (reply == null || !reply.has("on") || reply.isNull("on")) null else reply.optBoolean("on", true)
+
+fun versionFrom(v: Rec) = FileVersion(
+    version = v.getLong("version"),
+    current = v.optBoolean("current"),
+    device = v.optString("device"),
+    time = if (v.isNull("time")) null else v.getLong("time"),
+    size = if (v.isNull("size")) null else v.getLong("size"),
+    here = if (v.isNull("here")) true else v.optBoolean("here"),
+    by = v.takeIf { !it.isNull("by") }?.optString("by")?.takeIf { it.isNotEmpty() },
+)
+
+fun deletedFrom(d: Rec) = DeletedFile(
+    id = d.optString("id"),
+    name = d.getString("name"),
+    folder = d.optBoolean("folder"),
+    time = if (d.isNull("time")) null else d.getLong("time"),
+    by = d.takeIf { !it.isNull("by") }?.optString("by")?.takeIf { it.isNotEmpty() },
+    mine = d.optBoolean("mine"),
+    size = if (d.isNull("size")) null else d.getLong("size"),
+)

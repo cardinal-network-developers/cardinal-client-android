@@ -1,5 +1,7 @@
 package network.cardinal.client
 
+import network.cardinal.client.wire.Asks
+
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -162,9 +164,14 @@ class ModelTest {
             asks.lines,
         )
         assertEquals(listOf("Join and share it", "Join without sharing it", "No thanks"), asks.answers.map { it.words })
-        assertEquals(listOf("group-join", "group-join", "group-decline"), asks.answers.map { it.cmd })
-        assertEquals(listOf("group" to Id("ab12"), "reach" to true), asks.answers[0].fields)
-        assertEquals(listOf("group" to Id("ab12"), "reach" to false), asks.answers[1].fields)
+        assertEquals(
+            listOf(
+                Asks.GroupJoin(group = refOf("ab12"), reach = true),
+                Asks.GroupJoin(group = refOf("ab12"), reach = false),
+                Asks.GroupDecline(group = refOf("ab12")),
+            ),
+            asks.answers.map { it.ask },
+        )
 
         // Where the service does not say to ask, nothing is asked, and joining says nothing of it.
         val plain = offerFrom(
@@ -173,7 +180,7 @@ class ModelTest {
         )
         assertEquals(listOf("Ana added you to Club."), plain.lines)
         assertEquals(listOf("Join", "No thanks"), plain.answers.map { it.words })
-        assertEquals(listOf("group" to Id("ab12")), plain.answers[0].fields)
+        assertEquals(Asks.GroupJoin(group = refOf("ab12")), plain.answers[0].ask)
         // An older service says nothing of any of it.
         assertEquals(plain, offerFrom(fixture(JSONObject().put("group", "ab12").put("name", "Club").put("from", "Ana"))))
 
@@ -205,9 +212,9 @@ class ModelTest {
         assertFalse(choir.reach.copy(what = emptyList()).canShare)
         assertFalse(Reach().canShare)
         assertEquals(listOf("Keep sharing it", "Stop sharing it"), told.answers.map { it.words })
-        assertEquals(listOf("group" to Id("cd34"), "share" to true), told.answers[0].fields)
-        assertEquals(listOf("group" to Id("cd34"), "share" to false), told.answers[1].fields)
-        assertEquals("group-reach", told.answers[1].cmd)
+        assertEquals(Asks.GroupReach(group = refOf("cd34"), share = true), told.answers[0].ask)
+        assertEquals(Asks.GroupReach(group = refOf("cd34"), share = false), told.answers[1].ask)
+        assertEquals("cd34", told.answers[1].group)
         assertEquals("Share my always-on device with this group", SHARE_HERE)
         // Nobody new, nobody to be told of; and a person is no group.
         assertEquals(null, addedFrom(choir.copy(reach = choir.reach.copy(added = emptyList()))))
@@ -249,10 +256,9 @@ class ModelTest {
         )
         assertEquals(listOf("Stop sharing it there", "Keep sharing it"), still.answers.map { it.words })
         assertEquals(
-            listOf(listOf("group" to Id("cd34"), "share" to false), listOf("group" to Id("ef56"), "share" to false)),
-            still.answers[0].requests.map { it.fields },
+            listOf(Asks.GroupReach(group = refOf("cd34"), share = false), Asks.GroupReach(group = refOf("ef56"), share = false)),
+            still.answers[0].requests.map { it.ask },
         )
-        assertEquals(listOf("group-reach", "group-reach"), still.answers[0].requests.map { it.cmd })
         // Keep sharing it sends nothing.
         assertEquals(emptyList<Answer>(), still.answers[1].requests)
         assertEquals(true, still.refusing)
