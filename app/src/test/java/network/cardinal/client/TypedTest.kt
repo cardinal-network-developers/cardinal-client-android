@@ -30,8 +30,16 @@ class TypedTest {
     private val groupId = "5f9a87a001479485126e0c7c2b6dd8f2efbd5ffafb72960cdd48f021f9142df4"
     private val message = "00112233445566778899aabbccddeeff"
 
-    private fun same(what: String, old: Ask, new: Args<*>) =
+    /** How many requests' bytes this test compared. */
+    private var compared = 0
+
+    private fun same(what: String, old: Ask, new: Args<*>) {
         assertEquals(what, Api.encode(old).toHex(), Wire.encode(new).toHex())
+        compared += 1
+    }
+
+    @org.junit.After
+    fun said() = println("requests' bytes compared both ways: $compared")
 
     @Test
     fun every_request_of_the_piece_is_the_bytes_it_was() {

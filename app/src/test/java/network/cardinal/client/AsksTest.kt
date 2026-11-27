@@ -20,8 +20,16 @@ class AsksTest {
     private val message = "00112233445566778899aabbccddeeff"
     private val ids = listOf(person, GROUP_ID + group, "not an id")
 
-    private fun same(what: String, old: Ask, new: Args<*>) =
+    /** How many requests' bytes this test compared. */
+    private var compared = 0
+
+    private fun same(what: String, old: Ask, new: Args<*>) {
         assertEquals(what, Api.encode(old).toHex(), Wire.encode(new).toHex())
+        compared += 1
+    }
+
+    @org.junit.After
+    fun said() = println("requests' bytes compared both ways: $compared")
 
     /** The first family: requests answered only that they were done, or whose few words are read. */
     @Test
