@@ -301,6 +301,26 @@ def shot(name):
             print("no screenshot: the emulator took too long", flush=True)
 
 
+# Where the phone's service listens. Not 7171: what the emulator sends to its
+# network may come out on this machine's loopback, where this machine's own
+# service has that port.
+PHONE_PORT = 17272
+
+
+def quiet_phone(adb):
+    """The settings of the service in the app just put on, before it first
+    starts: no local discovery, whose multicast the emulator's network may
+    send out on this machine's own, and no looking for releases."""
+    settings = ["[daemon]", f'listen = "0.0.0.0:{PHONE_PORT}"', "discovery = false",
+                "[update]", "auto_check = false"]
+    adb("exec-out", "run-as", PACKAGE, "mkdir", "-p", "files/cardinal")
+    adb("exec-out", "printf '%s\\n' " + " ".join(f"'{s}'" for s in settings) +
+        f" | run-as {PACKAGE} sh -c 'cat > files/cardinal/config.toml'")
+    told = adb("exec-out", "run-as", PACKAGE, "cat", "files/cardinal/config.toml")
+    if told.split("\n")[:5] != settings:
+        raise RuntimeError(f"the phone's service has no settings: {told!r}")
+
+
 # Every service started for a person, so that a session's end stops what a
 # part that stopped half-way left running.
 LIVE = []
@@ -327,7 +347,12 @@ class Person:
                     "HOME": str(self.home), "CARDINAL_LOG": "info,cardinald=debug",
                     # No real router is looked at or asked: none is seen, and
                     # a router asked is on loopback, where nothing answers.
-                    "CARDINAL_TEST_ROUTER_MAC": "none", "CARDINAL_TEST_GATEWAY": "127.0.0.1:9"}
+                    "CARDINAL_TEST_ROUTER_MAC": "none", "CARDINAL_TEST_GATEWAY": "127.0.0.1:9",
+                    # Nothing is said on this machine's networks: a service up
+                    # to 0.1.28 advertises a pairing code by multicast DNS
+                    # even with --no-discovery. Nor are releases looked for on
+                    # the internet: asked through loopback, where nothing answers.
+                    "CARDINAL_TEST_MDNS_INTERFACE": "127.0.0.1", "ALL_PROXY": "http://127.0.0.1:9"}
         self.proc = subprocess.Popen(
             [BIN, "daemon", "--no-discovery", "--listen", f"127.0.0.1:{self.port}",
              "--mount", str(self.home / "files")],
@@ -1502,7 +1527,9 @@ def phone_reach(sam, them, root, family, lea):
                   f"sam knows {name}", 30)
         # No window sets up an always-on device yet: the phone's service is
         # told as `cardinal host` tells it.
-        at = "10.0.2.15:7171"
+        # Not the emulator's own 10.0.2.15: the services here are told it and
+        # dial it, and from this machine that is an address of its network.
+        at = f"127.0.0.1:{PHONE_PORT}"
         check("the phone has an always-on device", phone_ask({"cmd": "host", "addresses": [at]}).get("ok"))
         to_people()
 
@@ -1715,6 +1742,7 @@ def phone_setup(root, session):
     adb("uninstall", PACKAGE, timeout=30)
     adb("install", "-g", "-r", APK, timeout=120)
     no_bluetooth()
+    quiet_phone(adb)
     phone_asker()
     # The first call asks once to ring while the phone sleeps (D86): asked
     # of where the call part runs, said to be asked already otherwise.
@@ -5242,6 +5270,7 @@ def recovering_on_phone(root):
         adb("uninstall", PACKAGE, timeout=30)
         adb("install", "-g", "-r", APK, timeout=120)
         no_bluetooth()
+        quiet_phone(adb)
         adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
         until(lambda: says("Welcome to Cardinal"), "the welcome page", 60)
         tap(LOST)
