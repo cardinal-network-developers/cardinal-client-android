@@ -32,6 +32,7 @@ import time
 from pathlib import Path
 
 import cardinal_api
+import drive
 
 SDK = Path(os.environ.get("ANDROID_SDK_ROOT", Path.home() / "Android/Sdk"))
 AVD = os.environ.get("AVD", "Medium_Phone_API_36")
@@ -228,6 +229,8 @@ def main():
             # Whatever the emulator's saved phone holds of Cardinal goes first.
             p.adb("uninstall", PACKAGE, timeout=60)
             p.adb("install", "-r", "-g", APK, timeout=300)
+            # Quiet on this machine's networks, as in drive.py.
+            drive.quiet_phone(p.adb)
             cardinal_api.phone_asker(p.adb, ROOT)
             for perm in PERMISSIONS:
                 p.adb("shell", "pm", "grant", PACKAGE, perm)
