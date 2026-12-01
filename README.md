@@ -361,9 +361,13 @@ it (`Bluetooth.kt`): the service listens on `files/b`
 to it, on which the service asks to listen, advertise and scan and to open
 channels, and the app says what it sees; each L2CAP channel, opened with
 the insecure calls since the link session proves and encrypts, is one
-more connection whose bytes are copied both ways. The control connection
-begins `{"control": true}`; this bridge between the app and the service
-is the service's own, in JSON lines, apart from the interface. The service
+more connection whose bytes are copied both ways. Its messages
+are records declared in the node with the interface's and generated with
+them (`Records.BridgeSays`, `Records.BridgeAsks`), each with its length
+before it, read strictly on both sides. The app and the service are of one
+build: each says the bridge's version first, and one that hears another,
+or anything that is not one of these messages, refuses it; Settings then
+says the two are of different versions, and nothing half works. The service
 makes the advertisement's bytes, and the app sends them as they are: one
 extended advertisement that carries every tag, and no legacy one. The
 app's `state` says whether the phone sends extended advertisements

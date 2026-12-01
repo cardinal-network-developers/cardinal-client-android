@@ -147,23 +147,24 @@ one: the same bytes asked, and 1,383 replies captured from real services
 shown alike. It stays in the tests until the typed app has been through one
 release's full drive.
 
-## The Bluetooth bridge (not converted yet)
+## The Bluetooth bridge
 
 The app drives the phone's radio for the service over a local socket
-(`Bluetooth.kt`; the node's `crates/contact/src/ble/bridge.rs`): JSON lines
-on the control connection, and on each channel connection a first JSON
-line, then the channel's bytes. Onto declared records: declare the bridge's
-messages in the node's interface crate as a stream of its own (as the
-`call-media` frames are), exported with the rest: control messages by
-number (to the app: listen, unlisten, advertise with `data` as bytes,
-unadvertise, scan, unscan, connect with `id`, `addr` as its six bytes,
-`random`, `psm`; from it: state, listening, listen-failed, seen,
-connect-failed, advertise-failed, scan-failed), each one record in the base
-encoding. The socket keeps its kind on both ends today (a stream), so each
-record goes with its length before it, as a varint; a `SOCK_SEQPACKET`
-socket, as the local interface's, would keep them whole with no length.
-The channel's first line becomes one record (`channel` n, or `incoming`
-with `addr` and `random`), and the bytes after it stay as they are. The
-node and the app would change together (an app and service of one APK);
-the node's tests drive a fake app over the socket, which would speak the
-records too.
+(`Bluetooth.kt`; the node's `crates/contact/src/ble/bridge.rs`). Its
+messages are two streams of the export: what the app says
+(`Records.BridgeSays`) and what the service says (`Records.BridgeAsks`),
+numbered apart, so that one sent the wrong way is none of either's. The
+socket is a stream, so each record goes with its length before it, four
+bytes, most significant first, at most `Records.MAX_BRIDGE_MESSAGE`
+(`BridgeWire`). A channel's connection begins with one record, `channel` or
+`incoming`, and the bytes after it are the channel's.
+
+The app and the service are of one build, and the bridge is between them
+alone: the app says `Records.BRIDGE_VERSION` in its first message, and the
+service answers `accepted` or `refused`. Where they differ, or where either
+says what is not one of these messages (the JSON lines the bridge once
+spoke among them), the connection ends, each says why (the service in
+`bluetooth`'s `why_not`, the app in Settings, `BLUETOOTH_DIFFERENT`), and
+the app tries again every ten seconds. The node's tests fail when a message
+changes without the version rising; `BluetoothTest` holds the app's bytes
+to the node's.
