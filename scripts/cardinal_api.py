@@ -1,6 +1,8 @@
 """The local interface (`apps.md#the-local-interface`) for the drives: the
-base encoding (`encoding.md`), and the tables as ApiTable.kt copies them from
-the spec. A request is a dict with `cmd` and its arguments by name; a reply
+base encoding (`encoding.md`), and the tables as the node exports them
+(`interface/interface.txt`, the text rendering of the interface.bin the
+app's records are generated from), so that the drives hold no copy of them
+and ask by what the app was built of. A request is a dict with `cmd` and its arguments by name; a reply
 comes back as a dict by name, with `ok` (and on a no, `error` and `status`),
 keys, ids and hashes as hex, and None for whatever it does not hold, as the
 drives have always read them. Only the wire is the base encoding.
@@ -11,9 +13,7 @@ import socket
 import subprocess
 from pathlib import Path
 
-TABLE = Path(__file__).resolve().parent.parent / "app/src/main/java/network/cardinal/client/ApiTable.kt"
-MAX_MESSAGE = 256 * 1024
-ERRORS = {1: "failed", 2: "malformed", 3: "unknown request", 4: "too large", 5: "needs words", 6: "needs for"}
+EXPORT = Path(__file__).resolve().parent.parent / "interface/interface.txt"
 
 
 # The base encoding.
@@ -114,48 +114,100 @@ def decode(b):
     return v
 
 
-# The tables.
+# The tables: the node's export, as its text rendering writes it
+# (`encoding.md`, the text rendering, with names for the keys).
 
-def _rows(name):
-    m = re.search(name + r' = """\n(.*?)\n"""', TABLE.read_text(), re.S)
-    return [r for r in m.group(1).splitlines() if r.startswith("|")]
+_TOKEN = re.compile(r"""\s*(?:(?P<mark>[{}\[\],:])|(?P<int>-?\d+)|(?P<name>[A-Za-z_]\w*)|"(?P<text>[^"]*)")""")
+
+
+def _rendered(text):
+    """What a text rendering with names holds: records as dicts by name,
+    lists, numbers, and text with nothing escaped in it. Anything else is
+    refused."""
+    at = 0
+
+    def token():
+        nonlocal at
+        m = _TOKEN.match(text, at)
+        if m is None:
+            raise Malformed(f"{EXPORT.name}: cannot read {text[at:at + 40]!r}")
+        at = m.end()
+        kind = m.lastgroup
+        if kind == "text" and "\\" in m[kind]:
+            raise Malformed(f"{EXPORT.name}: escaped text {m[kind]!r}")
+        return kind, m[kind]
+
+    def items(close, one):
+        """What `one` reads of each item, to the mark that closes them; a comma may follow the last."""
+        nonlocal at
+        while True:
+            before = at
+            if token() == ("mark", close):
+                return
+            at = before
+            one()
+            end = token()
+            if end == ("mark", close):
+                return
+            if end != ("mark", ","):
+                raise Malformed(f"{EXPORT.name}: {end[1]!r} after an item")
+
+    def value():
+        kind, v = token()
+        if kind == "int":
+            return int(v)
+        if kind == "text":
+            return v
+        if (kind, v) == ("mark", "["):
+            out = []
+            items("]", lambda: out.append(value()))
+            return out
+        if (kind, v) == ("mark", "{"):
+            rec = {}
+
+            def field():
+                kind, name = token()
+                if kind != "name" or token() != ("mark", ":") or name in rec:
+                    raise Malformed(f"{EXPORT.name}: no field {name!r}")
+                rec[name] = value()
+            items("}", field)
+            return rec
+        raise Malformed(f"{EXPORT.name}: no value {v!r}")
+
+    v = value()
+    if text[at:].strip():
+        raise Malformed(f"{EXPORT.name}: more after the record")
+    return v
 
 
 def _type(t):
-    t = t.strip()
-    if t.startswith("[") and t.endswith("]"):
-        return ("list", _type(t[1:-1]))
-    if t.startswith("*") and t.endswith("*"):
-        return ("rec", t.strip("*"))
-    return ("scalar" if t == "int or text" else t,)
+    if t["is"] == "list":
+        return ("list", _type(t["item"]))
+    if t["is"] == "record":
+        return ("rec", t["record"])
+    return ("scalar" if t["is"] == "int or text" else t["is"],)
 
 
-def _fields(cell):
-    out = {}
-    for n, name, ty in re.findall(r"(\d+) `([^`]+)` (.+?)(?=, \d+ `|$)", cell.strip()):
-        gone = ty.endswith("(no longer used)")
-        out[name] = (int(n), _type(ty.replace("(no longer used)", "")), gone)
-    return out
+def _fields(fields):
+    return {f["name"]: (f["n"], _type(f["type"]), bool(f["gone"])) for f in fields}
 
 
-def _cells(row):
-    return [c.strip() for c in row.strip().strip("|").split("|")]
-
-
-REQUESTS = {}
-for _r in _rows("REQUEST_ROWS"):
-    _c = _cells(_r)
-    REQUESTS[re.search(r"`([^`]+)`", _c[1]).group(1)] = {
-        "n": int(_c[0]), "args": _fields(_c[2]), "reply": _fields(_c[3]), "gone": "no longer answered" in _c[1]}
-RECORDS = {_cells(_r)[0].strip("*"): _fields(_cells(_r)[1]) for _r in _rows("RECORD_ROWS")}
+_EXPORT = _rendered(EXPORT.read_text())
+if _EXPORT["schema"] != 1:
+    raise SystemExit(f"{EXPORT} is of schema {_EXPORT['schema']}; the drives read schema 1")
+MAX_MESSAGE = _EXPORT["max_message"]
+ERRORS = {s["n"]: s["name"] for s in _EXPORT["statuses"]}
+UNNAMED = _EXPORT["unnamed_status"]
+REQUESTS = {r["name"]: {"n": r["n"], "args": _fields(r["args"]), "reply": _fields(r["reply"]), "gone": bool(r["gone"]),
+                        "page": r["page"], "lists": [p["name"] for p in r["lists"]]}
+            for r in _EXPORT["requests"]}
+RECORDS = {r["name"]: _fields(r["fields"]) for r in _EXPORT["records"]}
 # What the service's program writes when asked `--store` or `--clear`, and
 # the fields an error may carry after key 1 (of error 4, which item: `at`, `id`).
-PROGRAM = {_cells(_r)[0].strip("`"): _fields(_cells(_r)[1]) for _r in _rows("PROGRAM_ROWS")}
-ERROR_FIELDS = _fields(re.search(r'ERROR_FIELDS = """\n(.*?)\n"""', TABLE.read_text(), re.S).group(1))
-STREAMS = {}
-for _r in _rows("STREAM_ROWS"):
-    _c = _cells(_r)
-    STREAMS.setdefault(_c[0].strip("`"), {})[int(_c[1])] = (_c[2], _fields(_c[3]))
+PROGRAM = {p["name"]: _fields(p["reply"]) for p in _EXPORT["program"]}
+ERROR_FIELDS = _fields(_EXPORT["error"])
+STREAMS = {stream: {m["n"]: (m["name"], _fields(m["fields"])) for m in _EXPORT[said]}
+           for stream, said in (("watch", "events"), ("call-media", "frames"))}
 
 
 def _to_wire(ty, v, at):
@@ -245,7 +297,7 @@ def encode_request(req):
 def _done(r, fields):
     status = r.get(0)
     if status != 0:
-        why = r.get(1) or ERRORS.get(status, f"error {status}")
+        why = r.get(1) or ERRORS.get(status, UNNAMED)
         out = Reply(ok=False, error=why, status=status, needs_words=status == 5, needs_for=status == 6)
         out.update(_named(ERROR_FIELDS, r, 2))
         return out
@@ -301,7 +353,7 @@ def pages(req, once):
     comes in pages by position, and puts the pages together."""
     first = once(req)
     spec = REQUESTS[req["cmd"]]
-    if not first.get("ok") or "after" not in spec["args"] or "after" in req:
+    if not first.get("ok") or spec["page"] != "after" or "after" in req:
         return first
     got = [first]
     while got[-1].get("more") and got[-1].get("next") is not None and len(got) < 1000:
@@ -311,8 +363,8 @@ def pages(req, once):
     if len(got) == 1:
         return first
     out = Reply(first)
-    for name, (n, ty, gone) in spec["reply"].items():
-        if ty[0] == "list" and any(p.get(name) is not None for p in got):
+    for name in spec["lists"]:
+        if any(p.get(name) is not None for p in got):
             out[name] = [x for p in got for x in (p.get(name) or [])]
     out["more"] = False
     out.pop("next", None)

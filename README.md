@@ -24,13 +24,14 @@ bytes name that id alone; what a person types goes as text. An answer that
 comes in pages by position is asked for page by page and put together,
 past an item too large for a message on its own (error 4 says which); a
 conversation shows its newest 200 messages, with Earlier messages above
-them where there are more (`before`). The same tables serve the drives
-(`scripts/cardinal_api.py`).
+them where there are more (`before`). The drives (`scripts/cardinal_api.py`)
+read the tables from the node's export (`interface/interface.txt`), and
+hold no copy of their own.
 These are going: everything the app asks and reads is on typed records
 generated from the node's export now (`interface/`, `generator/`, and
 `app/src/main/java/network/cardinal/client/wire/README.md`, which says how
 they are asked and read, and what is left), and nothing in the app calls
-the tables by name; the drives still do, and the tests hold the typed way
+the tables by name; the tests hold the typed way
 to them, until the tree by name goes.
 The phone's own `nc` speaks only streams, so a drive asks the phone's
 service through `scripts/seqpacket.c`, built with the NDK (`ANDROID_NDK`).
