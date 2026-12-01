@@ -1137,6 +1137,14 @@ fun bluetoothFrom(b: Records.Bluetooth) = bluetoothState(b.mode, b.on, b.availab
 /** Bluetooth on this phone, from `bluetooth`'s answer. */
 fun bluetoothFrom(b: Records.Replies.Bluetooth) = bluetoothState(b.mode, b.on, b.available, b.whyNot, b.error, b.tooOld)
 
+/**
+ * The same, where this app and the service on the phone do not work
+ * together on Bluetooth ([BluetoothBridge.trouble]): that, whatever else
+ * the service says of a radio it cannot reach.
+ */
+fun BluetoothState.bridged(trouble: String?): BluetoothState =
+    if (trouble == null) this else copy(on = false, available = false, whyNot = trouble, error = null)
+
 private fun bluetoothState(mode: String, on: Boolean, available: Boolean?, whyNot: String?, error: String?, tooOld: Boolean?) = BluetoothState(
     mode = mode,
     on = on,
@@ -1189,6 +1197,9 @@ const val BLUETOOTH_CLOSED = "Also while Cardinal is closed"
 const val BLUETOOTH_CLOSED_WHY = "Keeps looking in the background, as far as the phone lets it. Costs some battery."
 const val BLUETOOTH_TOO_OLD = "This phone's Bluetooth is too old for Cardinal to find people nearby. " +
     "Wi-Fi and the internet still work."
+/** Where the app and the service on the phone are not of one build, as they are in one app. */
+const val BLUETOOTH_DIFFERENT = "This app and its service on this phone are of different versions. " +
+    "Update Cardinal, or restart the phone."
 const val BLUETOOTH_REFUSED = "Without the phone's permission, Cardinal cannot use Bluetooth."
 
 /**

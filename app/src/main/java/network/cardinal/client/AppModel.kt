@@ -445,7 +445,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 kotlinx.coroutines.delay(2_000)
                 if (screen == Screen.Part(SettingsPart.NETWORK) && away == null && bluetooth.nearby) {
                     try {
-                        bluetooth = bluetoothFrom(service.ask(Asks.Bluetooth()))
+                        bluetooth = bluetoothFrom(service.ask(Asks.Bluetooth())).bridged(BluetoothBridge.trouble)
                     } catch (_: ServiceError) {
                     } catch (_: java.io.IOException) {
                     }
@@ -680,7 +680,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                         bluetoothFrom(service.ask(Asks.Bluetooth()))
                     } catch (_: ServiceError) {
                         bluetoothFrom(status.bluetooth)
-                    }
+                    }.bridged(BluetoothBridge.trouble)
                     // A service that cannot turn them off shows nothing to turn off.
                     readMarkers = try {
                         readMarkersFrom(service.ask(Asks.ReadMarkers()))
@@ -1964,13 +1964,13 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** Bluetooth on this phone: `off`, `open` or `always` (`bluetooth`). */
     fun setBluetooth(mode: String) = act {
-        bluetooth = bluetoothFrom(service.ask(Asks.Bluetooth(mode = mode)))
+        bluetooth = bluetoothFrom(service.ask(Asks.Bluetooth(mode = mode))).bridged(BluetoothBridge.trouble)
         // The radio takes a moment to come on, or to say why it cannot.
         for (i in 0 until 10) {
             val b = bluetooth
             if (b.mode == "off" || b.on || b.whyNot != null || b.error != null) break
             delay(1000)
-            bluetooth = bluetoothFrom(service.ask(Asks.Bluetooth()))
+            bluetooth = bluetoothFrom(service.ask(Asks.Bluetooth())).bridged(BluetoothBridge.trouble)
         }
     }
 

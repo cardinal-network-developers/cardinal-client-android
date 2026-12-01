@@ -1243,22 +1243,3 @@ class CallVideo(
         fun aligned(side: Int) = maxOf(16, side / 16 * 16)
     }
 }
-
-internal fun hex(bytes: ByteArray): String {
-    val digits = "0123456789abcdef"
-    val out = CharArray(bytes.size * 2)
-    for (i in bytes.indices) {
-        val b = bytes[i].toInt() and 0xff
-        out[2 * i] = digits[b shr 4]
-        out[2 * i + 1] = digits[b and 0xf]
-    }
-    return String(out)
-}
-
-internal fun unhex(text: String): ByteArray {
-    val out = ByteArray(text.length / 2)
-    for (i in out.indices) {
-        out[i] = ((Character.digit(text[2 * i], 16) shl 4) or Character.digit(text[2 * i + 1], 16)).toByte()
-    }
-    return out
-}
