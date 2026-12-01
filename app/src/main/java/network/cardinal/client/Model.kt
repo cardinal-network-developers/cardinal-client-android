@@ -205,7 +205,7 @@ data class Reach(
 
 /** A group's reach, typed: as [reachFrom] reads it by name. */
 fun reachFrom(r: Records.GroupReach) = Reach(
-    r.shared, r.ask, r.who, r.what, r.added, r.public_, r.waiting, r.saidNo, r.named.orEmpty(),
+    r.shared, r.ask, r.who, r.what, r.added, r.public_, r.waiting, r.saidNo,
 )
 
 /** What a person is told of this person's always-on devices, typed (D75). */

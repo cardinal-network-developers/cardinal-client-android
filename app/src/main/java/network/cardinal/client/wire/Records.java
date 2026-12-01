@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node 4320b4e (cardinal_node main: the merge of interface-gaps ccc1d18); sha-256 ce1f29632d0be797a32268ca334cfbd2796cd95962b7dc426870854ec93824fa)
+// Generated from interface/interface.bin (node b53c857 (cardinal_node main); sha-256 0b40e963e41220c10ee617970e0e9355803a1d3c0a0ebaac5f4b2ff34e7f3d3b)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire;
@@ -1170,6 +1170,7 @@ public final class Records {
 
     /** *group reach* */
     public static final class GroupReach extends Typed {
+        // 10 `named` [text]: no longer used, never sent, passed over when read
         /** 1 `added` [text] */
         @NotNull public final List<String> added;
         /** 2 `ask` bool */
@@ -1188,10 +1189,8 @@ public final class Records {
         @NotNull public final List<String> what;
         /** 9 `who` [text] */
         @NotNull public final List<String> who;
-        /** 10 `named` [text], optional */
-        @Nullable public final List<String> named;
 
-        GroupReach(@NotNull List<String> added, boolean ask, boolean public_, boolean saidNo, boolean set, boolean shared, boolean waiting, @NotNull List<String> what, @NotNull List<String> who, @Nullable List<String> named) {
+        GroupReach(@NotNull List<String> added, boolean ask, boolean public_, boolean saidNo, boolean set, boolean shared, boolean waiting, @NotNull List<String> what, @NotNull List<String> who) {
             super(Descs.R_GROUP_REACH);
             this.added = added;
             this.ask = ask;
@@ -1202,12 +1201,11 @@ public final class Records {
             this.waiting = waiting;
             this.what = what;
             this.who = who;
-            this.named = named;
         }
 
         @Override
         public @NotNull Object[] wireValues() {
-            return new Object[] {added, ask, public_, saidNo, set, shared, waiting, what, who, named};
+            return new Object[] {added, ask, public_, saidNo, set, shared, waiting, what, who};
         }
     }
 
@@ -6797,7 +6795,7 @@ final class Descs {
     static final Desc<Records.Frames> R_FRAMES = new Desc<>("frames", "1:in:U|2:new:U", RecordMaker.ONE, 24);
     static final Desc<Records.Group> R_GROUP = new Desc<>("group", "1:admin:O|2:did_not_stand:LB32|3:did_not_stand_changes:L@group change|4:ended:?T|5:group:B32|6:held_back:U|7:introductions:O|8:last:?@last message|9:members:U|10:moved:?@group change|11:name:T|12:not_posted:U|13:public:O|14:reach:@group reach|15:role:?T|16:unread:U|17:was:?B32|18:confirm:?LB32|19:to_confirm:?L@group change|20:for_call:?O|21:last_call:?@call ended", RecordMaker.ONE, 25);
     static final Desc<Records.GroupChange> R_GROUP_CHANGE = new Desc<>("group change", "1:at:?U|2:by:?T|3:group:?B32|4:roles:L@role change|5:seen:?U|6:taken_out:LT|7:device:?T|8:to:?B32", RecordMaker.ONE, 26);
-    static final Desc<Records.GroupReach> R_GROUP_REACH = new Desc<>("group reach", "1:added:LT|2:ask:O|3:public:O|4:said_no:O|5:set:O|6:shared:O|7:waiting:O|8:what:LT|9:who:LT|10:named:?LT", RecordMaker.ONE, 27);
+    static final Desc<Records.GroupReach> R_GROUP_REACH = new Desc<>("group reach", "1:added:LT|2:ask:O|3:public:O|4:said_no:O|5:set:O|6:shared:O|7:waiting:O|8:what:LT|9:who:LT", RecordMaker.ONE, 27);
     static final Desc<Records.GroupShown> R_GROUP_SHOWN = new Desc<>("group shown", "1:group:B32|2:name:T|3:what:LT", RecordMaker.ONE, 28);
     static final Desc<Records.Guarded> R_GUARDED = new Desc<>("guarded", "1:account_copy:O|2:changes:L@guardian change|3:delay:U|4:delay_text:T|5:guardians:U|6:helpers:U|7:id:B32|8:name:T|9:never:LT|10:persona:B32|11:persona_at:?T|12:recoveries:L@recovery|13:threshold:U|14:waiting:U|15:warning:?T", RecordMaker.ONE, 29);
     static final Desc<Records.GuardianChange> R_GUARDIAN_CHANGE = new Desc<>("guardian change", "1:caution:?T|2:confirm_delay:U|3:confirm_delay_text:T|4:confirm_from_ms:?U|5:confirmed:U|6:confirmed_by_me:?O|7:delay:U|8:delay_text:T|9:fingerprint:T|10:guardians:U|11:id:B|12:in_effect:?O|13:names:?LT|14:needed:?U|15:never:?O|16:objected:O|17:threshold:U|18:waits_until_ms:?U", RecordMaker.ONE, 30);
@@ -7288,7 +7286,7 @@ final class RecordMaker extends Maker {
             case 24: return new Records.Frames((Long) v[0], (Long) v[1]);
             case 25: return new Records.Group((Boolean) v[0], (List<byte[]>) v[1], (List<Records.GroupChange>) v[2], (String) v[3], (byte[]) v[4], (Long) v[5], (Boolean) v[6], (Records.LastMessage) v[7], (Long) v[8], (Records.GroupChange) v[9], (String) v[10], (Long) v[11], (Boolean) v[12], (Records.GroupReach) v[13], (String) v[14], (Long) v[15], (byte[]) v[16], (List<byte[]>) v[17], (List<Records.GroupChange>) v[18], (Boolean) v[19], (Records.CallEnded) v[20]);
             case 26: return new Records.GroupChange((Long) v[0], (String) v[1], (byte[]) v[2], (List<Records.RoleChange>) v[3], (Long) v[4], (List<String>) v[5], (String) v[6], (byte[]) v[7]);
-            case 27: return new Records.GroupReach((List<String>) v[0], (Boolean) v[1], (Boolean) v[2], (Boolean) v[3], (Boolean) v[4], (Boolean) v[5], (Boolean) v[6], (List<String>) v[7], (List<String>) v[8], (List<String>) v[9]);
+            case 27: return new Records.GroupReach((List<String>) v[0], (Boolean) v[1], (Boolean) v[2], (Boolean) v[3], (Boolean) v[4], (Boolean) v[5], (Boolean) v[6], (List<String>) v[7], (List<String>) v[8]);
             case 28: return new Records.GroupShown((byte[]) v[0], (String) v[1], (List<String>) v[2]);
             case 29: return new Records.Guarded((Boolean) v[0], (List<Records.GuardianChange>) v[1], (Long) v[2], (String) v[3], (Long) v[4], (Long) v[5], (byte[]) v[6], (String) v[7], (List<String>) v[8], (byte[]) v[9], (String) v[10], (List<Records.Recovery>) v[11], (Long) v[12], (Long) v[13], (String) v[14]);
             case 30: return new Records.GuardianChange((String) v[0], (Long) v[1], (String) v[2], (Long) v[3], (Long) v[4], (Boolean) v[5], (Long) v[6], (String) v[7], (String) v[8], (Long) v[9], (byte[]) v[10], (Boolean) v[11], (List<String>) v[12], (Long) v[13], (Boolean) v[14], (Boolean) v[15], (Long) v[16], (Long) v[17]);
