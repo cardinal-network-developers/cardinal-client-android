@@ -67,7 +67,7 @@ class BaseTest {
 
     @Test
     fun a_request_is_one_record_numbered_as_the_tables_say() {
-        val req = request("say", "who" to Id("00ff"), "text" to "hi", "attach" to listOf("/a"), "reply_to" to null)
+        val req = request("say", "who" to HexId("00ff"), "text" to "hi", "attach" to listOf("/a"), "reply_to" to null)
         assertEquals("{0: 35, 1: h'00ff', 2: \"hi\", 4: [\"/a\"]}", Base.render(Base.decode(Api.encode(req))))
         // A name, or the start of an id typed, goes as text.
         val typed = request("messages", "who" to "Ana", "limit" to 5)
@@ -99,7 +99,7 @@ class BaseTest {
         assertFalse(c.has("99"))
         assertNull(c.optRec("reach"))
         val p = personFrom(c)
-        assertEquals("abcd", p.id)
+        assertEquals(aChat("abcd"), p.id)
         assertEquals("You: hi", p.preview)
     }
 
@@ -124,11 +124,11 @@ class BaseTest {
         val full = "ab".repeat(32)
         assertEquals(
             "{0: 34, 1: h'$full'}",
-            Base.render(Base.decode(Api.encode(request("messages", "who" to Id(full))))),
+            Base.render(Base.decode(Api.encode(request("messages", "who" to HexId(full))))),
         )
         assertEquals(
             "{0: 34, 1: h'0011223344556677'}",
-            Base.render(Base.decode(Api.encode(request("messages", "who" to Id("0011223344556677"))))),
+            Base.render(Base.decode(Api.encode(request("messages", "who" to HexId("0011223344556677"))))),
         )
         // Hex a person typed, or a name that looks like hex, is text: as bytes it would name no id.
         assertEquals(
@@ -151,9 +151,9 @@ class BaseTest {
             listOf(Record().with(1, listOf("10.0.0.2:7171")).with(2, "an old sheet key").with(3, "nuc").with(4, key.hexBytes()!!)),
         )
         val hosts = alwaysOnFrom(Api.reply(request("recovery-sheet"), Base.encode(sheet)))
-        assertEquals(listOf(AlwaysOn("nuc", key)), hosts)
+        assertEquals(listOf(AlwaysOn("nuc", anId(key))), hosts)
         val old = Record().with(0, 0L).with(2, listOf(Record().with(2, "an old sheet key").with(3, "nuc")))
-        assertEquals(listOf(AlwaysOn("nuc", "")), alwaysOnFrom(Api.reply(request("host-off"), Base.encode(old))))
+        assertEquals(listOf(AlwaysOn("nuc", anId(""))), alwaysOnFrom(Api.reply(request("host-off"), Base.encode(old))))
     }
 
     @Test
@@ -162,7 +162,7 @@ class BaseTest {
         val e = assertThrows(ServiceError::class.java) { Api.reply(request("conversations"), no) }
         assertEquals(Api.TOO_LARGE, e.status)
         assertEquals(3L, e.at)
-        assertEquals("0a0b", e.id)
+        assertEquals(anId("0a0b"), e.id)
         // Another error says no more than why.
         val other = assertThrows(ServiceError::class.java) {
             Api.reply(request("conversations"), Base.encode(Record().with(0, Api.FAILED).with(1, "no")))
@@ -172,7 +172,7 @@ class BaseTest {
 
         // Page by page, past the one item too large on its own.
         val asked = mutableListOf<Long?>()
-        val all = ServiceLink.paged(request("conversations")) { r ->
+        val all = LinkByName.paged(request("conversations")) { r ->
             val after = r.args["after"] as Long?
             asked += after
             when (after) {
@@ -185,18 +185,18 @@ class BaseTest {
         assertEquals(listOf("A", "C"), all.recs("conversations").map { it.optString("name") })
         assertFalse(all.optBoolean("more"))
         // The first item too large: the rest still comes.
-        val rest = ServiceLink.paged(request("conversations")) { r ->
+        val rest = LinkByName.paged(request("conversations")) { r ->
             if (r.args["after"] == null) throw ServiceError("too large", Api.TOO_LARGE, at = 0)
             rec("conversations" to listOf(rec("name" to "B")), "more" to false)
         }
         assertEquals(listOf("B"), rest.recs("conversations").map { it.optString("name") })
         // Without saying which, it is the answer.
         assertThrows(ServiceError::class.java) {
-            ServiceLink.paged(request("conversations")) { throw ServiceError("too large", Api.TOO_LARGE) }
+            LinkByName.paged(request("conversations")) { throw ServiceError("too large", Api.TOO_LARGE) }
         }
         // And a page of its own is asked for once.
         var once = 0
-        ServiceLink.paged(request("conversations", "after" to 5L)) { once += 1; rec("more" to true, "next" to 9) }
+        LinkByName.paged(request("conversations", "after" to 5L)) { once += 1; rec("more" to true, "next" to 9) }
         assertEquals(1, once)
     }
 

@@ -43,14 +43,14 @@ data class Rect(val x: Double, val y: Double, val w: Double, val h: Double) {
 }
 
 /** A face shown: whose, where, and the level asked of them. */
-data class Tile(val voice: String, val rect: Rect, val level: Int, val pinned: Boolean)
+data class Tile(val voice: Id, val rect: Rect, val level: Int, val pinned: Boolean)
 
 enum class Mode { SPEAKER, GRID }
 
 /** How the faces are laid out, and those on the call not shown, asked for none. */
-data class Layout(val mode: Mode, val tiles: List<Tile>, val hidden: List<String>) {
+data class Layout(val mode: Mode, val tiles: List<Tile>, val hidden: List<Id>) {
     /** The level asked of each voice on the call. */
-    fun levels(): List<Pair<String, Int>> = tiles.map { it.voice to it.level } + hidden.map { it to Level.NONE }
+    fun levels(): List<Pair<Id, Int>> = tiles.map { it.voice to it.level } + hidden.map { it to Level.NONE }
 
     /** The largest face: whose shape this phone says as its viewport. */
     fun largest(): Tile? = tiles.maxByOrNull { it.rect.w * it.rect.h }
@@ -64,7 +64,7 @@ data class Layout(val mode: Mode, val tiles: List<Tile>, val hidden: List<String
 
 /** Those on a group call as this phone has heard them, who has the floor, and who is pinned. */
 class Faces {
-    private class Seen(val voice: String, var heard: Long) {
+    private class Seen(val voice: Id, var heard: Long) {
         var spoke: Long? = null
         /** Seconds of speaking, fading by [HALF_LIFE_S], as of [at]. */
         var talk = 0.0
@@ -74,11 +74,11 @@ class Faces {
     }
 
     private val seen = ArrayList<Seen>()
-    private var floor: String? = null
-    var pinned: String? = null
+    private var floor: Id? = null
+    var pinned: Id? = null
         private set
 
-    private fun entry(voice: String, now: Long): Seen {
+    private fun entry(voice: Id, now: Long): Seen {
         val s = seen.firstOrNull { it.voice == voice } ?: Seen(voice, now).also { seen.add(it) }
         s.heard = maxOf(s.heard, now)
         return s
@@ -86,13 +86,13 @@ class Faces {
 
     /** Something came from `voice`: a viewport or a picture. */
     @Synchronized
-    fun heard(voice: String, now: Long) {
+    fun heard(voice: Id, now: Long) {
         entry(voice, now)
     }
 
     /** `voice` spoke for `seconds`: in a group, sound is sent only while someone speaks. */
     @Synchronized
-    fun spoke(voice: String, seconds: Double, now: Long) {
+    fun spoke(voice: Id, seconds: Double, now: Long) {
         val s = entry(voice, now)
         s.talk = s.talk(now) + seconds
         s.at = now
@@ -101,20 +101,20 @@ class Faces {
 
     /** Pins `voice`, or lets it go if it is pinned: a pinned face is large. */
     @Synchronized
-    fun pin(voice: String) {
+    fun pin(voice: Id) {
         pinned = if (pinned == voice) null else voice
     }
 
     /** Those on the call now; any not heard from for [GONE_AFTER_MS] are forgotten, with a pin on them. */
     @Synchronized
-    fun present(now: Long): List<String> {
+    fun present(now: Long): List<Id> {
         seen.removeAll { now - it.heard >= GONE_AFTER_MS }
         if (seen.none { it.voice == pinned }) pinned = null
         if (seen.none { it.voice == floor }) floor = null
         return seen.map { it.voice }
     }
 
-    private fun floor(now: Long): String? {
+    private fun floor(now: Long): Id? {
         val total = seen.sumOf { it.talk(now) }
         fun share(s: Seen) = if (total > 0) s.talk(now) / total else 0.0
         val keeps = seen.firstOrNull { it.voice == floor }?.takeIf { it.talk(now) >= ENOUGH && share(it) >= KEEP_FLOOR }
@@ -199,8 +199,8 @@ fun gridRects(w: Double, h: Double, n: Int, gap: Double = Faces.GAP): List<Rect>
  * newly asked for none is not said, since none is where every sender starts;
  * one asked before is told none when it is no longer shown.
  */
-fun toSay(said: MutableMap<String, Int>, now: List<Pair<String, Int>>): List<Pair<String, Int>> {
-    val out = ArrayList<Pair<String, Int>>()
+fun toSay(said: MutableMap<Id, Int>, now: List<Pair<Id, Int>>): List<Pair<Id, Int>> {
+    val out = ArrayList<Pair<Id, Int>>()
     for ((v, level) in now) if ((said[v] ?: Level.NONE) != level) out.add(v to level)
     for ((v, level) in said) if (level != Level.NONE && now.none { it.first == v }) out.add(v to Level.NONE)
     said.clear()

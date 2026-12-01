@@ -18,7 +18,7 @@ class AsksTest {
     private val person = "0cb462a511ad81e3"
     private val group = "5f9a87a001479485126e0c7c2b6dd8f2efbd5ffafb72960cdd48f021f9142df4"
     private val message = "00112233445566778899aabbccddeeff"
-    private val ids = listOf(person, GROUP_ID + group, "not an id")
+    private val ids = listOf(person, GROUP_ID + group)
 
     /** How many requests' bytes this test compared. */
     private var compared = 0
@@ -45,57 +45,58 @@ class AsksTest {
         }
         same("retention", request("retention", "mode" to "on-demand"), Asks.Retention(mode = "on-demand"))
         val chosen = listOf(person, "fc2e61cd63c29126")
-        same("group-add to call", request("group-add", "group" to Id(group), "people" to chosen.map { Id(it) }),
-            Asks.GroupAdd(group = refOf(group), people = chosen.map { refOf(it) }))
+        same("group-add to call", request("group-add", "group" to HexId(group), "people" to chosen.map { HexId(it) }),
+            Asks.GroupAdd(group = anId(group).ref, people = chosen.map { anId(it).ref }))
         for (id in ids) {
             val g = if (id.startsWith(GROUP_ID)) id else GROUP_ID + id
             val names = listOf("Sam", "Bo", "0cb462a5")
-            same("group-add $id", request("group-add", target(g), "people" to names), Asks.GroupAdd(group = groupOf(g), people = names.map { Ref.Typed(it) }))
+            same("group-add $id", request("group-add", target(g), "people" to names), Asks.GroupAdd(group = aChat(g).groupRef, people = names.map { Ref.Typed(it) }))
             for (name in listOf("Choir", "")) {
                 same("group-set $id $name", request("group-set", target(g), "name" to name.trim().ifEmpty { null }, "for_call" to false),
-                    Asks.GroupSet(group = groupOf(g), name = name.trim().ifEmpty { null }, forCall = false))
+                    Asks.GroupSet(group = aChat(g).groupRef, name = name.trim().ifEmpty { null }, forCall = false))
             }
-            same("group-remove $id", request("group-remove", target(g), "who" to "Sam"), Asks.GroupRemove(group = groupOf(g), who = Ref.Typed("Sam")))
+            same("group-remove $id", request("group-remove", target(g), "who" to "Sam"), Asks.GroupRemove(group = aChat(g).groupRef, who = Ref.Typed("Sam")))
             same("group-role $id", request("group-role", target(g), "who" to "Bo", "role" to "reader"),
-                Asks.GroupRole(group = groupOf(g), who = Ref.Typed("Bo"), role = "reader"))
-            same("group-post-again $id", request("group-post-again", target(g)), Asks.GroupPostAgain(group = groupOf(g)))
-            same("group-moved-seen $id", request("group-moved-seen", target(g)), Asks.GroupMovedSeen(group = groupOf(g)))
+                Asks.GroupRole(group = aChat(g).groupRef, who = Ref.Typed("Bo"), role = "reader"))
+            same("group-post-again $id", request("group-post-again", target(g)), Asks.GroupPostAgain(group = aChat(g).groupRef))
+            same("group-moved-seen $id", request("group-moved-seen", target(g)), Asks.GroupMovedSeen(group = aChat(g).groupRef))
             val moves = listOf(group, "aa".repeat(32))
-            same("group-confirm-move $id", request("group-confirm-move", target(g), "moves" to moves.map(::Id)),
-                Asks.GroupConfirmMove(group = groupOf(g), moves = moves.map(::bytesOf)))
-            same("group-connect $id", request("group-connect", target(g), "who" to "Sam"), Asks.GroupConnect(group = groupOf(g), who = Ref.Typed("Sam")))
-            same("group-reach $id", request("group-reach", target(g), "share" to true), Asks.GroupReach(group = groupOf(g), share = true))
-            for ((admins, anyway) in listOf(emptyList<String>() to false, listOf(person, "Sam") to true)) {
-                same("group-leave $id $admins", request("group-leave", target(g), "admins" to admins.takeIf { it.isNotEmpty() }?.map(::Id), "anyway" to (if (anyway) true else null)),
-                    Asks.GroupLeave(group = groupOf(g), admins = admins.takeIf { it.isNotEmpty() }?.map(::refOf), anyway = if (anyway) true else null))
+            same("group-confirm-move $id", request("group-confirm-move", target(g), "moves" to moves.map(::HexId)),
+                Asks.GroupConfirmMove(group = aChat(g).groupRef, moves = moves.map { anId(it).bytes }))
+            same("group-connect $id", request("group-connect", target(g), "who" to "Sam"), Asks.GroupConnect(group = aChat(g).groupRef, who = Ref.Typed("Sam")))
+            same("group-reach $id", request("group-reach", target(g), "share" to true), Asks.GroupReach(group = aChat(g).groupRef, share = true))
+            for ((admins, anyway) in listOf(emptyList<String>() to false, listOf(person, "fc2e61cd63c29126") to true)) {
+                same("group-leave $id $admins", request("group-leave", target(g), "admins" to admins.takeIf { it.isNotEmpty() }?.map(::HexId), "anyway" to (if (anyway) true else null)),
+                    Asks.GroupLeave(group = aChat(g).groupRef, admins = admins.takeIf { it.isNotEmpty() }?.map { anId(it).ref }, anyway = if (anyway) true else null))
             }
-            same("edit-message $id", request("edit-message", target(id), "id" to Id(message), "text" to "héllo"),
-                Asks.EditMessage(who = whoOf(id), group = groupOf(id), id = refOf(message), text = "héllo"))
-            same("react $id", request("react", target(id), "id" to Id(message), "text" to "👍"),
-                Asks.React(who = whoOf(id), group = groupOf(id), id = refOf(message), text = "👍"))
-            same("react none $id", request("react", target(id), "id" to Id(message), "text" to ""),
-                Asks.React(who = whoOf(id), group = groupOf(id), id = refOf(message), text = ""))
-            same("delete-message $id", request("delete-message", target(id), "id" to Id(message)),
-                Asks.DeleteMessage(who = whoOf(id), group = groupOf(id), id = refOf(message)))
-            same("save-attachment $id", request("save-attachment", target(id), "id" to Id(message), "index" to 2, "to" to "/c/p.jpg"),
-                Asks.SaveAttachment(who = whoOf(id), group = groupOf(id), id = refOf(message), index = 2L, to = "/c/p.jpg"))
+            same("edit-message $id", request("edit-message", target(id), "id" to HexId(message), "text" to "héllo"),
+                Asks.EditMessage(who = aChat(id).whoRef, group = aChat(id).groupRef, id = anId(message).ref, text = "héllo"))
+            same("react $id", request("react", target(id), "id" to HexId(message), "text" to "👍"),
+                Asks.React(who = aChat(id).whoRef, group = aChat(id).groupRef, id = anId(message).ref, text = "👍"))
+            same("react none $id", request("react", target(id), "id" to HexId(message), "text" to ""),
+                Asks.React(who = aChat(id).whoRef, group = aChat(id).groupRef, id = anId(message).ref, text = ""))
+            same("delete-message $id", request("delete-message", target(id), "id" to HexId(message)),
+                Asks.DeleteMessage(who = aChat(id).whoRef, group = aChat(id).groupRef, id = anId(message).ref))
+            same("save-attachment $id", request("save-attachment", target(id), "id" to HexId(message), "index" to 2, "to" to "/c/p.jpg"),
+                Asks.SaveAttachment(who = aChat(id).whoRef, group = aChat(id).groupRef, id = anId(message).ref, index = 2L, to = "/c/p.jpg"))
         }
         same("group-reach with none", request("group-reach", "group" to null, "share" to false), Asks.GroupReach(group = null, share = false))
         same("group-create", request("group-create", "name" to "Choir", "people" to listOf("Sam", "Bo")),
             Asks.GroupCreate(name = "Choir", people = listOf("Sam", "Bo").map { Ref.Typed(it) }))
-        same("group-rejoin", request("group-rejoin", "group" to group), Asks.GroupRejoin(group = Ref.Typed(group)))
-        same("group-create for a call", request("group-create", "name" to "Sam, Bo", "people" to chosen.map { Id(it) }, "for_call" to true),
-            Asks.GroupCreate(name = "Sam, Bo", people = chosen.map { refOf(it) }, forCall = true))
+        // By its id as bytes: as text before, for a service that took no id there.
+        same("group-rejoin", request("group-rejoin", "group" to HexId(group)), Asks.GroupRejoin(group = anId(group).ref))
+        same("group-create for a call", request("group-create", "name" to "Sam, Bo", "people" to chosen.map { HexId(it) }, "for_call" to true),
+            Asks.GroupCreate(name = "Sam, Bo", people = chosen.map { anId(it).ref }, forCall = true))
         for (at in listOf("Documents/a b.txt", "x")) {
             same("write $at", request("write", "from" to "/c/in", "path" to at), Asks.Write(from = "/c/in", path = at))
         }
         same("introduce", request("introduce", "who" to "Sam", "to" to "Bo"), Asks.Introduce(who = Ref.Typed("Sam"), to = Ref.Typed("Bo")))
-        same("device-rename", request("device-rename", "device" to Id(person), "name" to "Phone"), Asks.DeviceRename(device = refOf(person), name = "Phone"))
+        same("device-rename", request("device-rename", "device" to HexId(person), "name" to "Phone"), Asks.DeviceRename(device = anId(person).ref, name = "Phone"))
         for (at in listOf("Documents/a b.txt", "People/Sam/x", "")) {
             same("save $at", request("save", "path" to at, "to" to "/c/x"), Asks.Save(path = at, to = "/c/x"))
             same("save version $at", request("save", "path" to at, "to" to "/c/x", "version" to 3L), Asks.Save(path = at, to = "/c/x", version = 3L))
             same("copy $at", request("copy", "from" to at, "to" to ""), Asks.Copy(from = at, to = ""))
-            same("share $at", request("share", "who" to Id(person), "paths" to listOf(at), "text" to ""), Asks.Share(who = refOf(person), paths = listOf(at), text = ""))
+            same("share $at", request("share", "who" to HexId(person), "paths" to listOf(at), "text" to ""), Asks.Share(who = anId(person).ref, paths = listOf(at), text = ""))
             same("move $at", request("move", "from" to at, "to" to "$at 2"), Asks.Move(from = at, to = "$at 2"))
             same("remove $at", request("remove", "path" to at), Asks.Remove(path = at))
             same("restore $at", request("restore", "path" to at, "version" to 1L), Asks.Restore(path = at, version = 1L))
@@ -105,7 +106,7 @@ class AsksTest {
             same("history page $at", request("history", "path" to at, "after" to 9L), Asks.History(path = at, after = 9L))
             same("deleted $at", request("deleted", "path" to at), Asks.Deleted(path = at))
             same("undelete $at", request("undelete", "path" to at, "id" to null), Asks.Undelete(path = at, id = null))
-            same("undelete by id $at", request("undelete", "path" to at, "id" to Id(message)), Asks.Undelete(path = at, id = refOf(message)))
+            same("undelete by id $at", request("undelete", "path" to at, "id" to HexId(message)), Asks.Undelete(path = at, id = anId(message).ref))
         }
     }
 
@@ -132,31 +133,31 @@ class AsksTest {
     /** The third family: a group's members, a contact and its status, hosting, invitations and introductions. */
     @Test
     fun contacts_hosting_and_invitations_are_the_bytes_they_were() {
-        for (id in listOf(person, "ab".repeat(32), "not an id")) {
-            same("contact-status $id", request("contact-status", "who" to Id(id)), Asks.ContactStatus(who = refOf(id)))
+        for (id in listOf(person, "ab".repeat(32))) {
+            same("contact-status $id", request("contact-status", "who" to HexId(id)), Asks.ContactStatus(who = anId(id).ref))
             for (yes in listOf(true, false)) {
-                same("contact hosts $id $yes", request("contact", "who" to Id(id), "setting" to if (yes) "name-hosts" else "no-hosts"),
-                    Asks.Contact(who = refOf(id), setting = if (yes) "name-hosts" else "no-hosts"))
+                same("contact hosts $id $yes", request("contact", "who" to HexId(id), "setting" to if (yes) "name-hosts" else "no-hosts"),
+                    Asks.Contact(who = anId(id).ref, setting = if (yes) "name-hosts" else "no-hosts"))
             }
-            same("contact no-host $id", request("contact", "who" to Id(id), "setting" to "no-host", "host" to "nuc"),
-                Asks.Contact(who = refOf(id), setting = "no-host", host = "nuc"))
+            same("contact no-host $id", request("contact", "who" to HexId(id), "setting" to "no-host", "host" to "nuc"),
+                Asks.Contact(who = anId(id).ref, setting = "no-host", host = "nuc"))
             for (setting in listOf("trust", "untrust", "refuse")) {
-                same("contact $setting $id", request("contact", "who" to Id(id), "setting" to setting), Asks.Contact(who = refOf(id), setting = setting))
+                same("contact $setting $id", request("contact", "who" to HexId(id), "setting" to setting), Asks.Contact(who = anId(id).ref, setting = setting))
             }
-            for (name in listOf("Sammy", "")) same("contact name $id $name", request("contact", "who" to Id(id), "name" to name), Asks.Contact(who = refOf(id), name = name))
-            for (pic in listOf("/c/p.png", "")) same("contact picture $id", request("contact", "who" to Id(id), "picture" to pic), Asks.Contact(who = refOf(id), picture = pic))
+            for (name in listOf("Sammy", "")) same("contact name $id $name", request("contact", "who" to HexId(id), "name" to name), Asks.Contact(who = anId(id).ref, name = name))
+            for (pic in listOf("/c/p.png", "")) same("contact picture $id", request("contact", "who" to HexId(id), "picture" to pic), Asks.Contact(who = anId(id).ref, picture = pic))
             for ((devices, envelopes, mb) in listOf(Triple(emptyList<String>(), null, null), Triple(listOf("nuc", "pi"), 50L, 2000L))) {
-                same("host-offer $id $devices", request("host-offer", "who" to Id(id), "devices" to devices.ifEmpty { null }, "envelopes" to envelopes, "relay_mb" to mb),
-                    Asks.HostOffer(who = refOf(id), devices = devices.ifEmpty { null }, envelopes = envelopes, relayMb = mb))
+                same("host-offer $id $devices", request("host-offer", "who" to HexId(id), "devices" to devices.ifEmpty { null }, "envelopes" to envelopes, "relay_mb" to mb),
+                    Asks.HostOffer(who = anId(id).ref, devices = devices.ifEmpty { null }, envelopes = envelopes, relayMb = mb))
             }
-            same("host-accept $id", request("host-accept", "who" to Id(id)), Asks.HostAccept(who = refOf(id)))
-            same("host-end $id", request("host-end", "who" to Id(id)), Asks.HostEnd(who = refOf(id)))
+            same("host-accept $id", request("host-accept", "who" to HexId(id)), Asks.HostAccept(who = anId(id).ref))
+            same("host-end $id", request("host-end", "who" to HexId(id)), Asks.HostEnd(who = anId(id).ref))
         }
-        for (id in listOf(GROUP_ID + group, GROUP_ID + "not an id")) {
-            same("group-members $id", request("group-members", target(id)), Asks.GroupMembers(group = groupOf(id)))
-            same("group-leaving $id", request("group-leaving", target(id)), Asks.GroupLeaving(group = groupOf(id)))
+        for (id in listOf(GROUP_ID + group, GROUP_ID + person)) {
+            same("group-members $id", request("group-members", target(id)), Asks.GroupMembers(group = aChat(id).groupRef))
+            same("group-leaving $id", request("group-leaving", target(id)), Asks.GroupLeaving(group = aChat(id).groupRef))
         }
-        same("group-members by id", request("group-members", "group" to Id(group)), Asks.GroupMembers(group = refOf(group)))
+        same("group-members by id", request("group-members", "group" to HexId(group)), Asks.GroupMembers(group = anId(group).ref))
         same("hosting", request("hosting"), Asks.Hosting())
         same("introductions", request("introductions"), Asks.Introductions())
         same("space-usage", request("space-usage"), Asks.SpaceUsage())
@@ -205,14 +206,14 @@ class AsksTest {
             same("guardians-set $words", old, Asks.GuardiansSet(who = listOf("Sam", "Bo").map { Ref.Typed(it) }, threshold = 2L, delay = 86_400L, words = words?.trim()))
         }
         same("guardians-object", request("guardians-object", "fingerprint" to "apple rope"), Asks.GuardiansObject(fingerprint = "apple rope"))
-        same("recover-undo", request("recover-undo", "to" to Id(group)), Asks.RecoverUndo(to = bytesOf(group)))
-        same("recover-kept-seen", request("recover-kept-seen", "to" to listOf(Id(group), Id("ab".repeat(32)))),
-            Asks.RecoverKeptSeen(to = listOf(bytesOf(group), bytesOf("ab".repeat(32)))))
+        same("recover-undo", request("recover-undo", "to" to HexId(group)), Asks.RecoverUndo(to = anId(group).bytes))
+        same("recover-kept-seen", request("recover-kept-seen", "to" to listOf(HexId(group), HexId("ab".repeat(32)))),
+            Asks.RecoverKeptSeen(to = listOf(anId(group).bytes, anId("ab".repeat(32)).bytes)))
         for (keep in listOf("30 days", "all")) same("keep-old $keep", request("keep-old", "keep" to keep), Asks.KeepOld(keep = keep))
         for (space in listOf(null, group)) {
             val old = request("history-empty")
-            if (space != null) old.put("space", Id(space))
-            same("history-empty $space", old, Asks.HistoryEmpty(space = space?.let(::refOf)))
+            if (space != null) old.put("space", HexId(space))
+            same("history-empty $space", old, Asks.HistoryEmpty(space = space?.let { anId(it).ref }))
         }
         for (code in listOf(null, " cardinal:recover ")) {
             val old = request("recover-start")
@@ -295,26 +296,26 @@ class AsksTest {
         val asks = offerFrom(fixture(JSONObject().put("group", group).put("name", "Club").put("from", "Ana").put("reach", reach)))
         assertEquals(
             listOf(
-                listOf(old("group-join", "group" to Id(group), "reach" to true)),
-                listOf(old("group-join", "group" to Id(group), "reach" to false)),
-                listOf(old("group-decline", "group" to Id(group))),
+                listOf(old("group-join", "group" to HexId(group), "reach" to true)),
+                listOf(old("group-join", "group" to HexId(group), "reach" to false)),
+                listOf(old("group-decline", "group" to HexId(group))),
             ),
             asks.answers.map(::bytes),
         )
         val plain = offerFrom(fixture(JSONObject().put("group", group).put("name", "Club").put("from", "Ana")))
-        assertEquals(listOf(listOf(old("group-join", "group" to Id(group))), listOf(old("group-decline", "group" to Id(group)))), plain.answers.map(::bytes))
+        assertEquals(listOf(listOf(old("group-join", "group" to HexId(group))), listOf(old("group-decline", "group" to HexId(group)))), plain.answers.map(::bytes))
         val g = groupFrom(fixture(JSONObject().put("group", group).put("name", "Choir").put("members", 3)
             .put("reach", JSONObject().put("shared", true).put("added", org.json.JSONArray().put("Cy")))))
         assertEquals(
-            listOf(listOf(old("group-reach", "group" to Id(group), "share" to true)), listOf(old("group-reach", "group" to Id(group), "share" to false))),
+            listOf(listOf(old("group-reach", "group" to HexId(group), "share" to true)), listOf(old("group-reach", "group" to HexId(group), "share" to false))),
             addedFrom(g)!!.answers.map(::bytes),
         )
-        assertEquals(group, addedFrom(g)!!.answers[0].group)
+        assertEquals(anId(group), addedFrom(g)!!.answers[0].group)
         val stillIn = listOf(Record().with(1, group.hexBytes()!!).with(2, "Choir").with(3, emptyList<Any>()),
             Record().with(1, "ab".repeat(32).hexBytes()!!).with(2, "Club").with(3, emptyList<Any>()))
         val still = stillSeesFrom("Cy", ServiceLink.replyTo(Asks.Contact(), Base.encode(Record().with(0, 0L).with(6, stillIn))))!!
         assertEquals(
-            listOf(listOf(old("group-reach", "group" to Id(group), "share" to false), old("group-reach", "group" to Id("ab".repeat(32)), "share" to false)), emptyList()),
+            listOf(listOf(old("group-reach", "group" to HexId(group), "share" to false), old("group-reach", "group" to HexId("ab".repeat(32)), "share" to false)), emptyList()),
             still.answers.map(::bytes),
         )
         val intro = "0a0b0c0d".repeat(4)
@@ -323,7 +324,7 @@ class AsksTest {
             val i = ServiceLink.replyTo(Asks.Introductions(), Base.encode(Record().with(0, 0L).with(2, listOf(one)).with(3, false)))
                 .introductions.map(::introductionFrom).single()
             assertEquals(
-                listOf(listOf(old("introduction-accept", "id" to Id(intro))), listOf(old("introduction-decline", "id" to Id(intro)))),
+                listOf(listOf(old("introduction-accept", "id" to HexId(intro))), listOf(old("introduction-decline", "id" to HexId(intro)))),
                 i.answers.map(::bytes),
             )
             // As the way by name reads it, too.

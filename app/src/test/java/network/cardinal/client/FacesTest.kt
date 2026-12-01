@@ -8,8 +8,8 @@ import org.junit.Test
 
 /** A group call's faces (`basics/video.md#groups`) as a phone lays them out. */
 class FacesTest {
-    private fun v(n: Int) = "%02x".format(n).repeat(8)
-    private fun levels(l: Layout) = l.levels().map { (v, level) -> v.take(2).toInt(16) to level }.sortedBy { it.first }
+    private fun v(n: Int) = anId("%02x".format(n).repeat(8))
+    private fun levels(l: Layout) = l.levels().map { (v, level) -> v.hex.take(2).toInt(16) to level }.sortedBy { it.first }
 
     // A phone held upright, its room above the call's buttons, in pixels.
     private val upW = 1064.0
@@ -49,15 +49,15 @@ class FacesTest {
         val l = f.layout(upW, upH, PHONE_FACES, Level.LARGE, 2200)
         assertEquals(Mode.SPEAKER, l.mode)
         // The large one first, then the latest to speak, then one who never did.
-        assertEquals(listOf(4, 3, 2, 1), l.tiles.map { it.voice.take(2).toInt(16) })
+        assertEquals(listOf(4, 3, 2, 1), l.tiles.map { it.voice.hex.take(2).toInt(16) })
         assertEquals(Level.LARGE, l.tiles[0].level)
         assertTrue(l.tiles.drop(1).all { it.level == Level.SMALL })
         val big = l.tiles[0].rect
         assertEquals(Rect(0.0, 0.0, upW, big.h), big)
         assertTrue(l.tiles.drop(1).all { it.rect.y >= big.bottom && it.rect.bottom <= upH + 1e-6 })
         assertTrue(l.tiles.drop(1).all { it.rect.w < big.w / 2.5 })
-        assertEquals(4, l.largest()!!.voice.take(2).toInt(16))
-        assertEquals(4, l.corner()!!.voice.take(2).toInt(16))
+        assertEquals(4, l.largest()!!.voice.hex.take(2).toInt(16))
+        assertEquals(4, l.corner()!!.voice.hex.take(2).toInt(16))
     }
 
     @Test
@@ -96,7 +96,7 @@ class FacesTest {
         val l = f.layout(upW, upH, PHONE_FACES, Level.LARGE, 100)
         assertEquals(4, l.tiles.size)
         // Those quiet longest are left out.
-        assertEquals(listOf(v(1), v(2)), l.hidden.sorted())
+        assertEquals(listOf(v(1), v(2)), l.hidden.sortedBy { it.hex })
         assertEquals(6, l.levels().size)
         assertTrue(l.levels().filter { it.first in l.hidden }.all { it.second == Level.NONE })
         // A phone that shows none asks nothing of anyone.
@@ -123,7 +123,7 @@ class FacesTest {
 
     @Test
     fun levels_are_said_as_they_change_and_none_to_one_no_longer_shown() {
-        val said = HashMap<String, Int>()
+        val said = HashMap<Id, Int>()
         val first = listOf(v(1) to 2, v(2) to 1, v(3) to 0)
         // None is where a sender starts: it is not said.
         assertEquals(setOf(v(1) to 2, v(2) to 1), toSay(said, first).toSet())

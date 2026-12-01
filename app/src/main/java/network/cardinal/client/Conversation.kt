@@ -154,13 +154,13 @@ fun presenceLine(p: Person): String = when {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
+fun ChatPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
     val person = app.people.firstOrNull { it.id == id } ?: return
     // What is written stays: through a turn of the phone, a change of theme
     // or text size, and leaving the conversation for another.
     var draft by rememberSaveable(id) { mutableStateOf(app.draftOf(id)) }
-    var replyingId by rememberSaveable(id) { mutableStateOf<String?>(null) }
-    var editingId by rememberSaveable(id) { mutableStateOf<String?>(null) }
+    var replyingId by rememberSaveable(id) { mutableStateOf<Id?>(null) }
+    var editingId by rememberSaveable(id) { mutableStateOf<Id?>(null) }
     val replying = replyingId?.let { r -> app.messages.firstOrNull { it.id == r } }
     val editing = editingId?.let { e -> app.messages.firstOrNull { it.id == e } }
     val setDraft = { text: String ->
@@ -249,7 +249,7 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
                 TopAppBar(
                     title = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Avatar(person.initial, 36, person.picture, seed = person.id)
+                            Avatar(person.initial, 36, person.picture, seed = person.id.id)
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.semantics(mergeDescendants = true) {}) {
                                 Text(person.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -377,7 +377,7 @@ fun ChatPage(app: AppModel, id: String, notes: SnackbarHostState) {
         },
     ) { inner ->
         // Hosting offers between the two stand among the messages, where `hosting` places them.
-        val cards = if (person.isGroup) emptyList() else cardsWith(app.hostCards, id)
+        val cards = if (person.isGroup) emptyList() else cardsWith(app.hostCards, id.id)
         val rows = remember(app.messages, cards) { timeline(chatItems(app.messages, cards)) }
         var anchor by remember { mutableStateOf<Anchor?>(null) }
         // Where each row is in the list's box, as last placed: what a pinch anchors on.
@@ -814,7 +814,7 @@ fun bubbleColors(mine: Boolean): Pair<Color, Color> {
 @Composable
 private fun MessageRow(
     app: AppModel,
-    id: String,
+    id: ConversationId,
     person: Person,
     row: Row.Said,
     onReply: () -> Unit,
@@ -1013,7 +1013,7 @@ private fun ReactionPill(r: Reactions, toggle: () -> Unit) {
 @Composable
 private fun FileInBubble(
     app: AppModel,
-    id: String,
+    id: ConversationId,
     person: Person,
     m: Message,
     file: Attached,

@@ -17,7 +17,7 @@ enum class CardState { OFFERED, ACCEPTED, DECLINED, WITHDRAWN, ENDED }
 
 /** One card: an offer between this person and [who], [mine] where this person offers. */
 data class HostCard(
-    val who: String,
+    val who: Id,
     val name: String,
     val mine: Boolean,
     val state: CardState,
@@ -26,7 +26,7 @@ data class HostCard(
     /** When it came to its [state]: offered, accepted or ended. */
     val at: Long?,
     /** The message it comes just after, in `messages` order; null where it comes before every one. */
-    val after: String?,
+    val after: Id?,
     /** Ended by the other person, not by this one. */
     val endedByThem: Boolean = false,
     /** The newest offer of its relationship: the only one that can be live. */
@@ -66,7 +66,7 @@ fun cardsOf(h: Hostings): List<HostCard> {
 }
 
 /** The cards of the conversation with [id]. */
-fun cardsWith(cards: List<HostCard>, id: String): List<HostCard> = cards.filter { sameWho(it.who, id) }
+fun cardsWith(cards: List<HostCard>, id: Id): List<HostCard> = cards.filter { sameWho(it.who, id) }
 
 /** Offers made to this person, still open, that are not yet told of. */
 fun toTell(cards: List<HostCard>, told: Set<String>): List<HostCard> =
@@ -103,10 +103,11 @@ fun offerNotice(name: String) = "$name offers to keep your messages"
 
 /** One item of a conversation, in order: a day, a message or a card. */
 sealed interface ChatItem {
-    val key: String
+    /** What names it in its list: an id, or a card's text. */
+    val key: java.io.Serializable
 
     data class Said(val m: Message) : ChatItem {
-        override val key get() = m.id
+        override val key: Id get() = m.id
     }
 
     data class Card(val c: HostCard) : ChatItem {
@@ -121,7 +122,7 @@ sealed interface ChatItem {
  * page) stands by its time, so that it is never lost.
  */
 fun chatItems(messages: List<Message>, cards: List<HostCard>): List<ChatItem> {
-    val ids = messages.mapTo(HashSet()) { it.id }
+    val ids = messages.mapTo(HashSet<Id>()) { it.id }
     val placed = cards.groupBy { c -> c.after?.takeIf { it in ids } }
     val byTime = cards.filter { it.after != null && it.after !in ids }
     val out = mutableListOf<ChatItem>()

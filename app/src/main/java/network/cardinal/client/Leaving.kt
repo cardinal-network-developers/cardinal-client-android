@@ -11,7 +11,7 @@ import network.cardinal.client.wire.Records
  */
 
 /** Two members this phone has been passing messages between, by name and id. */
-data class RelayedFor(val a: String, val aId: String, val b: String, val bId: String)
+data class RelayedFor(val a: String, val aId: Id, val b: String, val bId: Id)
 
 /**
  * What leaving a group would leave behind: who else looks after it,
@@ -19,7 +19,7 @@ data class RelayedFor(val a: String, val aId: String, val b: String, val bId: St
  * passing messages between where neither names a host there.
  */
 data class LeaveAsk(
-    val group: String,
+    val group: Id,
     val name: String,
     val admins: List<String> = emptyList(),
     val chooseAdmin: Boolean = false,
@@ -28,12 +28,12 @@ data class LeaveAsk(
     val holds: String? = null,
 )
 
-fun leaveAskFrom(r: Records.Replies.GroupLeaving, fallbackGroup: String, fallbackName: String) = LeaveAsk(
-    group = r.group.toHex().ifEmpty { fallbackGroup },
+fun leaveAskFrom(r: Records.Replies.GroupLeaving, fallbackName: String) = LeaveAsk(
+    group = Id(r.group),
     name = r.name.ifEmpty { fallbackName },
     admins = r.admins,
     chooseAdmin = r.chooseAdmin,
-    relayedFor = r.relayedFor.map { RelayedFor(it.a, it.aId.toHex(), it.b, it.bId.toHex()) },
+    relayedFor = r.relayedFor.map { RelayedFor(it.a, Id(it.aId), it.b, Id(it.bId)) },
 )
 
 /** The question an owner leaving with nobody else to look after a group is asked. */
@@ -90,10 +90,10 @@ fun noRouteLines(members: List<Member>, group: String): List<String> = members
     }
 
 /** A group this person left and may come back to: they own it, or were an admin. */
-data class Rejoin(val group: String, val name: String, val members: Int)
+data class Rejoin(val group: Id, val name: String, val members: Int)
 
 /** A group this person left that they can come back to, typed. */
-fun rejoinFrom(r: Records.Rejoin) = Rejoin(r.group.toHex(), r.name, r.members.toInt())
+fun rejoinFrom(r: Records.Rejoin) = Rejoin(Id(r.group), r.name, r.members.toInt())
 
 const val GROUPS_YOU_LEFT = "Groups you left"
 const val REJOIN = "Rejoin"

@@ -10,7 +10,7 @@ import network.cardinal.client.wire.Records
 
 /** One message, as a notification shows it. */
 data class Said(
-    val id: String,
+    val id: Id,
     val mine: Boolean,
     val text: String,
     val time: Long?,
@@ -30,7 +30,7 @@ fun saidFrom(m: Records.Message): Said {
         }
         if (m.attachments.size > 1) text += " and ${m.attachments.size - 1} more"
     }
-    return Said(id = m.id.toHex(), mine = m.mine, text = text, time = m.time, from = if (m.mine) null else m.from)
+    return Said(id = Id(m.id), mine = m.mine, text = text, time = m.time, from = if (m.mine) null else m.from)
 }
 
 /**
@@ -39,9 +39,8 @@ fun saidFrom(m: Records.Message): Said {
  * time is not asked for its messages again.
  */
 data class Talk(
-    val id: String,
+    val id: ConversationId,
     val name: String,
-    val group: Boolean,
     val unread: Int,
     val picture: String?,
     val seen: String,
@@ -49,9 +48,8 @@ data class Talk(
 
 /** A conversation with a person, typed: [Talk.seen] is its count and last message as they render. */
 fun talkFrom(c: Records.Conversation) = Talk(
-    id = c.id.toHex(),
+    id = ConversationId.with(Id(c.id)),
     name = c.name,
-    group = false,
     unread = c.unread.toInt(),
     picture = c.picture,
     seen = "${c.unread}|${c.last}",
@@ -59,9 +57,8 @@ fun talkFrom(c: Records.Conversation) = Talk(
 
 /** A group's conversation, typed. */
 fun groupTalkFrom(g: Records.Group) = Talk(
-    id = GROUP_ID + g.group.toHex(),
+    id = ConversationId.of(Id(g.group)),
     name = g.name,
-    group = true,
     unread = g.unread.toInt(),
     picture = null,
     seen = "${g.unread}|${g.last}",
@@ -102,7 +99,7 @@ sealed interface Notice {
 }
 
 /** What to do with a conversation's notification, and which messages count as told of after. */
-data class Decision(val notice: Notice, val notified: Set<String>)
+data class Decision(val notice: Notice, val notified: Set<Id>)
 
 /**
  * Decides for one conversation. A message is told of once: [notified] holds
@@ -117,7 +114,7 @@ data class Decision(val notice: Notice, val notified: Set<String>)
 fun decide(
     unread: Int,
     messages: List<Said>,
-    notified: Set<String>,
+    notified: Set<Id>,
     primedAt: Long,
     open: Boolean = false,
     priming: Boolean = false,
@@ -181,7 +178,7 @@ fun clipIsNews(clip: Records.Replies.Clip?, told: Pair<String, String>?): Pair<S
  * while it rang (`group-decline`): `ended` in its `call` reply, with that
  * call's [endedId] and [how]. Then it was not missed here.
  */
-fun takenElsewhere(id: String, endedId: String?, how: String?): Boolean =
+fun takenElsewhere(id: Id, endedId: Id?, how: String?): Boolean =
     endedId == id && (how == "answered_elsewhere" || how == "declined_elsewhere" || how == "declined")
 
 /** The channel a message is told of on: the alerting one unless the person asked for quiet. */

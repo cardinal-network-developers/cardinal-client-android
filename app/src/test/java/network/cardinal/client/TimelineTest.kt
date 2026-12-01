@@ -19,7 +19,7 @@ class TimelineTest {
     }.timeInMillis
 
     private fun said(id: String, mine: Boolean, time: Long?, from: String? = null) =
-        ChatItem.Said(Message(id, mine, id, time, if (mine) "sent" else null, from = from))
+        ChatItem.Said(Message(anId(id), mine, id, time, if (mine) "sent" else null, from = from))
 
     @Test
     fun aDayLineComesBeforeEachDaysFirstMessage() {
@@ -27,7 +27,7 @@ class TimelineTest {
             listOf(said("a", false, at(1, 9)), said("b", false, at(0, 9)), said("c", true, at(0, 10))),
             now,
         )
-        assertEquals(listOf("day", "a", "day", "b", "c"), rows.map { if (it is Row.Day) "day" else it.key })
+        assertEquals(listOf("day", anId("a"), "day", anId("b"), anId("c")), rows.map { if (it is Row.Day) "day" else it.key })
         assertEquals(listOf("Yesterday", "Today"), rows.filterIsInstance<Row.Day>().map { it.label })
     }
 
@@ -66,11 +66,11 @@ class TimelineTest {
 
     @Test
     fun aMessageIsOneItemForAScreenReader() {
-        val m = Message("x", false, "Great!", at(0, 11, 52), null)
+        val m = Message(anId("x"), false, "Great!", at(0, 11, 52), null)
         assertEquals("Sam, ${clockOf(at(0, 11, 52))}: Great!", messageSaid(m, "Sam"))
-        val mine = Message("y", true, "See you", at(0, 12), "read")
+        val mine = Message(anId("y"), true, "See you", at(0, 12), "read")
         assertEquals("You, ${clockOf(at(0, 12))}: See you. Read.", messageSaid(mine, "Sam"))
-        val waiting = Message("z", true, "hello", null, "waiting")
+        val waiting = Message(anId("z"), true, "hello", null, "waiting")
         assertEquals("You: hello. Waiting for Sam.", messageSaid(waiting, "Sam"))
     }
 }

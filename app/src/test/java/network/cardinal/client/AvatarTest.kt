@@ -7,11 +7,11 @@ import org.junit.Test
 class AvatarTest {
     @Test
     fun theColourComesFromTheFirstFourBytes() {
-        assertEquals(0, avatarIndex("00000000ffff"))
-        assertEquals(1, avatarIndex("00000001"))
-        assertEquals((0xdeadbeefL % 8).toInt(), avatarIndex("deadbeef0011"))
+        assertEquals(0, avatarIndex(anId("00000000ffff")))
+        assertEquals(1, avatarIndex(anId("00000001")))
+        assertEquals((0xdeadbeefL % 8).toInt(), avatarIndex(anId("deadbeef0011")))
         // A group's id is its group's bytes.
-        assertEquals(avatarIndex("deadbeef"), avatarIndex(GROUP_ID + "deadbeef"))
+        assertEquals(avatarIndex(anId("deadbeef")), avatarIndex(aChat(GROUP_ID + "deadbeef").id))
     }
 
     @Test

@@ -50,11 +50,11 @@ class CamerasTest {
         assertTrue(c.shows(them))
         // And one asked about is shown once this person's camera comes on.
         val d = Cameras()
-        d.update(setOf("a", "b"), false)
-        assertEquals(listOf("a", "b"), d.asking())
+        d.update(setOf(anId("a"), anId("b")), false)
+        assertEquals(listOf(anId("a"), anId("b")), d.asking())
         d.own(true)
         assertEquals(emptyList<String>(), d.asking())
-        assertEquals(setOf("a", "b"), d.shown())
+        assertEquals(setOf(anId("a"), anId("b")), d.shown())
     }
 
     /** A camera going off hides them and asks nothing; on again, a yes stands. */
@@ -79,27 +79,27 @@ class CamerasTest {
     @Test
     fun hide_video_asks_again() {
         val c = Cameras()
-        c.update(setOf("a", "b"), true)
-        assertEquals(setOf("a", "b"), c.shown())
+        c.update(setOf(anId("a"), anId("b")), true)
+        assertEquals(setOf(anId("a"), anId("b")), c.shown())
         c.hide()
         assertTrue(c.shown().isEmpty())
-        assertEquals(listOf("a", "b"), c.asking())
+        assertEquals(listOf(anId("a"), anId("b")), c.asking())
         // Own camera still on, a newcomer is shown without asking; the hidden stay hidden.
-        c.update(setOf("a", "b", "x"), true)
-        assertEquals(setOf("x"), c.shown())
-        assertEquals(listOf("a", "b"), c.asking())
+        c.update(setOf(anId("a"), anId("b"), anId("x")), true)
+        assertEquals(setOf(anId("x")), c.shown())
+        assertEquals(listOf(anId("a"), anId("b")), c.asking())
     }
 
     /** In a group each sender is asked about apart, in the order the call names them. */
     @Test
     fun in_a_group_each_is_asked_about_apart() {
         val c = Cameras()
-        c.update(setOf("a"), false)
-        assertEquals(listOf("a"), c.asking())
+        c.update(setOf(anId("a")), false)
+        assertEquals(listOf(anId("a")), c.asking())
         c.yes()
-        c.update(setOf("a", "b"), false)
-        assertEquals(listOf("b"), c.asking())
-        assertEquals(setOf("a"), c.shown())
+        c.update(setOf(anId("a"), anId("b")), false)
+        assertEquals(listOf(anId("b")), c.asking())
+        assertEquals(setOf(anId("a")), c.shown())
     }
 
     @Test

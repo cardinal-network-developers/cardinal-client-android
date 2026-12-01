@@ -69,7 +69,7 @@ import kotlin.math.roundToInt
 @Composable
 fun GroupCallPage(app: AppModel, video: CallVideo, name: String) {
     var layout by remember(video) { mutableStateOf<Layout?>(null) }
-    var faces by remember(video) { mutableStateOf<Map<String, ImageBitmap>>(emptyMap()) }
+    var faces by remember(video) { mutableStateOf<Map<Id, ImageBitmap>>(emptyMap()) }
     var mine by remember(video) { mutableStateOf<ImageBitmap?>(null) }
     var reticle by remember(video) { mutableStateOf<Crop?>(null) }
     var room by remember { mutableStateOf(IntSize.Zero) }
@@ -93,7 +93,7 @@ fun GroupCallPage(app: AppModel, video: CallVideo, name: String) {
             }
             // The newest picture of each; those no longer on the call go.
             val shown = layout?.tiles?.map { it.voice }?.toSet().orEmpty()
-            var fresh: MutableMap<String, ImageBitmap>? = null
+            var fresh: MutableMap<Id, ImageBitmap>? = null
             for (voice in video.pictures.keys.toList()) {
                 val b = video.pictures.remove(voice) ?: continue
                 (fresh ?: HashMap(faces).also { fresh = it })[voice] = b.asImageBitmap()
@@ -174,7 +174,7 @@ private fun FacesRoom(
     app: AppModel,
     video: CallVideo,
     layout: Layout?,
-    faces: Map<String, ImageBitmap>,
+    faces: Map<Id, ImageBitmap>,
     mine: ImageBitmap?,
     reticle: Crop?,
     name: String,

@@ -75,7 +75,7 @@ fun servicesLine(d: Hostable): String? {
 
 /** One hosting, or an offer not yet answered: [mine] where this person hosts. */
 data class Hosted(
-    val who: String,
+    val who: Id,
     val name: String,
     val mine: Boolean,
     val accepted: Boolean,
@@ -94,11 +94,11 @@ data class Hosted(
     val acceptedAt: Long? = null,
     val endedAt: Long? = null,
     /** Whose word ended it: the identity of either person. */
-    val endedBy: String? = null,
+    val endedBy: Id? = null,
     /** Ended by the person offered saying no before any yes. */
     val declined: Boolean = false,
     /** The message of the conversation it comes just after; null where it comes before every one. */
-    val after: String? = null,
+    val after: Id? = null,
 )
 
 /** What `hosting` says: the devices that can host now, or why none can, and every hosting. */
@@ -113,15 +113,15 @@ data class Hostings(
     val history: List<Hosted> = all,
 ) {
     /** This person's hosting of [id], or their offer to them. */
-    fun mineOf(id: String) = all.firstOrNull { it.mine && sameWho(it.who, id) }
+    fun mineOf(id: Id) = all.firstOrNull { it.mine && sameWho(it.who, id) }
 
     /** [id]'s hosting of this person, or their offer. */
-    fun theirsOf(id: String) = all.firstOrNull { !it.mine && sameWho(it.who, id) }
+    fun theirsOf(id: Id) = all.firstOrNull { !it.mine && sameWho(it.who, id) }
 }
 
 
 fun hostedFrom(it: Records.Hosting) = Hosted(
-    who = it.who.toHex(),
+    who = Id(it.who),
     name = it.name,
     mine = it.mine,
     accepted = it.accepted,
@@ -135,9 +135,9 @@ fun hostedFrom(it: Records.Hosting) = Hosted(
     offeredAt = it.offeredAt,
     acceptedAt = it.acceptedAt,
     endedAt = it.endedAt,
-    endedBy = it.endedBy?.toHex()?.ifEmpty { null },
+    endedBy = it.endedBy?.let(::Id),
     declined = it.declined,
-    after = it.after?.toHex()?.ifEmpty { null },
+    after = it.after?.let(::Id),
 )
 
 fun hostingsFrom(r: Records.Replies.Hosting): Hostings {
@@ -152,12 +152,11 @@ fun hostingsFrom(r: Records.Replies.Hosting): Hostings {
 }
 
 /** A person's id in a conversation is the start of their identity; `hosting` gives it whole. */
-fun sameWho(whole: String, id: String): Boolean =
-    whole.isNotEmpty() && id.isNotEmpty() &&
-        (whole.startsWith(id, ignoreCase = true) || id.startsWith(whole, ignoreCase = true))
+fun sameWho(whole: Id, id: Id): Boolean =
+    !whole.isEmpty && !id.isEmpty && (whole.startsWith(id) || id.startsWith(whole))
 
 /** What `host-offer` said the devices offered to [who] see, where this window asked it. */
-fun saidTo(said: Map<String, String>, who: String): String? =
+fun saidTo(said: Map<Id, String>, who: Id): String? =
     said.entries.firstOrNull { sameWho(it.key, who) }?.value
 
 /** Said before offering: what hosting tells the people the contact trusts. */
@@ -276,10 +275,10 @@ fun HostedCard(app: AppModel, h: Hosted) {
 @Composable
 fun HostSection(app: AppModel, person: Person) {
     val all = app.hostings ?: return
-    val theirs = all.theirsOf(person.id)
-    val mine = all.mineOf(person.id)
+    val theirs = all.theirsOf(person.id.id)
+    val mine = all.mineOf(person.id.id)
     if (!person.trusted && theirs == null && mine == null) return
-    val offering = app.offering == person.id
+    val offering = app.offering == person.id.id
     if (theirs == null && mine == null && all.devices.isNotEmpty() && !offering) return
     Text("Hosting", fontWeight = FontWeight.Bold)
     theirs?.let { HostedCard(app, it) }
@@ -308,7 +307,7 @@ fun HostSection(app: AppModel, person: Person) {
         Button(
             onClick = {
                 app.offering = null
-                app.hostOffer(person.id, names.filter { it in chosen }, null, null)
+                app.hostOffer(person.id.id, names.filter { it in chosen }, null, null)
             },
             enabled = chosen.isNotEmpty(),
             modifier = Modifier.weight(1f),
@@ -425,7 +424,7 @@ fun HostingList(app: AppModel) {
         Dim("You keep nobody's messages, and nobody keeps yours. Offer it from someone's Details › Connection.")
     }
     for (h in all.all.sortedBy { !it.mine }) {
-        val id = app.people.firstOrNull { !it.isGroup && sameWho(h.who, it.id) }?.id ?: h.who
+        val id = app.people.firstOrNull { !it.isGroup && sameWho(h.who, it.id.id) }?.id ?: ConversationId.with(h.who)
         androidx.compose.material3.ListItem(
             headlineContent = { Text(helpLine(h)) },
             supportingContent = (h.serving.map { it.name }.ifEmpty { h.devices }).filterNot(::looksLikeId).takeIf { it.isNotEmpty() }?.let { d ->

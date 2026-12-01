@@ -114,9 +114,9 @@ class AspectTest {
     @Test
     fun nothing_is_asked_of_anyone_until_show_video() {
         // The levels said while not shown are none: of a sender asked before, none.
-        val said = HashMap<String, Int>()
-        assertEquals(emptyList<Pair<String, Int>>(), toSay(said, emptyList()))
-        assertEquals(listOf("aa" to Level.LARGE), toSay(said, listOf("aa" to Level.LARGE)))
-        assertEquals(listOf("aa" to Level.NONE), toSay(said, emptyList()))
+        val said = HashMap<Id, Int>()
+        assertEquals(emptyList<Pair<Id, Int>>(), toSay(said, emptyList()))
+        assertEquals(listOf(anId("aa") to Level.LARGE), toSay(said, listOf(anId("aa") to Level.LARGE)))
+        assertEquals(listOf(anId("aa") to Level.NONE), toSay(said, emptyList()))
     }
 }

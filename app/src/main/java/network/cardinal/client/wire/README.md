@@ -118,79 +118,34 @@ what is too large, as `ask_past`):
 A request that wants the newest page alone with no `limit` of its own (a
 notification's look at a conversation) asks once: `askFirstPage`.
 
-## Converting a request
+## Ids
 
-1. Ask it typed: `service.ask(Asks.X(name = value, …))`; ids from the
-   app's model go as `refOf(hex)` (bytes, or text where not hex, as `Id`
-   sent), a conversation as `whoOf(id)` and `groupOf(id)`.
-2. Read the reply's fields, and give each converter a typed overload
-   beside the one by name (`personFrom(c: Records.Conversation)`).
-3. Move the reading by name, whole and unchanged, to the tests
-   (`app/src/test/.../ByName.kt`), so that the tests written against it
-   run unchanged.
-4. Prove it: in `TypedTest`, the request's bytes both ways for each intent,
-   and its replies, captured from a real service (`DRIVE_CAPTURE=<file>
-   scripts/drive.py`, kept in `app/src/test/resources/replies`), read both
-   ways and compared as the app shows them. Then the unit tests and the
-   drive parts of the screens it touches.
+A record's id is its bytes; the app's model holds it as an `Id`
+(`Id.kt`), the bytes with equality, so that it keys maps and lists, and a
+conversation as a `ConversationId`, a person's or a group's. Back to the
+service they go as `id.ref` (`Ref.Id`: bytes name that id alone), or
+`id.bytes` where an argument is bytes; a conversation as `whoRef` and
+`groupRef`. What a person types goes as `Ref.Typed`. Hex (`Id.hex`,
+`ConversationId.key`) only where text must name one; what is read back
+from such text goes through `Id.ofHex` and `ConversationId.ofKey`, which
+take nothing that does not spell one. Both are Serializable, since a
+Compose list's keys and what `rememberSaveable` keeps are saved by Android.
 
-The app's own model (Person, Message, FileEntry, Moves, Answer) still keys
-by hex ids; the records are turned into it in one place each. That is the
-last step, with the tree by name.
+## A new request
 
-## What is typed, and what is left
+1. Ask it: `service.ask(Asks.X(name = value, …))`, and read the reply's
+   fields into the model in one place, a plain function of the record.
+2. Prove it: a test of its bytes (`AsksTest`), and of what the app shows of
+   a reply; replies captured from a real service with
+   `DRIVE_CAPTURE=<file> scripts/drive.py` are kept in
+   `app/src/test/resources/replies`.
 
-Typed: `hello`, `conversations`, `groups`, `contacts`, `messages`, `say`,
-`mark-read`, `call`, `call-start`, `call-answer`, `call-end`, `call-media`
-and its frames, `files` (the window, Files, and the system's file picker).
-The first family (2026-11-26): `me`, `read-markers`, `network`, `router`,
-`retention`, `edit-message`, `react`, `delete-message`, `save-attachment`,
-the group writes (`group-create`, `-add`, `-set`, `-remove`, `-role`,
-`-post-again`, `-moved-seen`, `-confirm-move`, `-connect`, `-reach`,
-`-leave`, `-rejoin`), `introduce`, `device-rename`, Files' writes (`save`,
-`copy`, `share`, `move`, `remove`, `restore`, `mkdir`, `put`,
-`undelete`) and its lists (`history`, `deleted`); and `Answer` holds a
-typed request (`group-join`, `group-decline`, `group-reach`,
-`introduction-accept`, `-decline`). AsksTest holds each to the bytes the
-way by name sent. The second: `status` (devices, copies, network, routers,
-Bluetooth, pairing, what was not saved), `bluetooth`, `recovery-sheet`,
-and setting up and pairing (`setup-begin`, `setup-finish`, `pair-show`,
-`pair-type`, `pair-status`). The third: `group-members` (About the group,
-a call group's members, a notification's writers' pictures, the ring's
-words), `group-leaving`, `contact` (every setting, name and picture),
-`contact-status`, `hosting`, `host-offer`, `host-accept`, `host-end`,
-`invite`, `accept`, `introductions`, `space-usage`. The fourth: guardians
-and recovery (`guardians`, `guarding`, `guardians-ask`, `-set`, `-object`,
-`guarding-accept`, `-invite`, `-caution`, `-endorse`, `-confirm`,
-`-confirm-change`, `-never`, `recover`, `recover-start`, `-invite`,
-`-finish`, `-undo`, `-kept-seen`), `keep-old`, `history-empty`. A request
-asked again with something added (the recovery words to `guardians-set`,
-the words read out to `guarding-endorse`) is made again whole from what
-the person gave; `Heed.ask` makes a guardian's three. The fifth: `watch`
-(the news, and the window's own in Bluetooth.kt), `clip`, `clip-copy`,
-`conditions`, `wake`, `network-changed`, and what the program writes
-(`--store`, `--clear`: `ServiceLink.programSaid`). Every request the app
-makes is typed now.
-
-Left (2026-11-26, after the fifth family): no request is asked by name
-and no reply read by name anywhere in the app. Every reader by name was
-moved whole to the tests (`ByName.kt`), where the tests written against
-them still run, and where `TypedTest` and `AsksTest` hold the typed way to
-them. What is left of the way by name is the tree itself, which nothing in
-the app calls: `Api.kt` (its encoder and reader by name, `Rec`, `Items`,
-`Ask`, `Id`, `request`; its status constants are the export's now),
-`ApiTable.kt`, `scripts/api-table.py`, and `ServiceLink`'s asks by name
-(`ask(Ask)`, `askNow(Ask)`, `paged`, `replyTo(Ask)`), which the tests use.
-In order, still to do:
-
-1. The model's ids as bytes: Person, Message, FileEntry, Moves, Member,
-   KeptChange and the rest still key by hex, turned to bytes as they are
-   asked (`refOf`, `bytesOf`) and to hex as they are read (`toHex`).
-2. Then `Api.kt`, `ApiTable.kt` and `scripts/api-table.py` go, and the
-   asks by name in `Service.kt`; the readers and asks by name move to the
-   tests with `ByName.kt`, and `scripts/cardinal_api.py` (the drives)
-   reads the export instead of `ApiTable.kt`. `ByName.kt` stays until the
-   typed app has been through one release's full drive.
+Every request the app makes was once asked, and its reply read, by the
+tables' names (`Api.kt`, `ByName.kt`, `ApiTable.kt`, in the tests now and
+nowhere in the app). `AsksTest` and `TypedTest` hold the typed way to that
+one: the same bytes asked, and 1,383 replies captured from real services
+shown alike. It stays in the tests until the typed app has been through one
+release's full drive.
 
 ## The Bluetooth bridge (not converted yet)
 

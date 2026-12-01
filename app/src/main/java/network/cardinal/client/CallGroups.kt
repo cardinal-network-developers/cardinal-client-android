@@ -48,7 +48,7 @@ fun lastCallFrom(r: Records.CallEnded?): LastCall? = r?.let { LastCall(it.how, i
  * one its [offer], with Join and No thanks.
  */
 data class CallGroup(
-    val group: String,
+    val group: Id,
     /** The name the group holds, which its maker's software made. */
     val stored: String,
     val lastCall: LastCall?,
@@ -60,7 +60,7 @@ data class CallGroup(
     val role: String = "",
 ) {
     val offered: Boolean get() = offer != null
-    val id: String get() = GROUP_ID + group
+    val id: ConversationId get() = ConversationId.of(group)
 }
 
 /**
@@ -103,16 +103,15 @@ fun callGroupShown(members: List<Member>): String? {
 
 /**
  * The call group whose members who have not left are exactly [wanted] (by
- * identity, as hex) and this person, among those this person is in: the
+ * identity) and this person, among those this person is in: the
  * one called most recently where there are several. Null where there is
  * none, and one is made.
  */
-fun findCallGroup(candidates: List<Pair<CallGroup, List<Member>>>, wanted: Set<String>): CallGroup? =
+fun findCallGroup(candidates: List<Pair<CallGroup, List<Member>>>, wanted: Set<Id>): CallGroup? =
     candidates.filter { (g, members) ->
         !g.offered && g.person?.open != false &&
             members.any { it.you && !it.left && !it.takenOut } &&
-            members.filter { !it.you && !it.left && !it.takenOut }.map { it.id.lowercase() }.toSet() ==
-            wanted.map { it.lowercase() }.toSet()
+            members.filter { !it.you && !it.left && !it.takenOut }.map { it.id }.toSet() == wanted
     }.maxByOrNull { it.first.lastCall?.at ?: -1L }?.first
 
 /** Calls, in order: the most recent last call first; those with no call on this device last. */

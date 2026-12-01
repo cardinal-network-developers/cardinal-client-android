@@ -17,13 +17,11 @@ import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 
-/** What the id of a group's conversation starts with, to tell it from a person's. */
-const val GROUP_ID = "g:"
-
 /** One person this person talks to, or a group. */
 data class Person(
     val name: String,
-    val id: String,
+    /** Their conversation. */
+    val id: ConversationId,
     val trusted: Boolean,
     val introductions: Boolean,
     val unread: Int,
@@ -35,8 +33,6 @@ data class Person(
      * there, not a tag seen alone (`hosts.md#local-discovery`, D74).
      */
     val nearby: Boolean = false,
-    /** A group's id, for a group. */
-    val group: String? = null,
     val members: Int = 0,
     /** This person may change who is in it. */
     val admin: Boolean = false,
@@ -64,7 +60,10 @@ data class Person(
     /** For a group: what the service says of how it moved on, or ended here. */
     val moves: Moves = Moves(),
 ) {
-    val isGroup: Boolean get() = group != null
+    val isGroup: Boolean get() = id.group
+
+    /** A group's id, for a group. */
+    val group: Id? get() = id.id.takeIf { id.group }
 
     /** Whether this person can still write here: not in a group that ended for them, kept only to read. */
     val open: Boolean get() = moves.open
@@ -90,12 +89,12 @@ data class Person(
 }
 
 data class Message(
-    val id: String,
+    val id: Id,
     val mine: Boolean,
     val text: String,
     val time: Long?,
     val state: String?,
-    val replyTo: String? = null,
+    val replyTo: Id? = null,
     val edited: Boolean = false,
     val reactions: List<Reactions> = emptyList(),
     val files: List<Attached> = emptyList(),
@@ -109,18 +108,6 @@ const val EARLIER_MESSAGES = "Earlier messages"
 /** How many are in a group, as a person says it. */
 fun peopleWord(n: Int) = if (n == 1) "1 person" else "$n people"
 
-/**
- * An id the app holds as hex, as a ref: its bytes, which name that id alone;
- * what is not hex goes as typed, as [Id] has always sent it.
- */
-fun refOf(hex: String): Ref = hex.hexBytes()?.let { Ref.Id(it) } ?: Ref.Typed(hex)
-
-/** A conversation's `who`: a person's id; null for a group's. */
-fun whoOf(id: String): Ref? = if (id.startsWith(GROUP_ID)) null else refOf(id)
-
-/** A conversation's `group`: a group's id; null for a person's. */
-fun groupOf(id: String): Ref? = if (id.startsWith(GROUP_ID)) refOf(id.removePrefix(GROUP_ID)) else null
-
 /** The most messages a page of a conversation holds. */
 const val MESSAGES_PAGE = 200
 
@@ -133,13 +120,13 @@ const val MESSAGES_PAGE = 200
  * passed over by the pager, which asks the page before it.
  */
 suspend fun messagesBack(
-    conversation: String,
+    conversation: ConversationId,
     pages: Int,
     ask: suspend (Asks.Messages) -> Records.Replies.Messages,
 ): Pair<List<Message>, Boolean> {
     fun asking(before: ByteArray?) = Asks.Messages(
-        who = whoOf(conversation),
-        group = groupOf(conversation),
+        who = conversation.whoRef,
+        group = conversation.groupRef,
         before = before?.let { Ref.Id(it) },
         limit = MESSAGES_PAGE.toLong(),
     )
@@ -159,11 +146,11 @@ suspend fun messagesBack(
  * notification's Reply does: in reply to a message where given, with
  * the files attached where given (none sends no list).
  */
-fun saying(conversation: String, text: String, replyTo: String? = null, attach: List<String>? = null) = Asks.Say(
-    who = whoOf(conversation),
-    group = groupOf(conversation),
+fun saying(conversation: ConversationId, text: String, replyTo: Id? = null, attach: List<String>? = null) = Asks.Say(
+    who = conversation.whoRef,
+    group = conversation.groupRef,
     text = text,
-    replyTo = replyTo?.let(::refOf),
+    replyTo = replyTo?.ref,
     attach = attach,
 )
 
@@ -248,13 +235,6 @@ fun waitsFor(reply: Typed, group: String): String? = when (reply) {
     else -> null
 }
 
-/**
- * The bytes of an id the app holds as hex. One that is not hex is the
- * app's own mistake, said as the service would say it, as the way by name
- * said it.
- */
-fun bytesOf(hex: String): ByteArray = hex.hexBytes() ?: throw ServiceError("$hex is not an id", Api.MALFORMED)
-
 const val STOP_SHARING_THERE = "Stop sharing it there"
 
 /** What is asked about an always-on device that is new. */
@@ -278,18 +258,18 @@ const val NEW_DEVICE_SEEN = "People in a group can see its address."
 const val SHARE = "Share"
 const val NOT_NOW = "Not now"
 
-/** One always-on device, as the service lists them (`recovery-sheet`): its name, and its static key in hex. */
-data class AlwaysOn(val name: String, val key: String)
+/** One always-on device, as the service lists them (`recovery-sheet`): its name, and its static key. */
+data class AlwaysOn(val name: String, val key: Id)
 
 /** The always-on devices on the recovery sheet (`recovery-sheet`'s `hosts`), by name and key. */
-fun alwaysOnFrom(sheet: Records.Replies.RecoverySheet): List<AlwaysOn> = sheet.hosts.map { AlwaysOn(it.name, it.key.toHex()) }
+fun alwaysOnFrom(sheet: Records.Replies.RecoverySheet): List<AlwaysOn> = sheet.hosts.map { AlwaysOn(it.name, Id(it.key)) }
 
 /**
  * The always-on devices that are new to this window: those there now that
  * it has not seen. Nothing where nothing was ever noted: a window opened for
  * the first time cannot tell which is new, and asks about none.
  */
-fun newAlwaysOn(seen: Set<String>?, now: List<AlwaysOn>): List<AlwaysOn> =
+fun newAlwaysOn(seen: Set<Id>?, now: List<AlwaysOn>): List<AlwaysOn> =
     if (seen == null) emptyList() else now.filter { it.key !in seen }
 
 /**
@@ -373,13 +353,13 @@ data class Answer(
     /** Every request this answer sends, in order. */
     val requests: List<Answer> get() = (if (ask == null) emptyList() else listOf(this)) + then
 
-    /** The group it answers about, as the app keys one (its id in hex), where it is about one. */
-    val group: String? get() = when (ask) {
+    /** The group it answers about, where it is about one. */
+    val group: Id? get() = when (ask) {
         is Asks.GroupJoin -> ask.group
         is Asks.GroupDecline -> ask.group
         is Asks.GroupReach -> ask.group
         else -> null
-    }?.let { r -> if (r is Ref.Id) r.bytes.toHex() else (r as Ref.Typed).text }
+    }?.let { r -> (r as? Ref.Id)?.let { Id(it.bytes) } }
 }
 
 /**
@@ -435,8 +415,8 @@ fun stillSeesFrom(who: String, reply: Records.Replies.Contact): Waiting? {
  * having been told.
  */
 fun addedFrom(g: Person): Waiting? {
-    if (g.group == null || g.reach.added.isEmpty()) return null
-    val group = refOf(g.group)
+    val group = g.group?.ref ?: return null
+    if (g.reach.added.isEmpty()) return null
     return Waiting(
         g.reach.added.map { wasAddedLine(it, g.name) },
         listOf(
@@ -587,6 +567,8 @@ fun introductionFrom(i: Records.Introduction): Waiting {
 
 /** One member of a group, as this person sees them. */
 data class Member(
+    /** Their id, as the service gives it. */
+    val id: Id,
     val name: String,
     val shown: String?,
     val you: Boolean,
@@ -600,8 +582,6 @@ data class Member(
     val role: String = "member",
     /** Taken out of the group when it moved on: still listed, by the name the others saw. */
     val takenOut: Boolean = false,
-    /** Their id, as the service gives it. */
-    val id: String = "",
     /** How what this person writes gets to them (D89): contact, host, through, none; null where not said. */
     val reach: String? = null,
     /** The member it goes through, for `through`. */
@@ -620,7 +600,7 @@ fun memberFrom(m: Records.Member) = Member(
     contact = m.contact,
     admin = m.role in setOf(Records.Member.ROLE_OWNER, Records.Member.ROLE_ADMIN),
     left = m.left,
-    id = m.id.toHex(),
+    id = Id(m.id),
     reach = m.reach?.ifEmpty { null },
     through = m.through?.ifEmpty { null },
     reachesYou = m.reachesYou,
@@ -653,15 +633,13 @@ fun groupFrom(g: Records.Group): Person {
         last.mine -> "You: " + last.text
         else -> last.from.orEmpty() + ": " + last.text
     }
-    val id = g.group.toHex()
     return Person(
         name = g.name,
-        id = GROUP_ID + id,
+        id = ConversationId.of(Id(g.group)),
         trusted = true,
         introductions = g.introductions,
         unread = g.unread.toInt(),
         preview = preview,
-        group = id,
         members = g.members.toInt(),
         admin = g.admin,
         lastTime = last?.time,
@@ -676,7 +654,7 @@ data class Attached(
     val name: String,
     val size: Long?,
     val index: Int,
-    val messageId: String,
+    val messageId: Id,
     /** Its media type, such as `image/jpeg`. */
     val kind: String = "",
 ) {
@@ -706,9 +684,9 @@ data class FileEntry(
     /** A folder of people, such as People. */
     val category: Boolean = false,
     /** Whose folder this is, for one shared with someone. */
-    val who: String? = null,
+    val who: Id? = null,
     /** The group's id, for a group's folder. */
-    val group: String? = null,
+    val group: Id? = null,
     /** Who added it, where it was someone other than this person. */
     val addedBy: String? = null,
 ) {
@@ -750,12 +728,12 @@ fun canMove(from: String, toFolder: String): Boolean {
 const val GROUPS = "Groups"
 
 /** What a folder of the Cardinal folder is, as the service says. */
-data class Place(val kind: String = "", val who: String? = null, val name: String? = null, val group: String? = null) {
+data class Place(val kind: String = "", val who: Id? = null, val name: String? = null, val group: Id? = null) {
     val shared: Boolean get() = kind == "shared"
     val category: Boolean get() = kind == "category"
 
     /** The conversation of those it is shared with: the person's, or the group's. */
-    val conversation: String? get() = group?.let { GROUP_ID + it } ?: who
+    val conversation: ConversationId? get() = group?.let(ConversationId::of) ?: who?.let(ConversationId::with)
 
     /** Who it goes for too, when something here is deleted: the person, or everyone in the group. */
     val with: String? get() = when {
@@ -785,7 +763,7 @@ data class Device(
     val name: String,
     val note: String,
     val online: Boolean,
-    val key: String = "",
+    val key: Id,
     /** The service's sentence where this device speaks a Cardinal this one cannot read; it clears once they sync. */
     val unreadable: String? = null,
 )
@@ -800,7 +778,7 @@ fun personFrom(c: Records.Conversation): Person {
     }
     return Person(
         name = c.name,
-        id = c.id.toHex(),
+        id = ConversationId.with(Id(c.id)),
         trusted = c.trusted,
         introductions = c.introductions,
         unread = c.unread.toInt(),
@@ -819,14 +797,14 @@ fun personFrom(c: Records.Conversation): Person {
 
 /** A message, typed: as [messageFrom] reads it by name. */
 fun messageFrom(m: Records.Message): Message {
-    val id = m.id.toHex()
+    val id = Id(m.id)
     return Message(
         id = id,
         mine = m.mine,
         text = m.text,
         time = m.time,
         state = m.state,
-        replyTo = m.replyTo?.toHex(),
+        replyTo = m.replyTo?.let(::Id),
         edited = m.edited,
         from = if (m.mine) null else m.from,
         reactions = m.reactions.map { Reactions(it.text, it.count.toInt(), it.mine) },
@@ -841,13 +819,13 @@ fun fileFrom(f: Records.File) = FileEntry(
     size = f.size,
     time = f.time,
     category = f.category == true,
-    who = f.who?.toHex(),
-    group = f.group?.toHex(),
+    who = f.who?.let(::Id),
+    group = f.group?.let(::Id),
     addedBy = f.addedBy,
 )
 
 /** What a folder is, typed: as [placeFrom] reads it by name. */
-fun placeFrom(p: Records.Place) = Place(kind = p.kind, who = p.who?.toHex(), name = p.name, group = p.group?.toHex())
+fun placeFrom(p: Records.Place) = Place(kind = p.kind, who = p.who?.let(::Id), name = p.name, group = p.group?.let(::Id))
 
 /** What a contact says of their devices it cannot read, typed: as [unreadableLine] reads it by name. */
 fun unreadableLine(c: Records.Contact): String? = c.unreadable?.trim()?.ifEmpty { null }
@@ -858,7 +836,7 @@ fun deviceFrom(d: Records.Device): Device {
         d.power == Records.Device.POWER_ADMIN || d.power == Records.Device.POWER_ROOT -> "Manages your other devices"
         else -> "One of your devices"
     }
-    return Device(d.name, note, d.this_ || d.online, d.key.toHex(), d.unreadable?.says?.trim()?.ifEmpty { null })
+    return Device(d.name, note, d.this_ || d.online, Id(d.key), d.unreadable?.says?.trim()?.ifEmpty { null })
 }
 
 /** What a message's state is called. The same words on every client. */
@@ -1218,10 +1196,10 @@ const val BLUETOOTH_REFUSED = "Without the phone's permission, Cardinal cannot u
  * files current state refers to, of history only older versions and
  * deleted files refer to, and of its log, for what this phone holds.
  */
-data class SpaceUsage(val space: String, val name: String, val live: Long, val history: Long, val log: Long)
+data class SpaceUsage(val space: Id, val name: String, val live: Long, val history: Long, val log: Long)
 
 fun usageFrom(u: Records.SpaceUsage) = SpaceUsage(
-    space = u.space.toHex(),
+    space = Id(u.space),
     name = u.name.ifEmpty { "A space" },
     live = u.liveBytes,
     history = u.historyBytes,
@@ -1281,14 +1259,14 @@ data class CallVoice(val name: String, val picture: String?, val contact: Boolea
 }
 
 /** The voices of a call, typed: as [voicesFrom] reads them by name. */
-fun voicesFrom(call: Records.Call): Map<String, CallVoice> = call.voices.orEmpty().associate { v ->
-    v.voice.toHex() to CallVoice(v.name, v.picture?.takeIf { it.isNotEmpty() }, v.contact, v.you)
+fun voicesFrom(call: Records.Call): Map<Id, CallVoice> = call.voices.orEmpty().associate { v ->
+    Id(v.voice) to CallVoice(v.name, v.picture?.takeIf { it.isNotEmpty() }, v.contact, v.you)
 }
 
 /** How the last call ended, as `call` says it: its id, how, and the other side's name. */
-data class CallEnd(val id: String, val how: String, val name: String)
+data class CallEnd(val id: Id, val how: String, val name: String)
 
-fun callEndFrom(e: Records.CallEnded?): CallEnd? = e?.let { CallEnd(it.id.toHex(), it.how, it.name) }
+fun callEndFrom(e: Records.CallEnded?): CallEnd? = e?.let { CallEnd(Id(it.id), it.how, it.name) }
 
 /**
  * The call under way, as the window takes it from `call`, read once:
@@ -1298,36 +1276,36 @@ fun callEndFrom(e: Records.CallEnded?): CallEnd? = e?.let { CallEnd(it.id.toHex(
  */
 data class CallNow(
     val name: String,
-    val id: String,
+    val id: Id,
     val picture: String?,
     val state: String,
     val seconds: Long,
     val inGroup: Boolean,
     /** Between two, who; in a group, null. */
-    val who: String?,
-    val group: String?,
+    val who: Id?,
+    val group: Id?,
     val people: Int?,
-    val voices: Map<String, CallVoice>,
+    val voices: Map<Id, CallVoice>,
     /** Between two, whether the ring offers video. */
     val offersVideo: Boolean,
     /** Between two, whether the other side takes video. */
     val theyTakeVideo: Boolean,
     /** Whether the service says whose cameras are on (one before them does not); and whose are, in its order. */
     val camerasSaid: Boolean,
-    val camerasOn: Set<String>,
+    val camerasOn: Set<Id>,
     /** In a group: who is on the call, by identity. */
-    val onTheCall: Set<String>,
+    val onTheCall: Set<Id>,
     /** Who looks after the group, this person among them as "you". */
     val admins: List<String>,
     val forCall: Boolean,
     /** Who rang, never this person: their id, name and picture, where the service says. */
-    val callerId: String?,
+    val callerId: Id?,
     val callerName: String?,
     val callerPicture: String?,
     val joins: Boolean,
     val reach: Reach,
-    /** The conversation the call is of, as the app keys one. */
-    val conversation: String,
+    /** The conversation the call is of. */
+    val conversation: ConversationId,
 )
 
 fun callNowFrom(c: Records.Call): CallNow {
@@ -1336,37 +1314,37 @@ fun callNowFrom(c: Records.Call): CallNow {
     val caller = c.caller?.takeIf { !it.you }
     return CallNow(
         name = c.name,
-        id = c.id.toHex(),
+        id = Id(c.id),
         picture = c.picture,
         state = c.state,
         seconds = c.seconds ?: 0L,
         inGroup = inGroup,
-        who = if (inGroup) null else c.who.toHex(),
-        group = c.group?.toHex(),
+        who = if (inGroup) null else Id(c.who),
+        group = c.group?.let(::Id),
         people = c.people?.toInt(),
         voices = voicesFrom(c),
         offersVideo = names(c.offered, VIDEO_FORMAT_BYTES),
         theyTakeVideo = theyTakeVideo(c),
         camerasSaid = if (inGroup) voices.isNotEmpty() else c.camera != null,
         camerasOn = if (inGroup) {
-            voices.filter { it.camera }.mapTo(LinkedHashSet()) { it.voice.toHex() }
+            voices.filter { it.camera }.mapTo(LinkedHashSet()) { Id(it.voice) }
         } else {
             if (c.camera == true) setOf(Cameras.THEM) else emptySet()
         },
-        onTheCall = voices.map { it.identity.toHex() }.toSet(),
+        onTheCall = voices.map { Id(it.identity) }.toSet(),
         admins = c.admins.orEmpty().mapNotNull { if (it.you) "you" else it.name.ifEmpty { null } },
         forCall = c.forCall == true,
-        callerId = caller?.id?.toHex(),
+        callerId = caller?.id?.let(::Id),
         callerName = caller?.name?.ifEmpty { null },
         callerPicture = caller?.picture?.ifEmpty { null },
         joins = c.joins == true,
         reach = c.reach?.let(::reachFrom) ?: Reach(),
-        conversation = c.group?.let { GROUP_ID + it.toHex() } ?: c.who.toHex(),
+        conversation = c.group?.let { ConversationId.of(Id(it)) } ?: ConversationId.with(Id(c.who)),
     )
 }
 
 /** What a missed call's notice says: in which conversation, headed how, and whose picture. */
-data class MissedCall(val conversation: String, val title: String, val picture: String?)
+data class MissedCall(val conversation: ConversationId, val title: String, val picture: String?)
 
 /** A call that rang and was not answered, as its notice says it: [shown] is what the ring was headed by. */
 fun missedCallFrom(call: Records.Call, shown: String?): MissedCall {
@@ -1376,17 +1354,17 @@ fun missedCallFrom(call: Records.Call, shown: String?): MissedCall {
 
 /** The group calls under Calls, from `groups`: each, and what its members are asked again for (how many, and the names). */
 fun callGroupsFrom(groups: Records.Replies.Groups, made: List<Person>, them: List<Person>): List<Pair<CallGroup, String>> {
-    val names = them.joinToString("\u0000") { it.id + "=" + it.name }.hashCode()
+    val names = them.joinToString("\u0000") { "${it.id}=${it.name}" }.hashCode()
     val out = mutableListOf<Pair<CallGroup, String>>()
     for (g in groups.groups.filter { it.forCall == true }) {
-        val id = g.group.toHex()
+        val id = Id(g.group)
         out += CallGroup(
             id, g.name, lastCallFrom(g.lastCall),
             person = made.firstOrNull { it.group == id }, role = g.role.orEmpty(),
         ) to "${g.members.toInt()}/$names"
     }
     for (o in groups.offers.filter { it.forCall == true }) {
-        val id = o.group.toHex()
+        val id = Id(o.group)
         out += CallGroup(
             id, o.name, lastCallFrom(o.lastCall),
             offer = offerFrom(o), from = o.from,
@@ -1396,16 +1374,15 @@ fun callGroupsFrom(groups: Records.Replies.Groups, made: List<Person>, them: Lis
 }
 
 /** This person's role in each group, by its id, from `groups`. */
-fun groupRolesFrom(groups: Records.Replies.Groups): Map<String, String> = groups.groups.associate { it.group.toHex() to it.role.orEmpty() }
+fun groupRolesFrom(groups: Records.Replies.Groups): Map<Id, String> = groups.groups.associate { Id(it.group) to it.role.orEmpty() }
 
 /** The groups offered that wait above everything: from a service with groups made for a call, not those. */
 fun offersWaiting(groups: Records.Replies.Groups, api: Int): List<Records.Offer> =
     groups.offers.filter { api < CALL_GROUPS_API || it.forCall != true }
 
 /** What a conversation with a person shows of them from `contacts`: how they met, recovered, and unreadable. */
-fun contactLines(contacts: Records.Replies.Contacts, id: String, people: List<Person>): Triple<String, Recovered?, String?> {
-    val mine = id.hexBytes()
-    val theirs = contacts.contacts.firstOrNull { mine != null && it.identity.contentEquals(mine) }
+fun contactLines(contacts: Records.Replies.Contacts, id: ConversationId, people: List<Person>): Triple<String, Recovered?, String?> {
+    val theirs = contacts.contacts.firstOrNull { it.identity.contentEquals(id.id.bytes) }
     return Triple(
         metLine(theirs?.met),
         theirs?.let { recoveredLine(people.firstOrNull { p -> p.id == id }?.name ?: it.name, it) },
@@ -1417,13 +1394,14 @@ fun contactLines(contacts: Records.Replies.Contacts, id: String, people: List<Pe
 fun trustedNames(contacts: Records.Replies.Contacts): List<String> = contacts.contacts.filter { it.trusted && !it.refused }.map { it.name }
 
 /** The people a file can be shared with: name, id and category, in order. */
-fun sharableFrom(contacts: Records.Replies.Contacts): List<Triple<String, String, String>> = contacts.contacts
+fun sharableFrom(contacts: Records.Replies.Contacts): List<Triple<String, Id, String>> = contacts.contacts
     .filter { !it.refused }
-    .map { Triple(it.name, it.identity.toHex(), it.category) }
+    .map { Triple(it.name, Id(it.identity), it.category) }
     .sortedWith(compareBy({ it.third }, { it.first.lowercase() }))
 
-/** The conversation a folder in Files is shared with, as the app keys one: a group's, or a person's (none for one of neither). */
-fun conversationOf(f: Records.File): String = f.group?.let { GROUP_ID + it.toHex() } ?: f.who?.toHex().orEmpty()
+/** The conversation a folder in Files is shared with: a group's, or a person's (none for one of neither). */
+fun conversationOf(f: Records.File): ConversationId? =
+    f.group?.let { ConversationId.of(Id(it)) } ?: f.who?.let { ConversationId.with(Id(it)) }
 
 /** One earlier or current version of a file, as `history` lists it. */
 data class FileVersion(
@@ -1495,19 +1473,19 @@ private fun safePart(s: String) = s.map { if (it.isLetterOrDigit() && it.code < 
  * conversation of those it is shared with (`chat`), or else with the
  * person's own files opened, one folder for each version of each file.
  */
-fun versionFile(cache: File, chat: String?, path: String, version: Long, name: String): File {
+fun versionFile(cache: File, chat: ConversationId?, path: String, version: Long, name: String): File {
     // The path's hash names its folder: a path can be longer than a name may be.
     var h = -0x340d631b7bdddcdbL
     for (b in path.toByteArray(Charsets.UTF_8)) {
         h = (h xor (b.toLong() and 0xff)) * 0x100000001b3L
     }
-    val folder = if (chat != null) File(File(cache, "conversations"), safePart(chat)) else File(cache, "open")
+    val folder = if (chat != null) File(File(cache, "conversations"), safePart(chat.key)) else File(cache, "open")
     return File(File(folder, "version-%016x-%d".format(h, version)), File(name).name)
 }
 
 /** Something deleted from a folder, as `deleted` lists it. */
 data class DeletedFile(
-    val id: String,
+    val id: Id,
     val name: String,
     val folder: Boolean = false,
     /** When it was deleted. */
@@ -1519,7 +1497,7 @@ data class DeletedFile(
 )
 
 fun deletedFrom(d: Records.DeletedFile) = DeletedFile(
-    id = d.id.toHex(),
+    id = Id(d.id),
     name = d.name,
     folder = d.folder,
     time = d.time,

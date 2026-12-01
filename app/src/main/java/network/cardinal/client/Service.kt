@@ -27,18 +27,16 @@ const val API = 3
 const val API_OLDEST = 2
 
 /**
- * The service said no: its words, and its error's number ([Api.FAILED] and
- * the rest). Of error 4 ([Api.TOO_LARGE]) to a paged request, which item was
+ * The service said no: its words, and its error's number ([Records.STATUS_FAILED]
+ * and the rest). Of error 4 ([Records.STATUS_TOO_LARGE]) to a paged request, which item was
  * too large for a message on its own: its place, as `after` counts ([at]),
- * and its id where its records have one ([id], as hex).
+ * and its id where its records have one ([id]).
  */
 open class ServiceError(
     message: String,
-    val status: Long = Api.FAILED,
+    val status: Long = Records.STATUS_FAILED,
     val at: Long? = null,
-    val id: String? = null,
-    /** The same id, as its bytes, from a typed reply ([Wire.reply]). */
-    val idBytes: ByteArray? = null,
+    val id: Id? = null,
 ) : Exception(message)
 
 /**
@@ -47,7 +45,7 @@ open class ServiceError(
  * naming the request, as the Windows window says it; never as the service
  * being away, since it is there.
  */
-class UnreadableReply(message: String) : ServiceError(message, Api.MALFORMED)
+class UnreadableReply(message: String) : ServiceError(message, Records.STATUS_MALFORMED)
 
 /**
  * The Cardinal service, as this client reaches it: one record of the base
@@ -55,27 +53,6 @@ class UnreadableReply(message: String) : ServiceError(message, Api.MALFORMED)
  * (`apps.md#the-local-interface`).
  */
 class ServiceLink(private val path: String) {
-    /** Asks the service something. Throws [ServiceError] if it says no. */
-    suspend fun ask(request: Ask): Rec = withContext(Dispatchers.IO) { askNow(request) }
-
-    /**
-     * Asks and waits, on this thread, as [paged] asks: an answer that comes
-     * in pages by position page by page, on one connection.
-     */
-    fun askNow(request: Ask): Rec = connect(path).use { socket -> paged(request) { once(socket, it) } }
-
-    private fun once(socket: LocalSocket, request: Ask): Rec {
-        val message = try {
-            Api.encode(request)
-        } catch (e: IllegalArgumentException) {
-            // This window's mistake, said as the service would say it.
-            throw ServiceError("${request.name}: ${e.message}", Api.MALFORMED)
-        }
-        send(socket, message)
-        val reply = receive(socket) ?: throw java.io.IOException("no answer")
-        return replyTo(request, reply)
-    }
-
     /**
      * Asks the service something, typed: its arguments' record out, its
      * reply's record back, bytes as bytes (`wire/`). Throws [ServiceError]
@@ -102,7 +79,7 @@ class ServiceLink(private val path: String) {
             Wire.encode(args)
         } catch (e: IllegalArgumentException) {
             // This window's mistake, said as the service would say it.
-            throw ServiceError("$name: ${e.message}", Api.MALFORMED)
+            throw ServiceError("$name: ${e.message}", Records.STATUS_MALFORMED)
         }
         send(socket, message)
         val reply = receive(socket) ?: throw java.io.IOException("no answer")
@@ -145,16 +122,13 @@ class ServiceLink(private val path: String) {
          */
         fun programSaid(option: String, msg: ByteArray): Typed = Wire.reply(Wire.program(option), msg)
 
-        /** The reply to a request by name, or the service's no; one that cannot be read is an [UnreadableReply]. */
-        fun replyTo(request: Ask, reply: ByteArray): Rec = readable(request.name) { Api.reply(request, reply) }
-
         /**
          * What [read] makes of a reply to the request [name]: not one record
          * ([Malformed]), or not as the request's reply is declared
          * ([NotAsDeclared]), is said so in words, as the Windows window says
          * it. Not that the service is away: it answered.
          */
-        private inline fun <T> readable(name: String, read: () -> T): T = try {
+        internal inline fun <T> readable(name: String, read: () -> T): T = try {
             read()
         } catch (e: NotAsDeclared) {
             throw UnreadableReply("The answer to $name could not be read: ${e.message}.")
@@ -162,45 +136,8 @@ class ServiceLink(private val path: String) {
             throw UnreadableReply("The answer to $name was not one record (${e.message}).")
         }
 
-        /**
-         * Asks with [once], and where the answer comes in pages by position,
-         * page by page, put together; unless the request asks for a page of
-         * its own (`after`). `messages` gives one page, back from the newest
-         * or from `before`. An item too large for a message on its own
-         * (error 4, saying where) is left out, and what comes after it is
-         * still asked for (`apps.md`, Pages); with nothing else to show, the
-         * error is the answer.
-         */
-        fun paged(request: Ask, once: (Ask) -> Rec): Rec {
-            val spec = Api.spec(request.name)
-            if (spec.page != Api.Page.After || request.args.containsKey("after")) return once(request)
-            val pages = mutableListOf<Rec>()
-            var after: Long? = null
-            var tooLarge: ServiceError? = null
-            for (asked in 0 until MAX_PAGES) {
-                val next = Ask(request.name).also { it.args.putAll(request.args) }.put("after", after)
-                val page = try {
-                    once(next)
-                } catch (e: ServiceError) {
-                    val at = e.at
-                    if (e.status != Api.TOO_LARGE || at == null || at < (after ?: 0L)) throw e
-                    tooLarge = e
-                    after = at + 1
-                    continue
-                }
-                pages += page
-                if (!page.optBoolean("more") || !page.has("next")) break
-                after = page.optLong("next")
-            }
-            return when {
-                pages.isEmpty() -> throw tooLarge ?: ServiceError("${request.name}: no answer", Api.MALFORMED)
-                pages.size == 1 && tooLarge == null -> pages[0]
-                else -> Api.joined(spec, pages)
-            }
-        }
-
         /** What a message is read into. */
-        const val BUFFER = Api.MAX_MESSAGE + 1
+        const val BUFFER = Records.MAX_MESSAGE + 1
 
         /** Pages of one answer asked for at most, so that a service that always says more cannot hold a client. */
         const val MAX_PAGES = 1000
@@ -210,13 +147,13 @@ class ServiceLink(private val path: String) {
             val socket = LocalSocket(LocalSocket.SOCKET_SEQPACKET)
             socket.connect(LocalSocketAddress(path, LocalSocketAddress.Namespace.FILESYSTEM))
             // Linux will not send a message larger than the send buffer.
-            runCatching { socket.sendBufferSize = 2 * Api.MAX_MESSAGE }
+            runCatching { socket.sendBufferSize = 2 * Records.MAX_MESSAGE }
             return socket
         }
 
         /** Sends one message. */
         fun send(socket: LocalSocket, message: ByteArray) {
-            require(message.size <= Api.MAX_MESSAGE) { "a message is at most ${Api.MAX_MESSAGE} bytes" }
+            require(message.size <= Records.MAX_MESSAGE) { "a message is at most ${Records.MAX_MESSAGE} bytes" }
             socket.outputStream.write(message)
         }
 
@@ -232,7 +169,7 @@ class ServiceLink(private val path: String) {
             require(buf.size >= BUFFER)
             val n = socket.inputStream.read(buf)
             if (n < 0) return null
-            if (n > Api.MAX_MESSAGE) throw Malformed("a message larger than ${Api.MAX_MESSAGE} bytes")
+            if (n > Records.MAX_MESSAGE) throw Malformed("a message larger than ${Records.MAX_MESSAGE} bytes")
             return buf.copyOf(n)
         }
     }

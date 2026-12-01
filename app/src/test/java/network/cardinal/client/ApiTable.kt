@@ -2,8 +2,7 @@ package network.cardinal.client
 
 // The local interface's tables, copied row for row from the spec
 // (`apps.md#numbers`) by scripts/api-table.py: run it again on a newer spec
-// rather than changing these by hand. Api.kt reads them, and so does
-// scripts/cardinal_api.py.
+// rather than changing these by hand. Api.kt reads them.
 
 /** Each request: its number, name, arguments and reply's fields. */
 internal const val REQUEST_ROWS = """

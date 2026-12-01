@@ -83,7 +83,7 @@ class CardinalService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == DECLINE) {
-            Notices.declined = rang?.id?.toHex()
+            Notices.declined = rang?.id?.let(::Id)
             scope.launch { runCatching { ServiceLink(socketPath(this@CardinalService)).ask(Asks.CallEnd()) } }
             return START_STICKY
         }
@@ -384,10 +384,10 @@ class CardinalService : Service() {
         }
         val was = rang ?: return
         rang = null
-        val id = was.id.toHex()
-        if (state == Records.Call.STATE_LIVE && call?.id?.toHex() == id) return
+        val id = Id(was.id)
+        if (state == Records.Call.STATE_LIVE && call?.id.contentEquals(was.id)) return
         if (Notices.declined == id) return
-        if (takenElsewhere(id, ended?.id?.toHex(), ended?.how)) return
+        if (takenElsewhere(id, ended?.id?.let(::Id), ended?.how)) return
         Notices.missed(this, was, rangShown)
     }
 

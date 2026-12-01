@@ -381,7 +381,7 @@ const val RECOVERY_TAKEN_UP = "That is the new device of someone you guard. Thei
  * invitation is for: `needs_for`, or, from a service before it, its words.
  */
 fun asksWhom(error: String?, status: Long? = null) =
-    status == Api.NEEDS_FOR || error?.contains("say whom", ignoreCase = true) == true
+    status == Records.STATUS_NEEDS_FOR || error?.contains("say whom", ignoreCase = true) == true
 
 // The new device's side: the welcome page's way back.
 
@@ -524,7 +524,7 @@ fun recoveringFrom(v: Records.Replies.Recover): Recovering {
 }
 
 /** A device the account remembers, to pair again. */
-data class PairAgain(val name: String, val key: String)
+data class PairAgain(val name: String, val key: Id)
 
 /** The new words, and the devices to pair again, once a recovery is finished. */
 data class Back(val words: List<String>, val pairAgain: List<PairAgain>, val setAside: List<String>)
@@ -538,7 +538,7 @@ fun backFrom(v: Records.Replies.RecoverFinish): Back = back(v.words, v.pairAgain
 private fun back(words: String?, pairAgain: List<Records.PairAgain>?, lost: List<Records.LostDevice>?) = Back(
     words = words.orEmpty().split(Regex("\\s+")).filter { it.isNotEmpty() },
     pairAgain = pairAgain.orEmpty().map {
-        PairAgain(it.name?.ifEmpty { null } ?: "A device whose name is not remembered", it.key.toHex())
+        PairAgain(it.name?.ifEmpty { null } ?: "A device whose name is not remembered", Id(it.key))
     },
     setAside = lost.orEmpty().filter { (it.setAside ?: 0L) > 0 }.map {
         val name = it.name?.ifEmpty { null } ?: "the device ${it.key.toHex()}"

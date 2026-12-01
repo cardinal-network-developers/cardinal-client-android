@@ -8,7 +8,8 @@ import network.cardinal.client.wire.Asks
  * `call-media`'s frames), kept whole as they were, for the tests: the unit
  * tests written against them run on them unchanged, and `TypedTest` holds
  * the typed readings to these, on the same bytes. They go when the named
- * tree goes (app/src/main/java/network/cardinal/client/wire/README.md).
+ * tree does (app/src/main/java/network/cardinal/client/wire/README.md). What
+ * they make is the app's model as it is now, its ids as bytes.
  */
 
 private fun objects(a: Items?): List<Rec> =
@@ -30,8 +31,8 @@ private fun movedFrom(it: Rec) = Moved(
  * joining takes their answer: with it, or without it.
  */
 fun offerFrom(o: Rec): Waiting {
-    // As main had it, its answers now the app's typed requests: Id(hex) went as refOf(hex) goes.
-    val group = refOf(o.getString("group"))
+    // As main had it, its answers now the app's typed requests.
+    val group = anId(o.getString("group")).ref
     val name = o.getString("name")
     val reach = reachFrom(o.optRec("reach"))
     val lines = mutableListOf("${o.getString("from")} added you to $name.")
@@ -73,12 +74,11 @@ fun groupFrom(g: Rec): Person {
     }
     return Person(
         name = g.getString("name"),
-        id = GROUP_ID + g.getString("group"),
+        id = ConversationId.of(anId(g.getString("group"))),
         trusted = true,
         introductions = g.optBoolean("introductions", true),
         unread = g.optInt("unread"),
         preview = preview,
-        group = g.getString("group"),
         members = g.optInt("members"),
         admin = g.optBoolean("admin"),
         lastTime = last?.let { if (it.isNull("time")) null else it.getLong("time") },
@@ -91,9 +91,9 @@ fun groupFrom(g: Rec): Person {
 // Model.kt
 fun placeFrom(p: Rec?) = Place(
     kind = p?.optString("kind").orEmpty(),
-    who = p?.takeIf { !it.isNull("who") }?.optString("who"),
+    who = p?.takeIf { !it.isNull("who") }?.optString("who")?.let(::anId),
     name = p?.takeIf { !it.isNull("name") }?.optString("name"),
-    group = p?.takeIf { !it.isNull("group") }?.optString("group"),
+    group = p?.takeIf { !it.isNull("group") }?.optString("group")?.let(::anId),
 )
 
 // Model.kt
@@ -106,7 +106,7 @@ fun personFrom(c: Rec): Person {
     }
     return Person(
         name = c.getString("name"),
-        id = c.getString("id"),
+        id = ConversationId.with(anId(c.getString("id"))),
         trusted = c.optBoolean("trusted"),
         introductions = c.optBoolean("introductions"),
         unread = c.optInt("unread"),
@@ -125,12 +125,12 @@ fun personFrom(c: Rec): Person {
 
 // Model.kt
 fun messageFrom(m: Rec) = Message(
-    id = m.getString("id"),
+    id = anId(m.getString("id")),
     mine = m.optBoolean("mine"),
     text = m.optString("text"),
     time = if (m.isNull("time")) null else m.getLong("time"),
     state = if (m.isNull("state")) null else m.getString("state"),
-    replyTo = if (m.isNull("reply_to")) null else m.getString("reply_to"),
+    replyTo = if (m.isNull("reply_to")) null else anId(m.getString("reply_to")),
     edited = m.optBoolean("edited"),
     from = if (m.isNull("from") || m.optBoolean("mine")) null else m.optString("from"),
     reactions = m.optList("reactions")?.let { list ->
@@ -146,7 +146,7 @@ fun messageFrom(m: Rec) = Message(
                 a.getString("name"),
                 if (a.isNull("size")) null else a.getLong("size"),
                 i,
-                m.getString("id"),
+                anId(m.getString("id")),
                 a.optString("type"),
             )
         }
@@ -160,16 +160,16 @@ fun fileFrom(f: Rec) = FileEntry(
     size = if (f.isNull("size")) null else f.getLong("size"),
     time = if (f.isNull("time")) null else f.getLong("time"),
     category = f.optBoolean("category"),
-    who = if (f.has("who") && !f.isNull("who")) f.getString("who") else null,
-    group = if (f.has("group") && !f.isNull("group")) f.getString("group") else null,
+    who = if (f.has("who") && !f.isNull("who")) anId(f.getString("who")) else null,
+    group = if (f.has("group") && !f.isNull("group")) anId(f.getString("group")) else null,
     addedBy = if (f.has("added_by") && !f.isNull("added_by")) f.getString("added_by") else null,
 )
 
 // Model.kt
 /** The voices of a call, by the voice a frame's `from` says, as hex. */
-fun voicesFrom(call: Rec): Map<String, CallVoice> = call.recs("voices").mapNotNull { v ->
+fun voicesFrom(call: Rec): Map<Id, CallVoice> = call.recs("voices").mapNotNull { v ->
     val voice = v.optString("voice").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-    voice to CallVoice(
+    anId(voice) to CallVoice(
         v.optString("name"),
         if (v.isNull("picture")) null else v.optString("picture").takeIf { it.isNotEmpty() },
         v.optBoolean("contact"),
@@ -178,7 +178,7 @@ fun voicesFrom(call: Rec): Map<String, CallVoice> = call.recs("voices").mapNotNu
 }.toMap()
 
 // Leaving.kt
-fun rejoinFrom(r: Rec) = Rejoin(r.optString("group"), r.optString("name"), r.optInt("members"))
+fun rejoinFrom(r: Rec) = Rejoin(anId(r.optString("group")), r.optString("name"), r.optInt("members"))
 
 // CallGroups.kt
 fun lastCallFrom(r: Rec?): LastCall? = r?.let {
@@ -187,16 +187,16 @@ fun lastCallFrom(r: Rec?): LastCall? = r?.let {
 
 // Succession.kt
 fun movesFrom(g: Rec) = Moves(
-    was = g.textOrNull("was"),
+    was = g.textOrNull("was")?.let(::anId),
     ended = g.textOrNull("ended"),
     heldBack = g.optLong("held_back"),
     notPosted = g.optLong("not_posted"),
     moved = g.optRec("moved")?.let(::movedFrom),
-    didNotStand = strings(g.optList("did_not_stand")),
+    didNotStand = strings(g.optList("did_not_stand")).map(::anId),
     didNotStandChanges = objects(g.optList("did_not_stand_changes")).map(::changeFrom),
-    confirm = strings(g.optList("confirm")),
+    confirm = strings(g.optList("confirm")).map(::anId),
     toConfirm = objects(g.optList("to_confirm")).mapNotNull { c ->
-        c.textOrNull("group")?.let { MoveToConfirm(it, c.textOrNull("to"), movedFrom(c)) }
+        c.textOrNull("group")?.let { MoveToConfirm(anId(it), c.textOrNull("to")?.let(::anId), movedFrom(c)) }
     },
 )
 
@@ -215,7 +215,7 @@ fun saidFrom(m: Rec): Said {
         if (files != null && files.length() > 1) text += " and ${files.length() - 1} more"
     }
     return Said(
-        id = m.getString("id"),
+        id = anId(m.getString("id")),
         mine = m.optBoolean("mine"),
         text = text,
         time = if (m.isNull("time")) null else m.optLong("time"),
@@ -225,9 +225,8 @@ fun saidFrom(m: Rec): Said {
 
 // Notify.kt
 fun talkFrom(c: Rec) = Talk(
-    id = c.getString("id"),
+    id = ConversationId.with(anId(c.getString("id"))),
     name = c.getString("name"),
-    group = false,
     unread = c.optInt("unread"),
     picture = if (c.isNull("picture")) null else c.optString("picture"),
     seen = "${c.optInt("unread")}|${c.optRec("last")}",
@@ -235,9 +234,8 @@ fun talkFrom(c: Rec) = Talk(
 
 // Notify.kt
 fun groupTalkFrom(g: Rec) = Talk(
-    id = GROUP_ID + g.getString("group"),
+    id = ConversationId.of(anId(g.getString("group"))),
     name = g.getString("name"),
-    group = true,
     unread = g.optInt("unread"),
     picture = null,
     seen = "${g.optInt("unread")}|${g.optRec("last")}",
@@ -378,7 +376,7 @@ private const val MOST_PASSED_OVER = 20
  * from the newest. A message too large for a reply on its own (error 4,
  * saying which) is passed over, and the page before it is shown.
  */
-private suspend fun messagesPageByName(id: String, before: Id?, ask: suspend (Ask) -> Rec): Rec {
+private suspend fun messagesPageByName(id: String, before: HexId?, ask: suspend (Ask) -> Rec): Rec {
     var from = before
     var skipped = 0
     while (true) {
@@ -387,7 +385,7 @@ private suspend fun messagesPageByName(id: String, before: Id?, ask: suspend (As
         } catch (e: ServiceError) {
             val past = e.id
             if (e.status != Api.TOO_LARGE || past == null || skipped >= MOST_PASSED_OVER) throw e
-            from = Id(past)
+            from = HexId(past.hex)
             skipped += 1
         }
     }
@@ -400,7 +398,7 @@ suspend fun messagesBackByName(id: String, pages: Int, ask: suspend (Ask) -> Rec
     var all = page.recs("messages").map(::messageFrom)
     var n = 1
     while (n < pages && page.optBoolean("more") && page.has("next")) {
-        page = messagesPageByName(id, Id(page.getString("next")), ask)
+        page = messagesPageByName(id, HexId(page.getString("next")), ask)
         all = page.recs("messages").map(::messageFrom) + all
         n += 1
     }
@@ -410,7 +408,7 @@ suspend fun messagesBackByName(id: String, pages: Int, ask: suspend (Ask) -> Rec
 // AppModel.kt (main c7d55cd): what loadCall, camerasFrom and groupCallFrom
 // read of `call`, kept whole, into what the app now reads it into.
 fun callEndByName(ended: Rec?): CallEnd? =
-    ended?.let { CallEnd(it.optString("id"), it.optString("how"), it.optString("name", "They")) }
+    ended?.let { CallEnd(anId(it.optString("id")), it.optString("how"), it.optString("name", "They")) }
 
 fun callNowByName(call: Rec): CallNow {
     val callInGroup = !call.isNull("group")
@@ -418,39 +416,39 @@ fun callNowByName(call: Rec): CallNow {
     val caller = call.optRec("caller")?.takeIf { !it.optBoolean("you") }
     return CallNow(
         name = call.getString("name"),
-        id = call.optString("id"),
+        id = anId(call.optString("id")),
         picture = if (call.isNull("picture")) null else call.optString("picture"),
         state = call.getString("state"),
         seconds = call.optLong("seconds"),
         inGroup = callInGroup,
-        who = if (callInGroup) null else call.optString("who"),
-        group = if (callInGroup) call.optString("group") else null,
+        who = if (callInGroup) null else anId(call.optString("who")),
+        group = if (callInGroup) anId(call.optString("group")) else null,
         people = if (call.isNull("people")) null else call.optInt("people"),
         voices = voicesFrom(call),
         offersVideo = names(call.optList("offered"), VIDEO_FORMAT_ID),
         theyTakeVideo = theyTakeVideo(call.optList("they_take"), call.optList("taken")),
         camerasSaid = if (callInGroup) voices.any { it.has("camera") } else call.has("camera"),
         camerasOn = if (callInGroup) {
-            voices.filter { it.optBoolean("camera") }.mapNotNullTo(LinkedHashSet()) { it.optString("voice").ifEmpty { null } }
+            voices.filter { it.optBoolean("camera") }.mapNotNullTo(LinkedHashSet()) { it.optString("voice").ifEmpty { null }?.let(::anId) }
         } else {
             if (call.optBoolean("camera")) setOf(Cameras.THEM) else emptySet()
         },
-        onTheCall = voices.mapNotNull { it.optString("identity").lowercase().ifEmpty { null } }.toSet(),
+        onTheCall = voices.mapNotNull { it.optString("identity").ifEmpty { null }?.let(::anId) }.toSet(),
         admins = call.recs("admins").mapNotNull { if (it.optBoolean("you")) "you" else it.optString("name").ifEmpty { null } },
         forCall = call.optBoolean("for_call"),
-        callerId = caller?.optString("id")?.lowercase(),
+        callerId = caller?.optString("id")?.let(::anId),
         callerName = caller?.optString("name")?.ifEmpty { null },
         callerPicture = caller?.takeIf { !it.isNull("picture") }?.optString("picture")?.ifEmpty { null },
         joins = call.optBoolean("joins"),
         reach = reachFrom(call.optRec("reach")),
         // Notices.kt
-        conversation = if (call.isNull("group")) call.optString("who") else GROUP_ID + call.optString("group"),
+        conversation = aChat(if (call.isNull("group")) call.optString("who") else GROUP_ID + call.optString("group")),
     )
 }
 
 // Notices.kt (main c7d55cd): missed, what its notice says.
 fun missedCallByName(call: Rec, shown: String?): MissedCall {
-    val conversation = if (call.isNull("group")) call.optString("who") else GROUP_ID + call.optString("group")
+    val conversation = aChat(if (call.isNull("group")) call.optString("who") else GROUP_ID + call.optString("group"))
     val name = call.optString("name").ifEmpty { "someone" }
     val picture = if (call.isNull("picture")) null else call.optString("picture")
     return MissedCall(conversation, missedRingLine(call, shown ?: name), picture)
@@ -458,17 +456,17 @@ fun missedCallByName(call: Rec, shown: String?): MissedCall {
 
 // AppModel.kt (main c7d55cd): loadCalls, the group calls and what their members are asked for.
 fun callGroupsByName(groups: Rec, made: List<Person>, them: List<Person>): List<Pair<CallGroup, String>> {
-    val names = them.joinToString("\u0000") { it.id + "=" + it.name }.hashCode()
+    val names = them.joinToString("\u0000") { it.id.key + "=" + it.name }.hashCode()
     val out = mutableListOf<Pair<CallGroup, String>>()
     for (g in groups.recs("groups").filter { it.optBoolean("for_call") }) {
-        val id = g.getString("group")
+        val id = anId(g.getString("group"))
         out += CallGroup(
             id, g.optString("name"), lastCallFrom(g.optRec("last_call")),
             person = made.firstOrNull { it.group == id }, role = g.optString("role"),
         ) to "${g.optInt("members")}/$names"
     }
     for (o in groups.recs("offers").filter { it.optBoolean("for_call") }) {
-        val id = o.getString("group")
+        val id = anId(o.getString("group"))
         out += CallGroup(
             id, o.optString("name"), lastCallFrom(o.optRec("last_call")),
             offer = offerFrom(o), from = o.optString("from"),
@@ -478,7 +476,7 @@ fun callGroupsByName(groups: Rec, made: List<Person>, them: List<Person>): List<
 }
 
 // AppModel.kt (main c7d55cd): load's groupRoles and the offers that wait.
-fun groupRolesByName(groups: Rec): Map<String, String> = groups.recs("groups").associate { it.getString("group") to it.optString("role") }
+fun groupRolesByName(groups: Rec): Map<Id, String> = groups.recs("groups").associate { anId(it.getString("group")) to it.optString("role") }
 
 fun offersWaitingByName(groups: Rec, api: Int): List<Rec> =
     groups.recs("offers").filter { api < CALL_GROUPS_API || !it.optBoolean("for_call") }
@@ -490,7 +488,7 @@ fun contactLinesByName(contacts: Rec, id: String, people: List<Person>): Triple<
         ?.firstOrNull { it.optString("identity") == id }
     return Triple(
         metLine(theirs?.optRec("met")),
-        recoveredLine(people.firstOrNull { it.id == id }?.name ?: theirs?.optString("name") ?: "", theirs),
+        recoveredLine(people.firstOrNull { it.id.key == id }?.name ?: theirs?.optString("name") ?: "", theirs),
         unreadableLine(theirs),
     )
 }
@@ -502,16 +500,17 @@ fun trustedNamesByName(contacts: Rec): List<String> {
         .map { it.optString("name") }
 }
 
-fun sharableByName(contacts: Rec): List<Triple<String, String, String>> {
+fun sharableByName(contacts: Rec): List<Triple<String, Id, String>> {
     val all = contacts.optList("contacts") ?: return emptyList()
     return (0 until all.length()).map { all.getRec(it) }
         .filter { !it.optBoolean("refused") }
-        .map { Triple(it.getString("name"), it.getString("identity"), it.optString("category", "People")) } // glossary: ok (the People folder)
+        .map { Triple(it.getString("name"), anId(it.getString("identity")), it.optString("category", "People")) } // glossary: ok (the People folder)
         .sortedWith(compareBy({ it.third }, { it.first.lowercase() }))
 }
 
 // AppModel.kt (main c7d55cd): sharedFolder, whose a folder in a category is.
-fun conversationOfByName(f: Rec): String = if (f.isNull("group")) f.optString("who") else GROUP_ID + f.optString("group")
+fun conversationOfByName(f: Rec): ConversationId? =
+    (if (f.isNull("group")) f.optString("who") else GROUP_ID + f.optString("group")).ifEmpty { null }?.let(::aChat)
 
 // Model.kt (main c7d55cd): what joining or sharing said to tell, read-markers, a version, a deleted file.
 /** What the service's answer to joining or sharing says to tell the person, or nothing. */
@@ -532,7 +531,7 @@ fun versionFrom(v: Rec) = FileVersion(
 )
 
 fun deletedFrom(d: Rec) = DeletedFile(
-    id = d.optString("id"),
+    id = anId(d.optString("id")),
     name = d.getString("name"),
     folder = d.optBoolean("folder"),
     time = if (d.isNull("time")) null else d.getLong("time"),
@@ -546,7 +545,7 @@ fun deletedFrom(d: Rec) = DeletedFile(
 fun alwaysOnFrom(sheet: Rec): List<AlwaysOn> {
     val hosts = sheet.optList("hosts") ?: return emptyList()
     return (0 until hosts.length()).map { hosts.getRec(it) }
-        .map { AlwaysOn(it.optString("name"), it.optString("key")) }
+        .map { AlwaysOn(it.optString("name"), anId(it.optString("key"))) }
 }
 
 fun notSavedLine(status: Rec): String? {
@@ -591,7 +590,7 @@ fun deviceFrom(d: Rec): Device {
         d.optString("power") == "admin" || d.optString("power") == "root" -> "Manages your other devices"
         else -> "One of your devices"
     }
-    return Device(d.optString("name", "?"), note, d.optBoolean("this") || d.optBoolean("online"), d.optString("key"), unreadableLine(d))
+    return Device(d.optString("name", "?"), note, d.optBoolean("this") || d.optBoolean("online"), anId(d.optString("key")), unreadableLine(d))
 }
 
 fun syncLine(status: Rec): String {
@@ -672,7 +671,7 @@ fun stillSeesFrom(who: String, reply: Rec): Waiting? {
     val groups = (0 until reach.length()).map { reach.getRec(it) }
     if (groups.isEmpty()) return null
     val names = groups.joinToString(", ") { it.optString("name") }
-    val stop = groups.map { Answer(STOP_SHARING_THERE, Asks.GroupReach(group = refOf(it.getString("group")), share = false)) }
+    val stop = groups.map { Answer(STOP_SHARING_THERE, Asks.GroupReach(group = anId(it.getString("group")).ref, share = false)) }
     return Waiting(
         listOf("$who is in $names and can still see your always-on device's address there."),
         listOf(stop.first().copy(then = stop.drop(1)), Answer(KEEP_SHARING, null)),
@@ -687,7 +686,7 @@ fun introductionFrom(i: Rec): Waiting {
     var line = if (meet) "$from would like you to meet $name." else "$from introduced you to $name, who said yes."
     val note = if (i.isNull("note")) "" else i.optString("note")
     if (note.isNotBlank()) line += " “$note”"
-    val id = refOf(i.getString("id"))
+    val id = anId(i.getString("id")).ref
     return Waiting(
         listOf(line),
         listOf(
@@ -707,14 +706,14 @@ fun memberFrom(m: Rec) = Member(
     contact = m.optBoolean("contact"),
     admin = m.optString("role") in setOf("owner", "admin"),
     left = m.optBoolean("left"),
-    id = m.optString("id"),
+    id = anId(m.optString("id")),
     reach = m.optString("reach").ifEmpty { null },
     through = m.optString("through").ifEmpty { null },
     reachesYou = if (m.has("reaches_you")) m.optBoolean("reaches_you") else null,
 )
 
 fun usageFrom(u: Rec) = SpaceUsage(
-    space = u.optString("space"),
+    space = anId(u.optString("space")),
     name = u.optString("name").ifEmpty { "A space" },
     live = u.optLong("live_bytes"),
     history = u.optLong("history_bytes"),
@@ -731,7 +730,7 @@ fun hostableFrom(r: Rec) = Hostable(
 private fun Rec.longOrNull(key: String): Long? = if (isNull(key)) null else optLong(key)
 
 fun hostedFrom(it: Rec) = Hosted(
-    who = it.optString("who"),
+    who = anId(it.optString("who")),
     name = it.optString("name"),
     mine = it.optBoolean("mine"),
     accepted = it.optBoolean("accepted"),
@@ -745,9 +744,9 @@ fun hostedFrom(it: Rec) = Hosted(
     offeredAt = it.longOrNull("offered_at"),
     acceptedAt = it.longOrNull("accepted_at"),
     endedAt = it.longOrNull("ended_at"),
-    endedBy = if (it.isNull("ended_by")) null else it.optString("ended_by").ifEmpty { null },
+    endedBy = if (it.isNull("ended_by")) null else it.optString("ended_by").ifEmpty { null }?.let(::anId),
     declined = it.optBoolean("declined"),
-    after = if (it.isNull("after")) null else it.optString("after").ifEmpty { null },
+    after = if (it.isNull("after")) null else it.optString("after").ifEmpty { null }?.let(::anId),
 )
 
 fun hostingsFrom(r: Rec): Hostings {
@@ -787,13 +786,13 @@ fun reachNowLine(s: Rec): String {
     }
 }
 
-fun leaveAskFrom(r: Rec, fallbackGroup: String, fallbackName: String) = LeaveAsk(
-    group = r.optString("group").ifEmpty { fallbackGroup },
+fun leaveAskFrom(r: Rec, fallbackGroup: Id, fallbackName: String) = LeaveAsk(
+    group = r.optString("group").ifEmpty { null }?.let(::anId) ?: fallbackGroup,
     name = r.optString("name").ifEmpty { fallbackName },
     admins = r.texts("admins"),
     chooseAdmin = r.optBoolean("choose_admin"),
     relayedFor = r.recs("relayed_for").map {
-        RelayedFor(it.optString("a"), it.optString("a_id"), it.optString("b"), it.optString("b_id"))
+        RelayedFor(it.optString("a"), anId(it.optString("a_id")), it.optString("b"), anId(it.optString("b_id")))
     },
 )
 
@@ -1051,7 +1050,7 @@ fun recoveringFrom(v: Rec): Recovering {
 fun backFrom(v: Rec): Back = Back(
     words = v.optString("words").split(Regex("\\s+")).filter { it.isNotEmpty() },
     pairAgain = objects(v.optList("pair_again")).map {
-        PairAgain(it.textOrNull("name") ?: "A device whose name is not remembered", it.optString("key"))
+        PairAgain(it.textOrNull("name") ?: "A device whose name is not remembered", anId(it.optString("key")))
     },
     setAside = objects(v.optList("lost_devices")).filter { it.optLong("set_aside") > 0 }.map {
         val name = it.textOrNull("name") ?: "the device ${it.optString("key")}"
@@ -1063,7 +1062,7 @@ fun backFrom(v: Rec): Back = Back(
 fun keptChangesFrom(r: Rec): List<KeptChange> = objects(r.optList("kept_changes")).mapNotNull { c ->
     val to = c.textOrNull("to") ?: return@mapNotNull null
     KeptChange(
-        to = to,
+        to = anId(to),
         group = c.optString("name").ifEmpty { "A group" },
         moved = movedFrom(c),
         undo = c.optString("undo"),
@@ -1104,7 +1103,7 @@ fun storeFrom(s: Rec): Store {
 // Model.kt, Succession.kt (main c7d55cd): the rest of the readers by name, which only
 // the readers above and the tests use now.
 fun target(id: String): Pair<String, Any?> =
-    if (id.startsWith(GROUP_ID)) "group" to Id(id.removePrefix(GROUP_ID)) else "who" to Id(id)
+    if (id.startsWith(GROUP_ID)) "group" to HexId(id.removePrefix(GROUP_ID)) else "who" to HexId(id)
 
 fun reachFrom(r: Rec?): Reach {
     if (r == null) return Reach()

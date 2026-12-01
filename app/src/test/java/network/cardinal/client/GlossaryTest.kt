@@ -68,19 +68,19 @@ class GlossaryTest {
     fun theCardsAndLinesSayEverydayWords() {
         val said = mutableListOf<String>()
         for (mine in listOf(true, false)) for (state in CardState.entries) for (them in listOf(true, false)) {
-            val c = HostCard("aabb", "Sam", mine, state, 1L, 1L, null, endedByThem = them)
+            val c = HostCard(anId("aabb"), "Sam", mine, state, 1L, 1L, null, endedByThem = them)
             said += cardLine(c)
             said += infoTitle(c)
             said += infoGives(c)
         }
         said += offerNotice("Sam")
         for (mine in listOf(true, false)) for (accepted in listOf(true, false)) {
-            said += helpLine(Hosted("aabb", "Sam", mine, accepted, emptyList(), null, null, null, ""))
+            said += helpLine(Hosted(anId("aabb"), "Sam", mine, accepted, emptyList(), null, null, null, ""))
         }
         for (connected in listOf(true, false)) {
-            said += presenceLine(Person("Sam", "aabb", true, true, 0, "", connected = connected))
+            said += presenceLine(Person("Sam", aChat("aabb"), true, true, 0, "", connected = connected))
         }
-        said += messageSaid(Message("x", true, "hi", 1L, "sent"), "Sam")
+        said += messageSaid(Message(anId("x"), true, "hi", 1L, "sent"), "Sam")
         said += NETWORK_QUESTION
         said += NETWORK_WHY
         val found = said.mapNotNull(::wrong)

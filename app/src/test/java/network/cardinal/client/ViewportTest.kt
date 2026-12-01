@@ -126,20 +126,20 @@ class ViewportTest {
     fun a_viewport_not_said_again_for_twelve_seconds_is_gone() {
         var now = 0L
         val v = Viewports { now }
-        v.put("", 9, 16)
-        v.put("ab", 16, 10)
+        v.put(anId(""), 9, 16)
+        v.put(anId("ab"), 16, 10)
         assertEquals(2, v.current().size)
         now = 11_000
-        v.put("ab", 16, 10)
+        v.put(anId("ab"), 16, 10)
         now = 12_500
-        assertEquals(mapOf("ab" to (16 to 10)), v.current())
+        assertEquals(mapOf(anId("ab") to (16 to 10)), v.current())
         assertEquals(listOf(crop(640, 360, 16, 10)), v.crops(640, 360))
         now = 23_000
         assertEquals(1, v.current().size)
         now = 23_001
         assertTrue(v.current().isEmpty())
         // A shape without sides is not one.
-        v.put("cd", 0, 9)
+        v.put(anId("cd"), 0, 9)
         assertTrue(v.current().isEmpty())
     }
 
@@ -168,10 +168,10 @@ class ViewportTest {
     fun with_four_receivers_the_union_and_intersection_follow_each() {
         var now = 0L
         val v = Viewports { now }
-        v.put("01".repeat(8), 9, 19) // a phone upright
-        v.put("02".repeat(8), 16, 10) // a laptop
-        v.put("03".repeat(8), 1, 1) // a square face in a grid
-        v.put("04".repeat(8), 21, 9) // a wide monitor
+        v.put(anId("01".repeat(8)), 9, 19) // a phone upright
+        v.put(anId("02".repeat(8)), 16, 10) // a laptop
+        v.put(anId("03".repeat(8)), 1, 1) // a square face in a grid
+        v.put(anId("04".repeat(8)), 21, 9) // a wide monitor
         val crops = v.crops(640, 360)
         assertEquals(4, crops.size)
         val s = 16.0 / 9
@@ -187,8 +187,8 @@ class ViewportTest {
         near(i.height, r.height)
         // The monitor and the phone gone: the laptop and the square remain.
         now = 6_000
-        v.put("02".repeat(8), 16, 10)
-        v.put("03".repeat(8), 1, 1)
+        v.put(anId("02".repeat(8)), 16, 10)
+        v.put(anId("03".repeat(8)), 1, 1)
         now = Viewports.FORGET_MS + 1
         val left = v.crops(640, 360)
         assertEquals(2, left.size)
@@ -198,7 +198,7 @@ class ViewportTest {
         near((9.0 / 16) / 0.9, r2.width)
         near(1.0, r2.height)
         // A receiver saying the same shape again is still one receiver.
-        v.put("03".repeat(8), 1, 1)
+        v.put(anId("03".repeat(8)), 1, 1)
         assertEquals(2, v.crops(640, 360).size)
     }
 

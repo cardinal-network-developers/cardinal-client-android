@@ -17,14 +17,15 @@ import java.util.Locale
 const val RUN_GAP_MS = 5 * 60 * 1000L
 
 sealed interface Row {
-    val key: String
+    /** What names it in its list: an id, or a day's or a card's text. */
+    val key: java.io.Serializable
 
     /** The day the messages under it were written. */
     data class Day(val label: String, override val key: String) : Row
 
     /** A message, [first] and [last] in its run. */
     data class Said(val m: Message, val first: Boolean, val last: Boolean) : Row {
-        override val key get() = m.id
+        override val key: Id get() = m.id
     }
 
     data class Card(val c: HostCard) : Row {

@@ -36,23 +36,23 @@ class ModelTest {
 
     @Test
     fun aChangedMessageAndAReplySayWhatTheyAre() {
-        val m = Message("1", true, "lunch?", null, "read", edited = true)
+        val m = Message(anId("1"), true, "lunch?", null, "read", edited = true)
         assertEquals("Edited · Read", messageLine(m, "Ben"))
         assertEquals("Replying to you: lunch?", replyingTo(m, "Ben"))
-        val long = Message("2", false, "x".repeat(70), null, null)
+        val long = Message(anId("2"), false, "x".repeat(70), null, null)
         assertEquals("Replying to Ben: " + "x".repeat(60) + "…", replyingTo(long, "Ben"))
         assertEquals("Replying to a message that was deleted", replyingTo(null, "Ben"))
         val r = messageFrom(
             fixture(JSONObject().put("id", "3").put("text", "hi").put("reply_to", "1").put("edited", true)
                 .put("reactions", org.json.JSONArray().put(JSONObject().put("text", "👍").put("count", 2).put("mine", true)))),
         )
-        assertEquals("1", r.replyTo)
+        assertEquals(anId("1"), r.replyTo)
         assertEquals(listOf(Reactions("👍", 2, true)), r.reactions)
     }
 
     @Test
     fun aPersonSaysHowTheyAreReached() {
-        val off = Person("Ben", "1", true, true, 0, "")
+        val off = Person("Ben", aChat("1"), true, true, 0, "")
         assertEquals("Not connected right now", off.connection)
         assertEquals("Connected directly", off.copy(connected = true).connection)
         assertEquals("Connected through an always-on device", off.copy(connected = true, relayed = true).connection)
@@ -60,7 +60,7 @@ class ModelTest {
 
     @Test
     fun nobodyIsToldATechnicalWord() {
-        val hostsOnly = Person("Ben", "1", false, true, 0, "")
+        val hostsOnly = Person("Ben", aChat("1"), false, true, 0, "")
         for (word in listOf("host", "key", "session", "token", "identity")) {
             assertFalse(presenceLine(hostsOnly).lowercase().contains(word))
         }
@@ -104,11 +104,11 @@ class ModelTest {
                 .put("unread", 1)
                 .put("last", JSONObject().put("mine", false).put("from", "Bo").put("text", "hi").put("time", 5))),
         )
-        assertEquals("g:ab12", g.id)
+        assertEquals(aChat("g:ab12"), g.id)
         assertEquals("3 people", presenceLine(g))
         assertEquals("Bo: hi", g.preview)
-        assertEquals("group" to Id("ab12"), target(g.id))
-        assertEquals("who" to Id("1234"), target("1234"))
+        assertEquals("group" to HexId("ab12"), target(g.id.key))
+        assertEquals("who" to HexId("1234"), target("1234"))
         // Someone who has left is still listed by the service, and not shown.
         val members = listOf(
             memberFrom(fixture(JSONObject().put("name", "Bo").put("contact", true).put("role", "member").put("left", true))),
@@ -166,9 +166,9 @@ class ModelTest {
         assertEquals(listOf("Join and share it", "Join without sharing it", "No thanks"), asks.answers.map { it.words })
         assertEquals(
             listOf(
-                Asks.GroupJoin(group = refOf("ab12"), reach = true),
-                Asks.GroupJoin(group = refOf("ab12"), reach = false),
-                Asks.GroupDecline(group = refOf("ab12")),
+                Asks.GroupJoin(group = anId("ab12").ref, reach = true),
+                Asks.GroupJoin(group = anId("ab12").ref, reach = false),
+                Asks.GroupDecline(group = anId("ab12").ref),
             ),
             asks.answers.map { it.ask },
         )
@@ -180,7 +180,7 @@ class ModelTest {
         )
         assertEquals(listOf("Ana added you to Club."), plain.lines)
         assertEquals(listOf("Join", "No thanks"), plain.answers.map { it.words })
-        assertEquals(Asks.GroupJoin(group = refOf("ab12")), plain.answers[0].ask)
+        assertEquals(Asks.GroupJoin(group = anId("ab12").ref), plain.answers[0].ask)
         // An older service says nothing of any of it.
         assertEquals(plain, offerFrom(fixture(JSONObject().put("group", "ab12").put("name", "Club").put("from", "Ana"))))
 
@@ -212,13 +212,13 @@ class ModelTest {
         assertFalse(choir.reach.copy(what = emptyList()).canShare)
         assertFalse(Reach().canShare)
         assertEquals(listOf("Keep sharing it", "Stop sharing it"), told.answers.map { it.words })
-        assertEquals(Asks.GroupReach(group = refOf("cd34"), share = true), told.answers[0].ask)
-        assertEquals(Asks.GroupReach(group = refOf("cd34"), share = false), told.answers[1].ask)
-        assertEquals("cd34", told.answers[1].group)
+        assertEquals(Asks.GroupReach(group = anId("cd34").ref, share = true), told.answers[0].ask)
+        assertEquals(Asks.GroupReach(group = anId("cd34").ref, share = false), told.answers[1].ask)
+        assertEquals(anId("cd34"), told.answers[1].group)
         assertEquals("Share my always-on device with this group", SHARE_HERE)
         // Nobody new, nobody to be told of; and a person is no group.
         assertEquals(null, addedFrom(choir.copy(reach = choir.reach.copy(added = emptyList()))))
-        assertEquals(null, addedFrom(Person("Ben", "1", true, true, 0, "")))
+        assertEquals(null, addedFrom(Person("Ben", aChat("1"), true, true, 0, "")))
 
         // A group anyone can read asks where everyone in it is known, too: nobody is named.
         assertEquals(
@@ -256,7 +256,7 @@ class ModelTest {
         )
         assertEquals(listOf("Stop sharing it there", "Keep sharing it"), still.answers.map { it.words })
         assertEquals(
-            listOf(Asks.GroupReach(group = refOf("cd34"), share = false), Asks.GroupReach(group = refOf("ef56"), share = false)),
+            listOf(Asks.GroupReach(group = anId("cd34").ref, share = false), Asks.GroupReach(group = anId("ef56").ref, share = false)),
             still.answers[0].requests.map { it.ask },
         )
         // Keep sharing it sends nothing.
@@ -271,10 +271,10 @@ class ModelTest {
             org.json.JSONArray().put(JSONObject().put("name", "nuc").put("key", "k1").put("addresses", org.json.JSONArray())),
         ))
         val now = alwaysOnFrom(sheet)
-        assertEquals(listOf(AlwaysOn("nuc", "k1")), now)
+        assertEquals(listOf(AlwaysOn("nuc", anId("k1"))), now)
         assertEquals(emptyList<AlwaysOn>(), newAlwaysOn(null, now))
         assertEquals(now, newAlwaysOn(emptySet(), now))
-        assertEquals(emptyList<AlwaysOn>(), newAlwaysOn(setOf("k1"), now))
+        assertEquals(emptyList<AlwaysOn>(), newAlwaysOn(setOf(anId("k1")), now))
         assertEquals(emptyList<AlwaysOn>(), alwaysOnFrom(fixture(JSONObject())))
         assertEquals("Share nuc with your groups?", newDeviceQuestion("nuc"))
         // A group already shared with comes ticked, and Share leaves it be.
@@ -425,12 +425,12 @@ class ModelTest {
     fun voicesAreSummedAndHeldApart() {
         val m = Mixer()
         assertEquals(null, m.take(4))
-        m.add("ana", shortArrayOf(100, 100, 100, 100))
-        m.add("bo", shortArrayOf(50, 50))
+        m.add(anId("ana"), shortArrayOf(100, 100, 100, 100))
+        m.add(anId("bo"), shortArrayOf(50, 50))
         val mixed = m.take(4)!!
         assertEquals(listOf<Short>(150, 150, 100, 100), mixed.toList())
-        m.add("ana", shortArrayOf(32000))
-        m.add("bo", shortArrayOf(32000))
+        m.add(anId("ana"), shortArrayOf(32000))
+        m.add(anId("bo"), shortArrayOf(32000))
         assertEquals(32767.toShort(), m.take(1)!![0])
     }
 
@@ -439,13 +439,13 @@ class ModelTest {
         val frame = 960
         val m = Mixer()
         // A stall left a second waiting, and it stays: all but the cushion goes.
-        m.add("", ShortArray(48000))
+        m.add(anId(""), ShortArray(48000))
         repeat(50) {
             m.take(frame)
-            m.add("", ShortArray(frame))
+            m.add(anId(""), ShortArray(frame))
         }
         // The cushion is what is left as the speakers take; the frame after came since.
-        assertEquals(KEEP + frame, m.held(""))
+        assertEquals(KEEP + frame, m.held(anId("")))
     }
 
     @Test
@@ -473,7 +473,7 @@ class ModelTest {
         val frame = 960
         val m = Mixer()
         var untrimmed = 12 * frame
-        m.add("", ShortArray(untrimmed))
+        m.add(anId(""), ShortArray(untrimmed))
         repeat(250) { n ->
             m.take(frame)
             untrimmed = maxOf(0, untrimmed - frame)
@@ -483,18 +483,18 @@ class ModelTest {
                 11 -> 12 * frame
                 else -> frame
             }
-            m.add("", ShortArray(came))
+            m.add(anId(""), ShortArray(came))
             untrimmed += came
         }
-        assertEquals(untrimmed, m.held(""))
+        assertEquals(untrimmed, m.held(anId("")))
         // A cushion and a little more is no delay to speak of: none of it goes.
         val n = Mixer()
-        n.add("", ShortArray(4 * frame))
+        n.add(anId(""), ShortArray(4 * frame))
         repeat(250) {
             n.take(frame)
-            n.add("", ShortArray(frame))
+            n.add(anId(""), ShortArray(frame))
         }
-        assertEquals(4 * frame, n.held(""))
+        assertEquals(4 * frame, n.held(anId("")))
     }
 
     @Test
@@ -539,14 +539,14 @@ class ModelTest {
         val family = placeFrom(fixture("""{"kind":"shared","group":"ab12","name":"Family"}"""))
         assertEquals("Family" to "Shared with everyone in Family", family.heading("Groups/Family"))
         assertEquals("Shared with everyone in Family", family.heading("Groups/Family/Trip").second)
-        assertEquals(GROUP_ID + "ab12", family.conversation)
+        assertEquals(aChat(GROUP_ID + "ab12"), family.conversation)
         assertEquals("everyone in Family", family.with)
         val ana = placeFrom(fixture("""{"kind":"shared","who":"01ff","name":"Ana"}"""))
         assertEquals("Shared with Ana: you both see what is here", ana.heading("People/Ana").second)
-        assertEquals("01ff", ana.conversation)
+        assertEquals(aChat("01ff"), ana.conversation)
         assertEquals("Ana", ana.with)
         val folder = fileFrom(fixture("""{"name":"Family","folder":true,"group":"ab12"}"""))
-        assertEquals("ab12", folder.group)
+        assertEquals(anId("ab12"), folder.group)
     }
 
     @Test
@@ -555,7 +555,7 @@ class ModelTest {
         assertEquals("Bo", f.addedBy)
         assertEquals(null, fileFrom(fixture("""{"name":"q","folder":true}""")).addedBy)
         val d = deviceFrom(fixture("""{"name":"Laptop","key":"00aa11bb22cc33dd","this":true}"""))
-        assertEquals("00aa11bb22cc33dd", d.key)
+        assertEquals(anId("00aa11bb22cc33dd"), d.key)
         assertEquals(null, d.unreadable)
     }
 
@@ -638,11 +638,11 @@ class ModelTest {
             ),
         )
         val v = voicesFrom(call)
-        assertEquals(setOf("0101010101010101", "0202020202020202", "0303030303030303"), v.keys)
-        assertEquals(CallVoice("Ana", "/p/ana.jpg", contact = true, you = false), v["0101010101010101"])
-        assertEquals("Bo", v["0202020202020202"]!!.shown)
-        assertEquals(null, v["0202020202020202"]!!.picture)
-        assertEquals("You, on another device", v["0303030303030303"]!!.shown)
+        assertEquals(setOf(anId("0101010101010101"), anId("0202020202020202"), anId("0303030303030303")), v.keys)
+        assertEquals(CallVoice("Ana", "/p/ana.jpg", contact = true, you = false), v[anId("0101010101010101")])
+        assertEquals("Bo", v[anId("0202020202020202")]!!.shown)
+        assertEquals(null, v[anId("0202020202020202")]!!.picture)
+        assertEquals("You, on another device", v[anId("0303030303030303")]!!.shown)
         assertEquals(emptyMap<String, CallVoice>(), voicesFrom(rec()))
     }
 }
