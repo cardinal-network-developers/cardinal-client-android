@@ -6618,9 +6618,11 @@ def phone_hosting(sam, them, root):
         shot("hosting-6-hosted-no-mailbox")
         ends_from_about("Sam hosts you", "a host behind a NAT")
 
-        # Sam's device reachable: by the phone at 10.0.2.2, by Ben on this
-        # computer's loopback. A mailbox too.
-        sam.cli("host", "--address", f"10.0.2.2:{sam.port}", "--address", f"127.0.0.1:{sam.port}")
+        # Sam's device reachable, by Ben on this computer's loopback and by the
+        # phone on its own, put back here: at 10.0.2.2 Ben's service would
+        # dial an address of this computer's network. A mailbox too.
+        adb("reverse", f"tcp:{sam.port}", f"tcp:{sam.port}")
+        sam.cli("host", "--address", f"127.0.0.1:{sam.port}")
         sams_offer_on_card("accepted from the card")
         shot("hosting-card-3-offer")
         tap("Accept Sam's offer")
@@ -6688,6 +6690,7 @@ def phone_hosting(sam, them, root):
               and len(placed) >= 4)
     finally:
         adb("reverse", "--remove", f"tcp:{second.port}")
+        adb("reverse", "--remove", f"tcp:{sam.port}")
         second.stop()
         ben.stop()
 
