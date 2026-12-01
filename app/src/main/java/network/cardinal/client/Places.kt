@@ -651,7 +651,7 @@ fun DetailsPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
                     )
                 } else if (person.trusted) {
                     GoRow(null, offerTitle(person.name) + "…") {
-                        app.offering = id.id
+                        app.offering = id
                         app.show(Screen.Connection(id))
                     }
                 }
@@ -755,7 +755,7 @@ fun ConnectionPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) 
             app.hostings?.let { all ->
                 val any = all.mineOf(person.id.id) != null || all.theirsOf(person.id.id) != null
                 // Nothing to say unless there is a hosting, an offer being made, or a reason none can be.
-                if (any || person.trusted && (all.devices.isEmpty() || app.offering == person.id.id)) {
+                if (any || person.trusted && (all.devices.isEmpty() || app.offering == person.id)) {
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
                     HostSection(app, person)
                 }

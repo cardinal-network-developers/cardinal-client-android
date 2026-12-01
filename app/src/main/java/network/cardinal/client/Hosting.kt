@@ -278,7 +278,7 @@ fun HostSection(app: AppModel, person: Person) {
     val theirs = all.theirsOf(person.id.id)
     val mine = all.mineOf(person.id.id)
     if (!person.trusted && theirs == null && mine == null) return
-    val offering = app.offering == person.id.id
+    val offering = app.offering == person.id
     if (theirs == null && mine == null && all.devices.isNotEmpty() && !offering) return
     Text("Hosting", fontWeight = FontWeight.Bold)
     theirs?.let { HostedCard(app, it) }

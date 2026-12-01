@@ -884,7 +884,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         private set
 
     /** Whose Connection shows the devices to offer to keep their messages on: opened from Details. */
-    var offering by mutableStateOf<Id?>(null)
+    var offering by mutableStateOf<ConversationId?>(null)
 
     /** Says yes to a contact's offer to host this person. */
     fun hostAccept(who: Id) = waiting("accept $who") {

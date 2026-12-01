@@ -1738,7 +1738,8 @@ def phone_refused():
     check("started again, the phone opens on setup", fresh.get("ok") is True and fresh["identity"] is None)
     # The settings stay, as `cardinal clear` leaves them.
     was = {l for l in before.splitlines() if not l.startswith("./config.toml ")}
-    check("and what was there is gone", not was & set(everything().splitlines()))
+    left = sorted(was & set(everything().splitlines()))
+    check("and what was there is gone", not left or print("  left:", left, flush=True))
     shot("android-32-started-again")
 
 
