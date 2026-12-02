@@ -108,10 +108,12 @@ tells nothing again. The conversation open in the window is marked read
 (`mark-read`), and not told of, only while the window is in the foreground
 and the screen is on, which is asked again as it is marked
 (`isInteractive`): the screen going off ends it at once, though Android may
-pause the window later or not at all, and with the window still resumed it
-starts again at the person's touch, not as the screen comes on for a
-notification. A message that comes with the screen off is told of and left
-unread. On first start, and after setup, what is there is
+pause the window later or not at all, or say so only after a message has
+come. It starts again as the window is resumed, or at the person's touch,
+and not as the screen comes on for a notification: lit just after it went
+off, before the lock screen came, Android resumes the window behind it. A
+message that comes with the screen off is told of and left unread. On
+first start, and after setup, what is there is
 noted and not told of, nor anything written before then that comes in
 later, as a new device catches up. The lock screen shows "New message" or
 what was said, as the phone's own setting for sensitive notifications says.

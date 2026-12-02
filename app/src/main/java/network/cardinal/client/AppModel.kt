@@ -283,12 +283,23 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
 
     /**
-     * Whether the person can be reading the window at this moment: [looking],
-     * and the screen still on. Asked as something is marked read, as the
-     * screen may have gone off since a refresh began: a message that comes
-     * as it does is left unread, and told of.
+     * Whether the person can be reading conversation [id] at this moment:
+     * [looking], with it on the screen, and the screen still on. Asked as
+     * something is marked read, as the screen may have gone off since a
+     * refresh began: a message that comes as it does is left unread, and
+     * told of. The screen found off, here or by [Notices] (which then takes
+     * away what is open), ends looking, until the window is shown again: lit
+     * again for a notification, before Android says it went off, the screen
+     * has nobody looking at it.
      */
-    private fun seeing(): Boolean = looking && Notices.screenOn(getApplication())
+    private fun seeing(id: ConversationId): Boolean {
+        if (!looking || (screen as? Screen.Chat)?.id != id) return false
+        if (!Notices.screenOn(getApplication()) || Notices.open != id) {
+            looking = false
+            return false
+        }
+        return true
+    }
 
     /**
      * Nothing is told of the conversation on the screen, and what was said
@@ -1139,7 +1150,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             unreadable = cannotRead
         }
         val unread = people.firstOrNull { it.id == id }?.unread ?: 0
-        if (unread > 0 && seeing()) {
+        if (unread > 0 && seeing(id)) {
             service.ask(Asks.MarkRead(who = id.whoRef, group = id.groupRef))
         }
     }

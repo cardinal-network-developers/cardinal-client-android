@@ -128,8 +128,18 @@ object Notices {
     fun screenOn(context: Context): Boolean =
         context.getSystemService(PowerManager::class.java)?.isInteractive == true
 
-    /** [open], where the screen is on at this moment: what a person can be reading. */
-    private fun onScreen(context: Context): ConversationId? = open?.takeIf { screenOn(context) }
+    /**
+     * [open], where the screen is on at this moment: what a person can be
+     * reading. Found off, the open conversation is open no more, until the
+     * window shows it again (`AppModel.looking`): the screen lit again for
+     * a notification, before Android says it went off, is nobody looking.
+     */
+    private fun onScreen(context: Context): ConversationId? {
+        val o = open ?: return null
+        if (screenOn(context)) return o
+        open = null
+        return null
+    }
 
     /** A call this person declined here, which is then not missed. */
     @Volatile var declined: Id? = null
@@ -178,6 +188,20 @@ object Notices {
         context.applicationContext.getSharedPreferences("notices", 0).edit().putBoolean(QUIET_KEY, on).apply()
     }
 
+    /** When the screen was last turned on for a notification ([wake]), by the clock that counts sleep. */
+    @Volatile private var litAt = Long.MIN_VALUE / 2
+
+    /**
+     * Whether the screen is on for a notification, not for a person: lit by
+     * [wake] in the last [LIT_MS]. Turned on before the lock screen comes
+     * (a message just after the screen went off), Android resumes the window
+     * behind it, which is not the person looking.
+     */
+    fun litForNotice(): Boolean = android.os.SystemClock.elapsedRealtime() - litAt < LIT_MS
+
+    /** The screen's few seconds on for a notification, and a margin. */
+    private const val LIT_MS = 10_000L
+
     /**
      * Turns the screen on for a few seconds, as a text message does, where
      * it is off: the notification is then seen on the lock screen.
@@ -186,6 +210,7 @@ object Notices {
     private fun wake(context: Context, alert: Boolean, quiet: Boolean) {
         val power = context.getSystemService(PowerManager::class.java) ?: return
         if (!wakesScreen(alert, quiet, power.isInteractive)) return
+        litAt = android.os.SystemClock.elapsedRealtime()
         runCatching {
             power.newWakeLock(
                 PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,

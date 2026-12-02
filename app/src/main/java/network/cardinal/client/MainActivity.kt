@@ -368,7 +368,9 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumed = true
-        model.looking = Notices.screenOn(this)
+        // Resumed as the screen comes on for a notification, nobody is
+        // looking yet: the person's touch says they are (onUserInteraction).
+        model.looking = Notices.screenOn(this) && !Notices.litForNotice()
         model.refresh()
     }
 
