@@ -1729,17 +1729,27 @@ def phone_refused():
     time.sleep(1)
     check("Cancel removes nothing", everything() == before and OLD_DATA in [n["text"] for n in screen()])
 
+    # Everything but folders, sockets too (control.sock, bluetooth.sock),
+    # with when each was last written, by the phone's clock.
+    written = lambda: [l.rsplit(" ", 1) for l in adb(
+        "shell", f"run-as {PACKAGE} sh -c 'cd {data} && find . ! -type d | sort | xargs stat -c \"%n %Y\"'",
+        timeout=60).splitlines() if l.strip()]
     tap("Start again on this device")
     until(lambda: says("Start again on this device?"), "asked again", 15)
+    asked = int(adb("shell", "date", "+%s").strip())
     tap_exact("Start again")
     until(lambda: says("Welcome to Cardinal"), "setup, again", 60)
     # A service that answers, and holds nobody: no identity in what it says.
     fresh = phone_ask({"cmd": "status"})
     check("started again, the phone opens on setup", fresh.get("ok") is True and fresh["identity"] is None)
-    # The settings stay, as `cardinal clear` leaves them.
-    was = {l for l in before.splitlines() if not l.startswith("./config.toml ")}
-    left = sorted(was & set(everything().splitlines()))
-    check("and what was there is gone", not left or print("  left:", left, flush=True))
+    # What `cardinal clear` leaves: the settings, and the files kept on this
+    # device only. Anything else there now the new service wrote since.
+    now = written()
+    print("  after starting again:", [n for n, _ in now], flush=True)
+    kept = lambda n: n == "./config.toml" or n.startswith(("./local/", "./local-shared/"))
+    left = sorted(n for n, t in now if not kept(n) and int(t) < asked)
+    check("and what was there is gone: of what the service wrote, only config.toml and the local folders",
+          not left or print("  left:", left, flush=True))
     shot("android-32-started-again")
 
 
