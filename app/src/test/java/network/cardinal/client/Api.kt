@@ -3,12 +3,14 @@ package network.cardinal.client
 import network.cardinal.client.wire.Wire
 
 /**
- * The local interface's messages (`apps.md#the-local-interface`): each one
- * record of the base encoding, its fields numbered as the spec's tables say
- * ([REQUEST_ROWS]). The app asks and reads by the tables' names, as the
- * spec writes them; this turns one form into the other at the edge. A key,
- * an id or a hash comes as bytes and is held here as lowercase hex, as the
- * app has always held them; one sent back goes as bytes again ([Id]).
+ * The way by name, which the app asked and read by before its records were
+ * typed, kept whole for the tests that hold the typed way to it: the local
+ * interface's messages (`apps.md#the-local-interface`), each one record of
+ * the base encoding, its fields numbered as the spec's tables say
+ * ([REQUEST_ROWS], copied from the spec itself, not from the node's export
+ * the typed records are generated from). A key, an id or a hash comes as
+ * bytes and is held here as lowercase hex; one sent back goes as bytes
+ * again ([HexId]).
  */
 object Api {
     /** What a field holds, as the tables say. */
@@ -133,7 +135,7 @@ object Api {
             Ty.Text -> v as? String ?: wrong("text")
             Ty.Bytes -> when (v) {
                 is ByteArray -> v
-                is Id -> v.bytes()
+                is HexId -> v.bytes()
                 is String -> v.hexBytes() ?: wrong("hex")
                 else -> wrong("bytes")
             }
@@ -142,7 +144,7 @@ object Api {
             Ty.Bool -> if (v is Boolean) (if (v) 1L else 0L) else wrong("true or false")
             Ty.Ref -> when (v) {
                 // An id is its bytes; what is not hex is sent as typed.
-                is Id -> v.hex.hexBytes() ?: v.hex
+                is HexId -> v.hex.hexBytes() ?: v.hex
                 is ByteArray -> v
                 is String -> v
                 else -> wrong("text or an id")
@@ -257,7 +259,7 @@ object Api {
         if (status != OK) {
             val why = (r[1] as? String).orEmpty().ifEmpty { errorName(status) }
             val said = named(errorFields, r, 2)
-            throw ServiceError(why, status, said.map["at"] as? Long, said.map["id"] as? String)
+            throw ServiceError(why, status, said.map["at"] as? Long, (said.map["id"] as? String)?.let(Id::ofHex))
         }
         return named(reply, r, 2)
     }
@@ -303,7 +305,7 @@ object Api {
  * else (`apps.md`, Numbers). A name, or the start of an id a person typed,
  * is sent as text instead, a [String].
  */
-data class Id(val hex: String) {
+data class HexId(val hex: String) {
     fun bytes(): ByteArray = hex.hexBytes() ?: throw IllegalArgumentException("$hex is not an id")
     override fun toString() = hex
 }
@@ -407,7 +409,50 @@ private fun shown(v: Any?): String = when (v) {
     is List<*> -> v.joinToString(", ", "[", "]") { shown(it) }
     is String -> Base.render(v)
     is Boolean -> if (v) "1" else "0"
-    is Id -> "h'${v.hex}'"
+    is HexId -> "h'${v.hex}'"
     is ByteArray -> Base.render(v)
     else -> v.toString()
+}
+
+/** How the app's link to the service asked by name, for the tests. */
+object LinkByName {
+    /** The reply to a request by name, or the service's no; one that cannot be read is an [UnreadableReply]. */
+    fun replyTo(request: Ask, reply: ByteArray): Rec = ServiceLink.readable(request.name) { Api.reply(request, reply) }
+
+    /**
+     * Asks with [once], and where the answer comes in pages by position,
+     * page by page, put together; unless the request asks for a page of
+     * its own (`after`). `messages` gives one page, back from the newest
+     * or from `before`. An item too large for a message on its own
+     * (error 4, saying where) is left out, and what comes after it is
+     * still asked for (`apps.md`, Pages); with nothing else to show, the
+     * error is the answer.
+     */
+    fun paged(request: Ask, once: (Ask) -> Rec): Rec {
+        val spec = Api.spec(request.name)
+        if (spec.page != Api.Page.After || request.args.containsKey("after")) return once(request)
+        val pages = mutableListOf<Rec>()
+        var after: Long? = null
+        var tooLarge: ServiceError? = null
+        for (asked in 0 until ServiceLink.MAX_PAGES) {
+            val next = Ask(request.name).also { it.args.putAll(request.args) }.put("after", after)
+            val page = try {
+                once(next)
+            } catch (e: ServiceError) {
+                val at = e.at
+                if (e.status != Api.TOO_LARGE || at == null || at < (after ?: 0L)) throw e
+                tooLarge = e
+                after = at + 1
+                continue
+            }
+            pages += page
+            if (!page.optBoolean("more") || !page.has("next")) break
+            after = page.optLong("next")
+        }
+        return when {
+            pages.isEmpty() -> throw tooLarge ?: ServiceError("${request.name}: no answer", Api.MALFORMED)
+            pages.size == 1 && tooLarge == null -> pages[0]
+            else -> Api.joined(spec, pages)
+        }
+    }
 }

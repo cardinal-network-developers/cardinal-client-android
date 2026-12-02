@@ -14,24 +14,23 @@ one place Android lets an app run a program from.
 
 `Base.kt` reads and writes the base encoding, tested against the node's
 vectors (`app/src/test/resources/vectors/encoding.json`, from the node's
-`vectors/`). The tables of requests, records, events and frames, what the
-service's program writes, and the fields an error may carry, are copied
-row for row from the spec into `ApiTable.kt` by `scripts/api-table.py
-SPEC/apps.md`, and `Api.kt` numbers what the window asks by them and names
-what the service answers: keys, ids and hashes come as bytes and are held
-as hex, and go back as bytes (`Id`) only as the service gave them, since
-bytes name that id alone; what a person types goes as text. An answer that
+`vectors/`). Everything the app asks and reads is a typed record, generated
+from the node's export of its tables (`interface/`, `generator/`;
+`app/src/main/java/network/cardinal/client/wire/README.md` says how they
+are asked and read): bytes stay bytes from the socket to the model, where a
+key, an id or a voice is an `Id` and a conversation a `ConversationId`
+(`Id.kt`), compared and kept in maps by their bytes. Hex is only what a
+person reads, and what names one where the phone keeps text: a file or a
+preference of the app's, an intent, a notification's tag. An answer that
 comes in pages by position is asked for page by page and put together,
 past an item too large for a message on its own (error 4 says which); a
 conversation shows its newest 200 messages, with Earlier messages above
-them where there are more (`before`). The same tables serve the drives
-(`scripts/cardinal_api.py`).
-These are going: everything the app asks and reads is on typed records
-generated from the node's export now (`interface/`, `generator/`, and
-`app/src/main/java/network/cardinal/client/wire/README.md`, which says how
-they are asked and read, and what is left), and nothing in the app calls
-the tables by name; the drives still do, and the tests hold the typed way
-to them, until the tree by name goes.
+them where there are more (`before`). The drives (`scripts/cardinal_api.py`)
+read the tables from the same export, as its text rendering
+(`interface/interface.txt`). The way the app once asked and read, by the
+tables' names, is only in the unit tests (`Api.kt`, `ByName.kt`), which
+hold the typed way to it; its tables, `ApiTable.kt`, are copied row for
+row from the spec by `scripts/api-table.py SPEC/apps.md`.
 The phone's own `nc` speaks only streams, so a drive asks the phone's
 service through `scripts/seqpacket.c`, built with the NDK (`ANDROID_NDK`).
 What `libcardinald.so --store` and `--clear` write is one record in the
@@ -362,9 +361,13 @@ it (`Bluetooth.kt`): the service listens on `files/b`
 to it, on which the service asks to listen, advertise and scan and to open
 channels, and the app says what it sees; each L2CAP channel, opened with
 the insecure calls since the link session proves and encrypts, is one
-more connection whose bytes are copied both ways. The control connection
-begins `{"control": true}`; this bridge between the app and the service
-is the service's own, in JSON lines, apart from the interface. The service
+more connection whose bytes are copied both ways. Its messages
+are records declared in the node with the interface's and generated with
+them (`Records.BridgeSays`, `Records.BridgeAsks`), each with its length
+before it, read strictly on both sides. The app and the service are of one
+build: each says the bridge's version first, and one that hears another,
+or anything that is not one of these messages, refuses it; Settings then
+says the two are of different versions, and nothing half works. The service
 makes the advertisement's bytes, and the app sends them as they are: one
 extended advertisement that carries every tag, and no legacy one. The
 app's `state` says whether the phone sends extended advertisements

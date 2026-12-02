@@ -164,7 +164,7 @@ fun CompactControls(
     val side = 48.dp
     val gap = 2.dp
     // Whose folder the call's files are: the person's, or the group's.
-    val who = app.callWho ?: app.callGroup?.let { GROUP_ID + it }
+    val who = app.callGroup?.let(ConversationId::of) ?: app.callWho?.let(ConversationId::with)
     AnimatedVisibility(fading.shown, modifier, enter = fadeIn(), exit = fadeOut()) {
         Surface(
             color = Color(OverPicture.BACKDROP),
@@ -299,12 +299,12 @@ fun sharingVideoLine(names: List<String>): String? = when (names.size) {
  * party is a voice in a group, and [THEM] between two.
  */
 class Cameras {
-    private var on: Set<String> = emptySet()
+    private var on: Set<Id> = emptySet()
     private var own = false
-    private val taken = LinkedHashSet<String>()
+    private val taken = LinkedHashSet<Id>()
 
     /** Whose cameras are on now, as the call says, in the order it says them. */
-    fun update(now: Set<String>, ownOn: Boolean = own) {
+    fun update(now: Set<Id>, ownOn: Boolean = own) {
         if (ownOn) taken += if (own) now - on else now
         on = now
         own = ownOn
@@ -314,13 +314,13 @@ class Cameras {
     fun own(ownOn: Boolean) = update(on, ownOn)
 
     /** Those asked about: sharing video, and not shown. */
-    fun asking(): List<String> = on.filter { it !in taken }
+    fun asking(): List<Id> = on.filter { it !in taken }
 
     /** Those shown: said yes to, or taken, with their camera on. */
-    fun shown(): Set<String> = on.filterTo(LinkedHashSet()) { it in taken }
+    fun shown(): Set<Id> = on.filterTo(LinkedHashSet()) { it in taken }
 
     /** Whether `party` is shown. */
-    fun shows(party: String) = party in taken && party in on
+    fun shows(party: Id) = party in taken && party in on
 
     /** Show video: everyone asked about is shown. */
     fun yes() {
@@ -334,7 +334,7 @@ class Cameras {
 
     companion object {
         /** The other side, on a call between two. */
-        const val THEM = "them"
+        val THEM = Id.NONE
     }
 }
 

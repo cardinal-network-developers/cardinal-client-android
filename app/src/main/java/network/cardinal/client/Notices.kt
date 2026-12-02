@@ -117,17 +117,17 @@ object Notices {
     private val one = Mutex()
 
     /** The conversation on the screen now, in the foreground: nothing is told of it. */
-    @Volatile var open: String? = null
+    @Volatile var open: ConversationId? = null
 
     /** A call this person declined here, which is then not missed. */
-    @Volatile var declined: String? = null
+    @Volatile var declined: Id? = null
 
     /** Whose service this is, once it has an identity. */
-    @Volatile private var identity: String? = null
+    @Volatile private var identity: Id? = null
 
     /** What each conversation was when last looked at, and what its notification shows. */
-    private val seen = ConcurrentHashMap<String, String>()
-    private val shown = ConcurrentHashMap<String, List<String>>()
+    private val seen = ConcurrentHashMap<ConversationId, String>()
+    private val shown = ConcurrentHashMap<ConversationId, List<String>>()
 
     /** The Cardinal service went away: what it said may no longer hold. */
     fun forget() {
@@ -187,17 +187,17 @@ object Notices {
      * new. A conversation the same as last time is not asked again. [force]
      * shows that conversation's notification again even unchanged.
      */
-    suspend fun look(context: Context, force: String? = null) = one.withLock {
+    suspend fun look(context: Context, force: ConversationId? = null) = one.withLock {
         val app = context.applicationContext
         val link = ServiceLink(CardinalService.socketPath(app))
-        val me = identity ?: link.ask(Asks.Status()).identity?.toHex() ?: return@withLock
+        val me = identity ?: link.ask(Asks.Status()).identity?.let(::Id) ?: return@withLock
         identity = me
         val talks = mutableListOf<Talk>()
         for (c in link.ask(Asks.Conversations()).conversations) talks += talkFrom(c)
         for (g in link.ask(Asks.Groups()).groups) talks += groupTalkFrom(g)
         val prefs = app.getSharedPreferences("notices", 0)
         // On first start, and after setup, what is there is noted and not told of.
-        val primed = "primed:$me"
+        val primed = "primed:${me.hex}"
         val priming = !prefs.contains(primed)
         val primedAt = if (priming) System.currentTimeMillis() else prefs.getLong(primed, 0)
         val edit = prefs.edit()
@@ -205,14 +205,14 @@ object Notices {
         val active = app.getSystemService(NotificationManager::class.java).activeNotifications
         for (t in talks) {
             if (t.seen == seen[t.id] && t.id != force) continue
-            val key = "told:$me:${t.id}"
-            val notified = prefs.getStringSet(key, null).orEmpty()
+            val key = "told:${me.hex}:${t.id.key}"
+            val notified = prefs.getStringSet(key, null).orEmpty().mapNotNull(Id::ofHex).toSet()
             val messages = if (t.unread == 0) {
                 emptyList()
             } else {
-                link.askFirstPage(Asks.Messages(who = whoOf(t.id), group = groupOf(t.id))).messages.map(::saidFrom)
+                link.askFirstPage(Asks.Messages(who = t.id.whoRef, group = t.id.groupRef)).messages.map(::saidFrom)
             }
-            val there = active.any { it.tag == t.id && it.id == MESSAGES }
+            val there = active.any { it.tag == t.id.key && it.id == MESSAGES }
             val d = decide(
                 t.unread, messages, notified, primedAt,
                 open = open == t.id, priming = priming,
@@ -221,7 +221,7 @@ object Notices {
             )
             when (val n = d.notice) {
                 Notice.Cancel -> {
-                    notes.cancel(t.id, MESSAGES)
+                    notes.cancel(t.id.key, MESSAGES)
                     shown.remove(t.id)
                 }
                 Notice.Leave -> {}
@@ -230,13 +230,13 @@ object Notices {
                     shown[t.id] = shownAs(n.lines)
                 }
             }
-            if (d.notified.isEmpty()) edit.remove(key) else edit.putStringSet(key, d.notified)
+            if (d.notified.isEmpty()) edit.remove(key) else edit.putStringSet(key, d.notified.map { it.hex }.toSet())
             seen[t.id] = t.seen
         }
         // A conversation no longer listed, such as a group left, says nothing more.
         val listed = talks.map { it.id }.toSet()
         for (gone in shown.keys - listed) {
-            notes.cancel(gone, MESSAGES)
+            notes.cancel(gone.key, MESSAGES)
             shown.remove(gone)
         }
         if (priming) edit.putLong(primed, primedAt)
@@ -261,8 +261,8 @@ object Notices {
         val told = HostCards.told(app)
         val telling = mutableSetOf<String>()
         for (c in toTell(cards, told)) {
-            val talk = talks.firstOrNull { !it.group && sameWho(c.who, it.id) }
-            val conversation = talk?.id ?: c.who
+            val talk = talks.firstOrNull { !it.id.group && sameWho(c.who, it.id.id) }
+            val conversation = talk?.id ?: ConversationId.with(c.who)
             telling += c.key
             if (priming || conversation == open) continue
             val note = NotificationCompat.Builder(app, messagesChannel(quiet(app)))
@@ -276,23 +276,24 @@ object Notices {
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setPublicVersion(hidden(app, NEW_MESSAGE))
                 .build()
-            notify(app, conversation, OFFER, note)
+            notify(app, conversation.key, OFFER, note)
         }
         // Only offers still open are kept as told of: one answered is told of no more.
         HostCards.tell(app, telling, cards.filter { it.live }.map { it.key }.toSet())
         for (c in cards.filter { !it.mine && it.key in told && !it.live }) {
             if (cards.none { it.live && sameWho(it.who, c.who) }) {
-                notes.cancel(talks.firstOrNull { !it.group && sameWho(c.who, it.id) }?.id ?: c.who, OFFER)
+                val talk = talks.firstOrNull { !it.id.group && sameWho(c.who, it.id.id) }
+                notes.cancel((talk?.id ?: ConversationId.with(c.who)).key, OFFER)
             }
         }
     }
 
     /** Takes away what is said of a conversation: it is on the screen now. */
-    fun cancel(context: Context, conversation: String) {
+    fun cancel(context: Context, conversation: ConversationId) {
         val notes = NotificationManagerCompat.from(context)
-        notes.cancel(conversation, MESSAGES)
-        notes.cancel(conversation, MISSED)
-        notes.cancel(conversation, OFFER)
+        notes.cancel(conversation.key, MESSAGES)
+        notes.cancel(conversation.key, MISSED)
+        notes.cancel(conversation.key, OFFER)
         shown.remove(conversation)
     }
 
@@ -310,30 +311,30 @@ object Notices {
 
     private suspend fun post(context: Context, link: ServiceLink, t: Talk, lines: List<Said>, alert: Boolean) {
         // In a group, each writer with their picture, where this person has one for them.
-        val pictures = if (t.group) {
-            runCatching { writersPictures(link.ask(Asks.GroupMembers(group = groupOf(t.id)))) }.getOrNull().orEmpty()
+        val pictures = if (t.id.group) {
+            runCatching { writersPictures(link.ask(Asks.GroupMembers(group = t.id.groupRef))) }.getOrNull().orEmpty()
         } else {
             emptyMap()
         }
-        val them = if (t.group) null else person(t.id, t.name, t.picture)
+        val them = if (t.id.group) null else person(t.id.key, t.name, t.picture)
         val you = Person.Builder().setName("You").setKey("me").build()
         val style = NotificationCompat.MessagingStyle(you)
-        if (t.group) {
+        if (t.id.group) {
             style.setConversationTitle(t.name)
             style.setGroupConversation(true)
         }
         for (l in lines) {
             val who = when {
                 l.mine -> null
-                t.group -> l.from.orEmpty().ifEmpty { "Someone" }.let { person("${t.id}/$it", it, pictures[it]) }
+                t.id.group -> l.from.orEmpty().ifEmpty { "Someone" }.let { person("${t.id.key}/$it", it, pictures[it]) }
                 else -> them
             }
             style.addMessage(NotificationCompat.MessagingStyle.Message(l.text, l.time ?: System.currentTimeMillis(), who))
         }
-        val shortcut = ShortcutInfoCompat.Builder(context, t.id)
+        val shortcut = ShortcutInfoCompat.Builder(context, t.id.key)
             .setShortLabel(t.name)
             .setLongLived(true)
-            .setLocusId(LocusIdCompat(t.id))
+            .setLocusId(LocusIdCompat(t.id.key))
             .setIntent(opening(context, OPEN, t.id))
             .setIcon(icon(t.picture) ?: IconCompat.createWithBitmap(initial(t.name)))
             .apply { if (them != null) setPerson(them) }
@@ -342,7 +343,7 @@ object Notices {
         val reply = NotificationCompat.Action.Builder(
             null, "Reply",
             PendingIntent.getBroadcast(
-                context, 0, action(context, REPLY, t.id),
+                context, 0, action(context, REPLY, t.id.key),
                 PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             ),
         )
@@ -354,7 +355,7 @@ object Notices {
         val read = NotificationCompat.Action.Builder(
             null, "Mark as read",
             PendingIntent.getBroadcast(
-                context, 0, action(context, MARK_READ, t.id),
+                context, 0, action(context, MARK_READ, t.id.key),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             ),
         )
@@ -367,8 +368,8 @@ object Notices {
             .setStyle(style)
             .setPriority(if (quiet) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setShortcutId(t.id)
-            .setLocusId(LocusIdCompat(t.id))
+            .setShortcutId(t.id.key)
+            .setLocusId(LocusIdCompat(t.id.key))
             .setContentIntent(activity(context, OPEN, t.id))
             .setAutoCancel(true)
             .setOnlyAlertOnce(!alert)
@@ -380,7 +381,7 @@ object Notices {
             .addAction(reply)
             .addAction(read)
             .build()
-        notify(context, t.id, MESSAGES, note)
+        notify(context, t.id.key, MESSAGES, note)
         if (allowed(context)) wake(context, alert, quiet)
     }
 
@@ -392,7 +393,7 @@ object Notices {
         val app = context.applicationContext
         val missed = missedCallFrom(call, shown)
         val conversation = missed.conversation
-        if (conversation.isEmpty() || conversation == open) return
+        if (conversation == open) return
         val back = NotificationCompat.Action.Builder(null, "Call back", activity(app, CALL_BACK, conversation)).build()
         val note = NotificationCompat.Builder(app, messagesChannel(quiet(app)))
             .setSmallIcon(android.R.drawable.sym_call_missed)
@@ -406,7 +407,7 @@ object Notices {
             .setPublicVersion(hidden(app, MISSED_CALL))
             .addAction(back)
             .build()
-        notify(app, conversation, MISSED, note)
+        notify(app, conversation.key, MISSED, note)
     }
 
     /** What the lock screen shows where the phone hides what notifications say. */
@@ -460,30 +461,33 @@ object Notices {
     }
 
     /** The window, opened on a conversation. */
-    private fun opening(context: Context, what: String, conversation: String) =
+    private fun opening(context: Context, what: String, conversation: ConversationId) =
         Intent(context, MainActivity::class.java)
             .setAction(what)
-            .putExtra(CONVERSATION, conversation)
-            .setIdentifier("$what:$conversation")
+            .putExtra(CONVERSATION, conversation.key)
+            .setIdentifier("$what:${conversation.key}")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
-    private fun activity(context: Context, what: String, conversation: String): PendingIntent =
+    private fun activity(context: Context, what: String, conversation: ConversationId): PendingIntent =
         PendingIntent.getActivity(
             context, 0, opening(context, what, conversation),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-    private fun action(context: Context, what: String, conversation: String) =
+    /** An action about what [tag] names: a conversation's key, or the copy told of. */
+    private fun action(context: Context, what: String, tag: String) =
         Intent(context, NoticeActions::class.java)
             .setAction(what)
-            .putExtra(CONVERSATION, conversation)
-            .setIdentifier("$what:$conversation")
+            .putExtra(CONVERSATION, tag)
+            .setIdentifier("$what:$tag")
 }
 
 /** Reply and Mark as read, from a notification, with the window closed. */
 class NoticeActions : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val conversation = intent.getStringExtra(Notices.CONVERSATION) ?: return
+        // Which conversation, where it is of one; one that names none does nothing.
+        val conversation = intent.getStringExtra(Notices.CONVERSATION)?.let(ConversationId::ofKey)
+        if (conversation == null && intent.action != Notices.COPY_HERE) return
         val app = context.applicationContext
         val done = goAsync()
         Notices.scope.launch {
@@ -491,7 +495,7 @@ class NoticeActions : BroadcastReceiver() {
                 withTimeoutOrNull(9_000) {
                     val link = ServiceLink(CardinalService.socketPath(app))
                     when (intent.action) {
-                        Notices.REPLY -> {
+                        Notices.REPLY -> if (conversation != null) {
                             val typed = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notices.TYPED)
                             if (!typed.isNullOrBlank()) {
                                 runCatching { link.ask(saying(conversation, typed.toString())) }
@@ -507,8 +511,8 @@ class NoticeActions : BroadcastReceiver() {
                             }
                             Notices.cancelClip(app)
                         }
-                        Notices.MARK_READ -> {
-                            runCatching { link.ask(Asks.MarkRead(who = whoOf(conversation), group = groupOf(conversation))) }
+                        Notices.MARK_READ -> if (conversation != null) {
+                            runCatching { link.ask(Asks.MarkRead(who = conversation.whoRef, group = conversation.groupRef)) }
                             Notices.cancel(app, conversation)
                             runCatching { Notices.look(app) }
                         }

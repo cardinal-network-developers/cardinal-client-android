@@ -43,26 +43,26 @@ class TypedTest {
 
     @Test
     fun every_request_of_the_piece_is_the_bytes_it_was() {
-        for (id in listOf(person, GROUP_ID + groupId, "not an id")) {
+        for (id in listOf(person, GROUP_ID + groupId)) {
             same("messages $id", request("messages", target(id), "before" to null, "limit" to 200),
-                Asks.Messages(who = whoOf(id), group = groupOf(id), limit = 200))
-            same("messages before $id", request("messages", target(id), "before" to Id(message), "limit" to 200),
-                Asks.Messages(who = whoOf(id), group = groupOf(id), before = Ref.Id(message.hexBytes()!!), limit = 200))
-            same("mark-read $id", request("mark-read", target(id)), Asks.MarkRead(who = whoOf(id), group = groupOf(id)))
-            same("say $id", request("say", target(id), "text" to "héllo 👍", "reply_to" to Id(message), "attach" to listOf("/a/b.jpg", "c")),
-                Asks.Say(who = whoOf(id), group = groupOf(id), text = "héllo 👍", replyTo = refOf(message), attach = listOf("/a/b.jpg", "c")))
+                Asks.Messages(who = aChat(id).whoRef, group = aChat(id).groupRef, limit = 200))
+            same("messages before $id", request("messages", target(id), "before" to HexId(message), "limit" to 200),
+                Asks.Messages(who = aChat(id).whoRef, group = aChat(id).groupRef, before = Ref.Id(message.hexBytes()!!), limit = 200))
+            same("mark-read $id", request("mark-read", target(id)), Asks.MarkRead(who = aChat(id).whoRef, group = aChat(id).groupRef))
+            same("say $id", request("say", target(id), "text" to "héllo 👍", "reply_to" to HexId(message), "attach" to listOf("/a/b.jpg", "c")),
+                Asks.Say(who = aChat(id).whoRef, group = aChat(id).groupRef, text = "héllo 👍", replyTo = anId(message).ref, attach = listOf("/a/b.jpg", "c")))
             same("say plain $id", request("say", target(id), "text" to "x", "reply_to" to null, "attach" to emptyList<String>()),
-                Asks.Say(who = whoOf(id), group = groupOf(id), text = "x", attach = emptyList()))
+                Asks.Say(who = aChat(id).whoRef, group = aChat(id).groupRef, text = "x", attach = emptyList()))
             same("call-start $id", request("call-start", target(id)).put("format_names", taking(true)),
-                Asks.CallStart(who = whoOf(id), group = groupOf(id), formatNames = taking(true)))
+                Asks.CallStart(who = aChat(id).whoRef, group = aChat(id).groupRef, formatNames = taking(true)))
         }
-        same("say from the share sheet", request("say", "who" to Id(person), "text" to "t", "attach" to listOf("f")),
-            Asks.Say(who = refOf(person), text = "t", attach = listOf("f")))
+        same("say from the share sheet", request("say", "who" to HexId(person), "text" to "t", "attach" to listOf("f")),
+            Asks.Say(who = anId(person).ref, text = "t", attach = listOf("f")))
         same("call-start voice", request("call-start", target(person)).put("format_names", taking(false)),
-            Asks.CallStart(who = whoOf(person), formatNames = taking(false)))
-        same("call-start group", request("call-start", "group" to Id(groupId)), Asks.CallStart(group = refOf(groupId)))
-        same("call-start ring", request("call-start", "group" to Id(groupId), "ring" to listOf(Id(person), Id("fc2e61cd63c29126"))),
-            Asks.CallStart(group = refOf(groupId), ring = listOf(refOf(person), refOf("fc2e61cd63c29126"))))
+            Asks.CallStart(who = aChat(person).whoRef, formatNames = taking(false)))
+        same("call-start group", request("call-start", "group" to HexId(groupId)), Asks.CallStart(group = anId(groupId).ref))
+        same("call-start ring", request("call-start", "group" to HexId(groupId), "ring" to listOf(HexId(person), HexId("fc2e61cd63c29126"))),
+            Asks.CallStart(group = anId(groupId).ref, ring = listOf(anId(person).ref, anId("fc2e61cd63c29126").ref)))
         for (video in listOf(true, false)) {
             same("call-answer $video", request("call-answer").put("format_names", taking(video)), Asks.CallAnswer(formatNames = taking(video)))
         }
@@ -139,12 +139,12 @@ class TypedTest {
         for (text in listOf("a\uD800b", "\uDC00", "x\uD83D", "\uD83D\uDC4D\uD800", "\uDBFF\uDBFF", "\uD83D\uDC4D")) {
             for (id in listOf(person, GROUP_ID + groupId)) {
                 // A notification's Reply: the conversation and the words.
-                same("reply $text $id", request("say", target(id), "text" to text), saying(id, text))
+                same("reply $text $id", request("say", target(id), "text" to text), saying(aChat(id), text))
                 // The window: in reply to a message, with files.
                 same(
                     "say $text $id",
-                    request("say", target(id), "text" to text, "reply_to" to Id(message), "attach" to listOf("/a/$text", "b")),
-                    saying(id, text, message, listOf("/a/$text", "b")),
+                    request("say", target(id), "text" to text, "reply_to" to HexId(message), "attach" to listOf("/a/$text", "b")),
+                    saying(aChat(id), text, anId(message), listOf("/a/$text", "b")),
                 )
             }
             same("files $text", request("files", "path" to text), Asks.Files(path = text))
@@ -286,7 +286,7 @@ class TypedTest {
 
     /** People and groups as a reply's conversations and groups would give them: the names the call groups are keyed by. */
     private val them = listOf("Sam" to "0cb462a511ad81e3", "Bo" to "fc2e61cd63c29126").map { (name, id) ->
-        Person(name = name, id = id, trusted = true, introductions = true, unread = 0, preview = "")
+        Person(name = name, id = aChat(id), trusted = true, introductions = true, unread = 0, preview = "")
     }
 
     /**
@@ -350,7 +350,7 @@ class TypedTest {
         "contact-status" -> listOf(reachNowLine(r), neighbourLine(r))
         "hosting" -> listOf(hostingsFrom(r))
         "introductions" -> listOf(r.recs("introductions").map(::introductionFrom))
-        "group-leaving" -> listOf(leaveAskFrom(r, "the group", "Choir"))
+        "group-leaving" -> listOf(leaveAskFrom(r, anId("the group"), "Choir"))
         "space-usage" -> listOf(r.recs("spaces").map(::usageFrom))
         // AppModel.kt and Guardians.kt (main c7d55cd): guardians, those guarded, a recovery here.
         "guardians" -> listOf(mineFrom(r, NOW), guardiansNowByName(r))
@@ -384,7 +384,7 @@ class TypedTest {
             )
         }
         is Records.Replies.Contacts -> listOf(
-            t.contacts.map { c -> contactLines(t, c.identity.toHex(), them) },
+            t.contacts.map { c -> contactLines(t, aChat(c.identity.toHex()), them) },
             trustedNames(t),
             sharableFrom(t),
         )
@@ -407,7 +407,7 @@ class TypedTest {
         is Records.Replies.ContactStatus -> listOf(reachNowLine(t), neighbourLine(t))
         is Records.Replies.Hosting -> listOf(hostingsFrom(t))
         is Records.Replies.Introductions -> listOf(t.introductions.map(::introductionFrom))
-        is Records.Replies.GroupLeaving -> listOf(leaveAskFrom(t, "the group", "Choir"))
+        is Records.Replies.GroupLeaving -> listOf(leaveAskFrom(t, "Choir"))
         is Records.Replies.SpaceUsage -> listOf(t.spaces.map(::usageFrom))
         is Records.Replies.Guardians -> listOf(mineFrom(t, NOW), guardiansNowFrom(t))
         is Records.Replies.Guarding -> listOf(guardingFrom(t), nextWait(t))
@@ -499,7 +499,7 @@ class TypedTest {
             return Base.encode(r)
         }
         val askedOld = mutableListOf<String>()
-        val old = ServiceLink.paged(request("conversations")) { q ->
+        val old = LinkByName.paged(request("conversations")) { q ->
             val m = Api.encode(q)
             askedOld += m.toHex()
             Api.reply(q, answer(m))
@@ -534,14 +534,14 @@ class TypedTest {
         for ((rule, hex) in notOne) {
             val typed = assertThrows(UnreadableReply::class.java) { ServiceLink.replyTo(Asks.CallEnd(), hex.hexBytes()!!) }
             assertEquals("The answer to call-end was not one record ($rule).", typed.message)
-            val byName = assertThrows(UnreadableReply::class.java) { ServiceLink.replyTo(request("call-end"), hex.hexBytes()!!) }
+            val byName = assertThrows(UnreadableReply::class.java) { LinkByName.replyTo(request("call-end"), hex.hexBytes()!!) }
             assertEquals("The answer to call-end was not one record ($rule).", byName.message)
         }
         // One record, but not what a reply is: its status is not key 0, or not a number.
         for (hex in listOf("0d0100", "0d0003", "05")) {
             for (e in listOf(
                 assertThrows(UnreadableReply::class.java) { ServiceLink.replyTo(Asks.CallEnd(), hex.hexBytes()!!) },
-                assertThrows(UnreadableReply::class.java) { ServiceLink.replyTo(request("call-end"), hex.hexBytes()!!) },
+                assertThrows(UnreadableReply::class.java) { LinkByName.replyTo(request("call-end"), hex.hexBytes()!!) },
             )) {
                 assertEquals("The answer to call-end could not be read: a reply's key 0 is its status.", e.message)
             }
@@ -581,7 +581,7 @@ class TypedTest {
         val no = assertThrows(ServiceError::class.java) {
             Wire.reply(reply, Base.encode(Record().with(0, 4L).with(1, "").with(2, 3L).with(3, byteArrayOf(1, 2))))
         }
-        assertEquals(listOf("too large", 4L, 3L, "0102"), listOf(no.message, no.status, no.at, no.id))
+        assertEquals(listOf("too large", 4L, 3L, anId("0102")), listOf(no.message, no.status, no.at, no.id))
         // What the app would send that the tables refuse is refused before it goes.
         assertThrows(IllegalArgumentException::class.java) { Wire.encode(Asks.Files(after = 1L shl 60)) }
         assertThrows(IllegalArgumentException::class.java) { Frames.level(byteArrayOf(1), 1) }
@@ -612,7 +612,7 @@ class TypedTest {
             assertEquals(why, assertThrows(NotAsDeclared::class.java) { Wire.reply(DONE, msg) }.message)
             for (e in listOf(
                 assertThrows(UnreadableReply::class.java) { ServiceLink.replyTo(Asks.CallEnd(), msg) },
-                assertThrows(UnreadableReply::class.java) { ServiceLink.replyTo(request("call-end"), msg) },
+                assertThrows(UnreadableReply::class.java) { LinkByName.replyTo(request("call-end"), msg) },
             )) {
                 assertEquals("The answer to call-end could not be read: $why.", e.message)
             }
@@ -631,7 +631,7 @@ class TypedTest {
             val msg = Base.encode(Record().with(0, status).with(1, why))
             for (e in listOf(
                 assertThrows(ServiceError::class.java) { ServiceLink.replyTo(Asks.CallEnd(), msg) },
-                assertThrows(ServiceError::class.java) { ServiceLink.replyTo(request("call-end"), msg) },
+                assertThrows(ServiceError::class.java) { LinkByName.replyTo(request("call-end"), msg) },
             )) {
                 assertEquals(listOf(shown, status), listOf(e.message, e.status))
                 assertTrue(e !is UnreadableReply)

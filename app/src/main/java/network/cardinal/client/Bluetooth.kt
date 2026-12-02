@@ -1,7 +1,12 @@
 package network.cardinal.client
 
-import network.cardinal.client.wire.Wire
 import network.cardinal.client.wire.Asks
+import network.cardinal.client.wire.NotAsDeclared
+import network.cardinal.client.wire.Records
+import network.cardinal.client.wire.Records.BridgeAsks
+import network.cardinal.client.wire.Records.BridgeSays
+import network.cardinal.client.wire.Typed
+import network.cardinal.client.wire.Wire
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
@@ -26,9 +31,11 @@ import android.net.LocalSocket
 import android.net.LocalSocketAddress
 import android.os.Build
 import android.os.ParcelUuid
-import java.io.BufferedReader
+import android.util.Log
+import java.io.DataInputStream
+import java.io.EOFException
+import java.io.IOException
 import java.io.InputStream
-import java.io.InputStreamReader
 import java.io.OutputStream
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -36,7 +43,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 
 /** The service UUID under which Cardinal devices advertise (`carriers/ble.md`). */
 val CARDINAL_UUID: UUID = UUID.fromString("9aff7475-3349-47e9-9d08-96d65641b52f")
@@ -57,12 +63,61 @@ fun hasBluetoothPermissions(context: Context): Boolean =
 
 
 /**
+ * The bridge's messages on its socket: records declared with the
+ * interface's (`Records.BridgeSays`, `Records.BridgeAsks`), each with its
+ * length before it, four bytes, most significant first, since the socket
+ * is a stream (the service's `ble/bridge.rs`).
+ */
+object BridgeWire {
+    /** A message with its length before it. */
+    fun framed(message: Typed): ByteArray {
+        val m = Wire.encode(message)
+        require(m.size <= Records.MAX_BRIDGE_MESSAGE) { "a message of ${m.size} bytes" }
+        return java.nio.ByteBuffer.allocate(4 + m.size).putInt(m.size).put(m).array()
+    }
+
+    /**
+     * What the service says next; null where the connection ended. What is
+     * not one of its messages is [Malformed].
+     */
+    fun receive(input: InputStream): Typed? {
+        val data = DataInputStream(input)
+        val message = try {
+            val n = data.readInt()
+            if (n < 0 || n > Records.MAX_BRIDGE_MESSAGE) throw Malformed("a message of ${n.toUInt()} bytes")
+            ByteArray(n).also(data::readFully)
+        } catch (_: EOFException) {
+            return null
+        }
+        return Wire.read(message, BridgeAsks.KINDS) ?: throw NotAsDeclared("a message that is not the service's")
+    }
+
+    /** The six bytes of an address as Android writes it, `AA:BB:CC:DD:EE:FF`. */
+    fun address(text: String): ByteArray {
+        val bytes = text.split(':').map { it.toInt(16).toByte() }.toByteArray()
+        require(bytes.size == 6) { "$text is no address" }
+        return bytes
+    }
+
+    /** An address as Android reads it. */
+    fun address(bytes: ByteArray): String = bytes.joinToString(":") { "%02X".format(it) }
+}
+
+/** Why the bridge is not worked with: the service speaks another, or does not answer. */
+class BridgeDiffers(message: String? = null) : IOException(message)
+
+/**
  * The phone's Bluetooth, driven by the Cardinal service: the service is a
  * program of its own and cannot reach Android's Bluetooth, so this, in the
  * app, advertises, scans and opens L2CAP channels when it asks, over a
- * local socket (the protocol is in the service's `ble/bridge.rs`). Each
- * channel is a connection of its own to that socket, its bytes copied
- * both ways.
+ * local socket ([BridgeWire]; the service's `ble/bridge.rs` says how it
+ * goes). Each channel is a connection of its own to that socket, its bytes
+ * copied both ways.
+ *
+ * The app and the service are of one build, and say so first: one of
+ * another version is not worked with. Why is then said in Settings
+ * ([trouble]), and it is tried again every [TRY_AGAIN_MS], since an update
+ * may be about to put it right.
  *
  * Channels are insecure: no Bluetooth pairing. The link session over them
  * is what proves who is at the other end and what encrypts.
@@ -104,13 +159,23 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
         context.registerReceiver(receiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
         stateReceiver = receiver
         scope.launch(Dispatchers.IO) {
+            var unanswered = 0
             while (isActive) {
+                var wait = 2000L
                 try {
-                    control()
-                } catch (_: java.io.IOException) {
+                    control { unanswered = 0 }
+                } catch (e: BridgeDiffers) {
+                    // Once, it may be the service starting again.
+                    unanswered += 1
+                    if (e.message != null || unanswered > 1) {
+                        Log.w(TAG, "the bridge: ${e.message ?: "the service did not answer"}")
+                        trouble = BLUETOOTH_DIFFERENT
+                        wait = TRY_AGAIN_MS
+                    }
+                } catch (_: IOException) {
                 }
                 stopAll()
-                delay(2000)
+                delay(wait)
             }
         }
     }
@@ -121,7 +186,7 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
         stopAll()
     }
 
-    private fun state(): JSONObject {
+    private fun state(): BridgeSays.State {
         val why = when {
             adapter == null -> "this phone has no Bluetooth"
             !hasBluetoothPermissions(context) -> "Cardinal may not use Bluetooth: allow it in the app's permissions"
@@ -132,8 +197,7 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
         // Whether the radio sends LE extended advertisements: one that does
         // not is too old for Cardinal, which the service says (`too_old`).
         val extended = why == null && runCatching { adapter!!.isLeExtendedAdvertisingSupported }.getOrDefault(false)
-        return JSONObject().put("op", "state").put("available", why == null).put("why", why ?: "")
-            .put("extended", extended)
+        return BridgeSays.State(extended, why)
     }
 
     private fun tellState() = say(state())
@@ -155,14 +219,25 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
     companion object {
         /** The bridge the service in this process runs, for the window to tell of permissions. */
         @Volatile var running: BluetoothBridge? = null
+
+        /** Why the bridge is not worked with, for Settings to say; null where it is. */
+        @Volatile var trouble: String? = null
+
+        private const val TAG = "CardinalBluetooth"
+
+        /** How long the service may take to say it speaks this bridge. */
+        private const val ANSWER_WITHIN_MS = 10_000
+
+        /** How long until a bridge not worked with is tried again. */
+        private const val TRY_AGAIN_MS = 10_000L
     }
 
     @Synchronized
-    private fun say(v: JSONObject) {
+    private fun say(m: Typed) {
         try {
-            out?.write((v.toString() + "\n").toByteArray())
+            out?.write(BridgeWire.framed(m))
             out?.flush()
-        } catch (_: java.io.IOException) {
+        } catch (_: IOException) {
         }
     }
 
@@ -172,39 +247,74 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
         return s
     }
 
-    /** The control connection: the service asks, this does. */
-    private fun control() {
+    /** The control connection: the service asks, this does. [accepted] once the service speaks this bridge. */
+    private fun control(accepted: () -> Unit) {
         connectSocket().use { socket ->
+            // The first message says this is the connection that drives the radio, and which bridge it speaks.
+            socket.soTimeout = ANSWER_WITHIN_MS
+            socket.outputStream.write(BridgeWire.framed(BridgeSays.Control(Records.BRIDGE_VERSION)))
+            socket.outputStream.flush()
+            val input = socket.inputStream
+            val first = try {
+                BridgeWire.receive(input)
+            } catch (e: Malformed) {
+                throw BridgeDiffers("the service's first message: ${e.message}")
+            } catch (_: IOException) {
+                // It took too long, or went away.
+                null
+            }
+            when (first) {
+                is BridgeAsks.Accepted -> if (first.version != Records.BRIDGE_VERSION) {
+                    throw BridgeDiffers("the service speaks version ${first.version}, not ${Records.BRIDGE_VERSION}")
+                }
+                is BridgeAsks.Refused -> throw BridgeDiffers("the service, of version ${first.version}: ${first.why}")
+                // A service from before this bridge says nothing this app can read.
+                null -> throw BridgeDiffers()
+                else -> throw BridgeDiffers("the service began with $first")
+            }
+            accepted()
+            trouble = null
+            socket.soTimeout = 0
             controlSocket = socket
             out = socket.outputStream
-            // The first line says this is the connection that drives the radio.
-            say(JSONObject().put("control", true))
             tellState()
-            val lines = BufferedReader(InputStreamReader(socket.inputStream))
-            while (true) {
-                val line = lines.readLine() ?: break
-                val v = runCatching { JSONObject(line) }.getOrNull() ?: continue
-                runCatching { asked(v) }.onFailure { e ->
-                    if (v.optString("op") == "connect") {
-                        say(JSONObject().put("op", "connect-failed").put("id", v.optLong("id")).put("error", e.toString()))
+            try {
+                while (true) {
+                    val m = try {
+                        BridgeWire.receive(input) ?: break
+                    } catch (e: Malformed) {
+                        throw BridgeDiffers("the service said: ${e.message}")
                     }
+                    asked(m)
                 }
+            } finally {
+                out = null
+                controlSocket = null
             }
-            out = null
-            controlSocket = null
         }
     }
 
-    private fun asked(v: JSONObject) {
-        val a = adapter ?: throw IllegalStateException("no Bluetooth")
-        when (v.optString("op")) {
-            "listen" -> listen(a)
-            "unlisten" -> closeServer()
-            "advertise" -> advertise(a, unhex(v.getString("data")))
-            "unadvertise" -> unadvertise(a)
-            "scan" -> scan(a)
-            "unscan" -> unscan(a)
-            "connect" -> connect(a, v.getLong("id"), v.getString("addr"), v.optBoolean("random", true), v.getInt("psm"))
+    /** Does what the service asks; what cannot be done is said so, where there is a way to say it. */
+    private fun asked(m: Typed) {
+        fun attempt(failed: ((String) -> Typed)? = null, work: (BluetoothAdapter) -> Unit) {
+            try {
+                work(adapter ?: throw IllegalStateException("no Bluetooth"))
+            } catch (e: Exception) {
+                failed?.let { say(it(e.toString())) }
+            }
+        }
+        when (m) {
+            is BridgeAsks.Listen -> attempt({ BridgeSays.ListenFailed(it) }) { listen(it) }
+            is BridgeAsks.Unlisten -> closeServer()
+            is BridgeAsks.Advertise -> attempt({ BridgeSays.AdvertiseFailed(it) }) { advertise(it, m.data) }
+            is BridgeAsks.Unadvertise -> attempt { unadvertise(it) }
+            is BridgeAsks.Scan -> attempt({ BridgeSays.ScanFailed(it) }) { scan(it) }
+            is BridgeAsks.Unscan -> attempt { unscan(it) }
+            is BridgeAsks.Connect -> attempt({ BridgeSays.ConnectFailed(m.id, it) }) {
+                require(m.psm in 1..0xffff) { "${m.psm} is no PSM" }
+                connect(it, m.id, BridgeWire.address(m.addr), m.random, m.psm.toInt())
+            }
+            else -> throw BridgeDiffers("the service said $m once it was under way")
         }
     }
 
@@ -220,22 +330,21 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
         val s = try {
             a.listenUsingInsecureL2capChannel()
         } catch (e: Exception) {
-            say(JSONObject().put("op", "listen-failed").put("error", e.toString()))
+            say(BridgeSays.ListenFailed(e.toString()))
             return
         }
         server = s
-        say(JSONObject().put("op", "listening").put("psm", s.psm))
+        say(BridgeSays.Listening(s.psm.toLong()))
         scope.launch(Dispatchers.IO) {
             while (isActive) {
                 val ch = try {
                     s.accept()
-                } catch (_: java.io.IOException) {
+                } catch (_: IOException) {
                     // Not closed here: the phone's Bluetooth closed it.
                     if (server === s) restart()
                     break
                 }
-                val head = JSONObject().put("incoming", true).put("addr", ch.remoteDevice.address).put("random", true)
-                bridge(ch, head)
+                bridge(ch, BridgeSays.Incoming(BridgeWire.address(ch.remoteDevice.address), true))
             }
         }
     }
@@ -250,23 +359,24 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
                 }
                 val ch = device.createInsecureL2capChannel(psm)
                 ch.connect()
-                bridge(ch, JSONObject().put("channel", id))
+                bridge(ch, BridgeSays.Channel(id))
             } catch (e: Exception) {
-                say(JSONObject().put("op", "connect-failed").put("id", id).put("error", e.toString()))
+                say(BridgeSays.ConnectFailed(id, e.toString()))
             }
         }
     }
 
     /** Copies a channel to a connection of its own to the service, both ways. */
-    private fun bridge(ch: BluetoothSocket, head: JSONObject) {
+    private fun bridge(ch: BluetoothSocket, head: Typed) {
         val s = try {
-            connectSocket()
-        } catch (e: java.io.IOException) {
+            connectSocket().also {
+                it.outputStream.write(BridgeWire.framed(head))
+                it.outputStream.flush()
+            }
+        } catch (e: IOException) {
             runCatching { ch.close() }
             return
         }
-        s.outputStream.write((head.toString() + "\n").toByteArray())
-        s.outputStream.flush()
         fun pump(from: InputStream, to: OutputStream) = scope.launch(Dispatchers.IO) {
             val buf = ByteArray(4096)
             try {
@@ -276,7 +386,7 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
                     to.write(buf, 0, n)
                     to.flush()
                 }
-            } catch (_: java.io.IOException) {
+            } catch (_: IOException) {
             }
             runCatching { ch.close() }
             runCatching { s.close() }
@@ -293,12 +403,12 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
         fun callback() = object : AdvertisingSetCallback() {
             override fun onAdvertisingSetStarted(set: AdvertisingSet?, txPower: Int, status: Int) {
                 if (status != ADVERTISE_SUCCESS) {
-                    say(JSONObject().put("op", "advertise-failed").put("error", "status $status"))
+                    say(BridgeSays.AdvertiseFailed("status $status"))
                 }
             }
         }
         if (!a.isLeExtendedAdvertisingSupported) {
-            say(JSONObject().put("op", "advertise-failed").put("error", "this phone's Bluetooth sends no extended advertisements"))
+            say(BridgeSays.AdvertiseFailed("this phone's Bluetooth sends no extended advertisements"))
             return
         }
         val params = AdvertisingSetParameters.Builder()
@@ -336,10 +446,7 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
                 val data = result.scanRecord?.getServiceData(uuid) ?: return
                 val addr = result.device.address
                 synchronized(seen) { seen[addr] = result.device }
-                say(
-                    JSONObject().put("op", "seen").put("addr", addr).put("random", true)
-                        .put("data", hex(data)),
-                )
+                say(BridgeSays.Seen(BridgeWire.address(addr), data, true))
             }
 
             override fun onBatchScanResults(results: MutableList<ScanResult>) = results.forEach { onScanResult(0, it) }
@@ -347,7 +454,7 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
             // The service hears why, says so, and asks for a scan again.
             override fun onScanFailed(errorCode: Int) {
                 scanning = null
-                say(JSONObject().put("op", "scan-failed").put("error", scanError(errorCode)))
+                say(BridgeSays.ScanFailed(scanError(errorCode)))
             }
         }
         scanner.startScan(listOf(filter), settings, callback)
@@ -408,7 +515,7 @@ class WindowOpen(private val path: String) {
                     // News is not needed here: the connection is what counts.
                     while (ServiceLink.receive(s) != null) {
                     }
-                } catch (_: java.io.IOException) {
+                } catch (_: IOException) {
                 }
                 if (open) Thread.sleep(1000)
             }

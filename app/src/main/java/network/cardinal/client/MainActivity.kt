@@ -269,7 +269,7 @@ class MainActivity : ComponentActivity() {
                 model.answer()
             }
             Notices.OPEN, Notices.CALL_BACK -> {
-                val id = intent.getStringExtra(Notices.CONVERSATION) ?: return
+                val id = intent.getStringExtra(Notices.CONVERSATION)?.let(ConversationId::ofKey) ?: return
                 model.show(Screen.Chat(id))
                 if (intent.action == Notices.CALL_BACK) model.callBack(id)
             }
@@ -534,7 +534,7 @@ fun CallPage(app: AppModel) {
                     // the left, the buttons, with their words, on the right.
                     Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Avatar(name.take(1).uppercase(), 96, picture, seed = app.callConversation)
+                            Avatar(name.take(1).uppercase(), 96, picture, seed = app.callConversation?.id)
                             Spacer(Modifier.height(12.dp))
                             CallTitle(app, name, big = false)
                             RingLines(app)
@@ -549,7 +549,7 @@ fun CallPage(app: AppModel) {
                     }
                 } else if (picture == null) {
                     Spacer(Modifier.weight(1f))
-                    Avatar(name.take(1).uppercase(), 128, picture, seed = app.callConversation)
+                    Avatar(name.take(1).uppercase(), 128, picture, seed = app.callConversation?.id)
                     Spacer(Modifier.height(22.dp))
                     CallTitle(app, name, big = true)
                     RingLines(app)
@@ -720,7 +720,7 @@ private fun CallButtons(app: AppModel, video: CallVideo?) {
     val live = app.callState == "live"
     val toggleCamera = cameraToggle(app)
     // Whose folder the call's files are: the person's, or the group's.
-    val who = app.callWho ?: app.callGroup?.let { GROUP_ID + it }
+    val who = app.callGroup?.let(ConversationId::of) ?: app.callWho?.let(ConversationId::with)
     // At very large text the words alone fit; they shrink to one line, never wrap.
     val roomy = androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.5f
     if (ringing && ringAnswers(app.ring).size > 1) {
@@ -1120,7 +1120,7 @@ fun KeptChangesCard(app: AppModel, kept: List<KeptChange>) {
 fun NewDeviceCard(app: AppModel, device: AlwaysOn) {
     val groups = app.people.filter { it.isGroup }
     // What the person ticked or unticked; the rest as the service says it is shared.
-    var choices by remember(device.key) { mutableStateOf(emptyMap<String, Boolean>()) }
+    var choices by remember(device.key) { mutableStateOf(emptyMap<ConversationId, Boolean>()) }
     // With no group there is nothing to ask.
     if (groups.isEmpty()) {
         LaunchedEffect(device.key) { app.shareNewDevice(device, emptyList()) }
@@ -1152,7 +1152,7 @@ fun NewDeviceCard(app: AppModel, device: AlwaysOn) {
 
 /** Someone's picture: the one this person set for them, where there is one here, else their initial. */
 @Composable
-fun Avatar(initial: String, size: Int = 48, picture: String? = null, seed: String? = null, group: Boolean = false) {
+fun Avatar(initial: String, size: Int = 48, picture: String? = null, seed: Id? = null, group: Boolean = false) {
     val shown by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, picture) {
         value = picture?.let { p ->
             withContext(Dispatchers.IO) { File(p).takeIf { it.isFile }?.let { shrunk(it, 512)?.asImageBitmap() } }
@@ -1201,13 +1201,13 @@ val AVATAR_COLOURS = listOf(0xFF83B6EC, 0xFF7AD9F1, 0xFF8DE6B1, 0xFFF8E359, 0xFF
 val AVATAR_TEXT = Color(0xFF1E1E1E)
 
 /** Which of the 8: the first 4 bytes of the id, big-endian, mod 8. */
-fun avatarIndex(id: String): Int {
-    val hex = id.removePrefix(GROUP_ID).filter { it.isLetterOrDigit() }.take(8)
-    val n = hex.toLongOrNull(16) ?: return (id.hashCode() and 0x7fffffff) % 8
+fun avatarIndex(id: Id): Int {
+    var n = 0L
+    for (b in id.bytes.take(4)) n = (n shl 8) or (b.toLong() and 0xff)
     return (n % 8).toInt()
 }
 
-fun avatarColour(id: String) = Color(AVATAR_COLOURS[avatarIndex(id)])
+fun avatarColour(id: Id) = Color(AVATAR_COLOURS[avatarIndex(id)])
 
 @Composable
 fun Badge(count: Int) {
@@ -1523,7 +1523,7 @@ fun FilesPage(app: AppModel, notes: SnackbarHostState) {
         PickPeople(app, "Use as picture for…", "Use", named = false, one = true, people,
             onDone = { _, chosen ->
                 picturing = null
-                chosen.firstOrNull()?.let { n -> people.firstOrNull { it.name == n }?.let { app.setPicture(it.id, at) } }
+                chosen.firstOrNull()?.let { n -> people.firstOrNull { it.name == n }?.let { app.setPicture(it.id.id, at) } }
             },
             onCancel = { picturing = null })
     }
@@ -1870,11 +1870,11 @@ fun ShareDialog(
     name: String,
     dismiss: () -> Unit,
     offered: String = "",
-    done: (String, String, String) -> Unit,
+    done: (Id, String, String) -> Unit,
 ) {
-    var people by remember { mutableStateOf(emptyList<Triple<String, String, String>>()) }
+    var people by remember { mutableStateOf(emptyList<Triple<String, Id, String>>()) }
     var search by remember { mutableStateOf("") }
-    var chosen by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+    var chosen by remember { mutableStateOf<Triple<String, Id, String>?>(null) }
     var text by remember { mutableStateOf(offered) }
     LaunchedEffect(Unit) {
         people = try {
@@ -1965,7 +1965,7 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            items(app.devices, key = { it.key.ifEmpty { it.name } }) { d ->
+            items(app.devices, key = { it.key }) { d ->
                 ListItem(
                     leadingContent = { Icon(deviceIcon(d.name), null) },
                     headlineContent = { Text(d.name) },

@@ -22,7 +22,7 @@ class SuccessionTest {
             "held_back":0,"not_posted":0,"moved":null,"did_not_stand":[],"did_not_stand_changes":[]}""",
         )
         val band = group("""{"group":"ee","name":"Band","members":3}""")
-        assertEquals("aa", choir.moves.was)
+        assertEquals(anId("aa"), choir.moves.was)
         assertTrue(choir.open && !club.open && band.open)
         assertEquals(
             "Ana moved Choir on: Bo was taken out of it. It carries on here with what it had.",
@@ -59,7 +59,7 @@ class SuccessionTest {
         val endedHolding = club.moves.copy(heldBack = 1, notPosted = 1)
         assertNull(heldBackLine("Club", endedHolding))
         assertNull(notPostedLine("Club", endedHolding))
-        val one = band.moves.copy(heldBack = 1, didNotStand = listOf("a", "b"))
+        val one = band.moves.copy(heldBack = 1, didNotStand = listOf(anId("a"), anId("b")))
         assertTrue(heldBackLine("Band", one)!!.startsWith("1 thing you wrote before Band moved on is waiting"))
         // A service that gives only the ids still says how many.
         assertTrue(didNotStandLine("Band", one)!!.startsWith("2 changes you made to who is in Band did not take"))
@@ -91,7 +91,7 @@ class SuccessionTest {
             """{"group":"bb","name":"Garden club","was":"aa","confirm":["aa"],
             "moved":{"by":"You","device":"phone","taken_out":["Cy"],"roles":[]}}""",
         )
-        assertEquals(listOf("aa"), other.moves.confirm)
+        assertEquals(listOf(anId("aa")), other.moves.confirm)
         assertEquals("Your phone removed Cy from Garden club. OK?", movedLine(other.name, other.moves))
         val roleOnly = group(
             """{"group":"bb","name":"Garden club","confirm":["aa"],
@@ -114,15 +114,15 @@ class SuccessionTest {
               {"group":"cc","to":"dd","by":"You","device":"Ana's laptop","taken_out":[],"roles":[{"name":"Cy","from":"member","to":"reader"}]},
               {"group":"aa","to":"cc","by":"You","device":"Ana's phone","taken_out":["Bo"],"roles":[]}]}""",
         )
-        assertEquals(listOf("cc", "aa"), pending.moves.toConfirm.map { it.left })
-        assertEquals("dd", pending.moves.toConfirm[0].to)
+        assertEquals(listOf(anId("cc"), anId("aa")), pending.moves.toConfirm.map { it.left })
+        assertEquals(anId("dd"), pending.moves.toConfirm[0].to)
         assertEquals(
             "Your phone removed Bo from Garden club. Your laptop made Cy a reader in Garden club. OK?",
             movedLine(pending.name, pending.moves),
         )
-        assertEquals(listOf("cc", "aa"), movesShown(pending.moves))
+        assertEquals(listOf(anId("cc"), anId("aa")), movesShown(pending.moves))
         // A service that lists no moves to confirm: the earlier groups it lists.
-        assertEquals(listOf("aa"), movesShown(other.moves))
+        assertEquals(listOf(anId("aa")), movesShown(other.moves))
         assertEquals(emptyList<String>(), movesShown(group("""{"group":"bb","name":"Choir"}""").moves))
         // A record that says nothing of what changed says what moving on is.
         val bare = group("""{"group":"bb","name":"Choir","was":"aa","moved":{"by":"Ana","taken_out":[],"roles":[]}}""")
@@ -151,10 +151,10 @@ class SuccessionTest {
             group("""{"group":"bb","name":"Choir","was":"aa"}"""),
             group("""{"group":"cc","name":"Band"}"""),
         )
-        assertEquals("g:bb", movedTo(list, "g:aa"))
-        assertNull(movedTo(list, "g:bb"))
-        assertNull(movedTo(list, "g:zz"))
-        assertNull(movedTo(list, "someone"))
+        assertEquals(aChat("g:bb"), movedTo(list, aChat("g:aa")))
+        assertNull(movedTo(list, aChat("g:bb")))
+        assertNull(movedTo(list, aChat("g:zz")))
+        assertNull(movedTo(list, aChat("someone")))
     }
 
     @Test
@@ -221,7 +221,7 @@ class SuccessionTest {
                 {"group":"gg","name":"No id"}]}""",
             )),
         )
-        assertEquals(listOf("bb", "dd", "ff"), kept.map { it.to })
+        assertEquals(listOf(anId("bb"), anId("dd"), anId("ff")), kept.map { it.to })
         assertEquals("Your laptop removed Bo from Choir.", keptChangeLine(kept[0]))
         assertTrue(kept[0].canUndo)
         assertEquals("Undo moves Choir on again: it adds back Bo.", kept[0].undo)

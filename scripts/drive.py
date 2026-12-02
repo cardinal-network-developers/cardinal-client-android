@@ -1514,7 +1514,8 @@ def phone_reach(sam, them, root, family, lea):
     sharing is kept for one and stopped for the other. The same choice is
     made later in About the group. Taking someone out of a group, which the
     service cannot do yet, says so in the service's words. And someone who
-    leaves a group is named beneath its members, and no longer counted."""
+    leaves a group is named beneath its members, and no longer counted. The
+    phone is no always-on device after it, and has nobody refused."""
     people = []
     try:
         for name in ("Noa", "Ola", "Pia"):
@@ -1662,6 +1663,18 @@ def phone_reach(sam, them, root, family, lea):
     finally:
         for p in people:
             p.stop()
+        # What this made of the phone is undone, however far it got: a later
+        # ring would ask about sharing the always-on device, and Sam would
+        # stay refused.
+        off = phone_ask({"cmd": "host-off"})
+        sam_id = next((c["identity"] for c in phone_ask({"cmd": "contacts"}).get("contacts") or []
+                       if c["name"] in ("Sam", "Samuel") and c.get("refused")), None)
+        if sam_id:
+            phone_ask({"cmd": "contact", "who": bytes.fromhex(sam_id), "setting": "unrefuse"})
+        to_people()
+    until(lambda: not (phone_ask({"cmd": "recovery-sheet"}).get("hosts") or []), "the phone's always-on device gone", 30)
+    check("the phone is no always-on device again, and Sam not refused", off.get("ok") and off.get("hosts") == [] and
+          all(not c.get("refused") for c in phone_ask({"cmd": "contacts"}).get("contacts") or []))
 
 
 def phone_refused():
@@ -1725,7 +1738,8 @@ def phone_refused():
     check("started again, the phone opens on setup", fresh.get("ok") is True and fresh["identity"] is None)
     # The settings stay, as `cardinal clear` leaves them.
     was = {l for l in before.splitlines() if not l.startswith("./config.toml ")}
-    check("and what was there is gone", not was & set(everything().splitlines()))
+    left = sorted(was & set(everything().splitlines()))
+    check("and what was there is gone", not left or print("  left:", left, flush=True))
     shot("android-32-started-again")
 
 

@@ -13,14 +13,14 @@ class LeavingTest {
     @Test
     fun leaving_is_sent_with_the_admins_chosen_and_anyway() {
         val req = request(
-            "group-leave", "group" to Id("aa"), "admins" to listOf(Id("0b"), Id("0c")), "anyway" to true,
+            "group-leave", "group" to HexId("aa"), "admins" to listOf(HexId("0b"), HexId("0c")), "anyway" to true,
         )
         assertEquals("{0: 74, 1: h'aa', 2: [h'0b', h'0c'], 3: 1}", Base.render(Base.decode(Api.encode(req))))
-        assertEquals("{0: 86, 1: h'aa'}", Base.render(Base.decode(Api.encode(request("group-leaving", "group" to Id("aa"))))))
+        assertEquals("{0: 86, 1: h'aa'}", Base.render(Base.decode(Api.encode(request("group-leaving", "group" to HexId("aa"))))))
         // Rejoin names the group by its id in text, which node d89 finds it by.
         assertEquals("{0: 87, 1: \"aabbccdd\"}", Base.render(Base.decode(Api.encode(request("group-rejoin", "group" to "aabbccdd")))))
         // Nothing chosen and no warning: only the group goes.
-        val plain = request("group-leave", "group" to Id("aa"), "admins" to null, "anyway" to null)
+        val plain = request("group-leave", "group" to HexId("aa"), "admins" to null, "anyway" to null)
         assertEquals("{0: 74, 1: h'aa'}", Base.render(Base.decode(Api.encode(plain))))
     }
 
@@ -33,11 +33,11 @@ class LeavingTest {
             .with(4, "aa".hexBytes()!!)
             .with(5, "Test Group")
             .with(6, listOf(Record().with(1, "Kids").with(2, "0b".hexBytes()!!).with(3, "Claude").with(4, "0c".hexBytes()!!)))
-        val ask = leaveAskFrom(Api.reply(request("group-leaving"), Base.encode(wire)), "zz", "Other")
-        assertEquals(LeaveAsk("aa", "Test Group", emptyList(), true, listOf(RelayedFor("Kids", "0b", "Claude", "0c"))), ask)
+        val ask = leaveAskFrom(Api.reply(request("group-leaving"), Base.encode(wire)), anId("zz"), "Other")
+        assertEquals(LeaveAsk(anId("aa"), "Test Group", emptyList(), true, listOf(RelayedFor("Kids", anId("0b"), "Claude", anId("0c")))), ask)
         // An empty reply keeps what the window knew.
-        val none = leaveAskFrom(fixture("{}"), "aa", "Garden club")
-        assertEquals(LeaveAsk("aa", "Garden club"), none)
+        val none = leaveAskFrom(fixture("{}"), anId("aa"), "Garden club")
+        assertEquals(LeaveAsk(anId("aa"), "Garden club"), none)
         assertNull(relayedLine(none.relayedFor, none.name))
     }
 
@@ -47,12 +47,12 @@ class LeavingTest {
         assertEquals(
             "Your devices have been passing messages between Kids and Claude, and neither has shared an always-on device with " +
                 "Garden club. They may not reach each other once you leave.",
-            relayedLine(listOf(RelayedFor("Kids", "0b", "Claude", "0c")), "Garden club"),
+            relayedLine(listOf(RelayedFor("Kids", anId("0b"), "Claude", anId("0c"))), "Garden club"),
         )
         assertEquals(
             "Your devices have been passing messages between Kids and Claude, and between Ana and Bo, and none of " +
                 "them has shared an always-on device with Garden club. Some may not reach each other once you leave.",
-            relayedLine(listOf(RelayedFor("Kids", "0b", "Claude", "0c"), RelayedFor("Ana", "0d", "Bo", "0e")), "Garden club"),
+            relayedLine(listOf(RelayedFor("Kids", anId("0b"), "Claude", anId("0c")), RelayedFor("Ana", anId("0d"), "Bo", anId("0e"))), "Garden club"),
         )
         val all = listOf(
             member("""{"name":"You","you":true,"role":"owner","id":"01"}"""),
@@ -61,7 +61,7 @@ class LeavingTest {
             member("""{"name":"Cy","role":"reader","id":"0c"}"""),
         )
         assertEquals(listOf("Kids", "Cy"), mayLookAfter(all).map { it.name })
-        assertEquals("0b", all[1].id)
+        assertEquals(anId("0b"), all[1].id)
     }
 
     @Test
@@ -105,7 +105,7 @@ class LeavingTest {
     @Test
     fun groups_left_are_listed_to_come_back_to() {
         val r = rejoinFrom(fixture("""{"group":"aa","name":"Test Group","members":2}"""))
-        assertEquals(Rejoin("aa", "Test Group", 2), r)
+        assertEquals(Rejoin(anId("aa"), "Test Group", 2), r)
         assertEquals("Groups you left", GROUPS_YOU_LEFT)
         assertEquals("Rejoin", REJOIN)
     }

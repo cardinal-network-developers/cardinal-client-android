@@ -33,12 +33,12 @@ data class Moved(val by: String, val at: Long?, val change: GroupChange, val dev
  * (`to_confirm`): the earlier group it left (`group`), the one it moved to
  * (`to`), and who moved it, by which device, and what it changed.
  */
-data class MoveToConfirm(val left: String, val to: String?, val moved: Moved)
+data class MoveToConfirm(val left: Id, val to: Id?, val moved: Moved)
 
 /** What the service says of a group that moved on, or ended here. */
 data class Moves(
     /** The id the group had before it moved on, as the service says it. */
-    val was: String? = null,
+    val was: Id? = null,
     /** Why it ended here, in the service's words, where it did. It is kept, to read. */
     val ended: String? = null,
     /** What this device wrote before it moved on that waits to be posted again. */
@@ -48,7 +48,7 @@ data class Moves(
     /** How it moved here, until the person has seen it (`group-moved-seen`) or a week has gone. */
     val moved: Moved? = null,
     /** Successors this person's devices made that another took the place of, by id. */
-    val didNotStand: List<String> = emptyList(),
+    val didNotStand: List<Id> = emptyList(),
     /** What each of those would have changed, where the service says it. */
     val didNotStandChanges: List<GroupChange> = emptyList(),
     /**
@@ -56,7 +56,7 @@ data class Moves(
      * of theirs keeps that yet, the earlier groups each such move left
      * (`confirm`): the person's OK keeps the move (`group-confirm-move`).
      */
-    val confirm: List<String> = emptyList(),
+    val confirm: List<Id> = emptyList(),
     /** Each of those moves, to be shown before the OK; the OK names exactly these (`moves`). */
     val toConfirm: List<MoveToConfirm> = emptyList(),
 ) {
@@ -80,16 +80,16 @@ private fun movedFrom(c: Records.GroupChange) = Moved(
 
 /** How a group moved on, or ended, typed: as [movesFrom] reads it by name. */
 fun movesFrom(g: Records.Group) = Moves(
-    was = g.was?.toHex(),
+    was = g.was?.let(::Id),
     ended = g.ended?.ifEmpty { null },
     heldBack = g.heldBack,
     notPosted = g.notPosted,
     moved = g.moved?.let(::movedFrom),
-    didNotStand = g.didNotStand.map { it.toHex() },
+    didNotStand = g.didNotStand.map(::Id),
     didNotStandChanges = g.didNotStandChanges.map(::changeFrom),
-    confirm = g.confirm.orEmpty().map { it.toHex() },
+    confirm = g.confirm.orEmpty().map(::Id),
     toConfirm = g.toConfirm.orEmpty().mapNotNull { c ->
-        c.group?.let { MoveToConfirm(it.toHex(), c.to?.toHex(), movedFrom(c)) }
+        c.group?.let { MoveToConfirm(Id(it), c.to?.let(::Id), movedFrom(c)) }
     },
 )
 
@@ -155,7 +155,7 @@ fun confirmMovesLine(group: String, moves: List<MoveToConfirm>): String =
  * [movedLine] shows, by the earlier groups they left. Where a service lists
  * none of them but asks, the earlier groups it lists.
  */
-fun movesShown(m: Moves): List<String> = m.toConfirm.map { it.left }.ifEmpty { m.confirm }
+fun movesShown(m: Moves): List<Id> = m.toConfirm.map { it.left }.ifEmpty { m.confirm }
 
 private fun moveDone(group: String, moved: Moved): String {
     val who = moved.device?.let { d ->
@@ -233,10 +233,9 @@ fun quietLines(group: String, m: Moves): List<String> = listOfNotNull(
  * is listed as it is, or is gone. Each successor names only the one before
  * it: one that moved on twice while the app was away is not found.
  */
-fun movedTo(list: List<Person>, id: String): String? {
-    if (list.any { it.id == id }) return null
-    val old = id.takeIf { it.startsWith(GROUP_ID) }?.removePrefix(GROUP_ID) ?: return null
-    return list.firstOrNull { it.moves.was == old }?.id
+fun movedTo(list: List<Person>, id: ConversationId): ConversationId? {
+    if (!id.group || list.any { it.id == id }) return null
+    return list.firstOrNull { it.moves.was == id.id }?.id
 }
 
 /** The roles in a group, as the service names them, with what each is called and what it may do. */
@@ -345,7 +344,7 @@ fun roleIn(all: List<Member>, m: Moves): String =
  * here (`can_undo`); one undone already says so (`undone`).
  */
 data class KeptChange(
-    val to: String,
+    val to: Id,
     val group: String,
     val moved: Moved,
     val undo: String,
@@ -355,7 +354,7 @@ data class KeptChange(
 
 fun keptChangesFrom(changes: List<Records.KeptChange>?): List<KeptChange> = changes.orEmpty().map { c ->
     KeptChange(
-        to = c.to.toHex(),
+        to = Id(c.to),
         group = c.name.ifEmpty { "A group" },
         moved = Moved(
             c.by.ifEmpty { "Its owner" },

@@ -189,7 +189,7 @@ private fun DangerRow(words: String, onClick: () -> Unit) {
 /** Chats: the conversations, newest first, with New chat for everything that starts one. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatsPage(app: AppModel, notes: SnackbarHostState, chosen: String? = null) {
+fun ChatsPage(app: AppModel, notes: SnackbarHostState, chosen: ConversationId? = null) {
     var making by remember { mutableStateOf(false) }
     var starting by remember { mutableStateOf(false) }
     var calling by remember { mutableStateOf(false) }
@@ -315,7 +315,7 @@ fun ChatsPage(app: AppModel, notes: SnackbarHostState, chosen: String? = null) {
                 }
                 items(app.rejoin, key = { "left " + it.group }) { r ->
                     ListItem(
-                        leadingContent = { Avatar(r.name.take(1).uppercase(), seed = GROUP_ID + r.group, group = true) },
+                        leadingContent = { Avatar(r.name.take(1).uppercase(), seed = r.group, group = true) },
                         headlineContent = { Text(r.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         supportingContent = { Text(peopleWord(r.members), color = MaterialTheme.colorScheme.onSurfaceVariant) },
                         trailingContent = { TextButton(onClick = { app.rejoinGroup(r) }) { Text(REJOIN) } },
@@ -341,7 +341,7 @@ private fun CallRow(app: AppModel, g: CallGroup, chosen: Boolean = false) {
         Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(shown.take(1).uppercase(), seed = g.id, group = true)
+                    Avatar(shown.take(1).uppercase(), seed = g.group, group = true)
                     Spacer(Modifier.size(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(shown, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -374,7 +374,7 @@ private fun CallRow(app: AppModel, g: CallGroup, chosen: Boolean = false) {
     ListItem(
         modifier = Modifier.clickable { app.show(Screen.Chat(g.id)) }.semantics { selected = chosen },
         colors = if (chosen) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else ListItemDefaults.colors(),
-        leadingContent = { Avatar(shown.take(1).uppercase(), seed = g.id, group = true) },
+        leadingContent = { Avatar(shown.take(1).uppercase(), seed = g.group, group = true) },
         headlineContent = {
             Text(shown, fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         },
@@ -412,7 +412,7 @@ private fun CallRow(app: AppModel, g: CallGroup, chosen: Boolean = false) {
 @Composable
 private fun ChatRow(app: AppModel, person: Person, chosen: Boolean = false) {
     // An offer still to be answered is the row's newest news, and counts as unread.
-    val offer = if (person.isGroup) null else cardsWith(app.hostCards, person.id).lastOrNull { it.live }
+    val offer = if (person.isGroup) null else cardsWith(app.hostCards, person.id.id).lastOrNull { it.live }
         ?.takeIf { (it.offeredAt ?: 0) >= (person.lastTime ?: 0) }
     val count = person.unread + if (offer != null) 1 else 0
     val unread = count > 0
@@ -421,7 +421,7 @@ private fun ChatRow(app: AppModel, person: Person, chosen: Boolean = false) {
         modifier = Modifier.clickable { app.show(Screen.Chat(person.id)) }.semantics { selected = chosen },
         colors = if (chosen) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else ListItemDefaults.colors(),
         leadingContent = {
-            Avatar(person.initial, picture = person.picture, seed = person.id, group = person.isGroup)
+            Avatar(person.initial, picture = person.picture, seed = person.id.id, group = person.isGroup)
         },
         headlineContent = {
             Text(person.name, fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -519,11 +519,11 @@ private fun HeroButton(icon: androidx.compose.ui.graphics.vector.ImageVector, la
 }
 
 /** Opens Android's notification settings for this conversation, on this phone. */
-private fun openNotifications(context: android.content.Context, id: String) {
+private fun openNotifications(context: android.content.Context, id: ConversationId) {
     val intent = Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
         .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
         .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, messagesChannel(Notices.quiet(context)))
-        .putExtra(android.provider.Settings.EXTRA_CONVERSATION_ID, id)
+        .putExtra(android.provider.Settings.EXTRA_CONVERSATION_ID, id.key)
     try {
         context.startActivity(intent)
     } catch (_: android.content.ActivityNotFoundException) {
@@ -540,7 +540,7 @@ private fun openNotifications(context: android.content.Context, id: String) {
 private fun connectionSummary(p: Person, h: Hostings?): String {
     // The same words as Connection itself, and every other Cardinal window, use.
     val how = p.connection
-    val kept = h?.theirsOf(p.id)?.takeIf { it.accepted }?.let { "${p.name} keeps your messages" }
+    val kept = h?.theirsOf(p.id.id)?.takeIf { it.accepted }?.let { "${p.name} keeps your messages" }
     return listOfNotNull(how, kept).joinToString(" · ")
 }
 
@@ -550,7 +550,7 @@ private fun connectionSummary(p: Person, h: Hostings?): String {
  * level down; Refuse last.
  */
 @Composable
-fun DetailsPage(app: AppModel, id: String, notes: SnackbarHostState) {
+fun DetailsPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
     val person = app.people.firstOrNull { it.id == id } ?: return
     if (person.isGroup) return GroupDetails(app, person, notes)
     var refusing by remember { mutableStateOf(false) }
@@ -581,7 +581,7 @@ fun DetailsPage(app: AppModel, id: String, notes: SnackbarHostState) {
         ) {
             // 1. Who they are.
             Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Avatar(person.initial, 96, person.picture, seed = person.id)
+                Avatar(person.initial, 96, person.picture, seed = person.id.id)
                 Spacer(Modifier.size(12.dp))
                 Text(person.name, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
                 Text(presenceLine(person), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -608,25 +608,25 @@ fun DetailsPage(app: AppModel, id: String, notes: SnackbarHostState) {
                         label = { Text("Name you see") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { app.rename(id, typed) }),
+                        keyboardActions = KeyboardActions(onDone = { app.rename(id.id, typed) }),
                     )
-                    Button(onClick = { app.rename(id, typed) }, enabled = typed.isNotBlank() && typed != person.name) { Text("Rename") }
+                    Button(onClick = { app.rename(id.id, typed) }, enabled = typed.isNotBlank() && typed != person.name) { Text("Rename") }
                 }
                 person.theirNameLine?.let { Quiet(it) }
                 if (person.own) {
-                    OutlinedButton(onClick = { app.clearName(id) }) { Text("Use their own name") }
+                    OutlinedButton(onClick = { app.clearName(id.id) }) { Text("Use their own name") }
                 }
                 val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-                    if (uri != null) app.pictureFrom(id, uri)
+                    if (uri != null) app.pictureFrom(id.id, uri)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
                         // A file named in `pick-picture` stands in for the picker, for tests.
                         val stand = File(context.filesDir, "pick-picture")
-                        if (stand.exists()) app.setPicture(id, stand.readText().trim()) else pickPicture.launch("image/*")
+                        if (stand.exists()) app.setPicture(id.id, stand.readText().trim()) else pickPicture.launch("image/*")
                     }) { Text("Set picture…") }
                     if (person.picture != null) {
-                        OutlinedButton(onClick = { app.setPicture(id, "") }) { Text("Remove picture") }
+                        OutlinedButton(onClick = { app.setPicture(id.id, "") }) { Text("Remove picture") }
                     }
                 }
                 Quiet("Only you see the name and picture you choose.")
@@ -635,10 +635,10 @@ fun DetailsPage(app: AppModel, id: String, notes: SnackbarHostState) {
             // 4. Keeping in touch.
             Heading("Keeping in touch", Modifier.padding(horizontal = 16.dp))
             app.hostings?.let { all ->
-                all.theirsOf(person.id)?.let { h ->
+                all.theirsOf(person.id.id)?.let { h ->
                     GoRow(null, helpLine(h)) { app.show(Screen.Connection(id)) }
                 }
-                val mine = all.mineOf(person.id)
+                val mine = all.mineOf(person.id.id)
                 if (mine != null) {
                     GoRow(null, helpLine(mine)) { app.show(Screen.Connection(id)) }
                 } else if (person.trusted && all.devices.isEmpty()) {
@@ -689,7 +689,7 @@ fun DetailsPage(app: AppModel, id: String, notes: SnackbarHostState) {
                 TextButton(
                     onClick = {
                         refusing = false
-                        app.refuse(id, person.name)
+                        app.refuse(id.id, person.name)
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 ) { Text("Refuse") }
@@ -705,7 +705,7 @@ fun DetailsPage(app: AppModel, id: String, notes: SnackbarHostState) {
  * told of, and hosting with its details and End hosting.
  */
 @Composable
-fun ConnectionPage(app: AppModel, id: String, notes: SnackbarHostState) {
+fun ConnectionPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
     val person = app.people.firstOrNull { it.id == id } ?: return
     Scaffold(
         topBar = { BackBar(app, "Connection", person.name) },
@@ -720,31 +720,31 @@ fun ConnectionPage(app: AppModel, id: String, notes: SnackbarHostState) {
             app.reachNow?.let { Text(it) }
             app.neighbour?.let { Quiet(it) }
             Choice("Directly, if they trust you too", person.trusted) {
-                if (!person.trusted) app.regard(id, "trust")
+                if (!person.trusted) app.regard(id.id, "trust")
             }
             Choice(
                 "Through always-on devices only. They do not learn where your devices are.",
                 !person.trusted,
             ) {
-                if (person.trusted) app.regard(id, "hosts-only")
+                if (person.trusted) app.regard(id.id, "hosts-only")
             }
             SwitchRow(
                 "Let others reach you through ${person.name}",
                 "Off, nothing reaches you through them. You still see what they write.",
                 person.introductions,
-            ) { app.regard(id, if (it) "introductions" else "no-introductions") }
+            ) { app.regard(id.id, if (it) "introductions" else "no-introductions") }
             Quiet("These choices stay on your own devices. ${person.name} is told nothing.")
             // Only where the service says what they are told, and there is something to tell.
             if (showsHosts(person, app.haveAlwaysOn)) {
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 Heading("Your always-on devices")
-                Check(tellWhere(person.name), tellsWhere(person.reach)) { app.tellWhere(id, person.name, it) }
+                Check(tellWhere(person.name), tellsWhere(person.reach)) { app.tellWhere(id.id, person.name, it) }
                 Quiet(TELL_WHERE_WHY)
                 for (device in person.reach.named) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(device, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         TextButton(
-                            onClick = { app.takeOut(id, person.name, device) },
+                            onClick = { app.takeOut(id.id, person.name, device) },
                             modifier = Modifier.semantics { contentDescription = "Take $device out" },
                         ) { Text("Take out") }
                     }
@@ -753,7 +753,7 @@ fun ConnectionPage(app: AppModel, id: String, notes: SnackbarHostState) {
             }
             // Hosting them, or being hosted by them (D87).
             app.hostings?.let { all ->
-                val any = all.mineOf(person.id) != null || all.theirsOf(person.id) != null
+                val any = all.mineOf(person.id.id) != null || all.theirsOf(person.id.id) != null
                 // Nothing to say unless there is a hosting, an offer being made, or a reason none can be.
                 if (any || person.trusted && (all.devices.isEmpty() || app.offering == person.id)) {
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
@@ -788,7 +788,7 @@ fun GroupDetails(app: AppModel, group: Person, notes: SnackbarHostState) {
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Avatar(group.initial, 96, group.picture, seed = group.id, group = true)
+                Avatar(group.initial, 96, group.picture, seed = group.id.id, group = true)
                 Spacer(Modifier.size(12.dp))
                 Text(group.name, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
                 Text(pluralStringResource(R.plurals.people, group.members, group.members), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -882,7 +882,7 @@ private fun KeepDialog(app: AppModel, group: Person, dismiss: () -> Unit) {
  */
 @Composable
 private fun LeaveQuestions(app: AppModel, group: Person, ask: LeaveAsk) {
-    var chosen by remember(ask) { mutableStateOf(setOf<String>()) }
+    var chosen by remember(ask) { mutableStateOf(setOf<Id>()) }
     var choosing by remember(ask) { mutableStateOf(ask.chooseAdmin) }
     val warning = relayedLine(ask.relayedFor, ask.name)
     val leave = { app.leaveGroup(group.id, chosen.toList(), anyway = warning != null) }

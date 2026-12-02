@@ -105,16 +105,16 @@ fun fitCut(w: Int, h: Int, tw: Int, th: Int): IntArray {
  * string between two people). One not said again within [FORGET_MS] is gone.
  */
 class Viewports(private val now: () -> Long = { System.nanoTime() / 1_000_000 }) {
-    private val seen = HashMap<String, Triple<Int, Int, Long>>()
+    private val seen = HashMap<Id, Triple<Int, Int, Long>>()
 
     @Synchronized
-    fun put(voice: String, w: Int, h: Int) {
+    fun put(voice: Id, w: Int, h: Int) {
         if (w > 0 && h > 0) seen[voice] = Triple(w, h, now())
     }
 
     /** The viewports still current. */
     @Synchronized
-    fun current(): Map<String, Pair<Int, Int>> {
+    fun current(): Map<Id, Pair<Int, Int>> {
         val at = now()
         seen.entries.removeAll { at - it.value.third > FORGET_MS }
         return seen.mapValues { it.value.first to it.value.second }

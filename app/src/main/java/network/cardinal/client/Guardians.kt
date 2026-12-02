@@ -565,7 +565,7 @@ fun RecoverySteps(app: AppModel, step: SetupStep) {
                 Column(Modifier.padding(start = 8.dp)) {
                     Text(p.name, fontWeight = FontWeight.Bold)
                     Text(
-                        p.key,
+                        p.key.hex,
                         fontFamily = FontFamily.Monospace,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

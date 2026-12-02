@@ -38,7 +38,7 @@ class HostCardsTest {
     private fun hostings(vararg e: String) =
         hostingsFrom(fixture("""{"can": [], "hosting": [${e.joinToString(", ")}]}"""))
 
-    private fun msg(id: String, time: Long?) = Message(id, false, id, time, null)
+    private fun msg(id: String, time: Long?) = Message(anId(id), false, id, time, null)
 
     @Test
     fun theNewFieldsAreRead() {
@@ -47,8 +47,8 @@ class HostCardsTest {
         assertEquals(1_000L, e.offeredAt)
         assertEquals(1_010L, e.acceptedAt)
         assertEquals(1_020L, e.endedAt)
-        assertEquals(sam, e.endedBy)
-        assertEquals("m1", e.after)
+        assertEquals(anId(sam), e.endedBy)
+        assertEquals(anId("m1"), e.after)
         assertTrue(e.ended)
         // What stands now leaves out what ended.
         assertTrue(h.all.isEmpty())
@@ -102,15 +102,15 @@ class HostCardsTest {
         )
         val items = chatItems(listOf(msg("a", 100), msg("b", 200), msg("c", 300)), cards)
         assertEquals(
-            listOf("card ${cards[0].key}", "a", "b", "card ${cards[1].key}", "c"),
+            listOf("card ${cards[0].key}", anId("a"), anId("b"), "card ${cards[1].key}", anId("c")),
             items.map { it.key },
         )
         // Placed by the service, not by time: a card after "a" stands there whatever its clock says.
         val early = cardsOf(hostings(entry(offeredAt = 999_999, after = "a")))
-        assertEquals(listOf("a", "card ${early[0].key}", "b"), chatItems(listOf(msg("a", 1), msg("b", 2)), early).map { it.key })
+        assertEquals(listOf(anId("a"), "card ${early[0].key}", anId("b")), chatItems(listOf(msg("a", 1), msg("b", 2)), early).map { it.key })
         // One whose message is not shown stands by its time.
         val lost = cardsOf(hostings(entry(offeredAt = 150, after = "gone")))
-        assertEquals(listOf("a", "card ${lost[0].key}", "b"), chatItems(listOf(msg("a", 100), msg("b", 200)), lost).map { it.key })
+        assertEquals(listOf(anId("a"), "card ${lost[0].key}", anId("b")), chatItems(listOf(msg("a", 100), msg("b", 200)), lost).map { it.key })
         assertEquals(1, chatItems(emptyList(), lost).size)
     }
 
@@ -126,7 +126,7 @@ class HostCardsTest {
     @Test
     fun theCardsOfAConversationAreThoseWithItsPerson() {
         val cards = cardsOf(hostings(entry(), entry(who = "1234567890", name = "Bo")))
-        assertEquals(listOf("Sam"), cardsWith(cards, "aabbcc").map { it.name })
-        assertTrue(cardsWith(cards, "ffff").isEmpty())
+        assertEquals(listOf("Sam"), cardsWith(cards, anId("aabbcc")).map { it.name })
+        assertTrue(cardsWith(cards, anId("ffff")).isEmpty())
     }
 }

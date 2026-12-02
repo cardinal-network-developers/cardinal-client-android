@@ -99,6 +99,10 @@ class Generator(private val bin: ByteArray, private val from: String) {
     private val statuses = export.recs(10).map { it.uint(1) to it.text(2) }
     private val minService = export.text(12)
     private val unnamedStatus = export.text(13)
+    private val bridgeSays = export.recs(15).map(::messageOf)
+    private val bridgeAsks = export.recs(16).map(::messageOf)
+    private val bridgeVersion = export.uint(17)
+    private val maxBridgeMessage = export.uint(18)
     private val why = fieldOf(export[14] as? Record ?: throw IllegalStateException("the export has no why"))
 
     // Kotlin names.
@@ -113,7 +117,7 @@ class Generator(private val bin: ByteArray, private val from: String) {
     private val taken = setOf(
         "Any", "Array", "Boolean", "ByteArray", "List", "Long", "String", "Int", "Typed", "Desc", "F", "Ty", "Ref",
         "Kind", "Scalar", "Done", "Args", "Request", "MessageDesc", "Page", "Wire", "Records", "Asks", "CallMedia",
-        "Watch", "Program", "Show", "NotAsDeclared", "Reply", "Replies", "Object", "HashMap", "NotNull", "Nullable",
+        "Watch", "Program", "BridgeSays", "BridgeAsks", "Show", "NotAsDeclared", "Reply", "Replies", "Object", "HashMap", "NotNull", "Nullable",
         "Override", "SuppressWarnings", "Descs", "Maker", "IllegalStateException",
     )
 
@@ -394,6 +398,9 @@ class Generator(private val bin: ByteArray, private val from: String) {
         require(named.size == statuses.size) { "the export names a status twice" }
         require(named[0L] == "ok" && named[2L] == "malformed" && named[4L] == "too large") { "the statuses Wire.kt reads are not these: $named" }
         require(maxMessage in 1L..Int.MAX_VALUE) { "a message as large as $maxMessage" }
+        require(maxBridgeMessage in 1L..maxMessage) { "a message of the bridge as large as $maxBridgeMessage" }
+        val bridge = (bridgeSays + bridgeAsks).map { it.n }
+        require(bridge.isNotEmpty() && bridge.toSet().size == bridge.size) { "the bridge numbers a message twice: $bridge" }
         for (q in requests.filter { !it.gone && it.page != "whole" }) {
             val args = q.args.filter { !it.gone }.map { it.name }.toSet()
             require(q.onePage.isNotEmpty() && args.containsAll(q.onePage)) { "${q.name} asks one page by ${q.onePage}, of $args" }
@@ -417,6 +424,12 @@ class Generator(private val bin: ByteArray, private val from: String) {
         jline()
         jline("    /** The most a message may be, either way, in bytes. */")
         jline("    public static final int MAX_MESSAGE = $maxMessage;")
+        jline()
+        jline("    /** The version of the Bluetooth bridge these messages are: the service's must be the same. */")
+        jline("    public static final long BRIDGE_VERSION = ${bridgeVersion}L;")
+        jline()
+        jline("    /** The most a message of the Bluetooth bridge may be, in bytes. */")
+        jline("    public static final int MAX_BRIDGE_MESSAGE = $maxBridgeMessage;")
         jline()
         jline("    /** The oldest service these records read (`hello`'s `version`, compared as `Wire.newEnough` says). */")
         jline("    public static final String MIN_SERVICE = ${quoted(minService).replace("\\$", "$")};")
@@ -481,6 +494,8 @@ class Generator(private val bin: ByteArray, private val from: String) {
         jline("    }")
         streams("CallMedia", "`call-media`'s frames, by what key 0 says.", frames, "F_")
         streams("Watch", "`watch`'s events, by what key 0 says.", events, "E_")
+        streams("BridgeSays", "What the app says to the service on the Bluetooth bridge, by what key 0 says.", bridgeSays, "BS_")
+        streams("BridgeAsks", "What the service says to the app on the Bluetooth bridge, by what key 0 says.", bridgeAsks, "BA_")
         jline()
         jline("    /** What the service's program writes when asked with an option, numbered as a reply is. */")
         jline("    public static final class Program {")

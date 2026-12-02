@@ -71,10 +71,10 @@ fun CallSheets(app: AppModel) {
         )
         CallSheet.PEOPLE -> PeopleOnCall(app, close)
         CallSheet.PICK_FOR_GROUP -> {
-            val inside = app.callMembers.map { it.id.lowercase() }.toSet()
+            val inside = app.callMembers.map { it.id }.toSet()
             PickPeople(
                 app, addToGroupTitle(app.callName.orEmpty()), ADD_PEOPLE, named = false, one = false,
-                app.trusted().filter { it.id.lowercase() !in inside },
+                app.trusted().filter { it.id.id !in inside },
                 onDone = { _, who ->
                     app.callPicked = who
                     app.callSheet = CallSheet.ADD
@@ -116,7 +116,7 @@ private fun PeopleOnCall(app: AppModel, close: () -> Unit) {
                         Spacer(Modifier.size(12.dp))
                         Text(memberLabel(m), Modifier.weight(1f))
                         when {
-                            m.id.lowercase() in app.onTheCall -> Text(
+                            m.id in app.onTheCall -> Text(
                                 ON_THE_CALL,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,

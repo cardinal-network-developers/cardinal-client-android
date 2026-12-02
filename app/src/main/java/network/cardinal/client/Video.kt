@@ -723,14 +723,14 @@ class CallVideo(
      * the service says whose camera is on: those said yes to, or taken while
      * this person's camera was on, whose camera is on now.
      */
-    @Volatile var shownVoices: Set<String> = emptySet()
+    @Volatile var shownVoices: Set<Id> = emptySet()
         set(voices) {
             field = voices
             if (!showing) pictures.keys.retainAll(voices)
         }
 
     /** Whether `voice`'s pictures are asked for and shown. */
-    fun shows(voice: String) = showing || voice in shownVoices
+    fun shows(voice: Id) = showing || voice in shownVoices
 
     /** Whether anyone's pictures are asked for and shown. */
     val showingAny: Boolean get() = showing || shownVoices.isNotEmpty()
@@ -778,9 +778,9 @@ class CallVideo(
     /** In a group: those on the call as heard, who speaks, who is pinned. */
     val faces = Faces()
     /** In a group: the newest picture of each sender, by voice, for the page to take. */
-    val pictures = java.util.concurrent.ConcurrentHashMap<String, Bitmap>()
+    val pictures = java.util.concurrent.ConcurrentHashMap<Id, Bitmap>()
     /** In a group: the level the page asks of each, as last laid out. */
-    val levels = AtomicReference<List<Pair<String, Int>>>(emptyList())
+    val levels = AtomicReference<List<Pair<Id, Int>>>(emptyList())
     /** In a group: whether small and large of this person's are asked for. */
     @Volatile private var asked = false to false
     private val keyWanted = arrayOf(java.util.concurrent.atomic.AtomicBoolean(), java.util.concurrent.atomic.AtomicBoolean())
@@ -791,7 +791,7 @@ class CallVideo(
     // For tests: pictures shown of each voice, small and large; the levels
     // said; key pictures asked of others and made of this person's; packets
     // sent of each size.
-    private val shownOf = java.util.concurrent.ConcurrentHashMap<String, LongArray>()
+    private val shownOf = java.util.concurrent.ConcurrentHashMap<Id, LongArray>()
     private val levelsSaid = java.util.Collections.synchronizedList(ArrayList<String>())
     private val keysAsked = AtomicLong(0)
     private val keysMade = AtomicLong(0)
@@ -800,7 +800,7 @@ class CallVideo(
     private val lastTheirs = AtomicReference<String?>(null)
 
     /** A packet of a picture that came: in a group, whose and of which size. */
-    private class Packet(val bytes: ByteArray, val from: String, val size: Int)
+    private class Packet(val bytes: ByteArray, val from: Id, val size: Int)
 
     fun start() {
         // Sound comes first: pictures wait for it, never the other way.
@@ -848,7 +848,7 @@ class CallVideo(
 
     /** A packet from the call; dropped when pictures are already behind. */
     fun take(packet: ByteArray, from: ByteArray? = null, size: Int = 0) {
-        val voice = from?.toHex().orEmpty()
+        val voice = from?.let(::Id) ?: Id.NONE
         if (group) {
             if (from == null || size !in 1..2) return
             faces.heard(voice, now())
@@ -858,14 +858,14 @@ class CallVideo(
 
     /** A receiver's viewport, by voice: in a group they are on the call. */
     fun viewportOf(from: ByteArray?, w: Int, h: Int) {
-        val voice = from?.toHex().orEmpty()
+        val voice = from?.let(::Id) ?: Id.NONE
         viewports.put(voice, w, h)
         if (group && from != null) faces.heard(voice, now())
     }
 
     /** Twenty milliseconds of someone's sound: in a group, sound comes only while they speak. */
     fun spoke(from: ByteArray?) {
-        if (group && from != null) faces.spoke(from.toHex(), 0.02, now())
+        if (group && from != null) faces.spoke(Id(from), 0.02, now())
     }
 
     /** Which sizes of this person's camera are asked for, as the service says. */
@@ -905,13 +905,13 @@ class CallVideo(
             .put("told", told?.let { "${it.first}:${it.second}" } ?: JSONObject.NULL)
             .put("width", sentSize.first).put("height", sentSize.second)
             .put("reticle", reticle.get()?.let { "%.3f:%.3f".format(it.width, it.height) } ?: JSONObject.NULL)
-            .put("showing", showing).put("shown_voices", org.json.JSONArray(shownVoices.toList()))
+            .put("showing", showing).put("shown_voices", org.json.JSONArray(shownVoices.map { it.hex }))
             .put("unshown", unshown.get()).put("they_take", theyTake)
             .put("theirs", lastTheirs.get() ?: JSONObject.NULL)
             .put("turn", turnNow).put("turns", turns.get())
         if (group) {
             val of = JSONObject()
-            for ((v, n) in shownOf) of.put(v, org.json.JSONArray(listOf(n[0], n[1])))
+            for ((v, n) in shownOf) of.put(v.hex, org.json.JSONArray(listOf(n[0], n[1])))
             r.put("group", true).put("shown_of", of)
                 .put("levels_said", org.json.JSONArray(synchronized(levelsSaid) { levelsSaid.toList() }))
                 .put("keys_asked", keysAsked.get()).put("keys_made", keysMade.get())
@@ -995,12 +995,11 @@ class CallVideo(
      * before and no longer shown; none of anyone until Show video, and after
      * Hide video.
      */
-    private fun sayLevels(said: MutableMap<String, Int>) {
+    private fun sayLevels(said: MutableMap<Id, Int>) {
         val now = levels.get().filter { shows(it.first) }
         for ((voice, level) in toSay(said, now)) {
-            val from = voice.hexBytes() ?: continue
-            write(Frames.level(from, level))
-            levelsSaid.add("$voice:$level")
+            write(Frames.level(voice.bytes, level))
+            levelsSaid.add("${voice.hex}:$level")
         }
     }
 
@@ -1014,7 +1013,7 @@ class CallVideo(
         var source: Source? = null
         val encoders = arrayOfNulls<Encoder>(2)
         val packers = arrayOf(RtpPacker(), RtpPacker())
-        val said = HashMap<String, Int>()
+        val said = HashMap<Id, Int>()
         fun closeEncoder(i: Int) {
             runCatching { encoders[i]?.close() }
             encoders[i] = null
@@ -1172,8 +1171,8 @@ class CallVideo(
      * only once the larger stopped.
      */
     private fun showGroup() {
-        val streams = HashMap<Pair<String, Int>, Stream>()
-        val sizeShown = HashMap<String, Pair<Int, Long>>()
+        val streams = HashMap<Pair<Id, Int>, Stream>()
+        val sizeShown = HashMap<Id, Pair<Int, Long>>()
         try {
             while (!stopping) {
                 val p = incoming.poll(100, TimeUnit.MILLISECONDS)
@@ -1199,8 +1198,7 @@ class CallVideo(
                 if (seq != null) s.seq = seq
                 if (lost && now - s.keyAsked >= KEY_EVERY_MS) {
                     s.keyAsked = now
-                    val from = p.from.hexBytes()
-                    if (from != null && runCatching { write(Frames.key(from, p.size)) }.isSuccess) keysAsked.incrementAndGet()
+                    if (runCatching { write(Frames.key(p.from.bytes, p.size)) }.isSuccess) keysAsked.incrementAndGet()
                 }
                 for (picture in s.assembler.push(p.bytes, now)) {
                     try {
@@ -1244,23 +1242,4 @@ class CallVideo(
         /** A side as encoders like it: a multiple of 16, at least 16. */
         fun aligned(side: Int) = maxOf(16, side / 16 * 16)
     }
-}
-
-internal fun hex(bytes: ByteArray): String {
-    val digits = "0123456789abcdef"
-    val out = CharArray(bytes.size * 2)
-    for (i in bytes.indices) {
-        val b = bytes[i].toInt() and 0xff
-        out[2 * i] = digits[b shr 4]
-        out[2 * i + 1] = digits[b and 0xf]
-    }
-    return String(out)
-}
-
-internal fun unhex(text: String): ByteArray {
-    val out = ByteArray(text.length / 2)
-    for (i in out.indices) {
-        out[i] = ((Character.digit(text[2 * i], 16) shl 4) or Character.digit(text[2 * i + 1], 16)).toByte()
-    }
-    return out
 }

@@ -34,7 +34,7 @@ class PagingTest {
 
         fun <R : Typed> typed(args: Args<R>): R = Wire.paged(args, ServiceLink.MAX_PAGES) { q -> ServiceLink.replyTo(q, reply(Wire.encode(q))) }
 
-        fun byName(req: Ask): Rec = ServiceLink.paged(req) { q -> ServiceLink.replyTo(q, reply(Api.encode(q))) }
+        fun byName(req: Ask): Rec = LinkByName.paged(req) { q -> LinkByName.replyTo(q, reply(Api.encode(q))) }
     }
 
     /** Error 4, naming the item too large by its place or its id. */
@@ -129,7 +129,7 @@ class PagingTest {
         assertEquals(2, s.asked.size)
         // Back from the newest, the same: `limit`, or `before`.
         val t = Talk(30, 10)
-        val newest = t.typed(Asks.Messages(who = refOf("0cb462a511ad81e3"), limit = 5))
+        val newest = t.typed(Asks.Messages(who = anId("0cb462a511ad81e3").ref, limit = 5))
         assertEquals((25 until 30).map { "message $it" }, newest.messages.map { it.text })
         assertTrue(newest.more && newest.next!!.contentEquals(t.id(25)))
         assertEquals(1, t.asked.size)
@@ -165,8 +165,8 @@ class PagingTest {
         val same = object : Service() {
             override fun answer(r: Record): Record = tooLarge(id = (r[3] as ByteArray?) ?: ByteArray(16) { 7 })
         }
-        val again = assertThrows(ServiceError::class.java) { same.typed(Asks.Messages(who = refOf("0cb462a511ad81e3"))) }
-        assertTrue(again.idBytes!!.contentEquals(ByteArray(16) { 7 }))
+        val again = assertThrows(ServiceError::class.java) { same.typed(Asks.Messages(who = anId("0cb462a511ad81e3").ref)) }
+        assertTrue(again.id!!.bytes.contentEquals(ByteArray(16) { 7 }))
         // Asked before 7, then before 7 again: that is the answer.
         assertEquals(2, same.asked.size)
         // Error 4 naming nothing: the answer.
@@ -186,7 +186,7 @@ class PagingTest {
     @Test
     fun a_conversation_without_a_page_of_its_own_comes_whole_back_from_the_newest() {
         val t = Talk(47, 10, setOf(30, 12, 13))
-        val all = t.typed(Asks.Messages(who = refOf("0cb462a511ad81e3")))
+        val all = t.typed(Asks.Messages(who = anId("0cb462a511ad81e3").ref))
         assertEquals((0 until 47).filter { it !in setOf(30, 12, 13) }.map { "message $it" }, all.messages.map { it.text })
         assertEquals(false to null, all.more to all.next)
         assertEquals("Sam", all.name)
@@ -207,7 +207,7 @@ class PagingTest {
                     val old = Talk(450, 120, huge)
                     val new = Talk(450, 120, huge)
                     val byName = messagesBackByName(id, pages) { old.byName(it) }
-                    val typed = messagesBack(id, pages) { new.typed(it) }
+                    val typed = messagesBack(aChat(id), pages) { new.typed(it) }
                     assertEquals("$huge $pages: the same asked", old.asked, new.asked)
                     assertEquals("$huge $pages: the same shown", byName, typed)
                     assertFalse(typed.first.any { m -> huge.any { m.text == "message $it" } })
@@ -220,7 +220,7 @@ class PagingTest {
         val old = Talk(450, 120, (200 until 225).toSet())
         val new = Talk(450, 120, (200 until 225).toSet())
         assertThrows(ServiceError::class.java) { runBlocking { messagesBackByName(person, 3) { old.byName(it) } } }
-        val (shown, more) = messagesBack(person, 3) { new.typed(it) }
+        val (shown, more) = messagesBack(aChat(person), 3) { new.typed(it) }
         assertEquals((80 until 200).map { "message $it" } + (225 until 450).map { "message $it" }, shown.map { it.text })
         assertTrue(more)
     }

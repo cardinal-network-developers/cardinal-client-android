@@ -51,7 +51,7 @@ class FileHistoryTest {
         assertNotEquals(a, versionFile(cache, null, "plan.txt", 2, "plan.txt"))
         assertNotEquals(a, versionFile(cache, null, "trip/plan.txt", 1, "plan.txt"))
         // in a shared folder, in its conversation's folder
-        val g = versionFile(cache, "g:ab", "Groups/Family/plan.txt", 1, "plan.txt")
+        val g = versionFile(cache, aChat("g:ab"), "Groups/Family/plan.txt", 1, "plan.txt")
         assertTrue(g.path, g.path.startsWith("/c/conversations/g_ab/"))
         assertEquals("x", versionFile(cache, null, "x", 1, "../../x").name)
     }
@@ -59,7 +59,7 @@ class FileHistoryTest {
     @Test
     fun recentlyDeletedSaysWhenByWhomAndHowLarge() {
         val now = Date()
-        val mine = DeletedFile(id = "ab", name = "a.txt", by = "Laptop", mine = true, size = 2048)
+        val mine = DeletedFile(id = anId("ab"), name = "a.txt", by = "Laptop", mine = true, size = 2048)
         assertEquals("Deleted by you, on Laptop · ${sizeWord(2048)}", deletedLine(mine, now))
         val theirs = mine.copy(by = "Bo", mine = false, folder = true, size = null)
         assertEquals("Deleted by Bo · Folder", deletedLine(theirs, now))
@@ -73,10 +73,10 @@ class FileHistoryTest {
 
     @Test
     fun twoDeletedOfOneNameNeedAnId() {
-        val one = DeletedFile(id = "aa", name = "a.txt")
-        val other = DeletedFile(id = "bb", name = "b.txt")
+        val one = DeletedFile(id = anId("aa"), name = "a.txt")
+        val other = DeletedFile(id = anId("bb"), name = "b.txt")
         assertFalse(undeleteNeedsId(listOf(one, other), "a.txt"))
-        assertTrue(undeleteNeedsId(listOf(one, other, one.copy(id = "cc")), "a.txt"))
+        assertTrue(undeleteNeedsId(listOf(one, other, one.copy(id = anId("cc"))), "a.txt"))
     }
 
     @Test

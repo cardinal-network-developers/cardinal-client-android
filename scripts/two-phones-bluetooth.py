@@ -191,7 +191,7 @@ def pair_over_bluetooth(ana, bo):
                     "Ana's devices", 60) or []
     check("Ana's devices list it as an admin", any(d.get("power") in ("admin", "root") for d in devices), str(devices))
     check("the new phone's window opens as Ana",
-          bool(until(lambda: bo.says("Add someone") or bo.says("New group"), "the app as Ana", 60)))
+          bool(until(lambda: bo.says("New chat"), "the app as Ana", 60)))
 
 
 def ours(phones):

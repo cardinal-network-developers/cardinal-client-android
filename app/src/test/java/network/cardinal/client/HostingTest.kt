@@ -34,11 +34,11 @@ class HostingTest {
         assertEquals("Only through its own sessions", reachedLine(phone))
         assertEquals("Gives: introductions, relay", servicesLine(phone))
         assertEquals(deviceSees, phone.sees)
-        assertEquals(listOf(phone), h.mineOf("aabb")!!.serving)
+        assertEquals(listOf(phone), h.mineOf(anId("aabb"))!!.serving)
         assertNull(servicesLine(phone.copy(services = emptyList())))
         // What host-offer said is found again by the whole identity.
-        assertEquals(sees, saidTo(mapOf("aabbccdd" to sees), "aabbccddeeff"))
-        assertNull(saidTo(mapOf("aabbccdd" to sees), "ffee"))
+        assertEquals(sees, saidTo(mapOf(anId("aabbccdd") to sees), anId("aabbccddeeff")))
+        assertNull(saidTo(mapOf(anId("aabbccdd") to sees), anId("ffee")))
     }
 
     @Test
@@ -56,12 +56,12 @@ class HostingTest {
         assertEquals(listOf("nuc"), h.can)
         assertNull(h.whyNot)
         assertEquals(2, h.all.size)
-        val mine = h.mineOf("aabbccddeeff0011")!!
+        val mine = h.mineOf(anId("aabbccddeeff0011"))!!
         assertEquals("Grandma", mine.name)
-        assertNull(h.theirsOf("aabbccddeeff0011"))
+        assertNull(h.theirsOf(anId("aabbccddeeff0011")))
         assertEquals("You host Grandma on nuc", hostedLine(mine))
         assertEquals("Up to 100 envelopes waiting, 50 MB relayed. 2 envelopes waiting now", quotaLine(mine))
-        val theirs = h.theirsOf("0102030405060708")!!
+        val theirs = h.theirsOf(anId("0102030405060708"))!!
         assertEquals("Sam offers to host you", hostedLine(theirs))
         assertEquals("Up to 10 envelopes waiting", quotaLine(theirs))
         assertEquals(sees, theirs.sees)
@@ -84,13 +84,13 @@ class HostingTest {
 
     @Test
     fun aPersonsShortIdNamesTheirWholeIdentity() {
-        assertTrue(sameWho("aabbccddeeff0011ffee", "aabbccddeeff0011"))
-        assertTrue(sameWho("AABB", "aabbcc"))
-        assertFalse(sameWho("aabbccddeeff0011", "aabbccddeeff0012"))
-        assertFalse(sameWho("", "aa"))
+        assertTrue(sameWho(anId("aabbccddeeff0011ffee"), anId("aabbccddeeff0011")))
+        assertTrue(sameWho(anId("AABB"), anId("aabbcc")))
+        assertFalse(sameWho(anId("aabbccddeeff0011"), anId("aabbccddeeff0012")))
+        assertFalse(sameWho(anId(""), anId("aa")))
         assertEquals(1L, megabytes(1_999_999))
-        assertNull(quotaLine(Hosted("w", "n", true, true, emptyList(), null, null, null, "")))
-        assertEquals("1 envelope waiting now", quotaLine(Hosted("w", "n", true, true, emptyList(), null, null, 1, "")))
+        assertNull(quotaLine(Hosted(anId("w"), "n", true, true, emptyList(), null, null, null, "")))
+        assertEquals("1 envelope waiting now", quotaLine(Hosted(anId("w"), "n", true, true, emptyList(), null, null, 1, "")))
     }
 
     @Test

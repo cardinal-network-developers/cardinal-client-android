@@ -80,7 +80,7 @@ private fun Line(words: String) {
  * version.
  */
 @Composable
-fun VersionsDialog(app: AppModel, at: String, name: String, chat: String?, onClose: () -> Unit) {
+fun VersionsDialog(app: AppModel, at: String, name: String, chat: ConversationId?, onClose: () -> Unit) {
     var asked by remember { mutableStateOf<Asked<FileVersion>>(Asked.Coming) }
     var again by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf<Long?>(null) }
@@ -154,7 +154,7 @@ fun VersionsDialog(app: AppModel, at: String, name: String, chat: String?, onClo
 fun DeletedDialog(app: AppModel, folder: String, onClose: () -> Unit) {
     var asked by remember { mutableStateOf<Asked<DeletedFile>>(Asked.Coming) }
     var again by remember { mutableIntStateOf(0) }
-    var busy by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf<Id?>(null) }
     var said by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(again) { asked = asking { app.deletedIn(folder) } }

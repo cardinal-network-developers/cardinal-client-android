@@ -17,7 +17,7 @@ class CallGroupsTest {
     private val di = member("""{"name":"Di","id":"d0","role":"member"}""")
 
     private fun group(id: String, at: Long?, how: String = "over") =
-        CallGroup(id, "x", at?.let { LastCall(how, it) }, person = groupFrom(fixture("""{"group":"$id","name":"x"}""")))
+        CallGroup(anId(id), "x", at?.let { LastCall(how, it) }, person = groupFrom(fixture("""{"group":"$id","name":"x"}""")))
 
     @Test
     fun the_name_made_for_one_is_the_names_they_suggest_with_this_persons_first() {
@@ -55,23 +55,23 @@ class CallGroupsTest {
         val a = group("01", 10) to listOf(you, bo, cy)
         val b = group("02", 20) to listOf(you, bo, cy, di)
         val c = group("03", 5) to listOf(you, bo, cy)
-        assertEquals("01", findCallGroup(listOf(a, b, c), setOf("b0", "c0"))?.group)
-        assertEquals("02", findCallGroup(listOf(a, b, c), setOf("B0", "c0", "d0"))?.group)
-        assertNull(findCallGroup(listOf(a, b, c), setOf("b0")))
+        assertEquals(anId("01"), findCallGroup(listOf(a, b, c), setOf(anId("b0"), anId("c0")))?.group)
+        assertEquals(anId("02"), findCallGroup(listOf(a, b, c), setOf(anId("B0"), anId("c0"), anId("d0")))?.group)
+        assertNull(findCallGroup(listOf(a, b, c), setOf(anId("b0"))))
         // Someone who left is not in it; and nor is a group this person left.
         val leftCy = member("""{"name":"Cy","id":"c0","left":true}""")
-        assertEquals("04", findCallGroup(listOf(group("04", 1) to listOf(you, bo, leftCy)), setOf("b0"))?.group)
+        assertEquals(anId("04"), findCallGroup(listOf(group("04", 1) to listOf(you, bo, leftCy)), setOf(anId("b0")))?.group)
         val youLeft = member("""{"name":"You","id":"aa","you":true,"left":true}""")
-        assertNull(findCallGroup(listOf(group("05", 1) to listOf(youLeft, bo, cy)), setOf("b0", "c0")))
+        assertNull(findCallGroup(listOf(group("05", 1) to listOf(youLeft, bo, cy)), setOf(anId("b0"), anId("c0"))))
         // One only offered is not one this person is in.
-        val offered = CallGroup("06", "x", null, offer = Waiting(listOf("x"), emptyList()))
-        assertNull(findCallGroup(listOf(offered to listOf(you, bo, cy)), setOf("b0", "c0")))
+        val offered = CallGroup(anId("06"), "x", null, offer = Waiting(listOf("x"), emptyList()))
+        assertNull(findCallGroup(listOf(offered to listOf(you, bo, cy)), setOf(anId("b0"), anId("c0"))))
     }
 
     @Test
     fun calls_are_listed_most_recent_first_with_none_here_last() {
         val all = listOf(group("01", null), group("02", 30), group("03", 50), group("04", null), group("05", 10))
-        assertEquals(listOf("03", "02", "05", "01", "04"), callsInOrder(all).map { it.group })
+        assertEquals(listOf(anId("03"), anId("02"), anId("05"), anId("01"), anId("04")), callsInOrder(all).map { it.group })
     }
 
     @Test
@@ -86,7 +86,7 @@ class CallGroupsTest {
         assertEquals("No answer", howEnded("not_answered"))
         assertEquals("They declined", howEnded("they_declined"))
         assertEquals("Cancelled", howEnded("cancelled"))
-        val offer = CallGroup("07", "x", LastCall("missed", earlier), offer = Waiting(listOf("x"), emptyList()), from = "Ana")
+        val offer = CallGroup(anId("07"), "x", LastCall("missed", earlier), offer = Waiting(listOf("x"), emptyList()), from = "Ana")
         assertEquals("Missed group call from Ana", callRowLine(offer, "Bo, Cy", now))
         assertEquals("Ana added you to Bo, Cy.", callRowLine(offer.copy(lastCall = null), "Bo, Cy", now))
     }
@@ -206,11 +206,11 @@ class CallGroupsTest {
 
     @Test
     fun the_new_requests_are_numbered_as_the_spec_says() {
-        val make = request("group-create", "name" to "Maria, Bo", "people" to listOf(Id("b0")), "for_call" to true)
+        val make = request("group-create", "name" to "Maria, Bo", "people" to listOf(HexId("b0")), "for_call" to true)
         assertEquals("{0: 71, 1: \"Maria, Bo\", 2: [h'b0'], 3: 1}", Base.render(Base.decode(Api.encode(make))))
-        val keep = request("group-set", "group" to Id("aa"), "name" to "Walk", "for_call" to false)
+        val keep = request("group-set", "group" to HexId("aa"), "name" to "Walk", "for_call" to false)
         assertEquals("{0: 79, 1: h'aa', 2: \"Walk\", 4: 0}", Base.render(Base.decode(Api.encode(keep))))
-        val ring = request("call-start", "group" to Id("aa"), "ring" to listOf(Id("b0")))
+        val ring = request("call-start", "group" to HexId("aa"), "ring" to listOf(HexId("b0")))
         assertEquals("{0: 101, 2: h'aa', 5: [h'b0']}", Base.render(Base.decode(Api.encode(ring))))
         val answer = request("call-answer", "reach" to false)
         assertEquals("{0: 102, 3: 0}", Base.render(Base.decode(Api.encode(answer))))

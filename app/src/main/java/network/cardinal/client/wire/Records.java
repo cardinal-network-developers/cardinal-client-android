@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node 4320b4e (cardinal_node main: the merge of interface-gaps ccc1d18); sha-256 ce1f29632d0be797a32268ca334cfbd2796cd95962b7dc426870854ec93824fa)
+// Generated from interface/interface.bin (node c5a3c4e (cardinal_node branch bt-records, on main b53c857); sha-256 63f8839a52c01fd91e55b8ffe5d3cf2190a951c9a58c355665b38182c2433710)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire;
@@ -18,6 +18,12 @@ public final class Records {
 
     /** The most a message may be, either way, in bytes. */
     public static final int MAX_MESSAGE = 262144;
+
+    /** The version of the Bluetooth bridge these messages are: the service's must be the same. */
+    public static final long BRIDGE_VERSION = 1L;
+
+    /** The most a message of the Bluetooth bridge may be, in bytes. */
+    public static final int MAX_BRIDGE_MESSAGE = 16384;
 
     /** The oldest service these records read (`hello`'s `version`, compared as `Wire.newEnough` says). */
     public static final String MIN_SERVICE = "0.1.27";
@@ -1170,6 +1176,7 @@ public final class Records {
 
     /** *group reach* */
     public static final class GroupReach extends Typed {
+        // 10 `named` [text]: no longer used, never sent, passed over when read
         /** 1 `added` [text] */
         @NotNull public final List<String> added;
         /** 2 `ask` bool */
@@ -1188,10 +1195,8 @@ public final class Records {
         @NotNull public final List<String> what;
         /** 9 `who` [text] */
         @NotNull public final List<String> who;
-        /** 10 `named` [text], optional */
-        @Nullable public final List<String> named;
 
-        GroupReach(@NotNull List<String> added, boolean ask, boolean public_, boolean saidNo, boolean set, boolean shared, boolean waiting, @NotNull List<String> what, @NotNull List<String> who, @Nullable List<String> named) {
+        GroupReach(@NotNull List<String> added, boolean ask, boolean public_, boolean saidNo, boolean set, boolean shared, boolean waiting, @NotNull List<String> what, @NotNull List<String> who) {
             super(Descs.R_GROUP_REACH);
             this.added = added;
             this.ask = ask;
@@ -1202,12 +1207,11 @@ public final class Records {
             this.waiting = waiting;
             this.what = what;
             this.who = who;
-            this.named = named;
         }
 
         @Override
         public @NotNull Object[] wireValues() {
-            return new Object[] {added, ask, public_, saidNo, set, shared, waiting, what, who, named};
+            return new Object[] {added, ask, public_, saidNo, set, shared, waiting, what, who};
         }
     }
 
@@ -6712,6 +6716,338 @@ public final class Records {
         public static final MessageDesc<?>[] KINDS = {Descs.E_CHANGED};
     }
 
+    /** What the app says to the service on the Bluetooth bridge, by what key 0 says. */
+    public static final class BridgeSays {
+        private BridgeSays() {}
+
+        /** `control` (1) */
+        public static final class Control extends Typed {
+            /** 1 `version` uint */
+            public final long version;
+
+            public Control(long version) {
+                super(Descs.BS_CONTROL);
+                this.version = version;
+            }
+
+            @Override
+            public @NotNull Object[] wireValues() {
+                return new Object[] {version};
+            }
+        }
+
+        /** `channel` (2) */
+        public static final class Channel extends Typed {
+            /** 1 `id` uint */
+            public final long id;
+
+            public Channel(long id) {
+                super(Descs.BS_CHANNEL);
+                this.id = id;
+            }
+
+            @Override
+            public @NotNull Object[] wireValues() {
+                return new Object[] {id};
+            }
+        }
+
+        /** `incoming` (3) */
+        public static final class Incoming extends Typed {
+            /** 1 `addr` bytes (6) */
+            @NotNull public final byte[] addr;
+            /** 2 `random` bool */
+            public final boolean random;
+
+            public Incoming(@NotNull byte[] addr, boolean random) {
+                super(Descs.BS_INCOMING);
+                this.addr = addr;
+                this.random = random;
+            }
+
+            @Override
+            public @NotNull Object[] wireValues() {
+                return new Object[] {addr, random};
+            }
+        }
+
+        /** `state` (4) */
+        public static final class State extends Typed {
+            /** 1 `extended` bool */
+            public final boolean extended;
+            /** 2 `why_not` text, optional */
+            @Nullable public final String whyNot;
+
+            public State(boolean extended, @Nullable String whyNot) {
+                super(Descs.BS_STATE);
+                this.extended = extended;
+                this.whyNot = whyNot;
+            }
+
+            @Override
+            public @NotNull Object[] wireValues() {
+                return new Object[] {extended, whyNot};
+            }
+        }
+
+        /** `listening` (5) */
+        public static final class Listening extends Typed {
+            /** 1 `psm` uint */
+            public final long psm;
+
+            public Listening(long psm) {
+                super(Descs.BS_LISTENING);
+                this.psm = psm;
+            }
+
+            @Override
+            public @NotNull Object[] wireValues() {
+                return new Object[] {psm};
+            }
+        }
+
+        /** `listen-failed` (6) */
+        public static final class ListenFailed extends Typed {
+            /** 1 `why` text */
+            @NotNull public final String why;
+
+            public ListenFailed(@NotNull String why) {
+                super(Descs.BS_LISTEN_FAILED);
+                this.why = why;
+            }
+
+            @Override
+            public @NotNull Object[] wireValues() {
+                return new Object[] {why};
+            }
+        }
+
+        /** `seen` (7) */
+        public static final class Seen extends Typed {
+            /** 1 `addr` bytes (6) */
+            @NotNull public final byte[] addr;
+            /** 2 `data` bytes */
+            @NotNull public final byte[] data;
+            /** 3 `random` bool */
+            public final boolean random;
+
+            public Seen(@NotNull byte[] addr, @NotNull byte[] data, boolean random) {
+                super(Descs.BS_SEEN);
+                this.addr = addr;
+                this.data = data;
+                this.random = random;
+            }
+
+            @Override
+            public @NotNull Object[] wireValues() {
+                return new Object[] {addr, data, random};
+            }
+        }
+
+        /** `connect-failed` (8) */
+        public static final class ConnectFailed extends Typed {
+            /** 1 `id` uint */
+            public final long id;
+            /** 2 `why` text */
+            @NotNull public final String why;
+
+            public ConnectFailed(long id, @NotNull String why) {
+                super(Descs.BS_CONNECT_FAILED);
+                this.id = id;
+                this.why = why;
+            }
+
+            @Override
+            public @NotNull Object[] wireValues() {
+                return new Object[] {id, why};
+            }
+        }
+
+        /** `advertise-failed` (9) */
+        public static final class AdvertiseFailed extends Typed {
+            /** 1 `why` text */
+            @NotNull public final String why;
+
+            public AdvertiseFailed(@NotNull String why) {
+                super(Descs.BS_ADVERTISE_FAILED);
+                this.why = why;
+            }
+
+            @Override
+            public @NotNull Object[] wireValues() {
+                return new Object[] {why};
+            }
+        }
+
+        /** `scan-failed` (10) */
+        public static final class ScanFailed extends Typed {
+            /** 1 `why` text */
+            @NotNull public final String why;
+
+            public ScanFailed(@NotNull String why) {
+                super(Descs.BS_SCAN_FAILED);
+                this.why = why;
+            }
+
+            @Override
+            public @NotNull Object[] wireValues() {
+                return new Object[] {why};
+            }
+        }
+
+        /** Every kind, to read one by. */
+        public static final MessageDesc<?>[] KINDS = {Descs.BS_CONTROL, Descs.BS_CHANNEL, Descs.BS_INCOMING, Descs.BS_STATE, Descs.BS_LISTENING, Descs.BS_LISTEN_FAILED, Descs.BS_SEEN, Descs.BS_CONNECT_FAILED, Descs.BS_ADVERTISE_FAILED, Descs.BS_SCAN_FAILED};
+    }
+
+    /** What the service says to the app on the Bluetooth bridge, by what key 0 says. */
+    public static final class BridgeAsks {
+        private BridgeAsks() {}
+
+        /** `accepted` (33) */
+        public static final class Accepted extends Typed {
+            /** 1 `version` uint */
+            public final long version;
+
+            public Accepted(long version) {
+                super(Descs.BA_ACCEPTED);
+                this.version = version;
+            }
+
+            @Override
+            public @NotNull Object[] wireValues() {
+                return new Object[] {version};
+            }
+        }
+
+        /** `refused` (34) */
+        public static final class Refused extends Typed {
+            /** 1 `version` uint */
+            public final long version;
+            /** 2 `why` text */
+            @NotNull public final String why;
+
+            public Refused(long version, @NotNull String why) {
+                super(Descs.BA_REFUSED);
+                this.version = version;
+                this.why = why;
+            }
+
+            @Override
+            public @NotNull Object[] wireValues() {
+                return new Object[] {version, why};
+            }
+        }
+
+        /** `listen` (35) */
+        public static final class Listen extends Typed {
+
+            public Listen() {
+                super(Descs.BA_LISTEN);
+            }
+
+            @Override
+            public @NotNull Object[] wireValues() {
+                return new Object[] {};
+            }
+        }
+
+        /** `unlisten` (36) */
+        public static final class Unlisten extends Typed {
+
+            public Unlisten() {
+                super(Descs.BA_UNLISTEN);
+            }
+
+            @Override
+            public @NotNull Object[] wireValues() {
+                return new Object[] {};
+            }
+        }
+
+        /** `advertise` (37) */
+        public static final class Advertise extends Typed {
+            /** 1 `data` bytes */
+            @NotNull public final byte[] data;
+
+            public Advertise(@NotNull byte[] data) {
+                super(Descs.BA_ADVERTISE);
+                this.data = data;
+            }
+
+            @Override
+            public @NotNull Object[] wireValues() {
+                return new Object[] {data};
+            }
+        }
+
+        /** `unadvertise` (38) */
+        public static final class Unadvertise extends Typed {
+
+            public Unadvertise() {
+                super(Descs.BA_UNADVERTISE);
+            }
+
+            @Override
+            public @NotNull Object[] wireValues() {
+                return new Object[] {};
+            }
+        }
+
+        /** `scan` (39) */
+        public static final class Scan extends Typed {
+
+            public Scan() {
+                super(Descs.BA_SCAN);
+            }
+
+            @Override
+            public @NotNull Object[] wireValues() {
+                return new Object[] {};
+            }
+        }
+
+        /** `unscan` (40) */
+        public static final class Unscan extends Typed {
+
+            public Unscan() {
+                super(Descs.BA_UNSCAN);
+            }
+
+            @Override
+            public @NotNull Object[] wireValues() {
+                return new Object[] {};
+            }
+        }
+
+        /** `connect` (41) */
+        public static final class Connect extends Typed {
+            /** 1 `addr` bytes (6) */
+            @NotNull public final byte[] addr;
+            /** 2 `id` uint */
+            public final long id;
+            /** 3 `psm` uint */
+            public final long psm;
+            /** 4 `random` bool */
+            public final boolean random;
+
+            public Connect(@NotNull byte[] addr, long id, long psm, boolean random) {
+                super(Descs.BA_CONNECT);
+                this.addr = addr;
+                this.id = id;
+                this.psm = psm;
+                this.random = random;
+            }
+
+            @Override
+            public @NotNull Object[] wireValues() {
+                return new Object[] {addr, id, psm, random};
+            }
+        }
+
+        /** Every kind, to read one by. */
+        public static final MessageDesc<?>[] KINDS = {Descs.BA_ACCEPTED, Descs.BA_REFUSED, Descs.BA_LISTEN, Descs.BA_UNLISTEN, Descs.BA_ADVERTISE, Descs.BA_UNADVERTISE, Descs.BA_SCAN, Descs.BA_UNSCAN, Descs.BA_CONNECT};
+    }
+
     /** What the service's program writes when asked with an option, numbered as a reply is. */
     public static final class Program {
         private Program() {}
@@ -6797,7 +7133,7 @@ final class Descs {
     static final Desc<Records.Frames> R_FRAMES = new Desc<>("frames", "1:in:U|2:new:U", RecordMaker.ONE, 24);
     static final Desc<Records.Group> R_GROUP = new Desc<>("group", "1:admin:O|2:did_not_stand:LB32|3:did_not_stand_changes:L@group change|4:ended:?T|5:group:B32|6:held_back:U|7:introductions:O|8:last:?@last message|9:members:U|10:moved:?@group change|11:name:T|12:not_posted:U|13:public:O|14:reach:@group reach|15:role:?T|16:unread:U|17:was:?B32|18:confirm:?LB32|19:to_confirm:?L@group change|20:for_call:?O|21:last_call:?@call ended", RecordMaker.ONE, 25);
     static final Desc<Records.GroupChange> R_GROUP_CHANGE = new Desc<>("group change", "1:at:?U|2:by:?T|3:group:?B32|4:roles:L@role change|5:seen:?U|6:taken_out:LT|7:device:?T|8:to:?B32", RecordMaker.ONE, 26);
-    static final Desc<Records.GroupReach> R_GROUP_REACH = new Desc<>("group reach", "1:added:LT|2:ask:O|3:public:O|4:said_no:O|5:set:O|6:shared:O|7:waiting:O|8:what:LT|9:who:LT|10:named:?LT", RecordMaker.ONE, 27);
+    static final Desc<Records.GroupReach> R_GROUP_REACH = new Desc<>("group reach", "1:added:LT|2:ask:O|3:public:O|4:said_no:O|5:set:O|6:shared:O|7:waiting:O|8:what:LT|9:who:LT", RecordMaker.ONE, 27);
     static final Desc<Records.GroupShown> R_GROUP_SHOWN = new Desc<>("group shown", "1:group:B32|2:name:T|3:what:LT", RecordMaker.ONE, 28);
     static final Desc<Records.Guarded> R_GUARDED = new Desc<>("guarded", "1:account_copy:O|2:changes:L@guardian change|3:delay:U|4:delay_text:T|5:guardians:U|6:helpers:U|7:id:B32|8:name:T|9:never:LT|10:persona:B32|11:persona_at:?T|12:recoveries:L@recovery|13:threshold:U|14:waiting:U|15:warning:?T", RecordMaker.ONE, 29);
     static final Desc<Records.GuardianChange> R_GUARDIAN_CHANGE = new Desc<>("guardian change", "1:caution:?T|2:confirm_delay:U|3:confirm_delay_text:T|4:confirm_from_ms:?U|5:confirmed:U|6:confirmed_by_me:?O|7:delay:U|8:delay_text:T|9:fingerprint:T|10:guardians:U|11:id:B|12:in_effect:?O|13:names:?LT|14:needed:?U|15:never:?O|16:objected:O|17:threshold:U|18:waits_until_ms:?U", RecordMaker.ONE, 30);
@@ -7136,6 +7472,25 @@ final class Descs {
     static final MessageDesc<Records.CallMedia.Key> F_KEY = new MessageDesc<>(6L, "key", "3:from:?B8|4:size:U", MessageMaker.ONE, 5);
     static final MessageDesc<Records.CallMedia.Camera> F_CAMERA = new MessageDesc<>(7L, "camera", "1:camera:O", MessageMaker.ONE, 6);
     static final MessageDesc<Records.Watch.Changed> E_CHANGED = new MessageDesc<>(1L, "changed", "1:seq:U", MessageMaker.ONE, 7);
+    static final MessageDesc<Records.BridgeSays.Control> BS_CONTROL = new MessageDesc<>(1L, "control", "1:version:U", MessageMaker.ONE, 8);
+    static final MessageDesc<Records.BridgeSays.Channel> BS_CHANNEL = new MessageDesc<>(2L, "channel", "1:id:U", MessageMaker.ONE, 9);
+    static final MessageDesc<Records.BridgeSays.Incoming> BS_INCOMING = new MessageDesc<>(3L, "incoming", "1:addr:B6|2:random:O", MessageMaker.ONE, 10);
+    static final MessageDesc<Records.BridgeSays.State> BS_STATE = new MessageDesc<>(4L, "state", "1:extended:O|2:why_not:?T", MessageMaker.ONE, 11);
+    static final MessageDesc<Records.BridgeSays.Listening> BS_LISTENING = new MessageDesc<>(5L, "listening", "1:psm:U", MessageMaker.ONE, 12);
+    static final MessageDesc<Records.BridgeSays.ListenFailed> BS_LISTEN_FAILED = new MessageDesc<>(6L, "listen-failed", "1:why:T", MessageMaker.ONE, 13);
+    static final MessageDesc<Records.BridgeSays.Seen> BS_SEEN = new MessageDesc<>(7L, "seen", "1:addr:B6|2:data:B|3:random:O", MessageMaker.ONE, 14);
+    static final MessageDesc<Records.BridgeSays.ConnectFailed> BS_CONNECT_FAILED = new MessageDesc<>(8L, "connect-failed", "1:id:U|2:why:T", MessageMaker.ONE, 15);
+    static final MessageDesc<Records.BridgeSays.AdvertiseFailed> BS_ADVERTISE_FAILED = new MessageDesc<>(9L, "advertise-failed", "1:why:T", MessageMaker.ONE, 16);
+    static final MessageDesc<Records.BridgeSays.ScanFailed> BS_SCAN_FAILED = new MessageDesc<>(10L, "scan-failed", "1:why:T", MessageMaker.ONE, 17);
+    static final MessageDesc<Records.BridgeAsks.Accepted> BA_ACCEPTED = new MessageDesc<>(33L, "accepted", "1:version:U", MessageMaker.ONE, 18);
+    static final MessageDesc<Records.BridgeAsks.Refused> BA_REFUSED = new MessageDesc<>(34L, "refused", "1:version:U|2:why:T", MessageMaker.ONE, 19);
+    static final MessageDesc<Records.BridgeAsks.Listen> BA_LISTEN = new MessageDesc<>(35L, "listen", "", MessageMaker.ONE, 20);
+    static final MessageDesc<Records.BridgeAsks.Unlisten> BA_UNLISTEN = new MessageDesc<>(36L, "unlisten", "", MessageMaker.ONE, 21);
+    static final MessageDesc<Records.BridgeAsks.Advertise> BA_ADVERTISE = new MessageDesc<>(37L, "advertise", "1:data:B", MessageMaker.ONE, 22);
+    static final MessageDesc<Records.BridgeAsks.Unadvertise> BA_UNADVERTISE = new MessageDesc<>(38L, "unadvertise", "", MessageMaker.ONE, 23);
+    static final MessageDesc<Records.BridgeAsks.Scan> BA_SCAN = new MessageDesc<>(39L, "scan", "", MessageMaker.ONE, 24);
+    static final MessageDesc<Records.BridgeAsks.Unscan> BA_UNSCAN = new MessageDesc<>(40L, "unscan", "", MessageMaker.ONE, 25);
+    static final MessageDesc<Records.BridgeAsks.Connect> BA_CONNECT = new MessageDesc<>(41L, "connect", "1:addr:B6|2:id:U|3:psm:U|4:random:O", MessageMaker.ONE, 26);
     static final Desc<Records.Program.Store> P_STORE = new Desc<>("--store", "2:holds:@data held|3:refusal:?T|4:store:T|5:written_by:?T", ReplyMaker.ONE, 116);
     static final Desc<Records.Program.Clear> P_CLEAR = new Desc<>("--clear", "", ReplyMaker.ONE, 117);
 
@@ -7288,7 +7643,7 @@ final class RecordMaker extends Maker {
             case 24: return new Records.Frames((Long) v[0], (Long) v[1]);
             case 25: return new Records.Group((Boolean) v[0], (List<byte[]>) v[1], (List<Records.GroupChange>) v[2], (String) v[3], (byte[]) v[4], (Long) v[5], (Boolean) v[6], (Records.LastMessage) v[7], (Long) v[8], (Records.GroupChange) v[9], (String) v[10], (Long) v[11], (Boolean) v[12], (Records.GroupReach) v[13], (String) v[14], (Long) v[15], (byte[]) v[16], (List<byte[]>) v[17], (List<Records.GroupChange>) v[18], (Boolean) v[19], (Records.CallEnded) v[20]);
             case 26: return new Records.GroupChange((Long) v[0], (String) v[1], (byte[]) v[2], (List<Records.RoleChange>) v[3], (Long) v[4], (List<String>) v[5], (String) v[6], (byte[]) v[7]);
-            case 27: return new Records.GroupReach((List<String>) v[0], (Boolean) v[1], (Boolean) v[2], (Boolean) v[3], (Boolean) v[4], (Boolean) v[5], (Boolean) v[6], (List<String>) v[7], (List<String>) v[8], (List<String>) v[9]);
+            case 27: return new Records.GroupReach((List<String>) v[0], (Boolean) v[1], (Boolean) v[2], (Boolean) v[3], (Boolean) v[4], (Boolean) v[5], (Boolean) v[6], (List<String>) v[7], (List<String>) v[8]);
             case 28: return new Records.GroupShown((byte[]) v[0], (String) v[1], (List<String>) v[2]);
             case 29: return new Records.Guarded((Boolean) v[0], (List<Records.GuardianChange>) v[1], (Long) v[2], (String) v[3], (Long) v[4], (Long) v[5], (byte[]) v[6], (String) v[7], (List<String>) v[8], (byte[]) v[9], (String) v[10], (List<Records.Recovery>) v[11], (Long) v[12], (Long) v[13], (String) v[14]);
             case 30: return new Records.GuardianChange((String) v[0], (Long) v[1], (String) v[2], (Long) v[3], (Long) v[4], (Boolean) v[5], (Long) v[6], (String) v[7], (String) v[8], (Long) v[9], (byte[]) v[10], (Boolean) v[11], (List<String>) v[12], (Long) v[13], (Boolean) v[14], (Boolean) v[15], (Long) v[16], (Long) v[17]);
@@ -7665,6 +8020,25 @@ final class MessageMaker extends Maker {
             case 5: return new Records.CallMedia.Key((byte[]) v[0], (Long) v[1]);
             case 6: return new Records.CallMedia.Camera((Boolean) v[0]);
             case 7: return new Records.Watch.Changed((Long) v[0]);
+            case 8: return new Records.BridgeSays.Control((Long) v[0]);
+            case 9: return new Records.BridgeSays.Channel((Long) v[0]);
+            case 10: return new Records.BridgeSays.Incoming((byte[]) v[0], (Boolean) v[1]);
+            case 11: return new Records.BridgeSays.State((Boolean) v[0], (String) v[1]);
+            case 12: return new Records.BridgeSays.Listening((Long) v[0]);
+            case 13: return new Records.BridgeSays.ListenFailed((String) v[0]);
+            case 14: return new Records.BridgeSays.Seen((byte[]) v[0], (byte[]) v[1], (Boolean) v[2]);
+            case 15: return new Records.BridgeSays.ConnectFailed((Long) v[0], (String) v[1]);
+            case 16: return new Records.BridgeSays.AdvertiseFailed((String) v[0]);
+            case 17: return new Records.BridgeSays.ScanFailed((String) v[0]);
+            case 18: return new Records.BridgeAsks.Accepted((Long) v[0]);
+            case 19: return new Records.BridgeAsks.Refused((Long) v[0], (String) v[1]);
+            case 20: return new Records.BridgeAsks.Listen();
+            case 21: return new Records.BridgeAsks.Unlisten();
+            case 22: return new Records.BridgeAsks.Advertise((byte[]) v[0]);
+            case 23: return new Records.BridgeAsks.Unadvertise();
+            case 24: return new Records.BridgeAsks.Scan();
+            case 25: return new Records.BridgeAsks.Unscan();
+            case 26: return new Records.BridgeAsks.Connect((byte[]) v[0], (Long) v[1], (Long) v[2], (Boolean) v[3]);
             default: throw new IllegalStateException("no record " + id);
         }
     }

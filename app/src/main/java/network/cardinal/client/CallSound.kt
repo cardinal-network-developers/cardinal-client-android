@@ -56,10 +56,10 @@ class Mixer {
         var taken = 0
     }
 
-    private val voices = HashMap<String, Held>()
+    private val voices = HashMap<Id, Held>()
 
     @Synchronized
-    fun add(voice: String, samples: ShortArray) {
+    fun add(voice: Id, samples: ShortArray) {
         val q = voices.getOrPut(voice) { Held() }.q
         samples.forEach { q.addLast(it) }
         while (q.size > MOST_HELD) q.removeFirst()
@@ -67,7 +67,7 @@ class Mixer {
 
     /** What one voice has waiting to be played. */
     @Synchronized
-    fun held(voice: String): Int = voices[voice]?.q?.size ?: 0
+    fun held(voice: Id): Int = voices[voice]?.q?.size ?: 0
 
     /** The next `n` samples of all voices summed, or null when none has any. */
     @Synchronized
@@ -340,7 +340,7 @@ class CallSound(
     }
 
     private fun listen() {
-        val voices = HashMap<String, Voice>()
+        val voices = HashMap<Id, Voice>()
         val mixer = Mixer()
         val track = if (testing) {
             null
@@ -379,7 +379,7 @@ class CallSound(
                 }
             }
         }
-        val play = { v: Voice, name: String, packet: ByteArray ->
+        val play = { v: Voice, name: Id, packet: ByteArray ->
             val input = v.decoder.dequeueInputBuffer(20_000)
             if (input >= 0) {
                 v.decoder.getInputBuffer(input)!!.apply {
@@ -434,7 +434,7 @@ class CallSound(
                 video?.spoke(said.from)
                 val frame = said.bytes
                 if (frame.size < 4) continue
-                val name = said.from?.toHex().orEmpty()
+                val name = said.from?.let(::Id) ?: Id.NONE
                 val v = voices.getOrPut(name) { Voice() }
                 val seq = ByteBuffer.wrap(frame).int.toLong() and 0xffffffffL
                 for (packet in v.jitter.push(seq, frame.copyOfRange(4, frame.size))) {

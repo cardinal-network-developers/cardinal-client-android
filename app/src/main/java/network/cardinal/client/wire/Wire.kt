@@ -6,14 +6,15 @@ import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CharsetDecoder
 import java.nio.charset.CodingErrorAction
+import network.cardinal.client.Id
 import network.cardinal.client.Malformed
 import network.cardinal.client.ServiceError
 import network.cardinal.client.toHex
 
 /*
  * The typed records' shared routines: what every record generated in
- * Interface.kt (from interface/interface.bin, by the generator in the unit
- * tests, `GeneratedTest`) is written and read by. A generated record is
+ * Records.java and Asks.kt (from interface/interface.bin, by generator/) is
+ * written and read by. A generated record is
  * only its fields and the list of them ([Desc]); measuring, writing,
  * reading, checking, comparing, showing and paging are written once here,
  * so that a record costs its fields and no more code. Bytes stay bytes
@@ -269,7 +270,7 @@ object Wire {
             val e = r.fields(ERROR, count - 1, 0, 0L, 1L)
             r.end()
             val why = (e[0] as String).ifEmpty { errorName(status) }
-            throw ServiceError(why, status, e[1] as Long?, (e[2] as ByteArray?)?.toHex(), e[2] as ByteArray?)
+            throw ServiceError(why, status, e[1] as Long?, (e[2] as ByteArray?)?.let(::Id))
         }
         val v = r.fields(desc, count - 1, 0, 0L, 2L)
         r.end()
@@ -423,7 +424,7 @@ object Wire {
                 moved(asked) { it[q.after] = at + 1 }
             }
             Page.Before -> {
-                val id = e.idBytes ?: return null
+                val id = e.id?.bytes ?: return null
                 if ((v[q.before] as? Ref.Id)?.bytes?.contentEquals(id) == true) return null
                 moved(asked) { it[q.before] = Ref.Id(id) }
             }
