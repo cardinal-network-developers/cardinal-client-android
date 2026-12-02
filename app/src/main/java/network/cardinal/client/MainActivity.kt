@@ -211,6 +211,41 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (savedInstanceState == null) opened(intent)
+        ContextCompat.registerReceiver(
+            this, screenOff, android.content.IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(screenOff)
+        super.onDestroy()
+    }
+
+    /** Between onResume and onPause. */
+    private var resumed = false
+
+    /**
+     * The screen going off ends looking at once. Android may pause the
+     * window only later, or not at all where no lock screen comes: a message
+     * that comes meanwhile is told of and left unread.
+     */
+    private val screenOff = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_OFF) model.looking = false
+        }
+    }
+
+    /**
+     * The window still resumed with the screen on again, looking starts with
+     * the person's touch: the screen may have come on for a notification,
+     * with nobody there.
+     */
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        if (resumed && !model.looking && Notices.screenOn(this)) {
+            model.looking = true
+            model.refresh()
+        }
     }
 
     override fun onStart() {
@@ -332,11 +367,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        model.looking = true
+        resumed = true
+        model.looking = Notices.screenOn(this)
         model.refresh()
     }
 
     override fun onPause() {
+        resumed = false
         model.looking = false
         super.onPause()
     }

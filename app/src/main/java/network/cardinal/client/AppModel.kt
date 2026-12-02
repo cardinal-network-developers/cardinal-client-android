@@ -271,12 +271,24 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** An invitation another app handed over as a `cardinal:` link, for the field. */
     var arrived by mutableStateOf<String?>(null)
         private set
-    /** The window is in the foreground. */
+    /**
+     * The window is in the foreground with the screen on, and so in front of
+     * the person. False as soon as the screen goes off, though the window
+     * may stay resumed (`MainActivity`).
+     */
     var looking = false
         set(value) {
             field = value
             tellNotices()
         }
+
+    /**
+     * Whether the person can be reading the window at this moment: [looking],
+     * and the screen still on. Asked as something is marked read, as the
+     * screen may have gone off since a refresh began: a message that comes
+     * as it does is left unread, and told of.
+     */
+    private fun seeing(): Boolean = looking && Notices.screenOn(getApplication())
 
     /**
      * Nothing is told of the conversation on the screen, and what was said
@@ -1127,7 +1139,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             unreadable = cannotRead
         }
         val unread = people.firstOrNull { it.id == id }?.unread ?: 0
-        if (unread > 0 && looking) {
+        if (unread > 0 && seeing()) {
             service.ask(Asks.MarkRead(who = id.whoRef, group = id.groupRef))
         }
     }

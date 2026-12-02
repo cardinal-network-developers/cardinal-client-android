@@ -6357,11 +6357,21 @@ def notify_wakes(sam, them, sam_id, has):
         check(what, told)
         return told
 
+    def at_sam(text):
+        return [m.get("state") for m in sam.ask({"cmd": "messages", "who": them})["messages"] if m["text"] == text]
+
     adb("shell", "locksettings", "set-disabled", "false")
     try:
         # As a person leaves it: the conversation open, the screen turned off.
+        # The window may stay resumed a while, or for good where no lock
+        # screen comes: nobody sees the message all the same.
         if asleep_then("Still there?", "with the conversation left open and the screen off, a message is told of"):
             check("and turns the screen on", until_true(awake, 10))
+            # Lit for the notification, with nobody there: still unread.
+            time.sleep(3)
+            left, states = unread(), at_sam("Still there?")
+            print("left open, screen off: unread", left, "at sam:", states, flush=True)
+            check("and it stays unread, and Sam is not told it was read", left > 0 and "read" not in states)
         adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
         adb("shell", "wm", "dismiss-keyguard")
         time.sleep(1)

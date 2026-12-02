@@ -116,8 +116,20 @@ object Notices {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val one = Mutex()
 
-    /** The conversation on the screen now, in the foreground: nothing is told of it. */
+    /**
+     * The conversation on the screen now, in the foreground: nothing is told
+     * of it. Only while the screen is on ([onScreen]): set as the window
+     * shows it, and taken away as the screen goes off, which Android may
+     * say only after a message has come.
+     */
     @Volatile var open: ConversationId? = null
+
+    /** Whether the screen is on now: the moment it starts going off, it is not. */
+    fun screenOn(context: Context): Boolean =
+        context.getSystemService(PowerManager::class.java)?.isInteractive == true
+
+    /** [open], where the screen is on at this moment: what a person can be reading. */
+    private fun onScreen(context: Context): ConversationId? = open?.takeIf { screenOn(context) }
 
     /** A call this person declined here, which is then not missed. */
     @Volatile var declined: Id? = null
@@ -215,7 +227,7 @@ object Notices {
             val there = active.any { it.tag == t.id.key && it.id == MESSAGES }
             val d = decide(
                 t.unread, messages, notified, primedAt,
-                open = open == t.id, priming = priming,
+                open = onScreen(app) == t.id, priming = priming,
                 showing = if (there) shown[t.id] ?: emptyList() else null,
                 force = t.id == force,
             )
@@ -264,7 +276,7 @@ object Notices {
             val talk = talks.firstOrNull { !it.id.group && sameWho(c.who, it.id.id) }
             val conversation = talk?.id ?: ConversationId.with(c.who)
             telling += c.key
-            if (priming || conversation == open) continue
+            if (priming || conversation == onScreen(app)) continue
             val note = NotificationCompat.Builder(app, messagesChannel(quiet(app)))
                 .setSmallIcon(android.R.drawable.stat_notify_chat)
                 .setContentTitle(offerNotice(c.name))
@@ -393,7 +405,7 @@ object Notices {
         val app = context.applicationContext
         val missed = missedCallFrom(call, shown)
         val conversation = missed.conversation
-        if (conversation == open) return
+        if (conversation == onScreen(app)) return
         val back = NotificationCompat.Action.Builder(null, "Call back", activity(app, CALL_BACK, conversation)).build()
         val note = NotificationCompat.Builder(app, messagesChannel(quiet(app)))
             .setSmallIcon(android.R.drawable.sym_call_missed)
