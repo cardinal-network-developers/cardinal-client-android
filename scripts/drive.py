@@ -79,7 +79,9 @@ on the phone, the space picker, Settings › Applications by space, Revoke,
 a share; needs the app built with the node's cardinal-calendar among its
 libraries, CARDINAL_TEST_PROGRAMS=1 scripts/build-daemon.sh), reached_again (D109), meant_for (D110, through an adb forward to
 the phone's port), not_carried (D106, airplane mode while Sam moves the
-group on) and old_software (D113; needs CARDINAL_BIN_OLD, a 0.1.29 cardinal).
+group on), old_software (D113; needs CARDINAL_BIN_OLD, a 0.1.29 cardinal)
+and bridge (a program of another app, the test app program/, which binds
+to Cardinal: needs ./gradlew :program:assembleDebug, and the calendar).
 - desktop_call needs ../client-gtk built and Xvfb.
 - groups made for a call (D92-D94), with Bo, Cy (who names an always-on
 device of her own) and Dee on this computer: group_call (New group call,
@@ -3052,6 +3054,7 @@ PARTS = [
     Part("meant_for", ("contacts",), lambda c: phone_meant_for(c)),
     Part("not_carried", ("groups",), lambda c: phone_not_carried(c)),
     Part("old_software", ("basics", "settings"), lambda c: phone_old_software(c), needs=("old",)),
+    Part("bridge", ("apps",), lambda c: phone_bridge(c), needs=("calendar", "program")),
     # Last of its session: it leaves the phone on setup again.
     Part("refused", ("basics",), lambda c: phone_refused()),
     Part("guardians", ("recovery",), own=True, needs=("read_qr",),
@@ -3119,6 +3122,8 @@ def cannot_run(p):
         if need == "calendar" and "lib/x86_64/libcalendar_b.so" not in subprocess.run(
                 ["unzip", "-l", str(APK)], capture_output=True, text=True, timeout=60).stdout:
             return "the app was built without the calendar (CARDINAL_TEST_PROGRAMS=1 scripts/build-daemon.sh)"
+        if need == "program" and not PROGRAM_APK.exists():
+            return f"no {PROGRAM_APK} (./gradlew :program:assembleDebug)"
         if need == "old" and not (BIN_OLD and Path(BIN_OLD).exists()):
             return "no cardinal of 0.1.29 (CARDINAL_BIN_OLD)"
     return None
@@ -7118,8 +7123,10 @@ def phone_reached_again(ctx):
 def phone_meant_for(ctx):
     """Whom an invitation was meant for (D110): Invite someone, for Bob,
     reached through this computer (an adb forward to the phone's port);
-    someone who calls themselves Thunder uses it, and the phone says
-    "You meant this for Bob. They call themselves Thunder.", keeping Bob."""
+    someone who calls themselves Thunder uses it while the app is closed,
+    and the phone, opened, says "You meant this for Bob. They call
+    themselves Thunder.", keeping Bob: the service kept the event for the
+    next window."""
     root = ctx["root"]
     local = socket.socket()
     local.bind(("127.0.0.1", 0))
@@ -7146,11 +7153,19 @@ def phone_meant_for(ctx):
         shot("simplify-meant-for-1-invite")
         seek_tap("Show code", exact=True)
         code = until(lambda: [n["text"] for n in screen() if n["text"].startswith("cardinal:")], "the code", 15)[0]
+        # The app closed: no window watches, and the service keeps what it hears.
+        adb("shell", "input", "keyevent", "KEYCODE_HOME")
+        time.sleep(3)
         said = thunder.ask({"cmd": "accept", "code": code, "name": "Maria"})
         print("thunder accepts:", said, flush=True)
+        until(lambda: any(c.get("suggested") == "Thunder" for c in phone_ask({"cmd": "contacts"}).get("contacts", [])),
+              "thunder is the phone's contact", 60)
+        time.sleep(2)
+        adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
         line = "You meant this for Bob. They call themselves Thunder."
         seen = until_true(lambda: says(line), 60)
-        check("the phone says whom it was meant for and what they call themselves", seen)
+        check("opened after, the phone says whom it was meant for and what they call themselves "
+              "(new contact, kept for the next window)", seen)
         shot("simplify-meant-for-2-said")
         check("and offers to keep Bob or call them Thunder", says("Keep") and says("Call them Thunder"))
         theirs = next((c for c in phone_ask({"cmd": "contacts"}).get("contacts", [])
@@ -7220,14 +7235,16 @@ def phone_not_carried(ctx):
 
 def phone_old_software(ctx):
     """A device of the phone's person that runs 0.1.29 (D113): a desktop
-    device paired to the phone, which gets the account, then started again
-    on the same data with 0.1.29's program. It cannot sync with the phone,
-    and Your devices says "Runs an older version, which cannot sync with
-    this one: update it"."""
+    device on 0.1.29 pairs to the phone. It never gets the account, since
+    the two cannot sync, and Your devices says from the pairing on "Runs an
+    older version, which cannot sync with this one: update it"; and still
+    says it once the phone's service has started again, with the old
+    device gone meanwhile, so that nothing could have said it anew."""
     root = ctx["root"]
-    old = Person(root, "Old")
+    old = Person(root, "Old", bin=BIN_OLD)
     try:
         adb("reverse", f"tcp:{old.port}", f"tcp:{old.port}")
+        print("the old device's version:", old.cli("version").strip(), flush=True)
         shown = old.ask({"cmd": "pair-show", "device": "old-laptop"})
         showing = next(a for a in shown["addrs"] if a.startswith("127.0.0.1:")).rsplit(":", 1)[1]
         import threading
@@ -7237,26 +7254,137 @@ def phone_old_software(ctx):
         t.start()
         t.join(150)
         print("the phone typed its code:", typed, flush=True)
-        sam = sam_called()
-        check("a desktop device of the phone's person pairs, and gets the account",
-              until_true(lambda: any(c["name"] == sam for c in old.ask({"cmd": "contacts"}).get("contacts", [])), 90)
-              or print("  ", old.ask({"cmd": "status"})))
-        check("while it runs this version, it is not said to be older",
-              not any(d.get("old_software") for d in phone_ask({"cmd": "devices"}).get("devices", [])))
-        old.again(BIN_OLD)
-        print("the old device's hello:", old.ask({"cmd": "hello"}), flush=True)
-        said = until_true(lambda: any(d["name"] == "old-laptop" and d.get("old_software")
-                                      for d in phone_ask({"cmd": "devices"}).get("devices", [])), 180)
-        check("started on 0.1.29, the service says it runs older software (device old_software)",
+        older = lambda: any(d["name"] == "old-laptop" and d.get("old_software")
+                            for d in phone_ask({"cmd": "devices"}).get("devices", []))
+        said = until_true(older, 180)
+        check("a device on 0.1.29 that pairs is said to run older software from the pairing on (device old_software)",
               said or print("  ", phone_ask({"cmd": "devices"})))
         to_devices()
         check("Your devices says it cannot sync, and to update it", until_true(lambda: says(OLD_SOFTWARE), 30))
         shot("simplify-old-software")
+        old.stop()
+        adb("shell", "am", "force-stop", PACKAGE)
+        time.sleep(2)
+        adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+        until(lambda: phone_ask({"cmd": "devices"}).get("devices"), "the phone's service again", 60)
+        check("the phone's service started again, with the old device gone, still says so",
+              older() or print("  ", phone_ask({"cmd": "devices"})))
+        to_devices()
+        check("and so does Your devices", until_true(lambda: says(OLD_SOFTWARE), 30))
+        shot("simplify-old-software-again")
     finally:
         adb("reverse", "--remove", f"tcp:{old.port}")
         print("the old device's last words:", (old.home / "log").read_text(errors="replace")[-1500:], flush=True)
         old.stop()
         to_people()
+
+
+# ---- A program of another app (ApplicationBridge.kt, applications.md) ----
+
+PROGRAM = "network.cardinal.program"
+PROGRAM_APK = HERE / "program/build/outputs/apk/debug/program-debug.apk"
+# The sentence a question ends with where Android does not keep the program apart.
+UNISOLATED = "Any program on this device could read all of your Cardinal data."
+
+
+def certificate_of(apk):
+    """The SHA-256 of the certificate an APK is signed with, small hex, as
+    the SDK's apksigner says it (an APK of this minSdk has no v1 signature
+    for keytool to read)."""
+    tools = sorted((SDK / "build-tools").glob("*/apksigner"),
+                   key=lambda p: [int(x) for x in re.findall(r"\d+", p.parent.name)])
+    if not tools:
+        return None
+    out = subprocess.run([str(tools[-1]), "verify", "--print-certs", str(apk)], capture_output=True, text=True,
+                         timeout=60).stdout
+    m = re.search(r"^Signer #1 certificate SHA-256 digest: ([0-9a-f]{64})$", out, re.M)
+    return m.group(1) if m else None
+
+
+def program_asks(ask, wait=150, **more):
+    """Runs the test app's program (program/, Ask.kt) as Android runs any
+    app's: it binds to Cardinal, takes a connection, says hello and asks.
+    What it learnt, by key (program, isolated, approved, spaces, error)."""
+    args = ["shell", "am", "instrument", "-w", "-e", "ask", ask, "-e", "wait", str(wait - 20)]
+    for k, v in more.items():
+        args += ["-e", k, v]
+    out = adb(*args, f"{PROGRAM}/.Ask", timeout=wait)
+    said = {k: v.strip() for k, v in re.findall(r"^INSTRUMENTATION_RESULT: (\w+)=(.*)$", out, re.M)}
+    print(f"the program ({ask}) said:", said or out[-600:], flush=True)
+    return said
+
+
+def phone_bridge(ctx):
+    """A program of another app (the node's bridge, ApplicationBridge.kt):
+    a second APK binds to Cardinal, says hello, and is told it is
+    isolated, named by its package and signing certificate. A calendar
+    started by the app's own test program, not isolated, asks with the
+    sentence that any program could read it all; the other app's asks
+    without it. Its question comes over the window, naming the app; the
+    person picks a calendar and allows; the program lists it, and the
+    approval is kept under its name. A question left waiting is answered
+    no at the end."""
+    try:
+        bridge_driven(ctx)
+    finally:
+        for q in phone_ask({"cmd": "app-questions"}).get("questions", []):
+            phone_ask({"cmd": "app-answer", "id": q["id"], "yes": False})
+
+
+def bridge_driven(ctx):
+    adb("install", "-r", str(PROGRAM_APK), timeout=120)
+    check("the service takes other apps' programs (files/a)",
+          "a" in adb("exec-out", "run-as", PACKAGE, "ls", "files").split())
+    cert = certificate_of(PROGRAM_APK)
+    name = f"{PROGRAM} {cert}"
+    said = program_asks("hello")
+    check("another app's program binds, and its hello says isolated", said.get("isolated") == "true")
+    check("named by its package and its signing certificate's SHA-256 (hello program)",
+          cert and said.get("program") == name or print("  certificate:", cert))
+    to_people()
+    p = calendar("cal-a", "new", "Bridge club")
+    until(lambda: says("Calendar asks to start something new"), "the calendar's question", 60)
+    asked = phone_ask({"cmd": "app-questions"}).get("questions", [])
+    check("a program of the app's own is not isolated, and its question says so",
+          asked and asked[0]["what"].endswith(UNISOLATED) or print("  asked:", asked))
+    tap_exact("Allow")
+    out, ok = finished(p)
+    check("allowed, it starts Bridge club", ok)
+    import threading
+    result = {}
+    t = threading.Thread(target=lambda: result.update(program_asks("approve")))
+    t.start()
+    until(lambda: says("Test calendar asks to use one of your things"), "the other app's question", 60)
+    asked = phone_ask({"cmd": "app-questions"}).get("questions", [])
+    q = asked[0] if asked else {}
+    print("its question:", q, flush=True)
+    check("its question is the service's picker, under its name (app question program)",
+          q.get("asks") == "space" and q.get("program") == name
+          and "Bridge club" in [s["name"] for s in q.get("spaces") or []])
+    check("and does not say that any program could read it all", q.get("what") and UNISOLATED not in q["what"])
+    check("the window names the app and its package, not a file",
+          says(PROGRAM) and not says(cert or "-") or print("  ", [n["text"] for n in screen() if PROGRAM in n["text"]]))
+    check("and shows the service's words", says("Test calendar wants to see and change a calendar"))
+    shot("bridge-1-question")
+    tap_exact("Bridge club")
+    tap_exact("Allow")
+    t.join(120)
+    check("allowed, the program is approved for the one picked", result.get("approved") not in (None, "nothing")
+          or print("  ", result))
+    check("and lists it, to change", "Bridge club (change)" in result.get("spaces", "").split(" | "))
+    approvals = phone_ask({"cmd": "approvals"}).get("approvals", [])
+    check("the approval is kept under its name, for Bridge club alone",
+          [a["covers"] for a in approvals if a["program"] == name and not a["revoked"]] == ["Bridge club"]
+          or print("  approvals:", approvals))
+    again = program_asks("hello")
+    check("a later connection of the same app is the same program, approved",
+          again.get("program") == name and not again.get("error"))
+    to_settings("Applications")
+    check("Settings › Applications lists it by the calendar it covers",
+          until_true(lambda: says("Test calendar") and says("Bridge club"), 20))
+    shot("bridge-2-settings")
+    to_people()
+
 
 if __name__ == "__main__":
     sys.exit(main())

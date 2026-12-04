@@ -469,6 +469,22 @@ Settings › Applications lists every approval in the account by the space it
 covers (`approvals`' `space` and `covers`), with what the program may do,
 on which device, and Revoke (`approval-revoke`).
 
+A program of another app reaches the service through this app, since the
+service's sockets are in the app's own folder (ApplicationBridge.kt;
+`applications.md` says how an app's developer uses it). It binds to
+ApplicationBridge (`network.cardinal.apps.APPLICATION_INTERFACE`, the one
+AIDL file `IApplicationInterface.aidl`) and calls `connect()`; the app
+learns its user from Binder, names it by its package and the SHA-256 of its
+signing certificate ("org.example.calendar 3b0c…"), and hands the service
+one end of a new `SOCK_SEQPACKET` pair with that name over the service's
+bridge (`CARDINAL_APP_BRIDGE`, `files/a`): one record `{1: name}`, the
+descriptor beside it (`SCM_RIGHTS`), answered `{0: 0}` or `{0: error, 1:
+why}`. The program gets the other end, and `hello` says it is `isolated`.
+Apps sharing a user, and an app signed by more than one certificate, are
+refused, since one name could not stay theirs alone. Its question names it
+by what the phone calls the app and its package, and leaves out the
+service's sentence that any program could read everything.
+
 Using an invitation of someone already a contact reaches them again (D109):
 nothing new is made, and the window says "Reached Ana again", from
 `accept`'s `again` or `watch`'s `reached`, once. Invite someone takes whom
@@ -489,7 +505,7 @@ check Ben's identity".
 
     CARDINAL_TEST_PROGRAMS=1 scripts/build-daemon.sh && ./gradlew assembleDebug
     CARDINAL_BIN_OLD=…/0.1.29/cardinal \
-    DRIVE_ONLY=apps,reached_again,meant_for,not_carried,old_software scripts/drive.py
+    DRIVE_ONLY=apps,reached_again,meant_for,not_carried,old_software,bridge scripts/drive.py
 
 drives them. `apps` needs the node's command-line calendar among the app's
 own libraries, twice (`libcalendar_a.so`, `libcalendar_b.so`: two
@@ -503,6 +519,10 @@ folder (TestPrograms.kt), against the service's application socket
 `reached_again` opens Sam's new invitation; `meant_for` makes an invitation
 for Bob that Thunder, on this computer, uses through an `adb forward` to
 the phone's port; `not_carried` writes in Garden club in airplane mode
-while Sam takes Kit out; `old_software` pairs a 0.1.29 device to the phone.
+while Sam takes Kit out; `old_software` pairs a 0.1.29 device to the phone, which says so from the
+pairing on, and after its service starts again; `bridge` installs the test
+app `program/` (`./gradlew :program:assembleDebug`), whose program binds to
+Cardinal, is named by its package and certificate and isolated, asks for a
+calendar, and lists the one the person picked.
 A contact or a group of an unknown base cannot be brought about from
 outside the node, and is held by SimplifyTest instead.
