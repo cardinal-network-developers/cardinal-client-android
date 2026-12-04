@@ -25,6 +25,14 @@ class SimplifyTest {
     private fun fields(a: network.cardinal.client.wire.Args<*>) = Base.decodeRecord(Wire.encode(a)).fields
 
     @Test
+    fun the_service_of_this_node_is_this_windows() {
+        // The app's own service says interface 4: it is not "a different version".
+        assertNull(awayFrom(Made.hello(4, "0.1.29")))
+        assertNull(awayFrom(Made.hello(3, "0.1.29")))
+        assertEquals(DIFFERENT_VERSION, awayFrom(Made.hello(5, "0.1.30")))
+    }
+
+    @Test
     fun a_program_asks_for_one_space_and_the_picked_one_is_named() {
         val garden = bytes(1)
         val rota = bytes(2)

@@ -17,11 +17,13 @@ import network.cardinal.client.wire.Typed
 import network.cardinal.client.wire.Wire
 
 /**
- * The interface this client was written for (`hello`'s `api`): 3, and it
- * works with a service that says 2, hiding what that one does not have
- * (groups made for a call, ringing some of a group).
+ * The interface this client was written for (`hello`'s `api`): 4, the
+ * simplified specification's (a program approved for one space, D105).
+ * It works with a service that says 2 or 3, hiding what a 2 does not have
+ * (groups made for a call, ringing some of a group); the app brings its
+ * own service, so only one left running from before an update says less.
  */
-const val API = 3
+const val API = 4
 
 /** The earliest interface this client works with. */
 const val API_OLDEST = 2

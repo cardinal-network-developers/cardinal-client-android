@@ -6,6 +6,8 @@ package network.cardinal.client.wire
  * what makes them in the app.
  */
 object Made {
+    fun hello(api: Long, version: String) = Records.Replies.Hello(api, version)
+
     fun appSpace(name: String, space: ByteArray) = Records.AppSpace(name, space)
 
     fun appQuestion(

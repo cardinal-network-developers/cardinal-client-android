@@ -657,11 +657,13 @@ class TypedTest {
         assertEquals(null, awayFrom(hello(2, "0.1.27")))
         assertEquals(null, awayFrom(hello(3, "0.1.28")))
         assertEquals(null, awayFrom(hello(3, "0.2.0-rc1")))
+        // Node simplify's own (D105): interface 4.
+        assertEquals(null, awayFrom(hello(4, "0.1.29")))
         for (old in listOf("0.1.26", "0.1.18", "0.1.27-rc1", "v0.1.27", "0.1", "")) {
             assertEquals(old, UPDATE_THE_SERVICE, awayFrom(hello(3, old)))
         }
         assertTrue(UPDATE_THE_SERVICE.endsWith("Update the service."))
-        for (api in listOf(0L, 1L, 4L, 1L shl 40)) {
+        for (api in listOf(0L, 1L, 5L, 1L shl 40)) {
             assertEquals("api $api", DIFFERENT_VERSION, awayFrom(hello(api, "0.1.27")))
             assertEquals("api $api", DIFFERENT_VERSION, awayFrom(hello(api, "0.1.26")))
         }
