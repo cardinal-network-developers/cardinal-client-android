@@ -74,6 +74,12 @@ and off, judged by the service's `bluetooth`), Storage (each space's
 files, history and log, history kept for days typed and for ever, and
 Empty now on this phone), and read markers off (Sam
 does not see the phone read) and on.
+- the simplified specification (node simplify): apps (a program's questions
+on the phone, the space picker, Settings › Applications by space, Revoke,
+a share; needs CARDINAL_CALENDAR_ANDROID, cardinal-calendar built for the
+emulator), reached_again (D109), meant_for (D110, through an adb forward to
+the phone's port), not_carried (D106, airplane mode while Sam moves the
+group on) and old_software (D113; needs CARDINAL_BIN_OLD, a 0.1.29 cardinal).
 - desktop_call needs ../client-gtk built and Xvfb.
 - groups made for a call (D92-D94), with Bo, Cy (who names an always-on
 device of her own) and Dee on this computer: group_call (New group call,
@@ -95,6 +101,7 @@ part's name for DRIVE_ONLY, and setting one says which.
 import json
 import os
 import re
+import shlex
 import shutil
 import socket
 import subprocess
@@ -109,6 +116,11 @@ import cardinal_api
 HERE = Path(__file__).resolve().parent.parent
 SDK = Path(os.environ.get("ANDROID_SDK_ROOT", Path.home() / "Android/Sdk"))
 BIN = os.environ.get("CARDINAL_BIN", str(HERE.parent / "node/target/debug/cardinal"))
+# A release before rateless reconciliation (0.1.29), for a device that cannot sync with the phone (D113).
+BIN_OLD = os.environ.get("CARDINAL_BIN_OLD")
+# The command-line calendar (the node's cardinal-calendar) built for the emulator, a program of the
+# application interface on the phone.
+CALENDAR = os.environ.get("CARDINAL_CALENDAR_ANDROID")
 SHARER = str(Path(__file__).resolve().parent.parent / "sharer/build/outputs/apk/debug/sharer-debug.apk")
 APK = HERE / "app/build/outputs/apk/debug/app-debug.apk"
 # Reads QR codes off a screenshot as a camera would: the GTK client's
@@ -334,7 +346,9 @@ def stop_people():
 
 
 class Person:
-    def __init__(self, root, name):
+    def __init__(self, root, name, bin=None):
+        # Another build's program (CARDINAL_BIN_OLD) for a device that runs an older version.
+        self.bin = bin or BIN
         s = socket.socket()
         s.bind(("127.0.0.1", 0))
         self.port = s.getsockname()[1]
@@ -354,14 +368,14 @@ class Person:
                     # the internet: asked through loopback, where nothing answers.
                     "CARDINAL_TEST_MDNS_INTERFACE": "127.0.0.1", "ALL_PROXY": "http://127.0.0.1:9"}
         self.proc = subprocess.Popen(
-            [BIN, "daemon", "--no-discovery", "--listen", f"127.0.0.1:{self.port}",
+            [self.bin, "daemon", "--no-discovery", "--listen", f"127.0.0.1:{self.port}",
              "--mount", str(self.home / "files")],
             env=self.env, stdout=open(self.home / "log", "wb"), stderr=subprocess.STDOUT)
         LIVE.append(self)
         until(self.sock.exists, f"{name} starts")
 
     def cli(self, *args):
-        r = subprocess.run([BIN, *args], env=self.env, capture_output=True, text=True, timeout=30)
+        r = subprocess.run([self.bin, *args], env=self.env, capture_output=True, text=True, timeout=30)
         if r.returncode:
             raise SystemExit(f"{self.name} {args}: {r.stdout}{r.stderr}")
         return r.stdout
@@ -3024,6 +3038,12 @@ PARTS = [
     Part("who_over_video", ("calls", "groups"), phone_who_over_video, needs=("gst",)),
     Part("row_over_picture", ("calls",), phone_row_over_picture, needs=("gst",)),
     Part("ring_missed", ("calls", "groups"), phone_ring_missed),
+    # The simplified specification (node simplify, interface 4).
+    Part("apps", ("apps",), lambda c: phone_apps(c), needs=("calendar",)),
+    Part("reached_again", ("contacts",), lambda c: phone_reached_again(c)),
+    Part("meant_for", ("contacts",), lambda c: phone_meant_for(c)),
+    Part("not_carried", ("groups",), lambda c: phone_not_carried(c)),
+    Part("old_software", ("basics", "settings"), lambda c: phone_old_software(c), needs=("old",)),
     # Last of its session: it leaves the phone on setup again.
     Part("refused", ("basics",), lambda c: phone_refused()),
     Part("guardians", ("recovery",), own=True, needs=("read_qr",),
@@ -3088,6 +3108,10 @@ def cannot_run(p):
             return f"no QR reader: {CLIENT_GTK} has no examples/read_qr.rs (CLIENT_GTK or READ_QR)"
         if need == "sharer" and not Path(SHARER).exists():
             return f"no {SHARER} (./gradlew :sharer:assembleDebug)"
+        if need == "calendar" and not (CALENDAR and Path(CALENDAR).exists()):
+            return "no cardinal-calendar built for the emulator (CARDINAL_CALENDAR_ANDROID)"
+        if need == "old" and not (BIN_OLD and Path(BIN_OLD).exists()):
+            return "no cardinal of 0.1.29 (CARDINAL_BIN_OLD)"
     return None
 
 
@@ -6925,6 +6949,286 @@ def phone_owns(sam, bo, sam_on_phone):
     shot("succession-11-reader")
     no = sam.ask({"cmd": "say", "group": third, "text": "may I?"})
     check("Sam, a reader, is refused", no.get("ok") is False)
+
+
+# ---- The simplified specification (node simplify, interface 4) ----
+
+CALENDAR_ON_PHONE = "/data/local/tmp/cardinal-calendar"
+OLD_SOFTWARE = "Runs an older version, which cannot sync with this one: update it"
+
+
+def calendar_on_phone():
+    """The calendar program put on the phone, copied into the app's folder
+    under two names: two programs, since a device names a program by the
+    file it runs. It speaks the application interface on `files/s-apps`,
+    the service's application socket beside its own (`files/s`)."""
+    adb("push", CALENDAR, CALENDAR_ON_PHONE, timeout=60)
+    adb("shell", "chmod", "755", CALENDAR_ON_PHONE)
+    for name in ("cal-a", "cal-b"):
+        adb("exec-out", f"run-as {PACKAGE} sh -c 'cp {CALENDAR_ON_PHONE} files/{name} && chmod 700 files/{name}'")
+    listed = adb("exec-out", "run-as", PACKAGE, "ls", "files")
+    print("the app's folder:", listed.split(), flush=True)
+    return "s-apps" in listed.split()
+
+
+def calendar(program, *args, secs=120):
+    """Starts the calendar `program` on the phone, as the app's own user,
+    under `timeout`: it waits on the person's answer. Its output and how it
+    ended are what `finished` gives."""
+    said = " ".join(shlex.quote(a) for a in args)
+    return subprocess.Popen(
+        ["adb", "-s", SERIAL, "exec-out",
+         f'run-as {PACKAGE} sh -c "CARDINAL_APP_SOCKET=files/s-apps timeout {secs} ./files/{program} {said}; echo exit \\$?"'],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+
+def finished(p, secs=90):
+    """What a calendar program said, and whether it ended well."""
+    try:
+        out = p.communicate(timeout=secs)[0]
+    except subprocess.TimeoutExpired:
+        p.kill()
+        out = p.communicate()[0]
+    print("the calendar said:", out.strip()[-400:], flush=True)
+    return out, "exit 0" in out
+
+
+def tap_in_row(line, words):
+    """Taps `words` on the row whose line says `line` (a button beside it)."""
+    nodes = screen()
+    at = next(n for n in nodes if n["text"] == line)
+    top, bottom = at["box"][1] - 80, at["box"][3] + 80
+    button = next(n for n in nodes if n["text"] == words and top <= n["at"][1] <= bottom)
+    adb("shell", "input", "tap", *button["at"])
+    time.sleep(1.5)
+
+
+def phone_apps(ctx):
+    """Programs on the phone (D105): the command-line calendar asks through
+    the application interface, and the window puts each question over
+    whatever is shown. One program starts two calendars, each allowed; a
+    second asks to see one, and the service's picker lists both: the one
+    picked is the one approved. Settings › Applications lists the
+    approvals by the calendar they cover, and Revoke takes one back. Then a
+    share, with whom chosen."""
+    check("the calendar is on the phone, beside the service's application socket", calendar_on_phone())
+    to_people()
+    for name in ("Garden club", "Rota"):
+        p = calendar("cal-a", "new", name)
+        until(lambda: says("Calendar asks to start something new"), "the program's question", 60)
+        check(f"a program's question to start {name} comes over the window, in the service's words",
+              says(f"wants to start a calendar: {name}"))
+        if name == "Garden club":
+            shot("simplify-apps-1-new-space")
+        tap_exact("Allow")
+        out, ok = finished(p)
+        check(f"allowed, the program starts {name}", ok)
+    p = calendar("cal-b", "approve")
+    until(lambda: says("Calendar asks to use one of your things"), "the picker", 60)
+    asked = phone_ask({"cmd": "app-questions"}).get("questions", [])
+    listed = sorted(s["name"] for s in (asked[0].get("spaces") or [])) if asked else []
+    check("the service asks which space, and lists them (app space)",
+          asked and asked[0].get("asks") == "space" and listed == ["Garden club", "Rota"] or print("  asked:", asked))
+    check("the window shows its picker, every calendar listed",
+          says("Choose the one it may use:") and says("Garden club") and says("Rota"))
+    shot("simplify-apps-2-picker")
+    tap_exact("Rota")
+    shot("simplify-apps-3-picked")
+    tap_exact("Allow")
+    out, ok = finished(p)
+    check("the program is approved for the one picked, to see it", ok and "Approved to see a calendar." in out)
+    approvals = phone_ask({"cmd": "approvals"}).get("approvals", [])
+    print("approvals:", approvals, flush=True)
+    check("the approval covers Rota alone (approval space)",
+          any(a["covers"] == "Rota" and a.get("space") and not a.get("change") for a in approvals)
+          and not any(a["covers"] == "Garden club" and not a.get("change") for a in approvals))
+    p = calendar("cal-b", "approve")
+    until(lambda: says("Calendar asks to use one of your things"), "the picker again", 60)
+    check("asked again, the picker lists only what it may not see yet", says("Garden club") and not says("Rota"))
+    tap_exact("Don't allow")
+    out, ok = finished(p)
+    check("Don't allow: the program is told no", not ok and "you said no" in out)
+    to_settings("Applications")
+    until(lambda: says("Can see it · on this phone"), "Settings › Applications", 20)
+    check("Settings › Applications lists the approvals by the calendar they cover",
+          says("Garden club") and says("Rota") and len(says("Can see and change it · on this phone")) == 2)
+    check("nothing is said to be public", not says("Anyone can read"))
+    shot("simplify-apps-4-settings")
+    tap_in_row("Can see it · on this phone", "Revoke")
+    check("Revoke takes it back, on the service",
+          until_true(lambda: any(a["revoked"] and a["covers"] == "Rota" and not a.get("change")
+                                 for a in phone_ask({"cmd": "approvals"}).get("approvals", [])), 20))
+    check("and the page says so", until_true(lambda: says("Revoked · on this phone"), 15))
+    shot("simplify-apps-5-revoked")
+    sam = sam_called()
+    p = calendar("cal-a", "share", "Garden club")
+    until(lambda: says("Calendar asks to share"), "the share question", 60)
+    check("a share asks with whom, and what they can do", says(sam) and says("See and change it"))
+    tap_exact(sam)
+    shot("simplify-apps-6-share")
+    tap_exact("Share")
+    out, ok = finished(p)
+    check("shared with the person chosen", ok or print("  said:", out))
+    to_people()
+
+
+def phone_reached_again(ctx):
+    """Two who are each other's contacts already (D109): Sam's new
+    invitation, opened on the phone, reaches him again, makes nothing new,
+    and the phone says "Reached Sam again"."""
+    sam = ctx["sam"]
+    name = sam_called()
+    before = [c["identity"] for c in phone_ask({"cmd": "contacts"}).get("contacts", [])]
+    sam_before = len(sam.ask({"cmd": "contacts"})["contacts"])
+    code = sam.ask({"cmd": "invite", "address": f"10.0.2.2:{sam.port}", "name": "Sam"})["code"]
+    to_people()
+    adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", code)
+    until(lambda: [n for n in screen() if n["text"] == code], "the invitation in the field", 20)
+    keyboard_away()
+    tap("Connect")
+    seen = until_true(lambda: says(f"Reached {name} again"), 30)
+    shot("simplify-reached-again")
+    check(f"using an invitation of someone already a contact says \"Reached {name} again\"", seen)
+    after = [c["identity"] for c in phone_ask({"cmd": "contacts"}).get("contacts", [])]
+    check("and makes no new contact", sorted(after) == sorted(before) or print("  before", before, "after", after))
+    check("nor does Sam's device", len(sam.ask({"cmd": "contacts"})["contacts"]) == sam_before)
+    to_people()
+
+
+def phone_meant_for(ctx):
+    """Whom an invitation was meant for (D110): Invite someone, for Bob,
+    reached through this computer (an adb forward to the phone's port);
+    someone who calls themselves Thunder uses it, and the phone says
+    "You meant this for Bob. They call themselves Thunder.", keeping Bob."""
+    root = ctx["root"]
+    local = socket.socket()
+    local.bind(("127.0.0.1", 0))
+    port = local.getsockname()[1]
+    local.close()
+    adb("forward", f"tcp:{port}", f"tcp:{PHONE_PORT}")
+    thunder = Person(root, "Thunder")
+    try:
+        thunder.cli("init", "--yes", "--name", "Thunder")
+        to_people()
+        new_chat("Invite someone")
+        until(lambda: says("Share invitation"), "the invitation made", 20)
+        tap("Advanced")
+        type_in("Where they can reach this device", f"127.0.0.1:{port}")
+        keyboard_away()
+        type_in("Who is it for? (optional)", "Bob")
+        tap_exact("Use")
+        keyboard_away()
+        check("the invitation is remade for Bob, and says so",
+              until_true(lambda: says("This invitation is for Bob. Only you see this."), 20))
+        made = phone_ask({"cmd": "invitations"}).get("invitations", [])
+        check("the service keeps whom it is for (invitation meant_for)",
+              any(i.get("meant_for") == "Bob" and i.get("outstanding") for i in made) or print("  made:", made))
+        shot("simplify-meant-for-1-invite")
+        seek_tap("Show code", exact=True)
+        code = until(lambda: [n["text"] for n in screen() if n["text"].startswith("cardinal:")], "the code", 15)[0]
+        said = thunder.ask({"cmd": "accept", "code": code, "name": "Maria"})
+        print("thunder accepts:", said, flush=True)
+        line = "You meant this for Bob. They call themselves Thunder."
+        seen = until_true(lambda: says(line), 60)
+        check("the phone says whom it was meant for and what they call themselves", seen)
+        shot("simplify-meant-for-2-said")
+        check("and offers to keep Bob or call them Thunder", says("Keep") and says("Call them Thunder"))
+        theirs = next((c for c in phone_ask({"cmd": "contacts"}).get("contacts", [])
+                       if c.get("suggested") == "Thunder"), {})
+        check("they are the phone's contact by the name it was meant for", theirs.get("name") == "Bob" or print("  ", theirs))
+        tap_exact("Keep")
+        check("Keep keeps Bob", until_true(lambda: not says(line), 10)
+              and next((c["name"] for c in phone_ask({"cmd": "contacts"})["contacts"] if c.get("suggested") == "Thunder"), "") == "Bob")
+        to_people()
+        shot("simplify-meant-for-3-listed")
+    finally:
+        adb("forward", "--remove", f"tcp:{port}")
+        thunder.stop()
+
+
+def phone_not_carried(ctx):
+    """Work a successor did not carry (D106): the phone writes in Garden club
+    while away (airplane mode), and Sam meanwhile takes Kit out; back, the
+    phone follows, says "1 thing you wrote was not carried into Garden club
+    when it moved on." with Send again, which sends it into the group that
+    stands, and the count goes."""
+    sam, them, root = ctx["sam"], ctx["them"], ctx["root"]
+    kit, _ = fresh(root, "Kit")
+    try:
+        meet(sam, kit)
+        first = sam.ask({"cmd": "group-create", "name": "Garden club", "people": [them, "Kit"]})["group"]
+        until(lambda: any(o["group"] == first for o in kit.ask({"cmd": "groups"})["offers"]), "kit is offered it", 40)
+        join_group(kit.ask, first)
+        until(lambda: any(o["group"] == first for o in phone_ask({"cmd": "groups"}).get("offers", [])),
+              "the phone is offered it", 40)
+        join_group(phone_ask, first)
+        sam.ask({"cmd": "say", "group": first, "text": "welcome"})
+        until(lambda: any(t == "welcome" for _, t in texts_in(phone_ask, first)), "the phone hears sam", 40)
+        adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
+        time.sleep(3)
+        said = phone_ask({"cmd": "say", "group": first, "text": "written while away"})
+        print("the phone writes away:", said, flush=True)
+        time.sleep(2)
+        out = sam.ask({"cmd": "group-remove", "group": first, "who": "Kit"})
+        second = out.get("group")
+        check("Sam takes Kit out while the phone is away", second and out.get("was") == first or print("  ", out))
+        check("Sam has not heard what the phone wrote", not any(t == "written while away" for _, t in texts_in(sam.ask, first)))
+        adb("shell", "cmd", "connectivity", "airplane-mode", "disable")
+        until(lambda: group_of(phone_ask, "Garden club").get("group") == second, "the phone follows", 120)
+        held = until_true(lambda: group_of(phone_ask, "Garden club").get("held_back") == 1, 60)
+        check("the phone counts what the successor did not carry (held_back)",
+              held or print("  ", group_of(phone_ask, "Garden club")))
+        to_people()
+        tap_exact("Garden club")
+        line = "1 thing you wrote was not carried into Garden club when it moved on."
+        check("the conversation says so, with Send again",
+              until_true(lambda: says(line), 20) and says("Send again"))
+        check("and says nothing of being public", not says("Anyone can read"))
+        shot("simplify-not-carried-1")
+        tap_exact("Send again")
+        check("Send again sends it into the group that stands (group-post-again)",
+              until_true(lambda: any(t == "written while away" for _, t in texts_in(sam.ask, second)), 60))
+        check("and the count goes", until_true(lambda: not group_of(phone_ask, "Garden club").get("held_back"), 30)
+              and until_true(lambda: not says(line), 20))
+        check("Kit does not have it", not any(t == "written while away" for _, t in texts_in(kit.ask, second)))
+        shot("simplify-not-carried-2-sent")
+    finally:
+        adb("shell", "cmd", "connectivity", "airplane-mode", "disable")
+        kit.stop()
+        to_people()
+
+
+def phone_old_software(ctx):
+    """A device of the phone's person that runs 0.1.29 (D113): paired to the
+    phone, it cannot sync with it, and Your devices says "Runs an older
+    version, which cannot sync with this one: update it"."""
+    root = ctx["root"]
+    old = Person(root, "Old", bin=BIN_OLD)
+    try:
+        adb("reverse", f"tcp:{old.port}", f"tcp:{old.port}")
+        shown = old.ask({"cmd": "pair-show", "device": "old-laptop"})
+        print("the old device shows:", shown, flush=True)
+        showing = next(a for a in shown["addrs"] if a.startswith("127.0.0.1:")).rsplit(":", 1)[1]
+        import threading
+        typed = {}
+        t = threading.Thread(target=lambda: typed.update(
+            phone_ask({"cmd": "pair-type", "code": shown["code"], "at": f"10.0.2.2:{showing}"}, wait=120)))
+        t.start()
+        t.join(150)
+        print("the phone typed its code:", typed, flush=True)
+        listed = until_true(lambda: any(d["name"] == "old-laptop" for d in phone_ask({"cmd": "devices"}).get("devices", [])), 60)
+        check("the phone adds the older device to the person's", listed or print("  ", phone_ask({"cmd": "devices"})))
+        said = until_true(lambda: any(d["name"] == "old-laptop" and d.get("old_software")
+                                      for d in phone_ask({"cmd": "devices"}).get("devices", [])), 120)
+        check("the service says it runs older software (device old_software)",
+              said or print("  ", phone_ask({"cmd": "devices"})))
+        to_devices()
+        check("Your devices says it cannot sync, and to update it", until_true(lambda: says(OLD_SOFTWARE), 30))
+        shot("simplify-old-software")
+    finally:
+        adb("reverse", "--remove", f"tcp:{old.port}")
+        old.stop()
+        to_people()
 
 
 if __name__ == "__main__":
