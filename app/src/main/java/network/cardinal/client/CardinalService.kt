@@ -96,6 +96,7 @@ class CardinalService : Service() {
             scope.launch { watchCalls() }
             scope.launch { watchMessages() }
             scope.launch { tell() }
+            TestPrograms.watch(this)
             watchNetwork()
             watchPower()
             watchWaking()

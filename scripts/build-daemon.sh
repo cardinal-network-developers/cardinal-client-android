@@ -29,3 +29,15 @@ for pair in x86_64-linux-android:x86_64 aarch64-linux-android:arm64-v8a; do
         fi
     done
 done
+# For the drive's apps part: the node's command-line calendar, a program of
+# the application interface, among the app's own libraries twice (two
+# programs), which a debuggable build runs when a drive asks
+# (TestPrograms.kt). Never for a build that is given to anyone.
+if [ "${CARDINAL_TEST_PROGRAMS:-}" = 1 ]; then
+    (cd "$node" && cargo build --release -p cardinal-calendar --target x86_64-linux-android)
+    for p in a b; do
+        cp "$node/target/x86_64-linux-android/release/cardinal-calendar" "$here/app/src/main/jniLibs/x86_64/libcalendar_$p.so"
+    done
+else
+    rm -f "$here"/app/src/main/jniLibs/*/libcalendar_*.so
+fi
