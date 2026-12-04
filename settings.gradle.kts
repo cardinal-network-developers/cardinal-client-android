@@ -20,3 +20,5 @@ include(":app")
 include(":generator")
 // Another app, for the tests of sharing into Cardinal.
 include(":sharer")
+// Another app, for the tests of a program of another app (applications.md).
+include(":program")

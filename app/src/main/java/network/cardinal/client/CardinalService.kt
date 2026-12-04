@@ -477,6 +477,8 @@ class CardinalService : Service() {
      */
     private fun launch(): Process {
         val builder = program(this)
+        // Where other apps' programs are handed over (ApplicationBridge.kt).
+        builder.environment()["CARDINAL_APP_BRIDGE"] = appBridgePath(this)
         builder.redirectErrorStream(true)
         builder.redirectOutput(ProcessBuilder.Redirect.appendTo(File(filesDir, "service.log")))
         return builder.start()
@@ -518,6 +520,13 @@ class CardinalService : Service() {
         private const val LOOK_EVERY = 15 * 60_000L
 
         fun socketPath(context: Context): String = File(context.filesDir, "s").path
+
+        /**
+         * Where the service takes connections of other apps' programs, which
+         * this app names ([ApplicationBridge]): its application interface's
+         * bridge (`CARDINAL_APP_BRIDGE`).
+         */
+        fun appBridgePath(context: Context): String = File(context.filesDir, "a").path
 
         /** Where the service listens for this app's Bluetooth (`BluetoothBridge`). */
         fun bridgePath(context: Context): String = File(context.filesDir, "b").path

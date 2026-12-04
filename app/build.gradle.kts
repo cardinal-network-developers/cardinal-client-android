@@ -33,6 +33,8 @@ android {
 
     buildFeatures {
         compose = true
+        // Other apps' programs bind to ApplicationBridge (src/main/aidl).
+        aidl = true
     }
 
     packaging {

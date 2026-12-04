@@ -130,6 +130,16 @@
             android:name=".NoticeActions"
             android:exported="false" />
 
+        <!-- Other apps' programs: a connection to the application interface,
+             named by the app's package and signing certificate (applications.md). -->
+        <service
+            android:name=".ApplicationBridge"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="network.cardinal.apps.APPLICATION_INTERFACE" />
+            </intent-filter>
+        </service>
+
         <service
             android:name=".CardinalService"
             android:exported="false"

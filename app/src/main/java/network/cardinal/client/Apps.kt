@@ -46,7 +46,11 @@ data class AppQuestion(
     val id: Long,
     /** The name the program gave itself. */
     val name: String,
-    /** How this device names the program: on a phone, the file it runs. */
+    /**
+     * How this device names the program: one of this app's own by the file
+     * it runs; another app's by its package and the SHA-256 of its signing
+     * certificate ([ApplicationBridge]).
+     */
     val program: String,
     /** `space`, `new-space` or `share`. */
     val asks: String,
@@ -67,6 +71,28 @@ fun appQuestionFrom(q: Records.AppQuestion) = AppQuestion(
     role = q.role,
     spaces = q.spaces.orEmpty().map { AppSpace(it.name.ifBlank { UNNAMED_SPACE }, Id(it.space)) },
 )
+
+/** A program of another app, as [ApplicationBridge] names it: its package, a space, its certificate's SHA-256. */
+private val OTHER_APP = Regex("^([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)+) [0-9a-f]{64}$")
+
+/**
+ * The program, under its question: another app by what the phone calls it
+ * and its package, [label] giving what the phone calls a package where it
+ * can; a program of this app's own by the file it runs.
+ */
+fun programShown(program: String, label: (String) -> String?): String {
+    val pkg = OTHER_APP.matchEntire(program)?.groupValues?.get(1) ?: return program
+    val called = label(pkg)?.trim()?.takeIf { it.isNotEmpty() && it != pkg }
+    return if (called != null) "The app $called ($pkg)" else "The app $pkg"
+}
+
+/** What the phone calls an app, where this app may see it. */
+fun appLabel(context: android.content.Context, pkg: String): String? = try {
+    val pm = context.packageManager
+    pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+} catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+    null
+}
 
 /** A space the person never named, in the picker. */
 const val UNNAMED_SPACE = "(unnamed)"
@@ -184,6 +210,7 @@ fun AppQuestionDialog(app: AppModel, q: AppQuestion) {
     var people by remember(q.id) { mutableStateOf(emptyList<Id>()) }
     var role by remember(q.id) { mutableStateOf(q.role ?: "reader") }
     val contacts = app.people.filter { !it.isGroup }
+    val context = androidx.compose.ui.platform.LocalContext.current
     AlertDialog(
         onDismissRequest = {},
         title = { Text(questionTitle(q)) },
@@ -207,7 +234,7 @@ fun AppQuestionDialog(app: AppModel, q: AppQuestion) {
                     }
                 }
                 Text(
-                    q.program,
+                    programShown(q.program) { appLabel(context, it) },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
