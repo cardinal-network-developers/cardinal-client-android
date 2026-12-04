@@ -154,10 +154,10 @@ class ModelTest {
             fixture(JSONObject().put("group", "ab12").put("name", "Club").put("from", "Ana").put("public", true)
                 .put("reach", reach)),
         )
+        // Nothing is public (D102): a `public` some service still sends is not shown.
         assertEquals(
             listOf(
                 "Ana added you to Club.",
-                "Anyone can read what is written in Club, not only the people in it.",
                 "You have not connected with Bo, Dee. If you share your always-on device with this group, " +
                     "they and anyone added later can see its address, 203.0.113.9:7171.",
             ),
@@ -193,7 +193,6 @@ class ModelTest {
                 )),
         )
         assertEquals(true, choir.reach.shared)
-        assertEquals(true, choir.public)
         val told = addedFrom(choir)!!
         assertEquals(
             listOf(

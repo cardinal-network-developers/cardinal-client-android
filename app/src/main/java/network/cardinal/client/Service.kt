@@ -86,8 +86,12 @@ class ServiceLink(private val path: String) {
         return replyTo(args, reply)
     }
 
-    /** Emits true each time something changed, and false if the service went away. */
-    fun news(): Flow<Boolean> = flow {
+    /**
+     * Emits true each time something changed, and false if the service went
+     * away. What else `watch` tells as it happens (a contact reached again,
+     * a new contact) is given to [heard], on the thread that reads it.
+     */
+    fun news(heard: (Typed) -> Unit = {}): Flow<Boolean> = flow {
         while (true) {
             try {
                 connect(path).use { socket ->
@@ -96,7 +100,11 @@ class ServiceLink(private val path: String) {
                     replyTo(watch, receive(socket) ?: throw java.io.IOException("no answer"))
                     while (true) {
                         val message = receive(socket) ?: break
-                        if (Wire.read(message, Records.Watch.KINDS) is Records.Watch.Changed) emit(true)
+                        when (val event = Wire.read(message, Records.Watch.KINDS)) {
+                            is Records.Watch.Changed -> emit(true)
+                            null -> {}
+                            else -> heard(event)
+                        }
                     }
                 }
             } catch (_: java.io.IOException) {

@@ -41,9 +41,9 @@ data class Moves(
     val was: Id? = null,
     /** Why it ended here, in the service's words, where it did. It is kept, to read. */
     val ended: String? = null,
-    /** What this device wrote before it moved on that waits to be posted again. */
+    /** What this person wrote on this device that the group it moved on to did not carry, to send again (D106). */
     val heldBack: Long = 0,
-    /** What was not posted again, since this person's role no longer allows it. */
+    /** What was not carried, which this person's role no longer lets them send again. */
     val notPosted: Long = 0,
     /** How it moved here, until the person has seen it (`group-moved-seen`) or a week has gone. */
     val moved: Moved? = null,
@@ -180,27 +180,42 @@ const val MOVED_SEEN = "OK"
 /** Why a group ended here, and that it stays to read. */
 fun endedLine(group: String, m: Moves): String? {
     val why = m.ended?.trim()?.trimEnd('.') ?: return null
+    // A group moved on to one this Cardinal cannot read (D112): the
+    // service's own words ("Update to follow Garden club"), since updating
+    // is what brings it back; until then it stays to read.
+    if (updateToFollow(why)) return "$why. Until then, what was written here stays, to read."
     return "$group has ended: $why. What was written here until then stays, to read. Nothing new can be written here."
 }
 
-/** What this device wrote before the group moved on and holds back, for the person to post again or not. */
+/**
+ * Whether why a group ended is that it moved on to one this version
+ * cannot read (D112): the service says "Update to follow" and its name.
+ */
+fun updateToFollow(why: String) = why.startsWith("Update to ")
+
+/**
+ * What this person wrote here on this device that the group it moved on to
+ * did not carry (D106): nothing is posted again on its own, and they may
+ * send it again ("2 things you wrote were not carried into Garden club").
+ */
 fun heldBackLine(group: String, m: Moves): String? {
     val n = m.heldBack
     if (n <= 0 || !m.open) return null
-    val (waits, it) = if (n == 1L) "is" to "it" else "are" to "them"
-    return "${things(n)} you wrote before $group moved on $waits waiting: someone is in it now who was not " +
-        "when you wrote $it. Post again, and they will see $it too."
+    val was = if (n == 1L) "was" else "were"
+    return "${things(n)} you wrote $was not carried into $group when it moved on."
 }
 
-/** Posts again what waits ([heldBackLine]). */
-const val POST_AGAIN = "Post again"
+/** Sends again what was not carried ([heldBackLine]), as new messages written now (`group-post-again`). */
+const val POST_AGAIN = "Send again"
 
-/** What was not posted again, since this person's role there no longer allows it. */
+/** What was not carried, which this person's role there no longer lets them send again. */
 fun notPostedLine(group: String, m: Moves): String? {
     val n = m.notPosted
     if (n <= 0 || !m.open) return null
     val was = if (n == 1L) "was" else "were"
-    return "${things(n)} you wrote before $group moved on $was not posted again: your role in it no longer allows it."
+    val them = if (n == 1L) "it" else "them"
+    return "${things(n)} you wrote $was not carried into $group when it moved on, and your role in it no " +
+        "longer lets you send $them again."
 }
 
 /**
@@ -219,7 +234,7 @@ fun didNotStandLine(group: String, m: Moves): String? {
         "stands. Look at who is in it now, and make $it again if you still want to."
 }
 
-/** The lines under a group's name, in order, beside [heldBackLine] and its Post again. */
+/** The lines under a group's name, in order, beside [heldBackLine] and its Send again. */
 fun quietLines(group: String, m: Moves): List<String> = listOfNotNull(
     endedLine(group, m),
     movedLine(group, m),

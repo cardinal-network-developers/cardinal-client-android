@@ -146,6 +146,8 @@ import kotlinx.coroutines.launch
 
 /** Who someone is in a conversation's top bar: online, or not now. */
 fun presenceLine(p: Person): String = when {
+    // Moved on to a group this version cannot read (D112): updating follows it.
+    !p.open && updateToFollow(p.moves.ended.orEmpty()) -> "Update to follow"
     !p.open -> "Ended"
     p.isGroup -> peopleWord(p.members)
     p.connected -> "Online"
@@ -633,7 +635,7 @@ private fun PreviewBubble(text: String, mine: Boolean) {
     }
 }
 
-/** Under the top bar, quietly: recovered, unreadable, public, and a group's moves. */
+/** Under the top bar, quietly: recovered, unreadable, and a group's moves. */
 @Composable
 private fun ChatLines(app: AppModel, person: Person) {
     // Their guardians gave them back who they are: said quietly, under their name.
@@ -653,15 +655,6 @@ private fun ChatLines(app: AppModel, person: Person) {
             Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error,
-        )
-    }
-    // A group anyone can read says so, where it is written in.
-    if (person.public) {
-        Text(
-            publicLine(person.name),
-            Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
     if (person.isGroup) GroupMoves(app, person)

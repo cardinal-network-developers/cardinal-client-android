@@ -1032,6 +1032,16 @@ fun Pages(app: AppModel) {
         }
     }
     if (app.askSleep) SleepQuestion(app)
+    // A program waits on its question, the oldest first.
+    app.appQuestions.firstOrNull()?.let { AppQuestionDialog(app, it) }
+    app.meantFor?.let { m ->
+        AlertDialog(
+            onDismissRequest = { app.meantForSeen(useTheirs = false) },
+            text = { Text(meantForLine(m)) },
+            confirmButton = { TextButton(onClick = { app.meantForSeen(useTheirs = false) }) { Text(KEEP_MEANT_NAME) } },
+            dismissButton = { TextButton(onClick = { app.meantForSeen(useTheirs = true) }) { Text(useTheirName(m)) } },
+        )
+    }
 }
 
 /** From this width Chats and a conversation sit side by side. */
@@ -1310,8 +1320,8 @@ fun BackButton(app: AppModel) {
 /**
  * Under a group's name, quietly, in the service's terms: that it ended here
  * and why, or who moved it on and what that changed, with OK once seen;
- * changes of this person's that did not take; what was not posted again;
- * and what waits to be posted again, with Post again.
+ * changes of this person's that did not take; what was not carried and
+ * cannot be sent again; and what was not carried, with Send again.
  */
 @Composable
 fun GroupMoves(app: AppModel, group: Person) {
@@ -2013,6 +2023,8 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
                             Text(listOf(if (d.online) "Online" else "Offline", d.note).filter { it.isNotBlank() }.joinToString(" · "))
                             // It speaks a Cardinal this one cannot read; said plainly, gone once they sync.
                             d.unreadable?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                            // It runs a version too old to sync with this one at all (D113).
+                            if (d.oldSoftware) Text(OLD_SOFTWARE, color = MaterialTheme.colorScheme.error)
                         }
                     },
                     trailingContent = {

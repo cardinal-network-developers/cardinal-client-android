@@ -25,7 +25,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** The parts of Settings, in the order they are listed. */
-enum class SettingsPart { CONVERSATIONS, NOTIFICATIONS, RECOVERY, STORAGE, HELPING, NETWORK, ABOUT }
+enum class SettingsPart { CONVERSATIONS, NOTIFICATIONS, RECOVERY, STORAGE, HELPING, NETWORK, APPLICATIONS, ABOUT }
 
 sealed interface Screen {
     /** Chats: the list of conversations. */
@@ -267,6 +267,23 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         private set
     var invitation by mutableStateOf<String?>(null)
         private set
+    /** Whom the invitation on show was meant for, where the person said (D110). */
+    var invitationFor by mutableStateOf<String?>(null)
+        private set
+
+    /** What programs on this phone ask of the person, waiting for their answer (`app-questions`). */
+    var appQuestions by mutableStateOf(emptyList<AppQuestion>())
+        private set
+    /** Every approval in the account, by the space it covers; null where the service cannot say. */
+    var approvals by mutableStateOf<List<ApprovedSpace>?>(emptyList())
+        private set
+
+    /**
+     * Someone who used an invitation made for another name than the one
+     * they give themselves (D110): "You meant this for Bob. They call
+     * themselves Thunder." The person may keep the name or take theirs.
+     */
+    var meantFor by mutableStateOf<MeantFor?>(null)
 
     /** An invitation another app handed over as a `cardinal:` link, for the field. */
     var arrived by mutableStateOf<String?>(null)
@@ -478,7 +495,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val app = getApplication<Application>()
         app.startForegroundService(Intent(app, CardinalService::class.java))
         viewModelScope.launch {
-            service.news().collectLatest { alive ->
+            service.news(::heard).collectLatest { alive ->
                 if (alive) {
                     awayFor = 0
                     refused = null
@@ -643,6 +660,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             val shownAs = calls.associate { it.id to callShownName(it) }
             val theirs = made.map { g -> shownAs[g.id]?.let { g.copy(name = it) } ?: g }
             people = (them + theirs).sortedByDescending { it.lastTime ?: 0L }
+            // A program waits on its question: it is asked over whatever is shown.
+            appQuestions = try {
+                service.ask(Asks.AppQuestions()).questions.map(::appQuestionFrom)
+            } catch (_: ServiceError) {
+                emptyList()
+            }
             callingBack?.let { id ->
                 callingBack = null
                 people.firstOrNull { it.id == id }?.let(::call)
@@ -711,6 +734,13 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                         null
                     }
                     keepOld = status.old.keep
+                    if (s == Screen.Part(SettingsPart.APPLICATIONS)) {
+                        approvals = try {
+                            approvalsBySpace(service.ask(Asks.Approvals()).approvals.map(::approvalFrom))
+                        } catch (_: ServiceError) {
+                            null
+                        }
+                    }
                     // A service that cannot count them shows no figures.
                     usage = try {
                         service.ask(Asks.SpaceUsage()).spaces.map(::usageFrom)
@@ -2241,8 +2271,66 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         refresh()
     }
 
-    fun makeInvitation(hostsOnly: Boolean, address: String) = act {
-        invitation = service.ask(Asks.Invite(hostsOnly = hostsOnly, address = if (address.isNotBlank()) address.trim() else null)).code
+    /**
+     * Makes an invitation; [meantFor], where given, is whom it is for (D110):
+     * only this person sees it, and whoever uses it is their contact by
+     * that name.
+     */
+    fun makeInvitation(hostsOnly: Boolean, address: String, meantFor: String = "") = act {
+        val forWhom = meantFor.trim().ifEmpty { null }
+        invitation = service.ask(
+            Asks.Invite(
+                hostsOnly = hostsOnly,
+                address = if (address.isNotBlank()) address.trim() else null,
+                meantFor = forWhom,
+            ),
+        ).code
+        invitationFor = forWhom
+    }
+
+    /** Answers a program's question ([AppQuestionDialog]); it goes from the screen at once. */
+    fun answerApp(answer: Asks.AppAnswer) {
+        appQuestions = appQuestions.filter { it.id != answer.id }
+        act { service.ask(answer) }
+    }
+
+    /** Takes back what a program was allowed, on every device of the person's. */
+    fun revokeApproval(id: Id) = act {
+        service.ask(Asks.ApprovalRevoke(id = id.ref))
+    }
+
+    /** When [sayOnce] last said something, and what, so that the reply and the event say it once. */
+    private var lastSaid: Pair<String, Long>? = null
+
+    /** Says [words] unless they were just said: a reply and a `watch` event may both bring them. */
+    private fun sayOnce(words: String) {
+        val now = System.currentTimeMillis()
+        val last = lastSaid
+        if (last != null && last.first == words && now - last.second < SAID_ONCE_MS) return
+        lastSaid = words to now
+        note = words
+    }
+
+    /**
+     * What `watch` tells as it happens, besides that something changed:
+     * a contact reached again (D109), and a new contact (D110), whose
+     * invitation was meant for another name than theirs. Nothing keeps
+     * either, so a window not watching then does not hear it.
+     */
+    private fun heard(e: network.cardinal.client.wire.Typed) {
+        viewModelScope.launch {
+            when (e) {
+                is Records.Watch.Reached -> sayOnce(reachedAgain(e.name))
+                is Records.Watch.NewContact -> meantForFrom(e)?.let { meantFor = it }
+            }
+        }
+    }
+
+    /** The person keeps the name they meant the invitation for, or takes the one they gave themselves. */
+    fun meantForSeen(useTheirs: Boolean) {
+        val m = meantFor ?: return
+        meantFor = null
+        if (useTheirs) clearName(m.who)
     }
 
     fun arrive(link: String) {
@@ -2271,6 +2359,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 note = whomTakenUp(whom)
             } else if (r.recoveryOf != null) {
                 note = RECOVERY_TAKEN_UP
+            } else if (r.again == true) {
+                // Already each other's contacts (D109): nothing new is made.
+                sayOnce(reachedAgain(r.name))
+                show(Screen.People)
             } else {
                 note = "Connected."
                 show(Screen.People)

@@ -28,13 +28,11 @@ class SuccessionTest {
             "Ana moved Choir on: Bo was taken out of it. It carries on here with what it had.",
             movedLine(choir.name, choir.moves),
         )
+        // What the successor did not carry, to send again (D106).
+        assertEquals("2 things you wrote were not carried into Choir when it moved on.", heldBackLine(choir.name, choir.moves))
         assertEquals(
-            "2 things you wrote before Choir moved on are waiting: someone is in it now who was not when you " +
-                "wrote them. Post again, and they will see them too.",
-            heldBackLine(choir.name, choir.moves),
-        )
-        assertEquals(
-            "1 thing you wrote before Choir moved on was not posted again: your role in it no longer allows it.",
+            "1 thing you wrote was not carried into Choir when it moved on, and your role in it no longer lets you " +
+                "send it again.",
             notPostedLine(choir.name, choir.moves),
         )
         assertEquals(
@@ -60,7 +58,7 @@ class SuccessionTest {
         assertNull(heldBackLine("Club", endedHolding))
         assertNull(notPostedLine("Club", endedHolding))
         val one = band.moves.copy(heldBack = 1, didNotStand = listOf(anId("a"), anId("b")))
-        assertTrue(heldBackLine("Band", one)!!.startsWith("1 thing you wrote before Band moved on is waiting"))
+        assertEquals("1 thing you wrote was not carried into Band when it moved on.", heldBackLine("Band", one))
         // A service that gives only the ids still says how many.
         assertTrue(didNotStandLine("Band", one)!!.startsWith("2 changes you made to who is in Band did not take"))
         for (line in quietLines(choir.name, choir.moves) + listOfNotNull(heldBackLine(choir.name, choir.moves))) {

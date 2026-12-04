@@ -38,8 +38,6 @@ data class Person(
     val admin: Boolean = false,
     /** When the last message was written, to put the most recent first. */
     val lastTime: Long? = null,
-    /** Anyone can read a group that is public, not only the people in it. */
-    val public: Boolean = false,
     /**
      * What a group's people are told of this person's always-on device;
      * for a person, what they are told of this person's always-on devices (D75).
@@ -171,8 +169,6 @@ data class Reach(
     val what: List<String> = emptyList(),
     /** People added who can see it now, of whom this device has not yet told its person. */
     val added: List<String> = emptyList(),
-    /** Anyone at all can read the group, whoever is in it. */
-    val public: Boolean = false,
     /** The person said yes, and this device keeps that until the always-on device can be reached. */
     val waiting: Boolean = false,
     /**
@@ -192,19 +188,15 @@ data class Reach(
 
 /** A group's reach, typed: as [reachFrom] reads it by name. */
 fun reachFrom(r: Records.GroupReach) = Reach(
-    r.shared, r.ask, r.who, r.what, r.added, r.public_, r.waiting, r.saidNo,
+    shared = r.shared, ask = r.ask, who = r.who, what = r.what, added = r.added, waiting = r.waiting, saidNo = r.saidNo,
 )
 
 /** What a person is told of this person's always-on devices, typed (D75). */
 fun reachFrom(r: Records.ContactReach) = Reach(shared = r.shared, waiting = r.waiting, saidNo = r.saidNo, named = r.named)
 
-/** What a group that anyone can read says of itself. */
-fun publicLine(group: String) = "Anyone can read what is written in $group, not only the people in it."
-
 /** What a person is asked before joining a group with people in it they have not connected with. */
 fun notConnected(who: List<String>, what: List<String>) =
-    // A group anyone can read asks even where the person has connected with
-    // everyone in it: then there is nobody to name.
+    // Where the service asks with nobody to name, it is only the address.
     if (who.isEmpty()) {
         "If you share your always-on device with this group, the people in it and anyone added later " +
             "can see its address, ${what.joinToString(", ")}."
@@ -378,7 +370,6 @@ fun offerFrom(o: Records.Offer): Waiting {
     val group = Ref.Id(o.group)
     val reach = reachFrom(o.reach)
     val lines = mutableListOf("${o.from} added you to ${o.name}.")
-    if (o.public_) lines += publicLine(o.name)
     val no = Answer("No thanks", Asks.GroupDecline(group = group))
     if (!reach.ask) return Waiting(lines, listOf(Answer("Join", Asks.GroupJoin(group = group)), no))
     lines += notConnected(reach.who, reach.what)
@@ -643,7 +634,6 @@ fun groupFrom(g: Records.Group): Person {
         members = g.members.toInt(),
         admin = g.admin,
         lastTime = last?.time,
-        public = g.public_,
         reach = reachFrom(g.reach),
         moves = movesFrom(g),
     )
@@ -766,7 +756,15 @@ data class Device(
     val key: Id,
     /** The service's sentence where this device speaks a Cardinal this one cannot read; it clears once they sync. */
     val unreadable: String? = null,
+    /**
+     * It runs a version from before rateless reconciliation (D113), which
+     * cannot sync with this one at all (`old_software`).
+     */
+    val oldSoftware: Boolean = false,
 )
+
+/** Under a device that runs software too old to sync with this one (D113). */
+const val OLD_SOFTWARE = "Runs an older version, which cannot sync with this one: update it"
 
 /** A conversation with a person, typed: as [personFrom] reads it by name. */
 fun personFrom(c: Records.Conversation): Person {
@@ -836,7 +834,10 @@ fun deviceFrom(d: Records.Device): Device {
         d.power == Records.Device.POWER_ADMIN || d.power == Records.Device.POWER_ROOT -> "Manages your other devices"
         else -> "One of your devices"
     }
-    return Device(d.name, note, d.this_ || d.online, Id(d.key), d.unreadable?.says?.trim()?.ifEmpty { null })
+    return Device(
+        d.name, note, d.this_ || d.online, Id(d.key), d.unreadable?.says?.trim()?.ifEmpty { null },
+        oldSoftware = d.oldSoftware == true,
+    )
 }
 
 /** What a message's state is called. The same words on every client. */
@@ -1545,3 +1546,36 @@ fun undeletedNote(name: String, nowAt: String): String {
 fun deletedHeading(folder: String): String =
     folder.substringAfterLast('/').takeIf { it.isNotEmpty() }?.let { "What was deleted from $it" }
         ?: "What was deleted from your files"
+
+/** How long the same words, said twice, are said once ([AppModel]'s `sayOnce`). */
+const val SAID_ONCE_MS = 10_000L
+
+/**
+ * An invitation used between two people who were each other's contacts
+ * already (D109): nothing new is made, and they reach each other again.
+ */
+fun reachedAgain(name: String) = "Reached $name again"
+
+/** A new contact whose invitation was meant for another name than the one they give themselves (D110). */
+data class MeantFor(val who: Id, val meantFor: String, val suggested: String)
+
+/**
+ * From `watch`'s `new contact`: where the invitation was meant for a name
+ * (only the inviter's device says) and they call themselves otherwise.
+ * Nothing where the two are the same name, or either is missing.
+ */
+fun meantForFrom(e: Records.Watch.NewContact): MeantFor? {
+    val meant = e.meantFor?.trim()?.ifEmpty { null } ?: return null
+    val theirs = e.suggested?.trim()?.ifEmpty { null } ?: return null
+    if (meant.equals(theirs, ignoreCase = true)) return null
+    return MeantFor(Id(e.identity), meant, theirs)
+}
+
+/** "You meant this for Bob. They call themselves Thunder." */
+fun meantForLine(m: MeantFor) = "You meant this for ${m.meantFor}. They call themselves ${m.suggested}."
+
+/** Keeps the name the invitation was meant for. */
+const val KEEP_MEANT_NAME = "Keep"
+
+/** Takes the name they give themselves instead. */
+fun useTheirName(m: MeantFor) = "Call them ${m.suggested}"

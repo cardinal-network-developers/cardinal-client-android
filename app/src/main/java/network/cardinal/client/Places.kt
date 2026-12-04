@@ -32,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.ChevronRight
@@ -585,6 +586,12 @@ fun DetailsPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
                 Spacer(Modifier.size(12.dp))
                 Text(person.name, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
                 Text(presenceLine(person), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // What their devices sent that this one cannot read, or their
+                // identity of a kind this version cannot check (D112): the
+                // service's sentence, "Update to check Ben's identity".
+                app.unreadable?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+                }
                 Spacer(Modifier.size(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     HeroButton(Icons.Filled.Call, "Call", "Call ${person.name}") { app.call(person) }
@@ -792,7 +799,6 @@ fun GroupDetails(app: AppModel, group: Person, notes: SnackbarHostState) {
                 Spacer(Modifier.size(12.dp))
                 Text(group.name, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
                 Text(pluralStringResource(R.plurals.people, group.members, group.members), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (group.public) Quiet(publicLine(group.name))
             }
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Heading("Members")
@@ -941,6 +947,7 @@ fun partTitle(p: SettingsPart) = when (p) {
     SettingsPart.STORAGE -> "Storage"
     SettingsPart.HELPING -> "Helping others"
     SettingsPart.NETWORK -> "Network"
+    SettingsPart.APPLICATIONS -> "Applications"
     SettingsPart.ABOUT -> "About Cardinal"
 }
 
@@ -951,6 +958,7 @@ fun partLine(p: SettingsPart) = when (p) {
     SettingsPart.STORAGE -> "What each conversation keeps on this phone"
     SettingsPart.HELPING -> "Keeping messages for the people you trust"
     SettingsPart.NETWORK -> "Advanced: this network, Bluetooth"
+    SettingsPart.APPLICATIONS -> "Programs you let use your things"
     SettingsPart.ABOUT -> "Version"
 }
 
@@ -961,6 +969,7 @@ private fun partIcon(p: SettingsPart) = when (p) {
     SettingsPart.STORAGE -> Icons.Filled.Storage
     SettingsPart.HELPING -> Icons.Filled.VolunteerActivism
     SettingsPart.NETWORK -> Icons.Filled.Router
+    SettingsPart.APPLICATIONS -> Icons.Filled.Apps
     SettingsPart.ABOUT -> Icons.Filled.Info
 }
 
@@ -1031,6 +1040,7 @@ fun SettingsPartPage(app: AppModel, part: SettingsPart, notes: SnackbarHostState
                     HostingList(app)
                 }
                 SettingsPart.NETWORK -> NetworkSettings(app)
+                SettingsPart.APPLICATIONS -> Applications(app)
                 SettingsPart.ABOUT -> {
                     val context = LocalContext.current
                     val version = remember {
@@ -1253,6 +1263,18 @@ fun UseInvitationPage(app: AppModel, notes: SnackbarHostState) {
     }
 }
 
+/** The field for whom an invitation is meant (D110). */
+const val MEANT_FOR_LABEL = "Who is it for? (optional)"
+
+/** Under it, before a name is given. */
+const val MEANT_FOR_LINE = "Only you see this. Whoever uses it is added by this name."
+
+/** Remakes the invitation for the name typed. */
+const val MEANT_FOR_SET = "Use"
+
+/** Under it, once the invitation on show is for someone. */
+fun meantForMade(name: String) = "This invitation is for $name. Only you see this."
+
 /** What goes with an invitation in the share sheet. */
 fun invitationMessage(name: String, code: String) =
     "$name invites you to talk on Cardinal. Open this on your phone, or paste it into Cardinal's Use an invitation:\n\n$code"
@@ -1267,6 +1289,7 @@ fun invitationMessage(name: String, code: String) =
 fun InvitePage(app: AppModel, notes: SnackbarHostState) {
     var hostsOnly by rememberSaveable { mutableStateOf(false) }
     var address by rememberSaveable { mutableStateOf("") }
+    var forWhom by rememberSaveable { mutableStateOf(app.invitationFor.orEmpty()) }
     var showingQr by rememberSaveable { mutableStateOf(false) }
     var showingCode by rememberSaveable { mutableStateOf(false) }
     val qrPlace = remember { BringIntoViewRequester() }
@@ -1286,16 +1309,36 @@ fun InvitePage(app: AppModel, notes: SnackbarHostState) {
                 "Send an invitation the way you would send a house key: whoever uses it becomes your contact.",
             )
             Quiet(INVITATION_LASTS)
+            // Whom it is for (D110), if the person says: only they see it,
+            // and whoever uses it is their contact by that name.
+            val meant = app.invitationFor
+            OutlinedTextField(
+                value = forWhom,
+                onValueChange = { forWhom = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(MEANT_FOR_LABEL) },
+                singleLine = true,
+                supportingText = { Text(meant?.let { meantForMade(it) } ?: MEANT_FOR_LINE) },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = {
+                    if (forWhom.trim() != meant.orEmpty()) app.makeInvitation(hostsOnly, address, forWhom)
+                }),
+                trailingIcon = {
+                    if (forWhom.trim() != meant.orEmpty()) {
+                        TextButton(onClick = { app.makeInvitation(hostsOnly, address, forWhom) }) { Text(MEANT_FOR_SET) }
+                    }
+                },
+            )
             val made = app.invitation
             // Opening Invite someone makes the invitation, as every Cardinal window does.
             LaunchedEffect(Unit) {
-                if (app.invitation == null) app.makeInvitation(hostsOnly, address)
+                if (app.invitation == null) app.makeInvitation(hostsOnly, address, forWhom)
             }
             if (made == null) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                     Text("Making your invitation…", Modifier.weight(1f))
-                    TextButton(onClick = { app.makeInvitation(hostsOnly, address) }) { Text("Try again") }
+                    TextButton(onClick = { app.makeInvitation(hostsOnly, address, forWhom) }) { Text("Try again") }
                 }
             } else {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1329,7 +1372,7 @@ fun InvitePage(app: AppModel, notes: SnackbarHostState) {
                     supportingText = { Text("Left empty, your always-on device answers, or this one on this network if you have none.") },
                 )
                 if (made != null) {
-                    OutlinedButton(onClick = { app.makeInvitation(hostsOnly, address) }) { Text("Replace with a new invitation") }
+                    OutlinedButton(onClick = { app.makeInvitation(hostsOnly, address, forWhom) }) { Text("Replace with a new invitation") }
                 }
             }
         }

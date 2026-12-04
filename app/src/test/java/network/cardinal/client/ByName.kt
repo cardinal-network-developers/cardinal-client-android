@@ -36,7 +36,6 @@ fun offerFrom(o: Rec): Waiting {
     val name = o.getString("name")
     val reach = reachFrom(o.optRec("reach"))
     val lines = mutableListOf("${o.getString("from")} added you to $name.")
-    if (o.optBoolean("public")) lines += publicLine(name)
     val no = Answer("No thanks", network.cardinal.client.wire.Asks.GroupDecline(group = group))
     if (!reach.ask) return Waiting(lines, listOf(Answer("Join", network.cardinal.client.wire.Asks.GroupJoin(group = group)), no))
     lines += notConnected(reach.who, reach.what)
@@ -82,7 +81,6 @@ fun groupFrom(g: Rec): Person {
         members = g.optInt("members"),
         admin = g.optBoolean("admin"),
         lastTime = last?.let { if (it.isNull("time")) null else it.getLong("time") },
-        public = g.optBoolean("public"),
         reach = reachFrom(g.optRec("reach")),
         moves = movesFrom(g),
     )
@@ -590,7 +588,10 @@ fun deviceFrom(d: Rec): Device {
         d.optString("power") == "admin" || d.optString("power") == "root" -> "Manages your other devices"
         else -> "One of your devices"
     }
-    return Device(d.optString("name", "?"), note, d.optBoolean("this") || d.optBoolean("online"), anId(d.optString("key")), unreadableLine(d))
+    return Device(
+        d.optString("name", "?"), note, d.optBoolean("this") || d.optBoolean("online"), anId(d.optString("key")), unreadableLine(d),
+        oldSoftware = d.optBoolean("old_software"),
+    )
 }
 
 fun syncLine(status: Rec): String {
@@ -1110,8 +1111,8 @@ fun reachFrom(r: Rec?): Reach {
     fun names(key: String): List<String> =
         r.optList(key)?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
     return Reach(
-        r.optBoolean("shared"), r.optBoolean("ask"), names("who"), names("what"), names("added"),
-        r.optBoolean("public"), r.optBoolean("waiting"), r.optBoolean("said_no"), names("named"),
+        shared = r.optBoolean("shared"), ask = r.optBoolean("ask"), who = names("who"), what = names("what"),
+        added = names("added"), waiting = r.optBoolean("waiting"), saidNo = r.optBoolean("said_no"), named = names("named"),
     )
 }
 
