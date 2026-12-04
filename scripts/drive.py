@@ -1691,14 +1691,15 @@ def phone_reach(sam, them, root, family, lea):
         # ring would ask about sharing the always-on device, and Sam would
         # stay refused.
         off = phone_ask({"cmd": "host-off"})
-        sam_id = next((c["identity"] for c in phone_ask({"cmd": "contacts"}).get("contacts") or []
+        # A refused contact is listed only when all are asked for.
+        sam_id = next((c["identity"] for c in phone_ask({"cmd": "contacts", "all": True}).get("contacts") or []
                        if c["name"] in ("Sam", "Samuel") and c.get("refused")), None)
         if sam_id:
             phone_ask({"cmd": "contact", "who": bytes.fromhex(sam_id), "setting": "unrefuse"})
         to_people()
     until(lambda: not (phone_ask({"cmd": "recovery-sheet"}).get("hosts") or []), "the phone's always-on device gone", 30)
     check("the phone is no always-on device again, and Sam not refused", off.get("ok") and off.get("hosts") == [] and
-          all(not c.get("refused") for c in phone_ask({"cmd": "contacts"}).get("contacts") or []))
+          all(not c.get("refused") for c in phone_ask({"cmd": "contacts", "all": True}).get("contacts") or []))
 
 
 def phone_refused():
@@ -1787,8 +1788,14 @@ def phone_setup(root, session):
     # A message's banner would lie over what is tapped: banners are shown
     # only where they are under test.
     adb("shell", "settings", "put", "global", "heads_up_notifications_enabled", "0")
+    # The emulators Play Store updates Googles apps in the first minutes
+    # after a boot, which fills its data partition (6 GB) until the app no
+    # longer installs (INSTALL_FAILED_INSUFFICIENT_STORAGE). The emulator is
+    # read-only, so this is undone when it stops.
+    adb("shell", "pm", "disable-user", "--user", "0", "com.android.vending", timeout=30)
+    adb("shell", "pm", "uninstall-system-updates", timeout=120)
     adb("uninstall", PACKAGE, timeout=30)
-    adb("install", "-g", "-r", APK, timeout=120)
+    print(adb("install", "-g", "-r", APK, timeout=120).strip()[-200:], flush=True)
     no_bluetooth()
     quiet_phone(adb)
     phone_asker()
@@ -2586,7 +2593,10 @@ def phone_keep_group(ctx):
     until(lambda: joined_in(bo.ask, g) and joined_in(bo.ask, g).get("for_call") is False, "kept for Bo", 30)
     check("for everyone in it", True)
     to_people()
-    calls = says("Calls")
+    # After the other parts the list is longer than the screen: scrolled down
+    # to it, a Calls heading above it would be in sight.
+    seek("Walkers", 20)
+    calls = [n for n in screen() if n["text"] == "Calls"]
     walkers = says("Walkers")
     check("it is listed with groups, not under Calls",
           walkers and (not calls or walkers[0]["at"][1] < calls[0]["at"][1]))
