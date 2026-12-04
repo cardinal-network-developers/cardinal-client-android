@@ -483,16 +483,22 @@ A contact of a kind this version cannot check (D112) says the service's
 `unreadable` under their name in the conversation and in Details: "Update to
 check Ben's identity".
 
-    CARDINAL_CALENDAR_ANDROID=…/x86_64-linux-android/release/cardinal-calendar \
+    CARDINAL_TEST_PROGRAMS=1 scripts/build-daemon.sh && ./gradlew assembleDebug
     CARDINAL_BIN_OLD=…/0.1.29/cardinal \
     DRIVE_ONLY=apps,reached_again,meant_for,not_carried,old_software scripts/drive.py
 
-drives them: `apps` puts the node's command-line calendar on the phone
-(built for the emulator) and runs it as the app's own user against the
-service's application socket (`files/s-apps`), as two programs; `reached_again`
-opens Sam's new invitation; `meant_for` makes an invitation for Bob that
-Thunder, on this computer, uses through an `adb forward` to the phone's
-port; `not_carried` writes in Garden club in airplane mode while Sam takes
-Kit out; `old_software` pairs a 0.1.29 device to the phone. A contact or a
-group of an unknown base cannot be brought about from outside the node, and
-is held by SimplifyTest instead.
+drives them. `apps` needs the node's command-line calendar among the app's
+own libraries, twice (`libcalendar_a.so`, `libcalendar_b.so`: two
+programs), which `CARDINAL_TEST_PROGRAMS=1` puts there for a drive's build
+only. The service names a program by the file its process runs, which on
+Android it can read only of the app's own processes: a program started
+through `run-as`, as any other app's, is refused ("it cannot be told"). So
+a debuggable build runs it when a drive writes `test-program` in the app's
+folder (TestPrograms.kt), against the service's application socket
+(`files/s-apps`), and writes what it said to `test-program.out`.
+`reached_again` opens Sam's new invitation; `meant_for` makes an invitation
+for Bob that Thunder, on this computer, uses through an `adb forward` to
+the phone's port; `not_carried` writes in Garden club in airplane mode
+while Sam takes Kit out; `old_software` pairs a 0.1.29 device to the phone.
+A contact or a group of an unknown base cannot be brought about from
+outside the node, and is held by SimplifyTest instead.

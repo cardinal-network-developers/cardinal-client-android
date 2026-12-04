@@ -76,8 +76,8 @@ Empty now on this phone), and read markers off (Sam
 does not see the phone read) and on.
 - the simplified specification (node simplify): apps (a program's questions
 on the phone, the space picker, Settings › Applications by space, Revoke,
-a share; needs CARDINAL_CALENDAR_ANDROID, cardinal-calendar built for the
-emulator), reached_again (D109), meant_for (D110, through an adb forward to
+a share; needs the app built with the node's cardinal-calendar among its
+libraries, CARDINAL_TEST_PROGRAMS=1 scripts/build-daemon.sh), reached_again (D109), meant_for (D110, through an adb forward to
 the phone's port), not_carried (D106, airplane mode while Sam moves the
 group on) and old_software (D113; needs CARDINAL_BIN_OLD, a 0.1.29 cardinal).
 - desktop_call needs ../client-gtk built and Xvfb.
@@ -118,9 +118,6 @@ SDK = Path(os.environ.get("ANDROID_SDK_ROOT", Path.home() / "Android/Sdk"))
 BIN = os.environ.get("CARDINAL_BIN", str(HERE.parent / "node/target/debug/cardinal"))
 # A release before rateless reconciliation (0.1.29), for a device that cannot sync with the phone (D113).
 BIN_OLD = os.environ.get("CARDINAL_BIN_OLD")
-# The command-line calendar (the node's cardinal-calendar) built for the emulator, a program of the
-# application interface on the phone.
-CALENDAR = os.environ.get("CARDINAL_CALENDAR_ANDROID")
 SHARER = str(Path(__file__).resolve().parent.parent / "sharer/build/outputs/apk/debug/sharer-debug.apk")
 APK = HERE / "app/build/outputs/apk/debug/app-debug.apk"
 # Reads QR codes off a screenshot as a camera would: the GTK client's
@@ -367,12 +364,23 @@ class Person:
                     # even with --no-discovery. Nor are releases looked for on
                     # the internet: asked through loopback, where nothing answers.
                     "CARDINAL_TEST_MDNS_INTERFACE": "127.0.0.1", "ALL_PROXY": "http://127.0.0.1:9"}
+        self.start()
+        LIVE.append(self)
+
+    def start(self):
         self.proc = subprocess.Popen(
             [self.bin, "daemon", "--no-discovery", "--listen", f"127.0.0.1:{self.port}",
              "--mount", str(self.home / "files")],
-            env=self.env, stdout=open(self.home / "log", "wb"), stderr=subprocess.STDOUT)
-        LIVE.append(self)
-        until(self.sock.exists, f"{name} starts")
+            env=self.env, stdout=open(self.home / "log", "ab"), stderr=subprocess.STDOUT)
+        until(self.sock.exists, f"{self.name} starts")
+
+    def again(self, bin):
+        """Stopped, and started again on the same data with another build's program."""
+        self.stop()
+        if self.sock.exists():
+            self.sock.unlink()
+        self.bin = bin
+        self.start()
 
     def cli(self, *args):
         r = subprocess.run([self.bin, *args], env=self.env, capture_output=True, text=True, timeout=30)
@@ -3108,8 +3116,9 @@ def cannot_run(p):
             return f"no QR reader: {CLIENT_GTK} has no examples/read_qr.rs (CLIENT_GTK or READ_QR)"
         if need == "sharer" and not Path(SHARER).exists():
             return f"no {SHARER} (./gradlew :sharer:assembleDebug)"
-        if need == "calendar" and not (CALENDAR and Path(CALENDAR).exists()):
-            return "no cardinal-calendar built for the emulator (CARDINAL_CALENDAR_ANDROID)"
+        if need == "calendar" and "lib/x86_64/libcalendar_b.so" not in subprocess.run(
+                ["unzip", "-l", str(APK)], capture_output=True, text=True, timeout=60).stdout:
+            return "the app was built without the calendar (CARDINAL_TEST_PROGRAMS=1 scripts/build-daemon.sh)"
         if need == "old" and not (BIN_OLD and Path(BIN_OLD).exists()):
             return "no cardinal of 0.1.29 (CARDINAL_BIN_OLD)"
     return None
@@ -6953,42 +6962,43 @@ def phone_owns(sam, bo, sam_on_phone):
 
 # ---- The simplified specification (node simplify, interface 4) ----
 
-CALENDAR_ON_PHONE = "/data/local/tmp/cardinal-calendar"
 OLD_SOFTWARE = "Runs an older version, which cannot sync with this one: update it"
 
 
 def calendar_on_phone():
-    """The calendar program put on the phone, copied into the app's folder
-    under two names: two programs, since a device names a program by the
-    file it runs. It speaks the application interface on `files/s-apps`,
-    the service's application socket beside its own (`files/s`)."""
-    adb("push", CALENDAR, CALENDAR_ON_PHONE, timeout=60)
-    adb("shell", "chmod", "755", CALENDAR_ON_PHONE)
-    for name in ("cal-a", "cal-b"):
-        adb("exec-out", f"run-as {PACKAGE} sh -c 'cp {CALENDAR_ON_PHONE} files/{name} && chmod 700 files/{name}'")
+    """Whether the app was built with the calendar program among its own
+    libraries, twice (`libcalendar_a.so`, `libcalendar_b.so`: two programs,
+    since a device names a program by the file it runs), as the drive's
+    build puts them in `jniLibs`. The service names a program by its
+    process's file, which on Android it can read only of the app's own
+    processes: one started through `run-as` is refused. So the app runs it
+    (TestPrograms.kt, in a debuggable build), against `files/s-apps`."""
     listed = adb("exec-out", "run-as", PACKAGE, "ls", "files")
     print("the app's folder:", listed.split(), flush=True)
     return "s-apps" in listed.split()
 
 
-def calendar(program, *args, secs=120):
-    """Starts the calendar `program` on the phone, as the app's own user,
-    under `timeout`: it waits on the person's answer. Its output and how it
-    ended are what `finished` gives."""
-    said = " ".join(shlex.quote(a) for a in args)
-    return subprocess.Popen(
-        ["adb", "-s", SERIAL, "exec-out",
-         f'run-as {PACKAGE} sh -c "CARDINAL_APP_SOCKET=files/s-apps timeout {secs} ./files/{program} {said}; echo exit \\$?"'],
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+def calendar(program, *args):
+    """Asks the app to run the calendar `program` (cal-a or cal-b): it waits
+    on the person's answer, and `finished` gives what it said."""
+    lib = "libcalendar_" + program.removeprefix("cal-") + ".so"
+    lines = [lib, *args]
+    adb("exec-out", "run-as", PACKAGE, "rm", "-f", "files/test-program.out")
+    said = " ".join(shlex.quote(x) for x in lines)
+    adb("exec-out", f"run-as {PACKAGE} sh -c \"printf '%s\\n' {said} > files/test-program.tmp && "
+        f"mv files/test-program.tmp files/test-program\"")
+    return lib
 
 
-def finished(p, secs=90):
-    """What a calendar program said, and whether it ended well."""
+def finished(lib, secs=90):
+    """What a calendar program said, once it ended, and whether it ended well."""
+    def said():
+        out = adb("exec-out", "run-as", PACKAGE, "cat", "files/test-program.out")
+        return out if re.search(r"^exit \d+$", out, re.M) else None
     try:
-        out = p.communicate(timeout=secs)[0]
-    except subprocess.TimeoutExpired:
-        p.kill()
-        out = p.communicate()[0]
+        out = until(said, f"{lib} to finish", secs)
+    except TimeoutError:
+        out = adb("exec-out", "run-as", PACKAGE, "cat", "files/test-program.out") + "\n(still running)"
     print("the calendar said:", out.strip()[-400:], flush=True)
     return out, "exit 0" in out
 
@@ -7011,13 +7021,13 @@ def phone_apps(ctx):
     picked is the one approved. Settings › Applications lists the
     approvals by the calendar they cover, and Revoke takes one back. Then a
     share, with whom chosen."""
-    check("the calendar is on the phone, beside the service's application socket", calendar_on_phone())
+    check("the service's application socket is there", calendar_on_phone())
     to_people()
     for name in ("Garden club", "Rota"):
         p = calendar("cal-a", "new", name)
         until(lambda: says("Calendar asks to start something new"), "the program's question", 60)
         check(f"a program's question to start {name} comes over the window, in the service's words",
-              says(f"wants to start a calendar: {name}"))
+              any(f"wants to start a calendar: {name}".lower() in n["text"].lower() for n in screen()))
         if name == "Garden club":
             shot("simplify-apps-1-new-space")
         tap_exact("Allow")
@@ -7199,15 +7209,16 @@ def phone_not_carried(ctx):
 
 
 def phone_old_software(ctx):
-    """A device of the phone's person that runs 0.1.29 (D113): paired to the
-    phone, it cannot sync with it, and Your devices says "Runs an older
-    version, which cannot sync with this one: update it"."""
+    """A device of the phone's person that runs 0.1.29 (D113): a desktop
+    device paired to the phone, which gets the account, then started again
+    on the same data with 0.1.29's program. It cannot sync with the phone,
+    and Your devices says "Runs an older version, which cannot sync with
+    this one: update it"."""
     root = ctx["root"]
-    old = Person(root, "Old", bin=BIN_OLD)
+    old = Person(root, "Old")
     try:
         adb("reverse", f"tcp:{old.port}", f"tcp:{old.port}")
         shown = old.ask({"cmd": "pair-show", "device": "old-laptop"})
-        print("the old device shows:", shown, flush=True)
         showing = next(a for a in shown["addrs"] if a.startswith("127.0.0.1:")).rsplit(":", 1)[1]
         import threading
         typed = {}
@@ -7216,20 +7227,26 @@ def phone_old_software(ctx):
         t.start()
         t.join(150)
         print("the phone typed its code:", typed, flush=True)
-        listed = until_true(lambda: any(d["name"] == "old-laptop" for d in phone_ask({"cmd": "devices"}).get("devices", [])), 60)
-        check("the phone adds the older device to the person's", listed or print("  ", phone_ask({"cmd": "devices"})))
+        sam = sam_called()
+        check("a desktop device of the phone's person pairs, and gets the account",
+              until_true(lambda: any(c["name"] == sam for c in old.ask({"cmd": "contacts"}).get("contacts", [])), 90)
+              or print("  ", old.ask({"cmd": "status"})))
+        check("while it runs this version, it is not said to be older",
+              not any(d.get("old_software") for d in phone_ask({"cmd": "devices"}).get("devices", [])))
+        old.again(BIN_OLD)
+        print("the old device's hello:", old.ask({"cmd": "hello"}), flush=True)
         said = until_true(lambda: any(d["name"] == "old-laptop" and d.get("old_software")
-                                      for d in phone_ask({"cmd": "devices"}).get("devices", [])), 120)
-        check("the service says it runs older software (device old_software)",
+                                      for d in phone_ask({"cmd": "devices"}).get("devices", [])), 180)
+        check("started on 0.1.29, the service says it runs older software (device old_software)",
               said or print("  ", phone_ask({"cmd": "devices"})))
         to_devices()
         check("Your devices says it cannot sync, and to update it", until_true(lambda: says(OLD_SOFTWARE), 30))
         shot("simplify-old-software")
     finally:
         adb("reverse", "--remove", f"tcp:{old.port}")
+        print("the old device's last words:", (old.home / "log").read_text(errors="replace")[-1500:], flush=True)
         old.stop()
         to_people()
-
 
 if __name__ == "__main__":
     sys.exit(main())
