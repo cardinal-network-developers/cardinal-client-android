@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node e7d7b43 (cardinal_node branch r29, version 0.1.29); sha-256 63f8839a52c01fd91e55b8ffe5d3cf2190a951c9a58c355665b38182c2433710)
+// Generated from interface/interface.bin (node 7a68446 (cardinal_node branch simplify, interface 4); sha-256 563d02a8d21fe62d07671f04cda4f4dafeb7802c424fc2c807e0f8190865a433)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire;
@@ -14,7 +14,7 @@ public final class Records {
     private Records() {}
 
     /** The interface these records are of, as `hello` answers it. */
-    public static final long VERSION = 3L;
+    public static final long VERSION = 4L;
 
     /** The most a message may be, either way, in bytes. */
     public static final int MAX_MESSAGE = 262144;
@@ -94,7 +94,7 @@ public final class Records {
 
     /** *app question* */
     public static final class AppQuestion extends Typed {
-        /** 1 `asks` text, one of `family`, `new-space`, `share` */
+        /** 1 `asks` text, one of `space`, `new-space`, `share` */
         @NotNull public final String asks;
         /** 2 `id` uint */
         public final long id;
@@ -106,8 +106,10 @@ public final class Records {
         @Nullable public final String role;
         /** 6 `what` text */
         @NotNull public final String what;
-        /** `asks` "family". */
-        public static final String ASKS_FAMILY = "family";
+        /** 7 `spaces` [*app space*], optional */
+        @Nullable public final List<Records.AppSpace> spaces;
+        /** `asks` "space". */
+        public static final String ASKS_SPACE = "space";
         /** `asks` "new-space". */
         public static final String ASKS_NEW_SPACE = "new-space";
         /** `asks` "share". */
@@ -117,7 +119,7 @@ public final class Records {
         /** `role` "writer". */
         public static final String ROLE_WRITER = "writer";
 
-        AppQuestion(@NotNull String asks, long id, @NotNull String name, @NotNull String program, @Nullable String role, @NotNull String what) {
+        AppQuestion(@NotNull String asks, long id, @NotNull String name, @NotNull String program, @Nullable String role, @NotNull String what, @Nullable List<Records.AppSpace> spaces) {
             super(Descs.R_APP_QUESTION);
             this.asks = asks;
             this.id = id;
@@ -125,11 +127,31 @@ public final class Records {
             this.program = program;
             this.role = role;
             this.what = what;
+            this.spaces = spaces;
         }
 
         @Override
         public @NotNull Object[] wireValues() {
-            return new Object[] {asks, id, name, program, role, what};
+            return new Object[] {asks, id, name, program, role, what, spaces};
+        }
+    }
+
+    /** *app space* */
+    public static final class AppSpace extends Typed {
+        /** 1 `name` text */
+        @NotNull public final String name;
+        /** 2 `space` bytes (32) */
+        @NotNull public final byte[] space;
+
+        AppSpace(@NotNull String name, @NotNull byte[] space) {
+            super(Descs.R_APP_SPACE);
+            this.name = name;
+            this.space = space;
+        }
+
+        @Override
+        public @NotNull Object[] wireValues() {
+            return new Object[] {name, space};
         }
     }
 
@@ -153,8 +175,10 @@ public final class Records {
         public final boolean revoked;
         /** 9 `this_device` bool */
         public final boolean thisDevice;
+        /** 10 `space` bytes (32), optional */
+        @Nullable public final byte[] space;
 
-        Approval(boolean change, @NotNull String covers, @Nullable String device, @NotNull byte[] family, @NotNull byte[] id, @NotNull String name, @NotNull String program, boolean revoked, boolean thisDevice) {
+        Approval(boolean change, @NotNull String covers, @Nullable String device, @NotNull byte[] family, @NotNull byte[] id, @NotNull String name, @NotNull String program, boolean revoked, boolean thisDevice, @Nullable byte[] space) {
             super(Descs.R_APPROVAL);
             this.change = change;
             this.covers = covers;
@@ -165,11 +189,12 @@ public final class Records {
             this.program = program;
             this.revoked = revoked;
             this.thisDevice = thisDevice;
+            this.space = space;
         }
 
         @Override
         public @NotNull Object[] wireValues() {
-            return new Object[] {change, covers, device, family, id, name, program, revoked, thisDevice};
+            return new Object[] {change, covers, device, family, id, name, program, revoked, thisDevice, space};
         }
     }
 
@@ -806,6 +831,8 @@ public final class Records {
         @Nullable public final Long dials;
         /** 12 `redial_s` uint, optional */
         @Nullable public final Long redialS;
+        /** 13 `old_software` bool, optional */
+        @Nullable public final Boolean oldSoftware;
         /** `power` "device". */
         public static final String POWER_DEVICE = "device";
         /** `power` "admin". */
@@ -813,7 +840,7 @@ public final class Records {
         /** `power` "root". */
         public static final String POWER_ROOT = "root";
 
-        Device(@Nullable String addr, @Nullable String carrier, @Nullable Records.Fetch fetch, @NotNull byte[] key, @NotNull String name, boolean online, @NotNull String power, boolean this_, @Nullable String through, @Nullable Records.Unreadable unreadable, @Nullable Long dials, @Nullable Long redialS) {
+        Device(@Nullable String addr, @Nullable String carrier, @Nullable Records.Fetch fetch, @NotNull byte[] key, @NotNull String name, boolean online, @NotNull String power, boolean this_, @Nullable String through, @Nullable Records.Unreadable unreadable, @Nullable Long dials, @Nullable Long redialS, @Nullable Boolean oldSoftware) {
             super(Descs.R_DEVICE);
             this.addr = addr;
             this.carrier = carrier;
@@ -827,11 +854,12 @@ public final class Records {
             this.unreadable = unreadable;
             this.dials = dials;
             this.redialS = redialS;
+            this.oldSoftware = oldSoftware;
         }
 
         @Override
         public @NotNull Object[] wireValues() {
-            return new Object[] {addr, carrier, fetch, key, name, online, power, this_, through, unreadable, dials, redialS};
+            return new Object[] {addr, carrier, fetch, key, name, online, power, this_, through, unreadable, dials, redialS, oldSoftware};
         }
     }
 
@@ -1689,8 +1717,10 @@ public final class Records {
         public final long used;
         /** 9 `uses` uint */
         public final long uses;
+        /** 10 `meant_for` text, optional */
+        @Nullable public final String meantFor;
 
-        Invitation(boolean cancelled, boolean expired, boolean hostsOnly, @NotNull byte[] id, @Nullable Long made, @Nullable String name, boolean outstanding, long used, long uses) {
+        Invitation(boolean cancelled, boolean expired, boolean hostsOnly, @NotNull byte[] id, @Nullable Long made, @Nullable String name, boolean outstanding, long used, long uses, @Nullable String meantFor) {
             super(Descs.R_INVITATION);
             this.cancelled = cancelled;
             this.expired = expired;
@@ -1701,11 +1731,12 @@ public final class Records {
             this.outstanding = outstanding;
             this.used = used;
             this.uses = uses;
+            this.meantFor = meantFor;
         }
 
         @Override
         public @NotNull Object[] wireValues() {
-            return new Object[] {cancelled, expired, hostsOnly, id, made, name, outstanding, used, uses};
+            return new Object[] {cancelled, expired, hostsOnly, id, made, name, outstanding, used, uses, meantFor};
         }
     }
 
@@ -4246,16 +4277,19 @@ public final class Records {
             @NotNull public final String name;
             /** 3 `recovery_of` bytes (32), optional */
             @Nullable public final byte[] recoveryOf;
+            /** 4 `again` bool, optional */
+            @Nullable public final Boolean again;
 
-            Accept(@NotNull String name, @Nullable byte[] recoveryOf) {
+            Accept(@NotNull String name, @Nullable byte[] recoveryOf, @Nullable Boolean again) {
                 super(Descs.Q_ACCEPT_REPLY);
                 this.name = name;
                 this.recoveryOf = recoveryOf;
+                this.again = again;
             }
 
             @Override
             public @NotNull Object[] wireValues() {
-                return new Object[] {name, recoveryOf};
+                return new Object[] {name, recoveryOf, again};
             }
         }
 
@@ -6029,6 +6063,7 @@ public final class Records {
 
         /** What `inspect-space` answers. */
         public static final class InspectSpace extends Typed {
+            // 21 `policy` *policy*: no longer used, never sent, passed over when read
             /** 2 `account` bool */
             public final boolean account;
             /** 3 `bytes` uint */
@@ -6067,8 +6102,6 @@ public final class Records {
             @Nullable public final byte[] owner;
             /** 20 `pending` uint */
             public final long pending;
-            /** 21 `policy` *policy*, optional */
-            @Nullable public final Records.Policy policy;
             /** 22 `profile` kind, optional */
             @Nullable public final Kind profile;
             /** 23 `reach` [*reach node*], optional */
@@ -6092,7 +6125,7 @@ public final class Records {
             /** 32 `next` uint, optional */
             @Nullable public final Long next;
 
-            InspectSpace(boolean account, long bytes, @Nullable Long conflicts, @Nullable Long created, @Nullable byte[] creator, @Nullable byte[] currentEpoch, @Nullable Long entries, @Nullable List<Records.Epoch> epochs, boolean files, @Nullable List<byte[]> heads, @NotNull byte[] id, @Nullable List<Records.KindCount> kinds, @Nullable String label, @Nullable List<Records.SpaceMember> members, @Nullable Long myRole, @Nullable Long nodes, boolean opened, @Nullable byte[] owner, long pending, @Nullable Records.Policy policy, @Nullable Kind profile, @Nullable List<Records.ReachNode> reach, @Nullable Long rejected, @Nullable Records.Root root, long sealed, @Nullable Records.Stats stats, @Nullable byte[] successor, @Nullable Long unwitnessed, @Nullable Long valid, boolean more, @Nullable Long next) {
+            InspectSpace(boolean account, long bytes, @Nullable Long conflicts, @Nullable Long created, @Nullable byte[] creator, @Nullable byte[] currentEpoch, @Nullable Long entries, @Nullable List<Records.Epoch> epochs, boolean files, @Nullable List<byte[]> heads, @NotNull byte[] id, @Nullable List<Records.KindCount> kinds, @Nullable String label, @Nullable List<Records.SpaceMember> members, @Nullable Long myRole, @Nullable Long nodes, boolean opened, @Nullable byte[] owner, long pending, @Nullable Kind profile, @Nullable List<Records.ReachNode> reach, @Nullable Long rejected, @Nullable Records.Root root, long sealed, @Nullable Records.Stats stats, @Nullable byte[] successor, @Nullable Long unwitnessed, @Nullable Long valid, boolean more, @Nullable Long next) {
                 super(Descs.Q_INSPECT_SPACE_REPLY);
                 this.account = account;
                 this.bytes = bytes;
@@ -6113,7 +6146,6 @@ public final class Records {
                 this.opened = opened;
                 this.owner = owner;
                 this.pending = pending;
-                this.policy = policy;
                 this.profile = profile;
                 this.reach = reach;
                 this.rejected = rejected;
@@ -6129,7 +6161,7 @@ public final class Records {
 
             @Override
             public @NotNull Object[] wireValues() {
-                return new Object[] {account, bytes, conflicts, created, creator, currentEpoch, entries, epochs, files, heads, id, kinds, label, members, myRole, nodes, opened, owner, pending, policy, profile, reach, rejected, root, sealed, stats, successor, unwitnessed, valid, more, next};
+                return new Object[] {account, bytes, conflicts, created, creator, currentEpoch, entries, epochs, files, heads, id, kinds, label, members, myRole, nodes, opened, owner, pending, profile, reach, rejected, root, sealed, stats, successor, unwitnessed, valid, more, next};
             }
         }
 
@@ -6712,8 +6744,52 @@ public final class Records {
             }
         }
 
+        /** `reached` (2) */
+        public static final class Reached extends Typed {
+            /** 1 `identity` bytes (32) */
+            @NotNull public final byte[] identity;
+            /** 2 `name` text */
+            @NotNull public final String name;
+
+            public Reached(@NotNull byte[] identity, @NotNull String name) {
+                super(Descs.E_REACHED);
+                this.identity = identity;
+                this.name = name;
+            }
+
+            @Override
+            public @NotNull Object[] wireValues() {
+                return new Object[] {identity, name};
+            }
+        }
+
+        /** `new contact` (3) */
+        public static final class NewContact extends Typed {
+            /** 1 `identity` bytes (32) */
+            @NotNull public final byte[] identity;
+            /** 2 `name` text */
+            @NotNull public final String name;
+            /** 3 `suggested` text, optional */
+            @Nullable public final String suggested;
+            /** 4 `meant_for` text, optional */
+            @Nullable public final String meantFor;
+
+            public NewContact(@NotNull byte[] identity, @NotNull String name, @Nullable String suggested, @Nullable String meantFor) {
+                super(Descs.E_NEW_CONTACT);
+                this.identity = identity;
+                this.name = name;
+                this.suggested = suggested;
+                this.meantFor = meantFor;
+            }
+
+            @Override
+            public @NotNull Object[] wireValues() {
+                return new Object[] {identity, name, suggested, meantFor};
+            }
+        }
+
         /** Every kind, to read one by. */
-        public static final MessageDesc<?>[] KINDS = {Descs.E_CHANGED};
+        public static final MessageDesc<?>[] KINDS = {Descs.E_CHANGED, Descs.E_REACHED, Descs.E_NEW_CONTACT};
     }
 
     /** What the app says to the service on the Bluetooth bridge, by what key 0 says. */
@@ -7107,107 +7183,108 @@ final class Descs {
     /** What an error's reply holds after its status: why, always, and of error 4 where. */
     static final String ERROR_LAYOUT = "1:why:T|2:at:?U|3:id:?B";
     static final Desc<Records.AppOffer> R_APP_OFFER = new Desc<>("app offer", "1:application:?T|2:from:T|3:name:T|4:sentence:?T|5:space:B32", RecordMaker.ONE, 0);
-    static final Desc<Records.AppQuestion> R_APP_QUESTION = new Desc<>("app question", "1:asks:T|2:id:U|3:name:T|4:program:T|5:role:?T|6:what:T", RecordMaker.ONE, 1);
-    static final Desc<Records.Approval> R_APPROVAL = new Desc<>("approval", "1:change:O|2:covers:T|3:device:?T|4:family:B32|5:id:B16|6:name:T|7:program:T|8:revoked:O|9:this_device:O", RecordMaker.ONE, 2);
-    static final Desc<Records.AttachedLog> R_ATTACHED_LOG = new Desc<>("attached log", "1:bytes:U|2:entries:U|3:id:B32", RecordMaker.ONE, 3);
-    static final Desc<Records.Attachment> R_ATTACHMENT = new Desc<>("attachment", "1:name:T|2:size:?U|3:type:T", RecordMaker.ONE, 4);
-    static final Desc<Records.Bluetooth> R_BLUETOOTH = new Desc<>("bluetooth", "1:available:?O|2:channels_in:U|3:error:?T|4:mode:T|5:on:O|6:psm:?U|7:radio:?T|8:recognized:U|9:seen:U|10:why_not:?T|11:windows:U|12:too_old:?O", RecordMaker.ONE, 5);
-    static final Desc<Records.Call> R_CALL = new Desc<>("call", "1:frames:?@frames|2:group:?B32|3:id:B16|4:linked:?U|5:name:T|6:offered:?LB32|7:people:?U|8:picture:?T|9:seconds:?U|10:state:T|11:taken:?LB32|12:who:B8|13:voices:?L@voice|14:they_take:?LB32|15:camera:?O|16:caller:?@member|17:admins:?L@member|18:joins:?O|19:reach:?@group reach|20:for_call:?O", RecordMaker.ONE, 6);
-    static final Desc<Records.CallEnded> R_CALL_ENDED = new Desc<>("call ended", "1:group:?B32|2:how:T|3:id:B16|4:name:T|5:who:B8|6:at:?U", RecordMaker.ONE, 7);
-    static final Desc<Records.Conditions> R_CONDITIONS = new Desc<>("conditions", "1:helps:O|2:metered:O|3:plugged_in:?O", RecordMaker.ONE, 8);
-    static final Desc<Records.Conflict> R_CONFLICT = new Desc<>("conflict", "1:copies:LT|2:delete_conflict:O|3:path:T|4:versions:L@version", RecordMaker.ONE, 9);
-    static final Desc<Records.Contact> R_CONTACT = new Desc<>("contact", "1:category:T|2:connected:O|3:identity:B8|4:introductions:O|5:met:?@met|6:name:T|7:nearby:O|8:own:O|9:picture:?T|10:recovered:?T|11:refused:O|12:relayed:O|13:suggested:?T|14:trusted:O|15:recovered_seen:?U|16:recovered_new_guardians:?O|17:recovered_delay:?U|18:unreadable:?T", RecordMaker.ONE, 10);
-    static final Desc<Records.ContactReach> R_CONTACT_REACH = new Desc<>("contact reach", "1:named:LT|2:said_no:O|3:shared:O|4:waiting:O", RecordMaker.ONE, 11);
-    static final Desc<Records.ContactsDevice> R_CONTACT_S_DEVICE = new Desc<>("contact's device", "1:addr:?T|2:bytes_received:?U|3:bytes_sent:?U|4:carrier:?T|5:heard_ms_ago:?U|6:kept_in_touch:O|7:key:B8|8:online:O|9:open_for_s:?U|10:opened_by:?T|11:packets_dropped:?U|12:packets_lost:?U|13:route:?T|14:rtt_ms:?U|15:they_see_you_at:?T|16:through:?T|17:unreadable:?@unreadable|18:kept_alive_s:?U|19:path:?@known path|20:neighbour:O", RecordMaker.ONE, 12);
-    static final Desc<Records.Conversation> R_CONVERSATION = new Desc<>("conversation", "1:connected:O|2:id:B8|3:introductions:O|4:last:?@last message|5:name:T|6:nearby:O|7:own:O|8:picture:?T|9:reach:@contact reach|10:relayed:O|11:suggested:?T|12:trusted:O|13:unread:U", RecordMaker.ONE, 13);
-    static final Desc<Records.Copies> R_COPIES = new Desc<>("copies", "1:blobs:U|2:count:U|3:eligible:U|4:holders:L@holder|5:interval_ms:U|6:now:U|7:older_than_ms:U", RecordMaker.ONE, 14);
-    static final Desc<Records.DataHeld> R_DATA_HELD = new Desc<>("data held", "1:bytes:U|2:identity:O|3:local:U|4:local_bytes:U|5:objects:U|6:other:O|7:spaces:U|8:unsaved:U|9:unsaved_bytes:U", RecordMaker.ONE, 15);
-    static final Desc<Records.DeletedFile> R_DELETED_FILE = new Desc<>("deleted file", "1:by:?T|2:folder:O|3:id:B16|4:mine:?O|5:name:T|6:size:?U|7:time:?U", RecordMaker.ONE, 16);
-    static final Desc<Records.Device> R_DEVICE = new Desc<>("device", "1:addr:?T|2:carrier:?T|3:fetch:?@fetch|4:key:B8|5:name:T|6:online:O|7:power:T|8:this:O|9:through:?T|10:unreadable:?@unreadable|11:dials:?U|12:redial_s:?U", RecordMaker.ONE, 17);
-    static final Desc<Records.EncryptionKey> R_ENCRYPTION_KEY = new Desc<>("encryption key", "1:entry:B32|2:len:U|3:x25519:B32", RecordMaker.ONE, 18);
-    static final Desc<Records.Endpoint> R_ENDPOINT = new Desc<>("endpoint", "1:endpoint:T|2:local:O|3:tried:O|4:why_not:?T", RecordMaker.ONE, 19);
-    static final Desc<Records.Entry> R_ENTRY = new Desc<>("entry", "1:accepted:?O|2:author:?B32|3:author_ok:?O|4:bytes:?U|5:entry:?B32|6:epoch:?B16|7:genesis:?O|8:open_key:?O|9:parents:?LB32|10:position:?U|11:sealed_id:?B32|12:signer:?B32|13:starts_epoch:?O|14:time:?U|15:unwitnessed:?O|16:valid:?O|17:weigh:@weight|18:wraps:?U", RecordMaker.ONE, 20);
-    static final Desc<Records.Epoch> R_EPOCH = new Desc<>("epoch", "1:entries:U|2:held:O|3:id:B16|4:started_by:?@started by", RecordMaker.ONE, 21);
-    static final Desc<Records.Fetch> R_FETCH = new Desc<>("fetch", "1:latency_ms:U|2:rate:U|3:received:U|4:replies:U", RecordMaker.ONE, 22);
-    static final Desc<Records.File> R_FILE = new Desc<>("file", "1:added_by:?T|2:category:?O|3:folder:O|4:mine:?O|5:name:T|6:size:?U|7:time:?U|8:versions:?U|9:who:?B8|10:group:?B32", RecordMaker.ONE, 23);
-    static final Desc<Records.Frames> R_FRAMES = new Desc<>("frames", "1:in:U|2:new:U", RecordMaker.ONE, 24);
-    static final Desc<Records.Group> R_GROUP = new Desc<>("group", "1:admin:O|2:did_not_stand:LB32|3:did_not_stand_changes:L@group change|4:ended:?T|5:group:B32|6:held_back:U|7:introductions:O|8:last:?@last message|9:members:U|10:moved:?@group change|11:name:T|12:not_posted:U|13:public:O|14:reach:@group reach|15:role:?T|16:unread:U|17:was:?B32|18:confirm:?LB32|19:to_confirm:?L@group change|20:for_call:?O|21:last_call:?@call ended", RecordMaker.ONE, 25);
-    static final Desc<Records.GroupChange> R_GROUP_CHANGE = new Desc<>("group change", "1:at:?U|2:by:?T|3:group:?B32|4:roles:L@role change|5:seen:?U|6:taken_out:LT|7:device:?T|8:to:?B32", RecordMaker.ONE, 26);
-    static final Desc<Records.GroupReach> R_GROUP_REACH = new Desc<>("group reach", "1:added:LT|2:ask:O|3:public:O|4:said_no:O|5:set:O|6:shared:O|7:waiting:O|8:what:LT|9:who:LT", RecordMaker.ONE, 27);
-    static final Desc<Records.GroupShown> R_GROUP_SHOWN = new Desc<>("group shown", "1:group:B32|2:name:T|3:what:LT", RecordMaker.ONE, 28);
-    static final Desc<Records.Guarded> R_GUARDED = new Desc<>("guarded", "1:account_copy:O|2:changes:L@guardian change|3:delay:U|4:delay_text:T|5:guardians:U|6:helpers:U|7:id:B32|8:name:T|9:never:LT|10:persona:B32|11:persona_at:?T|12:recoveries:L@recovery|13:threshold:U|14:waiting:U|15:warning:?T", RecordMaker.ONE, 29);
-    static final Desc<Records.GuardianChange> R_GUARDIAN_CHANGE = new Desc<>("guardian change", "1:caution:?T|2:confirm_delay:U|3:confirm_delay_text:T|4:confirm_from_ms:?U|5:confirmed:U|6:confirmed_by_me:?O|7:delay:U|8:delay_text:T|9:fingerprint:T|10:guardians:U|11:id:B|12:in_effect:?O|13:names:?LT|14:needed:?U|15:never:?O|16:objected:O|17:threshold:U|18:waits_until_ms:?U", RecordMaker.ONE, 30);
-    static final Desc<Records.Holder> R_HOLDER = new Desc<>("holder", "1:checking:O|2:counted:O|3:key:B8|4:last_check:?U|5:last_fail:?U|6:last_pass:?U|7:missed:U|8:name:T|9:online:O|10:reason:?T|11:state:T|12:this:O", RecordMaker.ONE, 31);
-    static final Desc<Records.Host> R_HOST = new Desc<>("host", "1:addresses:LT|3:name:T|4:key:B32", RecordMaker.ONE, 32);
-    static final Desc<Records.Hostable> R_HOSTABLE = new Desc<>("hostable", "1:name:T|2:outside:O|3:sees:T|4:services:LT", RecordMaker.ONE, 33);
-    static final Desc<Records.Hosting> R_HOSTING = new Desc<>("hosting", "1:accepted:O|2:devices:LT|3:ended:O|4:envelopes:?U|5:mine:O|6:name:T|7:relay_bytes:?U|8:sees:T|9:waiting:?U|10:who:B32|11:serving:L@hostable|12:offered_at:?U|13:after:?B16|14:accepted_at:?U|15:ended_at:?U|16:ended_by:?B32|17:declined:O", RecordMaker.ONE, 34);
-    static final Desc<Records.Identity> R_IDENTITY = new Desc<>("identity", "1:bytes:U|2:contested:O|3:encryption_key:?@encryption key|4:encryption_keys_held:U|5:entries:U|6:frozen:O|7:heads:LB32|8:id:B32|9:keys:L@key|10:recovery_policies:U|11:removed:LB32", RecordMaker.ONE, 35);
-    static final Desc<Records.IdentityEntry> R_IDENTITY_ENTRY = new Desc<>("identity entry", "1:body:U|2:bytes:U|3:header:@value|4:id:B32|5:in_effect:O|6:ops:L@op|7:parents:LB32|8:signatures:U|9:signer:B32|10:signer_power:?T|11:valid:O", RecordMaker.ONE, 36);
-    static final Desc<Records.Inspection> R_INSPECTION = new Desc<>("inspection", "1:on:O|2:until:?U", RecordMaker.ONE, 37);
-    static final Desc<Records.Introduction> R_INTRODUCTION = new Desc<>("introduction", "1:from:T|2:group:?T|3:id:B16|4:kind:T|5:name:T|6:note:?T", RecordMaker.ONE, 38);
-    static final Desc<Records.Invitation> R_INVITATION = new Desc<>("invitation", "1:cancelled:O|2:expired:O|3:hosts_only:O|4:id:B16|5:made:?U|6:name:?T|7:outstanding:O|8:used:U|9:uses:U", RecordMaker.ONE, 39);
-    static final Desc<Records.KeptChange> R_KEPT_CHANGE = new Desc<>("kept change", "1:at:?U|2:by:T|3:can_undo:O|4:device:?T|5:group:B32|6:handed_to:?T|7:name:T|8:roles:L@role change|9:taken_out:LT|10:to:B32|11:undo:T|12:undone:?B32", RecordMaker.ONE, 40);
-    static final Desc<Records.Key> R_KEY = new Desc<>("key", "1:added_in:B32|2:key:B32|3:link_key:?@link key|4:name:?T|5:power:T|6:recovery_key:?U|7:this_device:O", RecordMaker.ONE, 41);
-    static final Desc<Records.KindCount> R_KIND_COUNT = new Desc<>("kind count", "1:bytes:U|2:conflicts:U|3:deleted:U|4:kind:K|5:nodes:U", RecordMaker.ONE, 42);
-    static final Desc<Records.KnownPath> R_KNOWN_PATH = new Desc<>("known path", "1:addr:T|2:checking:O|3:confirmed_s_ago:?U|4:misses:U|5:next_check_s:U|6:probes:U|7:wait_s:U", RecordMaker.ONE, 43);
-    static final Desc<Records.LastMessage> R_LAST_MESSAGE = new Desc<>("last message", "1:from:?T|2:mine:O|3:text:T|4:time:?U", RecordMaker.ONE, 44);
-    static final Desc<Records.LinkKey> R_LINK_KEY = new Desc<>("link key", "1:len:U|2:x25519:B32", RecordMaker.ONE, 45);
-    static final Desc<Records.LostDevice> R_LOST_DEVICE = new Desc<>("lost device", "1:key:B8|2:name:?T|3:set_aside:?U", RecordMaker.ONE, 46);
-    static final Desc<Records.Member> R_MEMBER = new Desc<>("member", "1:contact:O|2:id:B8|3:introduce:O|4:left:O|5:name:T|6:own:?O|7:picture:?T|8:role:T|9:shown:?T|10:suggested:?T|11:taken_out:?O|12:you:O|13:reach:?T|14:reaches_you:?O|15:through:?T", RecordMaker.ONE, 47);
-    static final Desc<Records.Message> R_MESSAGE = new Desc<>("message", "1:attachments:L@attachment|2:edited:O|3:from:?T|4:id:B16|5:mine:O|6:picture:?T|7:reactions:L@reaction|8:read_by:?U|9:reply_to:?B16|10:state:?T|11:text:T|12:time:?U", RecordMaker.ONE, 48);
-    static final Desc<Records.Met> R_MET = new Desc<>("met", "1:by:?T|2:group:?T|3:how:T|4:via:?T", RecordMaker.ONE, 49);
-    static final Desc<Records.Nearby> R_NEARBY = new Desc<>("nearby", "1:they_give_secret:O|2:you_give_secret:O", RecordMaker.ONE, 50);
-    static final Desc<Records.Network> R_NETWORK = new Desc<>("network", "1:answered:?O|2:ask:O|3:known:O|4:mine:O|5:name:?T|6:router:?T|7:routers:O", RecordMaker.ONE, 51);
-    static final Desc<Records.NoLongerNeeded> R_NO_LONGER_NEEDED = new Desc<>("no longer needed", "1:at_ms:U|2:id:B32|3:name:T|4:text:T", RecordMaker.ONE, 52);
-    static final Desc<Records.Node> R_NODE = new Desc<>("node", "1:bytes:U|2:children:U|3:created:?U|4:created_in:B32|5:creator:B32|6:delete_conflict:O|7:deleted:O|8:fields:LLU|9:id:B16|10:kind:K|11:name:T|12:parent:B16|13:position:?U", RecordMaker.ONE, 53);
-    static final Desc<Records.NodeField> R_NODE_FIELD = new Desc<>("node field", "1:conflict:O|2:k:U|3:values:L@node value", RecordMaker.ONE, 54);
-    static final Desc<Records.NodeHistory> R_NODE_HISTORY = new Desc<>("node history", "1:accepted:O|2:author:B32|3:bytes:U|4:entry:B32|5:index:U|6:op:?U|7:time:?U|8:valid:O", RecordMaker.ONE, 55);
-    static final Desc<Records.NodeValue> R_NODE_VALUE = new Desc<>("node value", "1:entry:B32|2:op:U|3:v:@value", RecordMaker.ONE, 56);
-    static final Desc<Records.Offer> R_OFFER = new Desc<>("offer", "1:from:T|2:group:B32|3:members:U|4:name:T|5:public:O|6:reach:@group reach|7:for_call:?O|8:last_call:?@call ended", RecordMaker.ONE, 57);
-    static final Desc<Records.OldVersions> R_OLD_VERSIONS = new Desc<>("old versions", "1:at:?U|2:bytes:?U|3:keep:T|4:only_here:?@only here|5:unchecked:?O", RecordMaker.ONE, 58);
-    static final Desc<Records.OnlyHere> R_ONLY_HERE = new Desc<>("only here", "1:bytes:U|2:files:U", RecordMaker.ONE, 59);
-    static final Desc<Records.Op> R_OP = new Desc<>("op", "1:bytes:U|2:creates:?B16|3:index:?U|4:kind:?K|5:op:@value|6:reach:?O", RecordMaker.ONE, 60);
-    static final Desc<Records.OtherLog> R_OTHER_LOG = new Desc<>("other log", "1:bytes:U|2:entries:U|3:id:B32|4:name:?T", RecordMaker.ONE, 61);
-    static final Desc<Records.PairAgain> R_PAIR_AGAIN = new Desc<>("pair again", "1:key:B8|2:name:?T", RecordMaker.ONE, 62);
-    static final Desc<Records.Pairing> R_PAIRING = new Desc<>("pairing", "1:admin:?T|2:code:?T|3:error:?T|4:state:T|5:power:?T", RecordMaker.ONE, 63);
-    static final Desc<Records.Peer> R_PEER = new Desc<>("peer", "1:addr:T|2:device:?T", RecordMaker.ONE, 64);
-    static final Desc<Records.Place> R_PLACE = new Desc<>("place", "1:kind:T|2:name:?T|3:who:?B8|4:group:?B32", RecordMaker.ONE, 65);
-    static final Desc<Records.Policy> R_POLICY = new Desc<>("policy", "1:history_shared:O|2:public:O|3:rotate_after:U", RecordMaker.ONE, 66);
-    static final Desc<Records.Progress> R_PROGRESS = new Desc<>("progress", "1:bytes_fetched:U|2:bytes_pending:U|3:bytes_wanted:U|4:files_pending:U|5:last_error:?T|6:rate:U", RecordMaker.ONE, 67);
-    static final Desc<Records.ReachNode> R_REACH_NODE = new Desc<>("reach node", "1:bytes:U|2:fields:L@node field|3:id:B16|4:identity:?B32", RecordMaker.ONE, 68);
-    static final Desc<Records.ReachSeen> R_REACH_SEEN = new Desc<>("reach seen", "1:device:?B8|2:endpoints:L@endpoint|3:host:B8|4:session:O|5:this_device:O", RecordMaker.ONE, 69);
-    static final Desc<Records.Reaction> R_REACTION = new Desc<>("reaction", "1:count:U|2:mine:O|3:text:T", RecordMaker.ONE, 70);
-    static final Desc<Records.Recovery> R_RECOVERY = new Desc<>("recovery", "1:caution:?T|2:confirm_from_ms:?U|3:confirmed:U|4:confirmed_by_me:?O|5:endorsed:U|6:endorsed_by_me:?O|7:fingerprint:T|8:id:?B32|9:in_effect:O|10:keeps_keys:?O|11:objected:O|12:pending:?O", RecordMaker.ONE, 71);
-    static final Desc<Records.Redial> R_REDIAL = new Desc<>("redial", "1:alone:O|2:helps:O|3:sparing:?@sparing", RecordMaker.ONE, 72);
-    static final Desc<Records.Rejoin> R_REJOIN = new Desc<>("rejoin", "1:group:B32|2:members:U|3:name:T", RecordMaker.ONE, 73);
-    static final Desc<Records.RelayedFor> R_RELAYED_FOR = new Desc<>("relayed for", "1:a:T|2:a_id:B8|3:b:T|4:b_id:B8", RecordMaker.ONE, 74);
-    static final Desc<Records.RoleChange> R_ROLE_CHANGE = new Desc<>("role change", "1:from:T|2:name:T|3:to:T", RecordMaker.ONE, 75);
-    static final Desc<Records.Root> R_ROOT = new Desc<>("root", "1:children:U|2:id:B16", RecordMaker.ONE, 76);
-    static final Desc<Records.Router> R_ROUTER = new Desc<>("router", "1:error:?T|2:everywhere:O|3:external:?T|4:named:LT|5:network:@network|6:on:O|7:protocol:?T|8:seconds_left:?U|9:this_device:O", RecordMaker.ONE, 77);
-    static final Desc<Records.SetAside> R_SET_ASIDE = new Desc<>("set aside", "1:entry:B8|2:space:B8|3:time_ms:?U", RecordMaker.ONE, 78);
-    static final Desc<Records.Shape> R_SHAPE = new Desc<>("shape", "1:here:?O|2:id:?B32|3:is:T|4:levels:?U|5:size:?U", RecordMaker.ONE, 79);
-    static final Desc<Records.Signature> R_SIGNATURE = new Desc<>("signature", "1:key:B32|3:signature:B", RecordMaker.ONE, 80);
-    static final Desc<Records.Space> R_SPACE = new Desc<>("space", "1:entries:U|2:id:B8|3:kind:T|4:set_aside:U|5:valid:U", RecordMaker.ONE, 81);
-    static final Desc<Records.SpaceHeld> R_SPACE_HELD = new Desc<>("space held", "1:account:O|2:bytes:U|3:entries:?U|4:epochs:?U|5:files:O|6:id:B32|7:label:?T|8:members:?U|9:my_role:?U|10:nodes:?U|11:opened:O|12:pending:U|13:profile:?K|14:sealed:U|15:successor:?B32|16:valid:?U", RecordMaker.ONE, 82);
-    static final Desc<Records.SpaceMember> R_SPACE_MEMBER = new Desc<>("space member", "1:added_by:?B32|2:identity:B32|3:left:O|4:log_held:O|5:name:?T|6:reach_node:B16|7:role:U", RecordMaker.ONE, 83);
-    static final Desc<Records.SpaceUsage> R_SPACE_USAGE = new Desc<>("space usage", "1:full:O|2:history_bytes:U|3:history_days:?U|4:live_bytes:U|5:log_bytes:U|6:name:T|7:retention:T|8:space:B32", RecordMaker.ONE, 84);
-    static final Desc<Records.Sparing> R_SPARING = new Desc<>("sparing", "1:next_s:U|2:wait_s:U", RecordMaker.ONE, 85);
-    static final Desc<Records.StartedBy> R_STARTED_BY = new Desc<>("started by", "1:author:B32|2:entry:B32|3:time:?U", RecordMaker.ONE, 86);
-    static final Desc<Records.Stats> R_STATS = new Desc<>("stats", "1:appended:U|2:recomputed:U", RecordMaker.ONE, 87);
-    static final Desc<Records.Step> R_STEP = new Desc<>("step", "1:at:U|2:ok:?O|3:text:T", RecordMaker.ONE, 88);
-    static final Desc<Records.Store> R_STORE = new Desc<>("store", "1:bytes:U|2:objects:U", RecordMaker.ONE, 89);
-    static final Desc<Records.StuckItem> R_STUCK_ITEM = new Desc<>("stuck item", "1:dirty:T|2:kind:T|3:opens:U|4:path:T|5:staged:O", RecordMaker.ONE, 90);
-    static final Desc<Records.Succession> R_SUCCESSION = new Desc<>("succession", "1:id:T|2:space:T", RecordMaker.ONE, 91);
-    static final Desc<Records.ThisDevice> R_THIS_DEVICE = new Desc<>("this device", "1:key:B32|2:link_x25519:B32|3:name:?T", RecordMaker.ONE, 92);
-    static final Desc<Records.TreeItem> R_TREE_ITEM = new Desc<>("tree item", "1:dirty:O|2:ino:U|3:kind:T|4:local:O|5:node:?B6|6:path:T|7:size:U", RecordMaker.ONE, 93);
-    static final Desc<Records.Unreadable> R_UNREADABLE = new Desc<>("unreadable", "1:reason:T|2:retry_in_s:U|3:says:T|4:since:U|5:theirs:O|6:version:?T", RecordMaker.ONE, 94);
-    static final Desc<Records.UnshownNode> R_UNSHOWN_NODE = new Desc<>("unshown node", "1:name:T|2:node:B6", RecordMaker.ONE, 95);
-    static final Desc<Records.Value> R_VALUE = new Desc<>("value", "1:cut:?O|2:fields:?L@value field|3:data:?B|4:inner:?@value|5:items:?L@value|6:len:?U|7:n:?U|8:shape:?@shape|9:t:T|10:v:?S|11:what:?T|12:withheld:?T", RecordMaker.ONE, 96);
-    static final Desc<Records.ValueField> R_VALUE_FIELD = new Desc<>("value field", "1:k:U|2:v:@value", RecordMaker.ONE, 97);
-    static final Desc<Records.Version> R_VERSION = new Desc<>("version", "1:current:?O|2:device:T|3:here:?O|4:size:?U|5:time:?U|6:version:?U|7:by:?T", RecordMaker.ONE, 98);
-    static final Desc<Records.Voice> R_VOICE = new Desc<>("voice", "1:contact:O|2:identity:B8|3:name:T|4:picture:?T|5:voice:B8|6:you:O|7:camera:O", RecordMaker.ONE, 99);
-    static final Desc<Records.WeighedOp> R_WEIGHED_OP = new Desc<>("weighed op", "1:bytes:U|2:kind:?K|3:op:?K|4:reach:?O", RecordMaker.ONE, 100);
-    static final Desc<Records.Weight> R_WEIGHT = new Desc<>("weight", "1:aead:U|2:ciphertext:U|3:fields:?U|4:header:U|5:ops:?L@weighed op|6:sealed:U|7:signature:?U|8:wraps:U", RecordMaker.ONE, 101);
+    static final Desc<Records.AppQuestion> R_APP_QUESTION = new Desc<>("app question", "1:asks:T|2:id:U|3:name:T|4:program:T|5:role:?T|6:what:T|7:spaces:?L@app space", RecordMaker.ONE, 1);
+    static final Desc<Records.AppSpace> R_APP_SPACE = new Desc<>("app space", "1:name:T|2:space:B32", RecordMaker.ONE, 2);
+    static final Desc<Records.Approval> R_APPROVAL = new Desc<>("approval", "1:change:O|2:covers:T|3:device:?T|4:family:B32|5:id:B16|6:name:T|7:program:T|8:revoked:O|9:this_device:O|10:space:?B32", RecordMaker.ONE, 3);
+    static final Desc<Records.AttachedLog> R_ATTACHED_LOG = new Desc<>("attached log", "1:bytes:U|2:entries:U|3:id:B32", RecordMaker.ONE, 4);
+    static final Desc<Records.Attachment> R_ATTACHMENT = new Desc<>("attachment", "1:name:T|2:size:?U|3:type:T", RecordMaker.ONE, 5);
+    static final Desc<Records.Bluetooth> R_BLUETOOTH = new Desc<>("bluetooth", "1:available:?O|2:channels_in:U|3:error:?T|4:mode:T|5:on:O|6:psm:?U|7:radio:?T|8:recognized:U|9:seen:U|10:why_not:?T|11:windows:U|12:too_old:?O", RecordMaker.ONE, 6);
+    static final Desc<Records.Call> R_CALL = new Desc<>("call", "1:frames:?@frames|2:group:?B32|3:id:B16|4:linked:?U|5:name:T|6:offered:?LB32|7:people:?U|8:picture:?T|9:seconds:?U|10:state:T|11:taken:?LB32|12:who:B8|13:voices:?L@voice|14:they_take:?LB32|15:camera:?O|16:caller:?@member|17:admins:?L@member|18:joins:?O|19:reach:?@group reach|20:for_call:?O", RecordMaker.ONE, 7);
+    static final Desc<Records.CallEnded> R_CALL_ENDED = new Desc<>("call ended", "1:group:?B32|2:how:T|3:id:B16|4:name:T|5:who:B8|6:at:?U", RecordMaker.ONE, 8);
+    static final Desc<Records.Conditions> R_CONDITIONS = new Desc<>("conditions", "1:helps:O|2:metered:O|3:plugged_in:?O", RecordMaker.ONE, 9);
+    static final Desc<Records.Conflict> R_CONFLICT = new Desc<>("conflict", "1:copies:LT|2:delete_conflict:O|3:path:T|4:versions:L@version", RecordMaker.ONE, 10);
+    static final Desc<Records.Contact> R_CONTACT = new Desc<>("contact", "1:category:T|2:connected:O|3:identity:B8|4:introductions:O|5:met:?@met|6:name:T|7:nearby:O|8:own:O|9:picture:?T|10:recovered:?T|11:refused:O|12:relayed:O|13:suggested:?T|14:trusted:O|15:recovered_seen:?U|16:recovered_new_guardians:?O|17:recovered_delay:?U|18:unreadable:?T", RecordMaker.ONE, 11);
+    static final Desc<Records.ContactReach> R_CONTACT_REACH = new Desc<>("contact reach", "1:named:LT|2:said_no:O|3:shared:O|4:waiting:O", RecordMaker.ONE, 12);
+    static final Desc<Records.ContactsDevice> R_CONTACT_S_DEVICE = new Desc<>("contact's device", "1:addr:?T|2:bytes_received:?U|3:bytes_sent:?U|4:carrier:?T|5:heard_ms_ago:?U|6:kept_in_touch:O|7:key:B8|8:online:O|9:open_for_s:?U|10:opened_by:?T|11:packets_dropped:?U|12:packets_lost:?U|13:route:?T|14:rtt_ms:?U|15:they_see_you_at:?T|16:through:?T|17:unreadable:?@unreadable|18:kept_alive_s:?U|19:path:?@known path|20:neighbour:O", RecordMaker.ONE, 13);
+    static final Desc<Records.Conversation> R_CONVERSATION = new Desc<>("conversation", "1:connected:O|2:id:B8|3:introductions:O|4:last:?@last message|5:name:T|6:nearby:O|7:own:O|8:picture:?T|9:reach:@contact reach|10:relayed:O|11:suggested:?T|12:trusted:O|13:unread:U", RecordMaker.ONE, 14);
+    static final Desc<Records.Copies> R_COPIES = new Desc<>("copies", "1:blobs:U|2:count:U|3:eligible:U|4:holders:L@holder|5:interval_ms:U|6:now:U|7:older_than_ms:U", RecordMaker.ONE, 15);
+    static final Desc<Records.DataHeld> R_DATA_HELD = new Desc<>("data held", "1:bytes:U|2:identity:O|3:local:U|4:local_bytes:U|5:objects:U|6:other:O|7:spaces:U|8:unsaved:U|9:unsaved_bytes:U", RecordMaker.ONE, 16);
+    static final Desc<Records.DeletedFile> R_DELETED_FILE = new Desc<>("deleted file", "1:by:?T|2:folder:O|3:id:B16|4:mine:?O|5:name:T|6:size:?U|7:time:?U", RecordMaker.ONE, 17);
+    static final Desc<Records.Device> R_DEVICE = new Desc<>("device", "1:addr:?T|2:carrier:?T|3:fetch:?@fetch|4:key:B8|5:name:T|6:online:O|7:power:T|8:this:O|9:through:?T|10:unreadable:?@unreadable|11:dials:?U|12:redial_s:?U|13:old_software:?O", RecordMaker.ONE, 18);
+    static final Desc<Records.EncryptionKey> R_ENCRYPTION_KEY = new Desc<>("encryption key", "1:entry:B32|2:len:U|3:x25519:B32", RecordMaker.ONE, 19);
+    static final Desc<Records.Endpoint> R_ENDPOINT = new Desc<>("endpoint", "1:endpoint:T|2:local:O|3:tried:O|4:why_not:?T", RecordMaker.ONE, 20);
+    static final Desc<Records.Entry> R_ENTRY = new Desc<>("entry", "1:accepted:?O|2:author:?B32|3:author_ok:?O|4:bytes:?U|5:entry:?B32|6:epoch:?B16|7:genesis:?O|8:open_key:?O|9:parents:?LB32|10:position:?U|11:sealed_id:?B32|12:signer:?B32|13:starts_epoch:?O|14:time:?U|15:unwitnessed:?O|16:valid:?O|17:weigh:@weight|18:wraps:?U", RecordMaker.ONE, 21);
+    static final Desc<Records.Epoch> R_EPOCH = new Desc<>("epoch", "1:entries:U|2:held:O|3:id:B16|4:started_by:?@started by", RecordMaker.ONE, 22);
+    static final Desc<Records.Fetch> R_FETCH = new Desc<>("fetch", "1:latency_ms:U|2:rate:U|3:received:U|4:replies:U", RecordMaker.ONE, 23);
+    static final Desc<Records.File> R_FILE = new Desc<>("file", "1:added_by:?T|2:category:?O|3:folder:O|4:mine:?O|5:name:T|6:size:?U|7:time:?U|8:versions:?U|9:who:?B8|10:group:?B32", RecordMaker.ONE, 24);
+    static final Desc<Records.Frames> R_FRAMES = new Desc<>("frames", "1:in:U|2:new:U", RecordMaker.ONE, 25);
+    static final Desc<Records.Group> R_GROUP = new Desc<>("group", "1:admin:O|2:did_not_stand:LB32|3:did_not_stand_changes:L@group change|4:ended:?T|5:group:B32|6:held_back:U|7:introductions:O|8:last:?@last message|9:members:U|10:moved:?@group change|11:name:T|12:not_posted:U|13:public:O|14:reach:@group reach|15:role:?T|16:unread:U|17:was:?B32|18:confirm:?LB32|19:to_confirm:?L@group change|20:for_call:?O|21:last_call:?@call ended", RecordMaker.ONE, 26);
+    static final Desc<Records.GroupChange> R_GROUP_CHANGE = new Desc<>("group change", "1:at:?U|2:by:?T|3:group:?B32|4:roles:L@role change|5:seen:?U|6:taken_out:LT|7:device:?T|8:to:?B32", RecordMaker.ONE, 27);
+    static final Desc<Records.GroupReach> R_GROUP_REACH = new Desc<>("group reach", "1:added:LT|2:ask:O|3:public:O|4:said_no:O|5:set:O|6:shared:O|7:waiting:O|8:what:LT|9:who:LT", RecordMaker.ONE, 28);
+    static final Desc<Records.GroupShown> R_GROUP_SHOWN = new Desc<>("group shown", "1:group:B32|2:name:T|3:what:LT", RecordMaker.ONE, 29);
+    static final Desc<Records.Guarded> R_GUARDED = new Desc<>("guarded", "1:account_copy:O|2:changes:L@guardian change|3:delay:U|4:delay_text:T|5:guardians:U|6:helpers:U|7:id:B32|8:name:T|9:never:LT|10:persona:B32|11:persona_at:?T|12:recoveries:L@recovery|13:threshold:U|14:waiting:U|15:warning:?T", RecordMaker.ONE, 30);
+    static final Desc<Records.GuardianChange> R_GUARDIAN_CHANGE = new Desc<>("guardian change", "1:caution:?T|2:confirm_delay:U|3:confirm_delay_text:T|4:confirm_from_ms:?U|5:confirmed:U|6:confirmed_by_me:?O|7:delay:U|8:delay_text:T|9:fingerprint:T|10:guardians:U|11:id:B|12:in_effect:?O|13:names:?LT|14:needed:?U|15:never:?O|16:objected:O|17:threshold:U|18:waits_until_ms:?U", RecordMaker.ONE, 31);
+    static final Desc<Records.Holder> R_HOLDER = new Desc<>("holder", "1:checking:O|2:counted:O|3:key:B8|4:last_check:?U|5:last_fail:?U|6:last_pass:?U|7:missed:U|8:name:T|9:online:O|10:reason:?T|11:state:T|12:this:O", RecordMaker.ONE, 32);
+    static final Desc<Records.Host> R_HOST = new Desc<>("host", "1:addresses:LT|3:name:T|4:key:B32", RecordMaker.ONE, 33);
+    static final Desc<Records.Hostable> R_HOSTABLE = new Desc<>("hostable", "1:name:T|2:outside:O|3:sees:T|4:services:LT", RecordMaker.ONE, 34);
+    static final Desc<Records.Hosting> R_HOSTING = new Desc<>("hosting", "1:accepted:O|2:devices:LT|3:ended:O|4:envelopes:?U|5:mine:O|6:name:T|7:relay_bytes:?U|8:sees:T|9:waiting:?U|10:who:B32|11:serving:L@hostable|12:offered_at:?U|13:after:?B16|14:accepted_at:?U|15:ended_at:?U|16:ended_by:?B32|17:declined:O", RecordMaker.ONE, 35);
+    static final Desc<Records.Identity> R_IDENTITY = new Desc<>("identity", "1:bytes:U|2:contested:O|3:encryption_key:?@encryption key|4:encryption_keys_held:U|5:entries:U|6:frozen:O|7:heads:LB32|8:id:B32|9:keys:L@key|10:recovery_policies:U|11:removed:LB32", RecordMaker.ONE, 36);
+    static final Desc<Records.IdentityEntry> R_IDENTITY_ENTRY = new Desc<>("identity entry", "1:body:U|2:bytes:U|3:header:@value|4:id:B32|5:in_effect:O|6:ops:L@op|7:parents:LB32|8:signatures:U|9:signer:B32|10:signer_power:?T|11:valid:O", RecordMaker.ONE, 37);
+    static final Desc<Records.Inspection> R_INSPECTION = new Desc<>("inspection", "1:on:O|2:until:?U", RecordMaker.ONE, 38);
+    static final Desc<Records.Introduction> R_INTRODUCTION = new Desc<>("introduction", "1:from:T|2:group:?T|3:id:B16|4:kind:T|5:name:T|6:note:?T", RecordMaker.ONE, 39);
+    static final Desc<Records.Invitation> R_INVITATION = new Desc<>("invitation", "1:cancelled:O|2:expired:O|3:hosts_only:O|4:id:B16|5:made:?U|6:name:?T|7:outstanding:O|8:used:U|9:uses:U|10:meant_for:?T", RecordMaker.ONE, 40);
+    static final Desc<Records.KeptChange> R_KEPT_CHANGE = new Desc<>("kept change", "1:at:?U|2:by:T|3:can_undo:O|4:device:?T|5:group:B32|6:handed_to:?T|7:name:T|8:roles:L@role change|9:taken_out:LT|10:to:B32|11:undo:T|12:undone:?B32", RecordMaker.ONE, 41);
+    static final Desc<Records.Key> R_KEY = new Desc<>("key", "1:added_in:B32|2:key:B32|3:link_key:?@link key|4:name:?T|5:power:T|6:recovery_key:?U|7:this_device:O", RecordMaker.ONE, 42);
+    static final Desc<Records.KindCount> R_KIND_COUNT = new Desc<>("kind count", "1:bytes:U|2:conflicts:U|3:deleted:U|4:kind:K|5:nodes:U", RecordMaker.ONE, 43);
+    static final Desc<Records.KnownPath> R_KNOWN_PATH = new Desc<>("known path", "1:addr:T|2:checking:O|3:confirmed_s_ago:?U|4:misses:U|5:next_check_s:U|6:probes:U|7:wait_s:U", RecordMaker.ONE, 44);
+    static final Desc<Records.LastMessage> R_LAST_MESSAGE = new Desc<>("last message", "1:from:?T|2:mine:O|3:text:T|4:time:?U", RecordMaker.ONE, 45);
+    static final Desc<Records.LinkKey> R_LINK_KEY = new Desc<>("link key", "1:len:U|2:x25519:B32", RecordMaker.ONE, 46);
+    static final Desc<Records.LostDevice> R_LOST_DEVICE = new Desc<>("lost device", "1:key:B8|2:name:?T|3:set_aside:?U", RecordMaker.ONE, 47);
+    static final Desc<Records.Member> R_MEMBER = new Desc<>("member", "1:contact:O|2:id:B8|3:introduce:O|4:left:O|5:name:T|6:own:?O|7:picture:?T|8:role:T|9:shown:?T|10:suggested:?T|11:taken_out:?O|12:you:O|13:reach:?T|14:reaches_you:?O|15:through:?T", RecordMaker.ONE, 48);
+    static final Desc<Records.Message> R_MESSAGE = new Desc<>("message", "1:attachments:L@attachment|2:edited:O|3:from:?T|4:id:B16|5:mine:O|6:picture:?T|7:reactions:L@reaction|8:read_by:?U|9:reply_to:?B16|10:state:?T|11:text:T|12:time:?U", RecordMaker.ONE, 49);
+    static final Desc<Records.Met> R_MET = new Desc<>("met", "1:by:?T|2:group:?T|3:how:T|4:via:?T", RecordMaker.ONE, 50);
+    static final Desc<Records.Nearby> R_NEARBY = new Desc<>("nearby", "1:they_give_secret:O|2:you_give_secret:O", RecordMaker.ONE, 51);
+    static final Desc<Records.Network> R_NETWORK = new Desc<>("network", "1:answered:?O|2:ask:O|3:known:O|4:mine:O|5:name:?T|6:router:?T|7:routers:O", RecordMaker.ONE, 52);
+    static final Desc<Records.NoLongerNeeded> R_NO_LONGER_NEEDED = new Desc<>("no longer needed", "1:at_ms:U|2:id:B32|3:name:T|4:text:T", RecordMaker.ONE, 53);
+    static final Desc<Records.Node> R_NODE = new Desc<>("node", "1:bytes:U|2:children:U|3:created:?U|4:created_in:B32|5:creator:B32|6:delete_conflict:O|7:deleted:O|8:fields:LLU|9:id:B16|10:kind:K|11:name:T|12:parent:B16|13:position:?U", RecordMaker.ONE, 54);
+    static final Desc<Records.NodeField> R_NODE_FIELD = new Desc<>("node field", "1:conflict:O|2:k:U|3:values:L@node value", RecordMaker.ONE, 55);
+    static final Desc<Records.NodeHistory> R_NODE_HISTORY = new Desc<>("node history", "1:accepted:O|2:author:B32|3:bytes:U|4:entry:B32|5:index:U|6:op:?U|7:time:?U|8:valid:O", RecordMaker.ONE, 56);
+    static final Desc<Records.NodeValue> R_NODE_VALUE = new Desc<>("node value", "1:entry:B32|2:op:U|3:v:@value", RecordMaker.ONE, 57);
+    static final Desc<Records.Offer> R_OFFER = new Desc<>("offer", "1:from:T|2:group:B32|3:members:U|4:name:T|5:public:O|6:reach:@group reach|7:for_call:?O|8:last_call:?@call ended", RecordMaker.ONE, 58);
+    static final Desc<Records.OldVersions> R_OLD_VERSIONS = new Desc<>("old versions", "1:at:?U|2:bytes:?U|3:keep:T|4:only_here:?@only here|5:unchecked:?O", RecordMaker.ONE, 59);
+    static final Desc<Records.OnlyHere> R_ONLY_HERE = new Desc<>("only here", "1:bytes:U|2:files:U", RecordMaker.ONE, 60);
+    static final Desc<Records.Op> R_OP = new Desc<>("op", "1:bytes:U|2:creates:?B16|3:index:?U|4:kind:?K|5:op:@value|6:reach:?O", RecordMaker.ONE, 61);
+    static final Desc<Records.OtherLog> R_OTHER_LOG = new Desc<>("other log", "1:bytes:U|2:entries:U|3:id:B32|4:name:?T", RecordMaker.ONE, 62);
+    static final Desc<Records.PairAgain> R_PAIR_AGAIN = new Desc<>("pair again", "1:key:B8|2:name:?T", RecordMaker.ONE, 63);
+    static final Desc<Records.Pairing> R_PAIRING = new Desc<>("pairing", "1:admin:?T|2:code:?T|3:error:?T|4:state:T|5:power:?T", RecordMaker.ONE, 64);
+    static final Desc<Records.Peer> R_PEER = new Desc<>("peer", "1:addr:T|2:device:?T", RecordMaker.ONE, 65);
+    static final Desc<Records.Place> R_PLACE = new Desc<>("place", "1:kind:T|2:name:?T|3:who:?B8|4:group:?B32", RecordMaker.ONE, 66);
+    static final Desc<Records.Policy> R_POLICY = new Desc<>("policy", "1:history_shared:O|2:public:O|3:rotate_after:U", RecordMaker.ONE, 67);
+    static final Desc<Records.Progress> R_PROGRESS = new Desc<>("progress", "1:bytes_fetched:U|2:bytes_pending:U|3:bytes_wanted:U|4:files_pending:U|5:last_error:?T|6:rate:U", RecordMaker.ONE, 68);
+    static final Desc<Records.ReachNode> R_REACH_NODE = new Desc<>("reach node", "1:bytes:U|2:fields:L@node field|3:id:B16|4:identity:?B32", RecordMaker.ONE, 69);
+    static final Desc<Records.ReachSeen> R_REACH_SEEN = new Desc<>("reach seen", "1:device:?B8|2:endpoints:L@endpoint|3:host:B8|4:session:O|5:this_device:O", RecordMaker.ONE, 70);
+    static final Desc<Records.Reaction> R_REACTION = new Desc<>("reaction", "1:count:U|2:mine:O|3:text:T", RecordMaker.ONE, 71);
+    static final Desc<Records.Recovery> R_RECOVERY = new Desc<>("recovery", "1:caution:?T|2:confirm_from_ms:?U|3:confirmed:U|4:confirmed_by_me:?O|5:endorsed:U|6:endorsed_by_me:?O|7:fingerprint:T|8:id:?B32|9:in_effect:O|10:keeps_keys:?O|11:objected:O|12:pending:?O", RecordMaker.ONE, 72);
+    static final Desc<Records.Redial> R_REDIAL = new Desc<>("redial", "1:alone:O|2:helps:O|3:sparing:?@sparing", RecordMaker.ONE, 73);
+    static final Desc<Records.Rejoin> R_REJOIN = new Desc<>("rejoin", "1:group:B32|2:members:U|3:name:T", RecordMaker.ONE, 74);
+    static final Desc<Records.RelayedFor> R_RELAYED_FOR = new Desc<>("relayed for", "1:a:T|2:a_id:B8|3:b:T|4:b_id:B8", RecordMaker.ONE, 75);
+    static final Desc<Records.RoleChange> R_ROLE_CHANGE = new Desc<>("role change", "1:from:T|2:name:T|3:to:T", RecordMaker.ONE, 76);
+    static final Desc<Records.Root> R_ROOT = new Desc<>("root", "1:children:U|2:id:B16", RecordMaker.ONE, 77);
+    static final Desc<Records.Router> R_ROUTER = new Desc<>("router", "1:error:?T|2:everywhere:O|3:external:?T|4:named:LT|5:network:@network|6:on:O|7:protocol:?T|8:seconds_left:?U|9:this_device:O", RecordMaker.ONE, 78);
+    static final Desc<Records.SetAside> R_SET_ASIDE = new Desc<>("set aside", "1:entry:B8|2:space:B8|3:time_ms:?U", RecordMaker.ONE, 79);
+    static final Desc<Records.Shape> R_SHAPE = new Desc<>("shape", "1:here:?O|2:id:?B32|3:is:T|4:levels:?U|5:size:?U", RecordMaker.ONE, 80);
+    static final Desc<Records.Signature> R_SIGNATURE = new Desc<>("signature", "1:key:B32|3:signature:B", RecordMaker.ONE, 81);
+    static final Desc<Records.Space> R_SPACE = new Desc<>("space", "1:entries:U|2:id:B8|3:kind:T|4:set_aside:U|5:valid:U", RecordMaker.ONE, 82);
+    static final Desc<Records.SpaceHeld> R_SPACE_HELD = new Desc<>("space held", "1:account:O|2:bytes:U|3:entries:?U|4:epochs:?U|5:files:O|6:id:B32|7:label:?T|8:members:?U|9:my_role:?U|10:nodes:?U|11:opened:O|12:pending:U|13:profile:?K|14:sealed:U|15:successor:?B32|16:valid:?U", RecordMaker.ONE, 83);
+    static final Desc<Records.SpaceMember> R_SPACE_MEMBER = new Desc<>("space member", "1:added_by:?B32|2:identity:B32|3:left:O|4:log_held:O|5:name:?T|6:reach_node:B16|7:role:U", RecordMaker.ONE, 84);
+    static final Desc<Records.SpaceUsage> R_SPACE_USAGE = new Desc<>("space usage", "1:full:O|2:history_bytes:U|3:history_days:?U|4:live_bytes:U|5:log_bytes:U|6:name:T|7:retention:T|8:space:B32", RecordMaker.ONE, 85);
+    static final Desc<Records.Sparing> R_SPARING = new Desc<>("sparing", "1:next_s:U|2:wait_s:U", RecordMaker.ONE, 86);
+    static final Desc<Records.StartedBy> R_STARTED_BY = new Desc<>("started by", "1:author:B32|2:entry:B32|3:time:?U", RecordMaker.ONE, 87);
+    static final Desc<Records.Stats> R_STATS = new Desc<>("stats", "1:appended:U|2:recomputed:U", RecordMaker.ONE, 88);
+    static final Desc<Records.Step> R_STEP = new Desc<>("step", "1:at:U|2:ok:?O|3:text:T", RecordMaker.ONE, 89);
+    static final Desc<Records.Store> R_STORE = new Desc<>("store", "1:bytes:U|2:objects:U", RecordMaker.ONE, 90);
+    static final Desc<Records.StuckItem> R_STUCK_ITEM = new Desc<>("stuck item", "1:dirty:T|2:kind:T|3:opens:U|4:path:T|5:staged:O", RecordMaker.ONE, 91);
+    static final Desc<Records.Succession> R_SUCCESSION = new Desc<>("succession", "1:id:T|2:space:T", RecordMaker.ONE, 92);
+    static final Desc<Records.ThisDevice> R_THIS_DEVICE = new Desc<>("this device", "1:key:B32|2:link_x25519:B32|3:name:?T", RecordMaker.ONE, 93);
+    static final Desc<Records.TreeItem> R_TREE_ITEM = new Desc<>("tree item", "1:dirty:O|2:ino:U|3:kind:T|4:local:O|5:node:?B6|6:path:T|7:size:U", RecordMaker.ONE, 94);
+    static final Desc<Records.Unreadable> R_UNREADABLE = new Desc<>("unreadable", "1:reason:T|2:retry_in_s:U|3:says:T|4:since:U|5:theirs:O|6:version:?T", RecordMaker.ONE, 95);
+    static final Desc<Records.UnshownNode> R_UNSHOWN_NODE = new Desc<>("unshown node", "1:name:T|2:node:B6", RecordMaker.ONE, 96);
+    static final Desc<Records.Value> R_VALUE = new Desc<>("value", "1:cut:?O|2:fields:?L@value field|3:data:?B|4:inner:?@value|5:items:?L@value|6:len:?U|7:n:?U|8:shape:?@shape|9:t:T|10:v:?S|11:what:?T|12:withheld:?T", RecordMaker.ONE, 97);
+    static final Desc<Records.ValueField> R_VALUE_FIELD = new Desc<>("value field", "1:k:U|2:v:@value", RecordMaker.ONE, 98);
+    static final Desc<Records.Version> R_VERSION = new Desc<>("version", "1:current:?O|2:device:T|3:here:?O|4:size:?U|5:time:?U|6:version:?U|7:by:?T", RecordMaker.ONE, 99);
+    static final Desc<Records.Voice> R_VOICE = new Desc<>("voice", "1:contact:O|2:identity:B8|3:name:T|4:picture:?T|5:voice:B8|6:you:O|7:camera:O", RecordMaker.ONE, 100);
+    static final Desc<Records.WeighedOp> R_WEIGHED_OP = new Desc<>("weighed op", "1:bytes:U|2:kind:?K|3:op:?K|4:reach:?O", RecordMaker.ONE, 101);
+    static final Desc<Records.Weight> R_WEIGHT = new Desc<>("weight", "1:aead:U|2:ciphertext:U|3:fields:?U|4:header:U|5:ops:?L@weighed op|6:sealed:U|7:signature:?U|8:wraps:U", RecordMaker.ONE, 102);
     static final Desc<Records.Replies.Hello> Q_HELLO_REPLY = new Desc<>("hello reply", "2:api:U|3:version:T", ReplyMaker.ONE, 0);
     static final Request<Records.Replies.Hello> Q_HELLO = new Request<>(1L, "hello", Page.Whole, "", "", Q_HELLO_REPLY, false, "", ArgsMaker.ONE, 0);
     static final Desc<Records.Replies.Status> Q_STATUS_REPLY = new Desc<>("status reply", "2:bluetooth:@bluetooth|3:carrying_calls:U|4:conditions:@conditions|5:conflicts:U|6:copies:?@copies|7:devices:L@device|8:files_ready:O|9:home:T|10:hosts:?U|11:identity:?B8|12:identity_id:?B32|13:inspection:@inspection|14:left_behind:LT|15:listen:T|16:mount:?T|17:mount_unavailable:?T|18:mounted:?T|19:moved_from:?U|20:name:T|21:network:@network|22:not_saved:U|23:not_saved_undone:U|24:old:@old versions|25:pairing:?@pairing|26:peers:LT|27:pending_changes:O|28:progress:@progress|29:read_markers:O|30:removed:O|31:retention:T|32:router:@router|33:spaces:L@space|34:uptime_s:U|35:more:O|36:next:?U|37:redial:@redial|38:always_on:LT", ReplyMaker.ONE, 1);
@@ -7259,8 +7336,8 @@ final class Descs {
     static final Desc<Records.Replies.ReadMarkers> Q_READ_MARKERS_REPLY = new Desc<>("read-markers reply", "2:on:O", ReplyMaker.ONE, 21);
     static final Request<Records.Replies.ReadMarkers> Q_READ_MARKERS = new Request<>(41L, "read-markers", Page.Whole, "", "", Q_READ_MARKERS_REPLY, false, "1:on:?O", ArgsMaker.ONE, 27);
     static final Desc<Records.Replies.Invite> Q_INVITE_REPLY = new Desc<>("invite reply", "2:code:T", ReplyMaker.ONE, 22);
-    static final Request<Records.Replies.Invite> Q_INVITE = new Request<>(42L, "invite", Page.Whole, "", "", Q_INVITE_REPLY, false, "1:address:?T|2:name:?T|3:hosts_only:?O|4:no_introductions:?O", ArgsMaker.ONE, 28);
-    static final Desc<Records.Replies.Accept> Q_ACCEPT_REPLY = new Desc<>("accept reply", "2:name:T|3:recovery_of:?B32", ReplyMaker.ONE, 23);
+    static final Request<Records.Replies.Invite> Q_INVITE = new Request<>(42L, "invite", Page.Whole, "", "", Q_INVITE_REPLY, false, "1:address:?T|2:name:?T|3:hosts_only:?O|4:no_introductions:?O|5:meant_for:?T", ArgsMaker.ONE, 28);
+    static final Desc<Records.Replies.Accept> Q_ACCEPT_REPLY = new Desc<>("accept reply", "2:name:T|3:recovery_of:?B32|4:again:?O", ReplyMaker.ONE, 23);
     static final Request<Records.Replies.Accept> Q_ACCEPT = new Request<>(43L, "accept", Page.Whole, "", "", Q_ACCEPT_REPLY, false, "1:code:?T|2:name:?T|3:via:?T|4:hosts_only:?O|5:no_introductions:?O|6:for:?R", ArgsMaker.ONE, 29);
     static final Desc<Records.Replies.Invitations> Q_INVITATIONS_REPLY = new Desc<>("invitations reply", "2:invitations:L@invitation|3:more:O|4:next:?U", ReplyMaker.ONE, 24);
     static final Request<Records.Replies.Invitations> Q_INVITATIONS = new Request<>(44L, "invitations", Page.After, "invitations", "after,limit", Q_INVITATIONS_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 30);
@@ -7274,7 +7351,7 @@ final class Descs {
     static final Desc<Records.Replies.Groups> Q_GROUPS_REPLY = new Desc<>("groups reply", "2:groups:L@group|3:offers:L@offer|4:more:O|5:next:?U|6:rejoin:?L@rejoin", ReplyMaker.ONE, 27);
     static final Request<Records.Replies.Groups> Q_GROUPS = new Request<>(70L, "groups", Page.After, "groups,offers,rejoin", "after,limit", Q_GROUPS_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 36);
     static final Desc<Records.Replies.GroupCreate> Q_GROUP_CREATE_REPLY = new Desc<>("group-create reply", "2:group:B32|3:name:T", ReplyMaker.ONE, 28);
-    static final Request<Records.Replies.GroupCreate> Q_GROUP_CREATE = new Request<>(71L, "group-create", Page.Whole, "", "", Q_GROUP_CREATE_REPLY, false, "1:name:?T|2:people:?LR|3:for_call:?O|4:history:?O", ArgsMaker.ONE, 37);
+    static final Request<Records.Replies.GroupCreate> Q_GROUP_CREATE = new Request<>(71L, "group-create", Page.Whole, "", "", Q_GROUP_CREATE_REPLY, false, "1:name:?T|2:people:?LR|3:for_call:?O", ArgsMaker.ONE, 37);
     static final Desc<Records.Replies.GroupJoin> Q_GROUP_JOIN_REPLY = new Desc<>("group-join reply", "2:group:?B32|3:name:?T|4:shared:?O|5:waiting:?O", ReplyMaker.ONE, 29);
     static final Request<Records.Replies.GroupJoin> Q_GROUP_JOIN = new Request<>(72L, "group-join", Page.Whole, "", "", Q_GROUP_JOIN_REPLY, false, "1:group:?R|2:reach:?O", ArgsMaker.ONE, 38);
     static final Request<Done> Q_GROUP_DECLINE = new Request<>(73L, "group-decline", Page.Whole, "", "", WireKt.DONE, false, "1:group:?R", ArgsMaker.ONE, 39);
@@ -7434,7 +7511,7 @@ final class Descs {
     static final Request<Records.Replies.Inspect> Q_INSPECT = new Request<>(202L, "inspect", Page.After, "others,spaces", "after,limit", Q_INSPECT_REPLY, false, "1:token:?R|2:after:?U|3:limit:?U", ArgsMaker.ONE, 122);
     static final Desc<Records.Replies.InspectIdentity> Q_INSPECT_IDENTITY_REPLY = new Desc<>("inspect-identity reply", "2:attached:?L@attached log|3:entries:?L@identity entry|4:id:?B32|5:stalled:?LB32|6:value:?@value|7:more:O|8:next:?U", ReplyMaker.ONE, 101);
     static final Request<Records.Replies.InspectIdentity> Q_INSPECT_IDENTITY = new Request<>(203L, "inspect-identity", Page.After, "attached,entries,stalled", "after,limit", Q_INSPECT_IDENTITY_REPLY, false, "1:token:?R|2:who:?R|3:entry:?R|4:path:?LS|5:value_bytes:?U|6:items:?U|7:after:?U|8:limit:?U", ArgsMaker.ONE, 123);
-    static final Desc<Records.Replies.InspectSpace> Q_INSPECT_SPACE_REPLY = new Desc<>("inspect-space reply", "2:account:O|3:bytes:U|4:conflicts:?U|5:created:?U|6:creator:?B32|7:current_epoch:?B16|8:entries:?U|9:epochs:?L@epoch|10:files:O|11:heads:?LB32|12:id:B32|13:kinds:?L@kind count|14:label:?T|15:members:?L@space member|16:my_role:?U|17:nodes:?U|18:opened:O|19:owner:?B32|20:pending:U|21:policy:?@policy|22:profile:?K|23:reach:?L@reach node|24:rejected:?U|25:root:?@root|26:sealed:U|27:stats:?@stats|28:successor:?B32|29:unwitnessed:?U|30:valid:?U|31:more:O|32:next:?U", ReplyMaker.ONE, 102);
+    static final Desc<Records.Replies.InspectSpace> Q_INSPECT_SPACE_REPLY = new Desc<>("inspect-space reply", "2:account:O|3:bytes:U|4:conflicts:?U|5:created:?U|6:creator:?B32|7:current_epoch:?B16|8:entries:?U|9:epochs:?L@epoch|10:files:O|11:heads:?LB32|12:id:B32|13:kinds:?L@kind count|14:label:?T|15:members:?L@space member|16:my_role:?U|17:nodes:?U|18:opened:O|19:owner:?B32|20:pending:U|22:profile:?K|23:reach:?L@reach node|24:rejected:?U|25:root:?@root|26:sealed:U|27:stats:?@stats|28:successor:?B32|29:unwitnessed:?U|30:valid:?U|31:more:O|32:next:?U", ReplyMaker.ONE, 102);
     static final Request<Records.Replies.InspectSpace> Q_INSPECT_SPACE = new Request<>(204L, "inspect-space", Page.After, "epochs,heads,kinds,members,reach", "after,limit", Q_INSPECT_SPACE_REPLY, false, "1:token:?R|2:space:?R|3:value_bytes:?U|4:items:?U|5:after:?U|6:limit:?U", ArgsMaker.ONE, 124);
     static final Desc<Records.Replies.InspectEntries> Q_INSPECT_ENTRIES_REPLY = new Desc<>("inspect-entries reply", "2:entries:L@entry|4:pending:?U|5:total:U|6:more:O|7:next:?U", ReplyMaker.ONE, 103);
     static final Request<Records.Replies.InspectEntries> Q_INSPECT_ENTRIES = new Request<>(205L, "inspect-entries", Page.After, "entries", "after,limit", Q_INSPECT_ENTRIES_REPLY, false, "1:token:?R|2:space:?R|3:view:?T|6:after:?U|7:limit:?U", ArgsMaker.ONE, 125);
@@ -7450,7 +7527,7 @@ final class Descs {
     static final Request<Records.Replies.Speedtest> Q_SPEEDTEST = new Request<>(210L, "speedtest", Page.Whole, "", "", Q_SPEEDTEST_REPLY, false, "1:device:?R", ArgsMaker.ONE, 130);
     static final Desc<Records.Replies.AppQuestions> Q_APP_QUESTIONS_REPLY = new Desc<>("app-questions reply", "2:questions:L@app question|3:more:O|4:next:?U", ReplyMaker.ONE, 109);
     static final Request<Records.Replies.AppQuestions> Q_APP_QUESTIONS = new Request<>(220L, "app-questions", Page.After, "questions", "after,limit", Q_APP_QUESTIONS_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 131);
-    static final Request<Done> Q_APP_ANSWER = new Request<>(221L, "app-answer", Page.Whole, "", "", WireKt.DONE, false, "1:id:?U|2:yes:?O|3:people:?LR|4:role:?T", ArgsMaker.ONE, 132);
+    static final Request<Done> Q_APP_ANSWER = new Request<>(221L, "app-answer", Page.Whole, "", "", WireKt.DONE, false, "1:id:?U|2:yes:?O|3:people:?LR|4:role:?T|5:space:?R", ArgsMaker.ONE, 132);
     static final Desc<Records.Replies.Approvals> Q_APPROVALS_REPLY = new Desc<>("approvals reply", "2:approvals:L@approval|3:more:O|4:next:?U", ReplyMaker.ONE, 110);
     static final Request<Records.Replies.Approvals> Q_APPROVALS = new Request<>(222L, "approvals", Page.After, "approvals", "after,limit", Q_APPROVALS_REPLY, false, "1:after:?U|2:limit:?U", ArgsMaker.ONE, 133);
     static final Request<Done> Q_APPROVAL_REVOKE = new Request<>(223L, "approval-revoke", Page.Whole, "", "", WireKt.DONE, false, "1:id:?R", ArgsMaker.ONE, 134);
@@ -7472,25 +7549,27 @@ final class Descs {
     static final MessageDesc<Records.CallMedia.Key> F_KEY = new MessageDesc<>(6L, "key", "3:from:?B8|4:size:U", MessageMaker.ONE, 5);
     static final MessageDesc<Records.CallMedia.Camera> F_CAMERA = new MessageDesc<>(7L, "camera", "1:camera:O", MessageMaker.ONE, 6);
     static final MessageDesc<Records.Watch.Changed> E_CHANGED = new MessageDesc<>(1L, "changed", "1:seq:U", MessageMaker.ONE, 7);
-    static final MessageDesc<Records.BridgeSays.Control> BS_CONTROL = new MessageDesc<>(1L, "control", "1:version:U", MessageMaker.ONE, 8);
-    static final MessageDesc<Records.BridgeSays.Channel> BS_CHANNEL = new MessageDesc<>(2L, "channel", "1:id:U", MessageMaker.ONE, 9);
-    static final MessageDesc<Records.BridgeSays.Incoming> BS_INCOMING = new MessageDesc<>(3L, "incoming", "1:addr:B6|2:random:O", MessageMaker.ONE, 10);
-    static final MessageDesc<Records.BridgeSays.State> BS_STATE = new MessageDesc<>(4L, "state", "1:extended:O|2:why_not:?T", MessageMaker.ONE, 11);
-    static final MessageDesc<Records.BridgeSays.Listening> BS_LISTENING = new MessageDesc<>(5L, "listening", "1:psm:U", MessageMaker.ONE, 12);
-    static final MessageDesc<Records.BridgeSays.ListenFailed> BS_LISTEN_FAILED = new MessageDesc<>(6L, "listen-failed", "1:why:T", MessageMaker.ONE, 13);
-    static final MessageDesc<Records.BridgeSays.Seen> BS_SEEN = new MessageDesc<>(7L, "seen", "1:addr:B6|2:data:B|3:random:O", MessageMaker.ONE, 14);
-    static final MessageDesc<Records.BridgeSays.ConnectFailed> BS_CONNECT_FAILED = new MessageDesc<>(8L, "connect-failed", "1:id:U|2:why:T", MessageMaker.ONE, 15);
-    static final MessageDesc<Records.BridgeSays.AdvertiseFailed> BS_ADVERTISE_FAILED = new MessageDesc<>(9L, "advertise-failed", "1:why:T", MessageMaker.ONE, 16);
-    static final MessageDesc<Records.BridgeSays.ScanFailed> BS_SCAN_FAILED = new MessageDesc<>(10L, "scan-failed", "1:why:T", MessageMaker.ONE, 17);
-    static final MessageDesc<Records.BridgeAsks.Accepted> BA_ACCEPTED = new MessageDesc<>(33L, "accepted", "1:version:U", MessageMaker.ONE, 18);
-    static final MessageDesc<Records.BridgeAsks.Refused> BA_REFUSED = new MessageDesc<>(34L, "refused", "1:version:U|2:why:T", MessageMaker.ONE, 19);
-    static final MessageDesc<Records.BridgeAsks.Listen> BA_LISTEN = new MessageDesc<>(35L, "listen", "", MessageMaker.ONE, 20);
-    static final MessageDesc<Records.BridgeAsks.Unlisten> BA_UNLISTEN = new MessageDesc<>(36L, "unlisten", "", MessageMaker.ONE, 21);
-    static final MessageDesc<Records.BridgeAsks.Advertise> BA_ADVERTISE = new MessageDesc<>(37L, "advertise", "1:data:B", MessageMaker.ONE, 22);
-    static final MessageDesc<Records.BridgeAsks.Unadvertise> BA_UNADVERTISE = new MessageDesc<>(38L, "unadvertise", "", MessageMaker.ONE, 23);
-    static final MessageDesc<Records.BridgeAsks.Scan> BA_SCAN = new MessageDesc<>(39L, "scan", "", MessageMaker.ONE, 24);
-    static final MessageDesc<Records.BridgeAsks.Unscan> BA_UNSCAN = new MessageDesc<>(40L, "unscan", "", MessageMaker.ONE, 25);
-    static final MessageDesc<Records.BridgeAsks.Connect> BA_CONNECT = new MessageDesc<>(41L, "connect", "1:addr:B6|2:id:U|3:psm:U|4:random:O", MessageMaker.ONE, 26);
+    static final MessageDesc<Records.Watch.Reached> E_REACHED = new MessageDesc<>(2L, "reached", "1:identity:B32|2:name:T", MessageMaker.ONE, 8);
+    static final MessageDesc<Records.Watch.NewContact> E_NEW_CONTACT = new MessageDesc<>(3L, "new contact", "1:identity:B32|2:name:T|3:suggested:?T|4:meant_for:?T", MessageMaker.ONE, 9);
+    static final MessageDesc<Records.BridgeSays.Control> BS_CONTROL = new MessageDesc<>(1L, "control", "1:version:U", MessageMaker.ONE, 10);
+    static final MessageDesc<Records.BridgeSays.Channel> BS_CHANNEL = new MessageDesc<>(2L, "channel", "1:id:U", MessageMaker.ONE, 11);
+    static final MessageDesc<Records.BridgeSays.Incoming> BS_INCOMING = new MessageDesc<>(3L, "incoming", "1:addr:B6|2:random:O", MessageMaker.ONE, 12);
+    static final MessageDesc<Records.BridgeSays.State> BS_STATE = new MessageDesc<>(4L, "state", "1:extended:O|2:why_not:?T", MessageMaker.ONE, 13);
+    static final MessageDesc<Records.BridgeSays.Listening> BS_LISTENING = new MessageDesc<>(5L, "listening", "1:psm:U", MessageMaker.ONE, 14);
+    static final MessageDesc<Records.BridgeSays.ListenFailed> BS_LISTEN_FAILED = new MessageDesc<>(6L, "listen-failed", "1:why:T", MessageMaker.ONE, 15);
+    static final MessageDesc<Records.BridgeSays.Seen> BS_SEEN = new MessageDesc<>(7L, "seen", "1:addr:B6|2:data:B|3:random:O", MessageMaker.ONE, 16);
+    static final MessageDesc<Records.BridgeSays.ConnectFailed> BS_CONNECT_FAILED = new MessageDesc<>(8L, "connect-failed", "1:id:U|2:why:T", MessageMaker.ONE, 17);
+    static final MessageDesc<Records.BridgeSays.AdvertiseFailed> BS_ADVERTISE_FAILED = new MessageDesc<>(9L, "advertise-failed", "1:why:T", MessageMaker.ONE, 18);
+    static final MessageDesc<Records.BridgeSays.ScanFailed> BS_SCAN_FAILED = new MessageDesc<>(10L, "scan-failed", "1:why:T", MessageMaker.ONE, 19);
+    static final MessageDesc<Records.BridgeAsks.Accepted> BA_ACCEPTED = new MessageDesc<>(33L, "accepted", "1:version:U", MessageMaker.ONE, 20);
+    static final MessageDesc<Records.BridgeAsks.Refused> BA_REFUSED = new MessageDesc<>(34L, "refused", "1:version:U|2:why:T", MessageMaker.ONE, 21);
+    static final MessageDesc<Records.BridgeAsks.Listen> BA_LISTEN = new MessageDesc<>(35L, "listen", "", MessageMaker.ONE, 22);
+    static final MessageDesc<Records.BridgeAsks.Unlisten> BA_UNLISTEN = new MessageDesc<>(36L, "unlisten", "", MessageMaker.ONE, 23);
+    static final MessageDesc<Records.BridgeAsks.Advertise> BA_ADVERTISE = new MessageDesc<>(37L, "advertise", "1:data:B", MessageMaker.ONE, 24);
+    static final MessageDesc<Records.BridgeAsks.Unadvertise> BA_UNADVERTISE = new MessageDesc<>(38L, "unadvertise", "", MessageMaker.ONE, 25);
+    static final MessageDesc<Records.BridgeAsks.Scan> BA_SCAN = new MessageDesc<>(39L, "scan", "", MessageMaker.ONE, 26);
+    static final MessageDesc<Records.BridgeAsks.Unscan> BA_UNSCAN = new MessageDesc<>(40L, "unscan", "", MessageMaker.ONE, 27);
+    static final MessageDesc<Records.BridgeAsks.Connect> BA_CONNECT = new MessageDesc<>(41L, "connect", "1:addr:B6|2:id:U|3:psm:U|4:random:O", MessageMaker.ONE, 28);
     static final Desc<Records.Program.Store> P_STORE = new Desc<>("--store", "2:holds:@data held|3:refusal:?T|4:store:T|5:written_by:?T", ReplyMaker.ONE, 116);
     static final Desc<Records.Program.Clear> P_CLEAR = new Desc<>("--clear", "", ReplyMaker.ONE, 117);
 
@@ -7499,6 +7578,7 @@ final class Descs {
     static {
         RECORDS.put("app offer", R_APP_OFFER);
         RECORDS.put("app question", R_APP_QUESTION);
+        RECORDS.put("app space", R_APP_SPACE);
         RECORDS.put("approval", R_APPROVAL);
         RECORDS.put("attached log", R_ATTACHED_LOG);
         RECORDS.put("attachment", R_ATTACHMENT);
@@ -7617,107 +7697,108 @@ final class RecordMaker extends Maker {
     public @NotNull Typed make(int id, @NotNull Object[] v) {
         switch (id) {
             case 0: return new Records.AppOffer((String) v[0], (String) v[1], (String) v[2], (String) v[3], (byte[]) v[4]);
-            case 1: return new Records.AppQuestion((String) v[0], (Long) v[1], (String) v[2], (String) v[3], (String) v[4], (String) v[5]);
-            case 2: return new Records.Approval((Boolean) v[0], (String) v[1], (String) v[2], (byte[]) v[3], (byte[]) v[4], (String) v[5], (String) v[6], (Boolean) v[7], (Boolean) v[8]);
-            case 3: return new Records.AttachedLog((Long) v[0], (Long) v[1], (byte[]) v[2]);
-            case 4: return new Records.Attachment((String) v[0], (Long) v[1], (String) v[2]);
-            case 5: return new Records.Bluetooth((Boolean) v[0], (Long) v[1], (String) v[2], (String) v[3], (Boolean) v[4], (Long) v[5], (String) v[6], (Long) v[7], (Long) v[8], (String) v[9], (Long) v[10], (Boolean) v[11]);
-            case 6: return new Records.Call((Records.Frames) v[0], (byte[]) v[1], (byte[]) v[2], (Long) v[3], (String) v[4], (List<byte[]>) v[5], (Long) v[6], (String) v[7], (Long) v[8], (String) v[9], (List<byte[]>) v[10], (byte[]) v[11], (List<Records.Voice>) v[12], (List<byte[]>) v[13], (Boolean) v[14], (Records.Member) v[15], (List<Records.Member>) v[16], (Boolean) v[17], (Records.GroupReach) v[18], (Boolean) v[19]);
-            case 7: return new Records.CallEnded((byte[]) v[0], (String) v[1], (byte[]) v[2], (String) v[3], (byte[]) v[4], (Long) v[5]);
-            case 8: return new Records.Conditions((Boolean) v[0], (Boolean) v[1], (Boolean) v[2]);
-            case 9: return new Records.Conflict((List<String>) v[0], (Boolean) v[1], (String) v[2], (List<Records.Version>) v[3]);
-            case 10: return new Records.Contact((String) v[0], (Boolean) v[1], (byte[]) v[2], (Boolean) v[3], (Records.Met) v[4], (String) v[5], (Boolean) v[6], (Boolean) v[7], (String) v[8], (String) v[9], (Boolean) v[10], (Boolean) v[11], (String) v[12], (Boolean) v[13], (Long) v[14], (Boolean) v[15], (Long) v[16], (String) v[17]);
-            case 11: return new Records.ContactReach((List<String>) v[0], (Boolean) v[1], (Boolean) v[2], (Boolean) v[3]);
-            case 12: return new Records.ContactsDevice((String) v[0], (Long) v[1], (Long) v[2], (String) v[3], (Long) v[4], (Boolean) v[5], (byte[]) v[6], (Boolean) v[7], (Long) v[8], (String) v[9], (Long) v[10], (Long) v[11], (String) v[12], (Long) v[13], (String) v[14], (String) v[15], (Records.Unreadable) v[16], (Long) v[17], (Records.KnownPath) v[18], (Boolean) v[19]);
-            case 13: return new Records.Conversation((Boolean) v[0], (byte[]) v[1], (Boolean) v[2], (Records.LastMessage) v[3], (String) v[4], (Boolean) v[5], (Boolean) v[6], (String) v[7], (Records.ContactReach) v[8], (Boolean) v[9], (String) v[10], (Boolean) v[11], (Long) v[12]);
-            case 14: return new Records.Copies((Long) v[0], (Long) v[1], (Long) v[2], (List<Records.Holder>) v[3], (Long) v[4], (Long) v[5], (Long) v[6]);
-            case 15: return new Records.DataHeld((Long) v[0], (Boolean) v[1], (Long) v[2], (Long) v[3], (Long) v[4], (Boolean) v[5], (Long) v[6], (Long) v[7], (Long) v[8]);
-            case 16: return new Records.DeletedFile((String) v[0], (Boolean) v[1], (byte[]) v[2], (Boolean) v[3], (String) v[4], (Long) v[5], (Long) v[6]);
-            case 17: return new Records.Device((String) v[0], (String) v[1], (Records.Fetch) v[2], (byte[]) v[3], (String) v[4], (Boolean) v[5], (String) v[6], (Boolean) v[7], (String) v[8], (Records.Unreadable) v[9], (Long) v[10], (Long) v[11]);
-            case 18: return new Records.EncryptionKey((byte[]) v[0], (Long) v[1], (byte[]) v[2]);
-            case 19: return new Records.Endpoint((String) v[0], (Boolean) v[1], (Boolean) v[2], (String) v[3]);
-            case 20: return new Records.Entry((Boolean) v[0], (byte[]) v[1], (Boolean) v[2], (Long) v[3], (byte[]) v[4], (byte[]) v[5], (Boolean) v[6], (Boolean) v[7], (List<byte[]>) v[8], (Long) v[9], (byte[]) v[10], (byte[]) v[11], (Boolean) v[12], (Long) v[13], (Boolean) v[14], (Boolean) v[15], (Records.Weight) v[16], (Long) v[17]);
-            case 21: return new Records.Epoch((Long) v[0], (Boolean) v[1], (byte[]) v[2], (Records.StartedBy) v[3]);
-            case 22: return new Records.Fetch((Long) v[0], (Long) v[1], (Long) v[2], (Long) v[3]);
-            case 23: return new Records.File((String) v[0], (Boolean) v[1], (Boolean) v[2], (Boolean) v[3], (String) v[4], (Long) v[5], (Long) v[6], (Long) v[7], (byte[]) v[8], (byte[]) v[9]);
-            case 24: return new Records.Frames((Long) v[0], (Long) v[1]);
-            case 25: return new Records.Group((Boolean) v[0], (List<byte[]>) v[1], (List<Records.GroupChange>) v[2], (String) v[3], (byte[]) v[4], (Long) v[5], (Boolean) v[6], (Records.LastMessage) v[7], (Long) v[8], (Records.GroupChange) v[9], (String) v[10], (Long) v[11], (Boolean) v[12], (Records.GroupReach) v[13], (String) v[14], (Long) v[15], (byte[]) v[16], (List<byte[]>) v[17], (List<Records.GroupChange>) v[18], (Boolean) v[19], (Records.CallEnded) v[20]);
-            case 26: return new Records.GroupChange((Long) v[0], (String) v[1], (byte[]) v[2], (List<Records.RoleChange>) v[3], (Long) v[4], (List<String>) v[5], (String) v[6], (byte[]) v[7]);
-            case 27: return new Records.GroupReach((List<String>) v[0], (Boolean) v[1], (Boolean) v[2], (Boolean) v[3], (Boolean) v[4], (Boolean) v[5], (Boolean) v[6], (List<String>) v[7], (List<String>) v[8]);
-            case 28: return new Records.GroupShown((byte[]) v[0], (String) v[1], (List<String>) v[2]);
-            case 29: return new Records.Guarded((Boolean) v[0], (List<Records.GuardianChange>) v[1], (Long) v[2], (String) v[3], (Long) v[4], (Long) v[5], (byte[]) v[6], (String) v[7], (List<String>) v[8], (byte[]) v[9], (String) v[10], (List<Records.Recovery>) v[11], (Long) v[12], (Long) v[13], (String) v[14]);
-            case 30: return new Records.GuardianChange((String) v[0], (Long) v[1], (String) v[2], (Long) v[3], (Long) v[4], (Boolean) v[5], (Long) v[6], (String) v[7], (String) v[8], (Long) v[9], (byte[]) v[10], (Boolean) v[11], (List<String>) v[12], (Long) v[13], (Boolean) v[14], (Boolean) v[15], (Long) v[16], (Long) v[17]);
-            case 31: return new Records.Holder((Boolean) v[0], (Boolean) v[1], (byte[]) v[2], (Long) v[3], (Long) v[4], (Long) v[5], (Long) v[6], (String) v[7], (Boolean) v[8], (String) v[9], (String) v[10], (Boolean) v[11]);
-            case 32: return new Records.Host((List<String>) v[0], (String) v[1], (byte[]) v[2]);
-            case 33: return new Records.Hostable((String) v[0], (Boolean) v[1], (String) v[2], (List<String>) v[3]);
-            case 34: return new Records.Hosting((Boolean) v[0], (List<String>) v[1], (Boolean) v[2], (Long) v[3], (Boolean) v[4], (String) v[5], (Long) v[6], (String) v[7], (Long) v[8], (byte[]) v[9], (List<Records.Hostable>) v[10], (Long) v[11], (byte[]) v[12], (Long) v[13], (Long) v[14], (byte[]) v[15], (Boolean) v[16]);
-            case 35: return new Records.Identity((Long) v[0], (Boolean) v[1], (Records.EncryptionKey) v[2], (Long) v[3], (Long) v[4], (Boolean) v[5], (List<byte[]>) v[6], (byte[]) v[7], (List<Records.Key>) v[8], (Long) v[9], (List<byte[]>) v[10]);
-            case 36: return new Records.IdentityEntry((Long) v[0], (Long) v[1], (Records.Value) v[2], (byte[]) v[3], (Boolean) v[4], (List<Records.Op>) v[5], (List<byte[]>) v[6], (Long) v[7], (byte[]) v[8], (String) v[9], (Boolean) v[10]);
-            case 37: return new Records.Inspection((Boolean) v[0], (Long) v[1]);
-            case 38: return new Records.Introduction((String) v[0], (String) v[1], (byte[]) v[2], (String) v[3], (String) v[4], (String) v[5]);
-            case 39: return new Records.Invitation((Boolean) v[0], (Boolean) v[1], (Boolean) v[2], (byte[]) v[3], (Long) v[4], (String) v[5], (Boolean) v[6], (Long) v[7], (Long) v[8]);
-            case 40: return new Records.KeptChange((Long) v[0], (String) v[1], (Boolean) v[2], (String) v[3], (byte[]) v[4], (String) v[5], (String) v[6], (List<Records.RoleChange>) v[7], (List<String>) v[8], (byte[]) v[9], (String) v[10], (byte[]) v[11]);
-            case 41: return new Records.Key((byte[]) v[0], (byte[]) v[1], (Records.LinkKey) v[2], (String) v[3], (String) v[4], (Long) v[5], (Boolean) v[6]);
-            case 42: return new Records.KindCount((Long) v[0], (Long) v[1], (Long) v[2], (Kind) v[3], (Long) v[4]);
-            case 43: return new Records.KnownPath((String) v[0], (Boolean) v[1], (Long) v[2], (Long) v[3], (Long) v[4], (Long) v[5], (Long) v[6]);
-            case 44: return new Records.LastMessage((String) v[0], (Boolean) v[1], (String) v[2], (Long) v[3]);
-            case 45: return new Records.LinkKey((Long) v[0], (byte[]) v[1]);
-            case 46: return new Records.LostDevice((byte[]) v[0], (String) v[1], (Long) v[2]);
-            case 47: return new Records.Member((Boolean) v[0], (byte[]) v[1], (Boolean) v[2], (Boolean) v[3], (String) v[4], (Boolean) v[5], (String) v[6], (String) v[7], (String) v[8], (String) v[9], (Boolean) v[10], (Boolean) v[11], (String) v[12], (Boolean) v[13], (String) v[14]);
-            case 48: return new Records.Message((List<Records.Attachment>) v[0], (Boolean) v[1], (String) v[2], (byte[]) v[3], (Boolean) v[4], (String) v[5], (List<Records.Reaction>) v[6], (Long) v[7], (byte[]) v[8], (String) v[9], (String) v[10], (Long) v[11]);
-            case 49: return new Records.Met((String) v[0], (String) v[1], (String) v[2], (String) v[3]);
-            case 50: return new Records.Nearby((Boolean) v[0], (Boolean) v[1]);
-            case 51: return new Records.Network((Boolean) v[0], (Boolean) v[1], (Boolean) v[2], (Boolean) v[3], (String) v[4], (String) v[5], (Boolean) v[6]);
-            case 52: return new Records.NoLongerNeeded((Long) v[0], (byte[]) v[1], (String) v[2], (String) v[3]);
-            case 53: return new Records.Node((Long) v[0], (Long) v[1], (Long) v[2], (byte[]) v[3], (byte[]) v[4], (Boolean) v[5], (Boolean) v[6], (List<List<Long>>) v[7], (byte[]) v[8], (Kind) v[9], (String) v[10], (byte[]) v[11], (Long) v[12]);
-            case 54: return new Records.NodeField((Boolean) v[0], (Long) v[1], (List<Records.NodeValue>) v[2]);
-            case 55: return new Records.NodeHistory((Boolean) v[0], (byte[]) v[1], (Long) v[2], (byte[]) v[3], (Long) v[4], (Long) v[5], (Long) v[6], (Boolean) v[7]);
-            case 56: return new Records.NodeValue((byte[]) v[0], (Long) v[1], (Records.Value) v[2]);
-            case 57: return new Records.Offer((String) v[0], (byte[]) v[1], (Long) v[2], (String) v[3], (Boolean) v[4], (Records.GroupReach) v[5], (Boolean) v[6], (Records.CallEnded) v[7]);
-            case 58: return new Records.OldVersions((Long) v[0], (Long) v[1], (String) v[2], (Records.OnlyHere) v[3], (Boolean) v[4]);
-            case 59: return new Records.OnlyHere((Long) v[0], (Long) v[1]);
-            case 60: return new Records.Op((Long) v[0], (byte[]) v[1], (Long) v[2], (Kind) v[3], (Records.Value) v[4], (Boolean) v[5]);
-            case 61: return new Records.OtherLog((Long) v[0], (Long) v[1], (byte[]) v[2], (String) v[3]);
-            case 62: return new Records.PairAgain((byte[]) v[0], (String) v[1]);
-            case 63: return new Records.Pairing((String) v[0], (String) v[1], (String) v[2], (String) v[3], (String) v[4]);
-            case 64: return new Records.Peer((String) v[0], (String) v[1]);
-            case 65: return new Records.Place((String) v[0], (String) v[1], (byte[]) v[2], (byte[]) v[3]);
-            case 66: return new Records.Policy((Boolean) v[0], (Boolean) v[1], (Long) v[2]);
-            case 67: return new Records.Progress((Long) v[0], (Long) v[1], (Long) v[2], (Long) v[3], (String) v[4], (Long) v[5]);
-            case 68: return new Records.ReachNode((Long) v[0], (List<Records.NodeField>) v[1], (byte[]) v[2], (byte[]) v[3]);
-            case 69: return new Records.ReachSeen((byte[]) v[0], (List<Records.Endpoint>) v[1], (byte[]) v[2], (Boolean) v[3], (Boolean) v[4]);
-            case 70: return new Records.Reaction((Long) v[0], (Boolean) v[1], (String) v[2]);
-            case 71: return new Records.Recovery((String) v[0], (Long) v[1], (Long) v[2], (Boolean) v[3], (Long) v[4], (Boolean) v[5], (String) v[6], (byte[]) v[7], (Boolean) v[8], (Boolean) v[9], (Boolean) v[10], (Boolean) v[11]);
-            case 72: return new Records.Redial((Boolean) v[0], (Boolean) v[1], (Records.Sparing) v[2]);
-            case 73: return new Records.Rejoin((byte[]) v[0], (Long) v[1], (String) v[2]);
-            case 74: return new Records.RelayedFor((String) v[0], (byte[]) v[1], (String) v[2], (byte[]) v[3]);
-            case 75: return new Records.RoleChange((String) v[0], (String) v[1], (String) v[2]);
-            case 76: return new Records.Root((Long) v[0], (byte[]) v[1]);
-            case 77: return new Records.Router((String) v[0], (Boolean) v[1], (String) v[2], (List<String>) v[3], (Records.Network) v[4], (Boolean) v[5], (String) v[6], (Long) v[7], (Boolean) v[8]);
-            case 78: return new Records.SetAside((byte[]) v[0], (byte[]) v[1], (Long) v[2]);
-            case 79: return new Records.Shape((Boolean) v[0], (byte[]) v[1], (String) v[2], (Long) v[3], (Long) v[4]);
-            case 80: return new Records.Signature((byte[]) v[0], (byte[]) v[1]);
-            case 81: return new Records.Space((Long) v[0], (byte[]) v[1], (String) v[2], (Long) v[3], (Long) v[4]);
-            case 82: return new Records.SpaceHeld((Boolean) v[0], (Long) v[1], (Long) v[2], (Long) v[3], (Boolean) v[4], (byte[]) v[5], (String) v[6], (Long) v[7], (Long) v[8], (Long) v[9], (Boolean) v[10], (Long) v[11], (Kind) v[12], (Long) v[13], (byte[]) v[14], (Long) v[15]);
-            case 83: return new Records.SpaceMember((byte[]) v[0], (byte[]) v[1], (Boolean) v[2], (Boolean) v[3], (String) v[4], (byte[]) v[5], (Long) v[6]);
-            case 84: return new Records.SpaceUsage((Boolean) v[0], (Long) v[1], (Long) v[2], (Long) v[3], (Long) v[4], (String) v[5], (String) v[6], (byte[]) v[7]);
-            case 85: return new Records.Sparing((Long) v[0], (Long) v[1]);
-            case 86: return new Records.StartedBy((byte[]) v[0], (byte[]) v[1], (Long) v[2]);
-            case 87: return new Records.Stats((Long) v[0], (Long) v[1]);
-            case 88: return new Records.Step((Long) v[0], (Boolean) v[1], (String) v[2]);
-            case 89: return new Records.Store((Long) v[0], (Long) v[1]);
-            case 90: return new Records.StuckItem((String) v[0], (String) v[1], (Long) v[2], (String) v[3], (Boolean) v[4]);
-            case 91: return new Records.Succession((String) v[0], (String) v[1]);
-            case 92: return new Records.ThisDevice((byte[]) v[0], (byte[]) v[1], (String) v[2]);
-            case 93: return new Records.TreeItem((Boolean) v[0], (Long) v[1], (String) v[2], (Boolean) v[3], (byte[]) v[4], (String) v[5], (Long) v[6]);
-            case 94: return new Records.Unreadable((String) v[0], (Long) v[1], (String) v[2], (Long) v[3], (Boolean) v[4], (String) v[5]);
-            case 95: return new Records.UnshownNode((String) v[0], (byte[]) v[1]);
-            case 96: return new Records.Value((Boolean) v[0], (List<Records.ValueField>) v[1], (byte[]) v[2], (Records.Value) v[3], (List<Records.Value>) v[4], (Long) v[5], (Long) v[6], (Records.Shape) v[7], (String) v[8], (Scalar) v[9], (String) v[10], (String) v[11]);
-            case 97: return new Records.ValueField((Long) v[0], (Records.Value) v[1]);
-            case 98: return new Records.Version((Boolean) v[0], (String) v[1], (Boolean) v[2], (Long) v[3], (Long) v[4], (Long) v[5], (String) v[6]);
-            case 99: return new Records.Voice((Boolean) v[0], (byte[]) v[1], (String) v[2], (String) v[3], (byte[]) v[4], (Boolean) v[5], (Boolean) v[6]);
-            case 100: return new Records.WeighedOp((Long) v[0], (Kind) v[1], (Kind) v[2], (Boolean) v[3]);
-            case 101: return new Records.Weight((Long) v[0], (Long) v[1], (Long) v[2], (Long) v[3], (List<Records.WeighedOp>) v[4], (Long) v[5], (Long) v[6], (Long) v[7]);
+            case 1: return new Records.AppQuestion((String) v[0], (Long) v[1], (String) v[2], (String) v[3], (String) v[4], (String) v[5], (List<Records.AppSpace>) v[6]);
+            case 2: return new Records.AppSpace((String) v[0], (byte[]) v[1]);
+            case 3: return new Records.Approval((Boolean) v[0], (String) v[1], (String) v[2], (byte[]) v[3], (byte[]) v[4], (String) v[5], (String) v[6], (Boolean) v[7], (Boolean) v[8], (byte[]) v[9]);
+            case 4: return new Records.AttachedLog((Long) v[0], (Long) v[1], (byte[]) v[2]);
+            case 5: return new Records.Attachment((String) v[0], (Long) v[1], (String) v[2]);
+            case 6: return new Records.Bluetooth((Boolean) v[0], (Long) v[1], (String) v[2], (String) v[3], (Boolean) v[4], (Long) v[5], (String) v[6], (Long) v[7], (Long) v[8], (String) v[9], (Long) v[10], (Boolean) v[11]);
+            case 7: return new Records.Call((Records.Frames) v[0], (byte[]) v[1], (byte[]) v[2], (Long) v[3], (String) v[4], (List<byte[]>) v[5], (Long) v[6], (String) v[7], (Long) v[8], (String) v[9], (List<byte[]>) v[10], (byte[]) v[11], (List<Records.Voice>) v[12], (List<byte[]>) v[13], (Boolean) v[14], (Records.Member) v[15], (List<Records.Member>) v[16], (Boolean) v[17], (Records.GroupReach) v[18], (Boolean) v[19]);
+            case 8: return new Records.CallEnded((byte[]) v[0], (String) v[1], (byte[]) v[2], (String) v[3], (byte[]) v[4], (Long) v[5]);
+            case 9: return new Records.Conditions((Boolean) v[0], (Boolean) v[1], (Boolean) v[2]);
+            case 10: return new Records.Conflict((List<String>) v[0], (Boolean) v[1], (String) v[2], (List<Records.Version>) v[3]);
+            case 11: return new Records.Contact((String) v[0], (Boolean) v[1], (byte[]) v[2], (Boolean) v[3], (Records.Met) v[4], (String) v[5], (Boolean) v[6], (Boolean) v[7], (String) v[8], (String) v[9], (Boolean) v[10], (Boolean) v[11], (String) v[12], (Boolean) v[13], (Long) v[14], (Boolean) v[15], (Long) v[16], (String) v[17]);
+            case 12: return new Records.ContactReach((List<String>) v[0], (Boolean) v[1], (Boolean) v[2], (Boolean) v[3]);
+            case 13: return new Records.ContactsDevice((String) v[0], (Long) v[1], (Long) v[2], (String) v[3], (Long) v[4], (Boolean) v[5], (byte[]) v[6], (Boolean) v[7], (Long) v[8], (String) v[9], (Long) v[10], (Long) v[11], (String) v[12], (Long) v[13], (String) v[14], (String) v[15], (Records.Unreadable) v[16], (Long) v[17], (Records.KnownPath) v[18], (Boolean) v[19]);
+            case 14: return new Records.Conversation((Boolean) v[0], (byte[]) v[1], (Boolean) v[2], (Records.LastMessage) v[3], (String) v[4], (Boolean) v[5], (Boolean) v[6], (String) v[7], (Records.ContactReach) v[8], (Boolean) v[9], (String) v[10], (Boolean) v[11], (Long) v[12]);
+            case 15: return new Records.Copies((Long) v[0], (Long) v[1], (Long) v[2], (List<Records.Holder>) v[3], (Long) v[4], (Long) v[5], (Long) v[6]);
+            case 16: return new Records.DataHeld((Long) v[0], (Boolean) v[1], (Long) v[2], (Long) v[3], (Long) v[4], (Boolean) v[5], (Long) v[6], (Long) v[7], (Long) v[8]);
+            case 17: return new Records.DeletedFile((String) v[0], (Boolean) v[1], (byte[]) v[2], (Boolean) v[3], (String) v[4], (Long) v[5], (Long) v[6]);
+            case 18: return new Records.Device((String) v[0], (String) v[1], (Records.Fetch) v[2], (byte[]) v[3], (String) v[4], (Boolean) v[5], (String) v[6], (Boolean) v[7], (String) v[8], (Records.Unreadable) v[9], (Long) v[10], (Long) v[11], (Boolean) v[12]);
+            case 19: return new Records.EncryptionKey((byte[]) v[0], (Long) v[1], (byte[]) v[2]);
+            case 20: return new Records.Endpoint((String) v[0], (Boolean) v[1], (Boolean) v[2], (String) v[3]);
+            case 21: return new Records.Entry((Boolean) v[0], (byte[]) v[1], (Boolean) v[2], (Long) v[3], (byte[]) v[4], (byte[]) v[5], (Boolean) v[6], (Boolean) v[7], (List<byte[]>) v[8], (Long) v[9], (byte[]) v[10], (byte[]) v[11], (Boolean) v[12], (Long) v[13], (Boolean) v[14], (Boolean) v[15], (Records.Weight) v[16], (Long) v[17]);
+            case 22: return new Records.Epoch((Long) v[0], (Boolean) v[1], (byte[]) v[2], (Records.StartedBy) v[3]);
+            case 23: return new Records.Fetch((Long) v[0], (Long) v[1], (Long) v[2], (Long) v[3]);
+            case 24: return new Records.File((String) v[0], (Boolean) v[1], (Boolean) v[2], (Boolean) v[3], (String) v[4], (Long) v[5], (Long) v[6], (Long) v[7], (byte[]) v[8], (byte[]) v[9]);
+            case 25: return new Records.Frames((Long) v[0], (Long) v[1]);
+            case 26: return new Records.Group((Boolean) v[0], (List<byte[]>) v[1], (List<Records.GroupChange>) v[2], (String) v[3], (byte[]) v[4], (Long) v[5], (Boolean) v[6], (Records.LastMessage) v[7], (Long) v[8], (Records.GroupChange) v[9], (String) v[10], (Long) v[11], (Boolean) v[12], (Records.GroupReach) v[13], (String) v[14], (Long) v[15], (byte[]) v[16], (List<byte[]>) v[17], (List<Records.GroupChange>) v[18], (Boolean) v[19], (Records.CallEnded) v[20]);
+            case 27: return new Records.GroupChange((Long) v[0], (String) v[1], (byte[]) v[2], (List<Records.RoleChange>) v[3], (Long) v[4], (List<String>) v[5], (String) v[6], (byte[]) v[7]);
+            case 28: return new Records.GroupReach((List<String>) v[0], (Boolean) v[1], (Boolean) v[2], (Boolean) v[3], (Boolean) v[4], (Boolean) v[5], (Boolean) v[6], (List<String>) v[7], (List<String>) v[8]);
+            case 29: return new Records.GroupShown((byte[]) v[0], (String) v[1], (List<String>) v[2]);
+            case 30: return new Records.Guarded((Boolean) v[0], (List<Records.GuardianChange>) v[1], (Long) v[2], (String) v[3], (Long) v[4], (Long) v[5], (byte[]) v[6], (String) v[7], (List<String>) v[8], (byte[]) v[9], (String) v[10], (List<Records.Recovery>) v[11], (Long) v[12], (Long) v[13], (String) v[14]);
+            case 31: return new Records.GuardianChange((String) v[0], (Long) v[1], (String) v[2], (Long) v[3], (Long) v[4], (Boolean) v[5], (Long) v[6], (String) v[7], (String) v[8], (Long) v[9], (byte[]) v[10], (Boolean) v[11], (List<String>) v[12], (Long) v[13], (Boolean) v[14], (Boolean) v[15], (Long) v[16], (Long) v[17]);
+            case 32: return new Records.Holder((Boolean) v[0], (Boolean) v[1], (byte[]) v[2], (Long) v[3], (Long) v[4], (Long) v[5], (Long) v[6], (String) v[7], (Boolean) v[8], (String) v[9], (String) v[10], (Boolean) v[11]);
+            case 33: return new Records.Host((List<String>) v[0], (String) v[1], (byte[]) v[2]);
+            case 34: return new Records.Hostable((String) v[0], (Boolean) v[1], (String) v[2], (List<String>) v[3]);
+            case 35: return new Records.Hosting((Boolean) v[0], (List<String>) v[1], (Boolean) v[2], (Long) v[3], (Boolean) v[4], (String) v[5], (Long) v[6], (String) v[7], (Long) v[8], (byte[]) v[9], (List<Records.Hostable>) v[10], (Long) v[11], (byte[]) v[12], (Long) v[13], (Long) v[14], (byte[]) v[15], (Boolean) v[16]);
+            case 36: return new Records.Identity((Long) v[0], (Boolean) v[1], (Records.EncryptionKey) v[2], (Long) v[3], (Long) v[4], (Boolean) v[5], (List<byte[]>) v[6], (byte[]) v[7], (List<Records.Key>) v[8], (Long) v[9], (List<byte[]>) v[10]);
+            case 37: return new Records.IdentityEntry((Long) v[0], (Long) v[1], (Records.Value) v[2], (byte[]) v[3], (Boolean) v[4], (List<Records.Op>) v[5], (List<byte[]>) v[6], (Long) v[7], (byte[]) v[8], (String) v[9], (Boolean) v[10]);
+            case 38: return new Records.Inspection((Boolean) v[0], (Long) v[1]);
+            case 39: return new Records.Introduction((String) v[0], (String) v[1], (byte[]) v[2], (String) v[3], (String) v[4], (String) v[5]);
+            case 40: return new Records.Invitation((Boolean) v[0], (Boolean) v[1], (Boolean) v[2], (byte[]) v[3], (Long) v[4], (String) v[5], (Boolean) v[6], (Long) v[7], (Long) v[8], (String) v[9]);
+            case 41: return new Records.KeptChange((Long) v[0], (String) v[1], (Boolean) v[2], (String) v[3], (byte[]) v[4], (String) v[5], (String) v[6], (List<Records.RoleChange>) v[7], (List<String>) v[8], (byte[]) v[9], (String) v[10], (byte[]) v[11]);
+            case 42: return new Records.Key((byte[]) v[0], (byte[]) v[1], (Records.LinkKey) v[2], (String) v[3], (String) v[4], (Long) v[5], (Boolean) v[6]);
+            case 43: return new Records.KindCount((Long) v[0], (Long) v[1], (Long) v[2], (Kind) v[3], (Long) v[4]);
+            case 44: return new Records.KnownPath((String) v[0], (Boolean) v[1], (Long) v[2], (Long) v[3], (Long) v[4], (Long) v[5], (Long) v[6]);
+            case 45: return new Records.LastMessage((String) v[0], (Boolean) v[1], (String) v[2], (Long) v[3]);
+            case 46: return new Records.LinkKey((Long) v[0], (byte[]) v[1]);
+            case 47: return new Records.LostDevice((byte[]) v[0], (String) v[1], (Long) v[2]);
+            case 48: return new Records.Member((Boolean) v[0], (byte[]) v[1], (Boolean) v[2], (Boolean) v[3], (String) v[4], (Boolean) v[5], (String) v[6], (String) v[7], (String) v[8], (String) v[9], (Boolean) v[10], (Boolean) v[11], (String) v[12], (Boolean) v[13], (String) v[14]);
+            case 49: return new Records.Message((List<Records.Attachment>) v[0], (Boolean) v[1], (String) v[2], (byte[]) v[3], (Boolean) v[4], (String) v[5], (List<Records.Reaction>) v[6], (Long) v[7], (byte[]) v[8], (String) v[9], (String) v[10], (Long) v[11]);
+            case 50: return new Records.Met((String) v[0], (String) v[1], (String) v[2], (String) v[3]);
+            case 51: return new Records.Nearby((Boolean) v[0], (Boolean) v[1]);
+            case 52: return new Records.Network((Boolean) v[0], (Boolean) v[1], (Boolean) v[2], (Boolean) v[3], (String) v[4], (String) v[5], (Boolean) v[6]);
+            case 53: return new Records.NoLongerNeeded((Long) v[0], (byte[]) v[1], (String) v[2], (String) v[3]);
+            case 54: return new Records.Node((Long) v[0], (Long) v[1], (Long) v[2], (byte[]) v[3], (byte[]) v[4], (Boolean) v[5], (Boolean) v[6], (List<List<Long>>) v[7], (byte[]) v[8], (Kind) v[9], (String) v[10], (byte[]) v[11], (Long) v[12]);
+            case 55: return new Records.NodeField((Boolean) v[0], (Long) v[1], (List<Records.NodeValue>) v[2]);
+            case 56: return new Records.NodeHistory((Boolean) v[0], (byte[]) v[1], (Long) v[2], (byte[]) v[3], (Long) v[4], (Long) v[5], (Long) v[6], (Boolean) v[7]);
+            case 57: return new Records.NodeValue((byte[]) v[0], (Long) v[1], (Records.Value) v[2]);
+            case 58: return new Records.Offer((String) v[0], (byte[]) v[1], (Long) v[2], (String) v[3], (Boolean) v[4], (Records.GroupReach) v[5], (Boolean) v[6], (Records.CallEnded) v[7]);
+            case 59: return new Records.OldVersions((Long) v[0], (Long) v[1], (String) v[2], (Records.OnlyHere) v[3], (Boolean) v[4]);
+            case 60: return new Records.OnlyHere((Long) v[0], (Long) v[1]);
+            case 61: return new Records.Op((Long) v[0], (byte[]) v[1], (Long) v[2], (Kind) v[3], (Records.Value) v[4], (Boolean) v[5]);
+            case 62: return new Records.OtherLog((Long) v[0], (Long) v[1], (byte[]) v[2], (String) v[3]);
+            case 63: return new Records.PairAgain((byte[]) v[0], (String) v[1]);
+            case 64: return new Records.Pairing((String) v[0], (String) v[1], (String) v[2], (String) v[3], (String) v[4]);
+            case 65: return new Records.Peer((String) v[0], (String) v[1]);
+            case 66: return new Records.Place((String) v[0], (String) v[1], (byte[]) v[2], (byte[]) v[3]);
+            case 67: return new Records.Policy((Boolean) v[0], (Boolean) v[1], (Long) v[2]);
+            case 68: return new Records.Progress((Long) v[0], (Long) v[1], (Long) v[2], (Long) v[3], (String) v[4], (Long) v[5]);
+            case 69: return new Records.ReachNode((Long) v[0], (List<Records.NodeField>) v[1], (byte[]) v[2], (byte[]) v[3]);
+            case 70: return new Records.ReachSeen((byte[]) v[0], (List<Records.Endpoint>) v[1], (byte[]) v[2], (Boolean) v[3], (Boolean) v[4]);
+            case 71: return new Records.Reaction((Long) v[0], (Boolean) v[1], (String) v[2]);
+            case 72: return new Records.Recovery((String) v[0], (Long) v[1], (Long) v[2], (Boolean) v[3], (Long) v[4], (Boolean) v[5], (String) v[6], (byte[]) v[7], (Boolean) v[8], (Boolean) v[9], (Boolean) v[10], (Boolean) v[11]);
+            case 73: return new Records.Redial((Boolean) v[0], (Boolean) v[1], (Records.Sparing) v[2]);
+            case 74: return new Records.Rejoin((byte[]) v[0], (Long) v[1], (String) v[2]);
+            case 75: return new Records.RelayedFor((String) v[0], (byte[]) v[1], (String) v[2], (byte[]) v[3]);
+            case 76: return new Records.RoleChange((String) v[0], (String) v[1], (String) v[2]);
+            case 77: return new Records.Root((Long) v[0], (byte[]) v[1]);
+            case 78: return new Records.Router((String) v[0], (Boolean) v[1], (String) v[2], (List<String>) v[3], (Records.Network) v[4], (Boolean) v[5], (String) v[6], (Long) v[7], (Boolean) v[8]);
+            case 79: return new Records.SetAside((byte[]) v[0], (byte[]) v[1], (Long) v[2]);
+            case 80: return new Records.Shape((Boolean) v[0], (byte[]) v[1], (String) v[2], (Long) v[3], (Long) v[4]);
+            case 81: return new Records.Signature((byte[]) v[0], (byte[]) v[1]);
+            case 82: return new Records.Space((Long) v[0], (byte[]) v[1], (String) v[2], (Long) v[3], (Long) v[4]);
+            case 83: return new Records.SpaceHeld((Boolean) v[0], (Long) v[1], (Long) v[2], (Long) v[3], (Boolean) v[4], (byte[]) v[5], (String) v[6], (Long) v[7], (Long) v[8], (Long) v[9], (Boolean) v[10], (Long) v[11], (Kind) v[12], (Long) v[13], (byte[]) v[14], (Long) v[15]);
+            case 84: return new Records.SpaceMember((byte[]) v[0], (byte[]) v[1], (Boolean) v[2], (Boolean) v[3], (String) v[4], (byte[]) v[5], (Long) v[6]);
+            case 85: return new Records.SpaceUsage((Boolean) v[0], (Long) v[1], (Long) v[2], (Long) v[3], (Long) v[4], (String) v[5], (String) v[6], (byte[]) v[7]);
+            case 86: return new Records.Sparing((Long) v[0], (Long) v[1]);
+            case 87: return new Records.StartedBy((byte[]) v[0], (byte[]) v[1], (Long) v[2]);
+            case 88: return new Records.Stats((Long) v[0], (Long) v[1]);
+            case 89: return new Records.Step((Long) v[0], (Boolean) v[1], (String) v[2]);
+            case 90: return new Records.Store((Long) v[0], (Long) v[1]);
+            case 91: return new Records.StuckItem((String) v[0], (String) v[1], (Long) v[2], (String) v[3], (Boolean) v[4]);
+            case 92: return new Records.Succession((String) v[0], (String) v[1]);
+            case 93: return new Records.ThisDevice((byte[]) v[0], (byte[]) v[1], (String) v[2]);
+            case 94: return new Records.TreeItem((Boolean) v[0], (Long) v[1], (String) v[2], (Boolean) v[3], (byte[]) v[4], (String) v[5], (Long) v[6]);
+            case 95: return new Records.Unreadable((String) v[0], (Long) v[1], (String) v[2], (Long) v[3], (Boolean) v[4], (String) v[5]);
+            case 96: return new Records.UnshownNode((String) v[0], (byte[]) v[1]);
+            case 97: return new Records.Value((Boolean) v[0], (List<Records.ValueField>) v[1], (byte[]) v[2], (Records.Value) v[3], (List<Records.Value>) v[4], (Long) v[5], (Long) v[6], (Records.Shape) v[7], (String) v[8], (Scalar) v[9], (String) v[10], (String) v[11]);
+            case 98: return new Records.ValueField((Long) v[0], (Records.Value) v[1]);
+            case 99: return new Records.Version((Boolean) v[0], (String) v[1], (Boolean) v[2], (Long) v[3], (Long) v[4], (Long) v[5], (String) v[6]);
+            case 100: return new Records.Voice((Boolean) v[0], (byte[]) v[1], (String) v[2], (String) v[3], (byte[]) v[4], (Boolean) v[5], (Boolean) v[6]);
+            case 101: return new Records.WeighedOp((Long) v[0], (Kind) v[1], (Kind) v[2], (Boolean) v[3]);
+            case 102: return new Records.Weight((Long) v[0], (Long) v[1], (Long) v[2], (Long) v[3], (List<Records.WeighedOp>) v[4], (Long) v[5], (Long) v[6], (Long) v[7]);
             default: throw new IllegalStateException("no record " + id);
         }
     }
@@ -7758,7 +7839,7 @@ final class ArgsMaker extends Maker {
             case 25: return new Asks.React((Ref) v[0], (Ref) v[1], (String) v[2], (Ref) v[3]);
             case 26: return new Asks.MarkRead((Ref) v[0], (Ref) v[1]);
             case 27: return new Asks.ReadMarkers((Boolean) v[0]);
-            case 28: return new Asks.Invite((String) v[0], (String) v[1], (Boolean) v[2], (Boolean) v[3]);
+            case 28: return new Asks.Invite((String) v[0], (String) v[1], (Boolean) v[2], (Boolean) v[3], (String) v[4]);
             case 29: return new Asks.Accept((String) v[0], (String) v[1], (String) v[2], (Boolean) v[3], (Boolean) v[4], (Ref) v[5]);
             case 30: return new Asks.Invitations((Long) v[0], (Long) v[1]);
             case 31: return new Asks.CancelInvitation((Ref) v[0]);
@@ -7767,7 +7848,7 @@ final class ArgsMaker extends Maker {
             case 34: return new Asks.IntroductionAccept((Ref) v[0]);
             case 35: return new Asks.IntroductionDecline((Ref) v[0]);
             case 36: return new Asks.Groups((Long) v[0], (Long) v[1]);
-            case 37: return new Asks.GroupCreate((String) v[0], (List<Ref>) v[1], (Boolean) v[2], (Boolean) v[3]);
+            case 37: return new Asks.GroupCreate((String) v[0], (List<Ref>) v[1], (Boolean) v[2]);
             case 38: return new Asks.GroupJoin((Ref) v[0], (Boolean) v[1]);
             case 39: return new Asks.GroupDecline((Ref) v[0]);
             case 40: return new Asks.GroupLeave((Ref) v[0], (List<Ref>) v[1], (Boolean) v[2]);
@@ -7862,7 +7943,7 @@ final class ArgsMaker extends Maker {
             case 129: return new Asks.DebugTree((Long) v[0], (Long) v[1]);
             case 130: return new Asks.Speedtest((Ref) v[0]);
             case 131: return new Asks.AppQuestions((Long) v[0], (Long) v[1]);
-            case 132: return new Asks.AppAnswer((Long) v[0], (Boolean) v[1], (List<Ref>) v[2], (String) v[3]);
+            case 132: return new Asks.AppAnswer((Long) v[0], (Boolean) v[1], (List<Ref>) v[2], (String) v[3], (Ref) v[4]);
             case 133: return new Asks.Approvals((Long) v[0], (Long) v[1]);
             case 134: return new Asks.ApprovalRevoke((Ref) v[0]);
             case 135: return new Asks.AppOffers((Long) v[0], (Long) v[1]);
@@ -7905,7 +7986,7 @@ final class ReplyMaker extends Maker {
             case 20: return new Records.Replies.MarkRead((Boolean) v[0], (Boolean) v[1], (String) v[2]);
             case 21: return new Records.Replies.ReadMarkers((Boolean) v[0]);
             case 22: return new Records.Replies.Invite((String) v[0]);
-            case 23: return new Records.Replies.Accept((String) v[0], (byte[]) v[1]);
+            case 23: return new Records.Replies.Accept((String) v[0], (byte[]) v[1], (Boolean) v[2]);
             case 24: return new Records.Replies.Invitations((List<Records.Invitation>) v[0], (Boolean) v[1], (Long) v[2]);
             case 25: return new Records.Replies.Introductions((List<Records.Introduction>) v[0], (Boolean) v[1], (Long) v[2]);
             case 26: return new Records.Replies.IntroductionAccept((String) v[0], (byte[]) v[1]);
@@ -7984,7 +8065,7 @@ final class ReplyMaker extends Maker {
             case 99: return new Records.Replies.InspectOff((Boolean) v[0]);
             case 100: return new Records.Replies.Inspect((Records.ThisDevice) v[0], (Records.Identity) v[1], (List<Records.OtherLog>) v[2], (List<Records.SpaceHeld>) v[3], (Records.Store) v[4], (String) v[5], (Boolean) v[6], (Long) v[7]);
             case 101: return new Records.Replies.InspectIdentity((List<Records.AttachedLog>) v[0], (List<Records.IdentityEntry>) v[1], (byte[]) v[2], (List<byte[]>) v[3], (Records.Value) v[4], (Boolean) v[5], (Long) v[6]);
-            case 102: return new Records.Replies.InspectSpace((Boolean) v[0], (Long) v[1], (Long) v[2], (Long) v[3], (byte[]) v[4], (byte[]) v[5], (Long) v[6], (List<Records.Epoch>) v[7], (Boolean) v[8], (List<byte[]>) v[9], (byte[]) v[10], (List<Records.KindCount>) v[11], (String) v[12], (List<Records.SpaceMember>) v[13], (Long) v[14], (Long) v[15], (Boolean) v[16], (byte[]) v[17], (Long) v[18], (Records.Policy) v[19], (Kind) v[20], (List<Records.ReachNode>) v[21], (Long) v[22], (Records.Root) v[23], (Long) v[24], (Records.Stats) v[25], (byte[]) v[26], (Long) v[27], (Long) v[28], (Boolean) v[29], (Long) v[30]);
+            case 102: return new Records.Replies.InspectSpace((Boolean) v[0], (Long) v[1], (Long) v[2], (Long) v[3], (byte[]) v[4], (byte[]) v[5], (Long) v[6], (List<Records.Epoch>) v[7], (Boolean) v[8], (List<byte[]>) v[9], (byte[]) v[10], (List<Records.KindCount>) v[11], (String) v[12], (List<Records.SpaceMember>) v[13], (Long) v[14], (Long) v[15], (Boolean) v[16], (byte[]) v[17], (Long) v[18], (Kind) v[19], (List<Records.ReachNode>) v[20], (Long) v[21], (Records.Root) v[22], (Long) v[23], (Records.Stats) v[24], (byte[]) v[25], (Long) v[26], (Long) v[27], (Boolean) v[28], (Long) v[29]);
             case 103: return new Records.Replies.InspectEntries((List<Records.Entry>) v[0], (Long) v[1], (Long) v[2], (Boolean) v[3], (Long) v[4]);
             case 104: return new Records.Replies.InspectEntry((Boolean) v[0], (List<byte[]>) v[1], (byte[]) v[2], (Records.Value) v[3], (List<Records.Op>) v[4], (Long) v[5], (Records.Value) v[6], (byte[]) v[7], (List<Records.Signature>) v[8], (Boolean) v[9], (Records.Weight) v[10], (Records.Value) v[11], (Boolean) v[12], (Long) v[13]);
             case 105: return new Records.Replies.InspectNodes((List<Records.Node>) v[0], (Long) v[1], (Boolean) v[2], (Long) v[3]);
@@ -8020,25 +8101,27 @@ final class MessageMaker extends Maker {
             case 5: return new Records.CallMedia.Key((byte[]) v[0], (Long) v[1]);
             case 6: return new Records.CallMedia.Camera((Boolean) v[0]);
             case 7: return new Records.Watch.Changed((Long) v[0]);
-            case 8: return new Records.BridgeSays.Control((Long) v[0]);
-            case 9: return new Records.BridgeSays.Channel((Long) v[0]);
-            case 10: return new Records.BridgeSays.Incoming((byte[]) v[0], (Boolean) v[1]);
-            case 11: return new Records.BridgeSays.State((Boolean) v[0], (String) v[1]);
-            case 12: return new Records.BridgeSays.Listening((Long) v[0]);
-            case 13: return new Records.BridgeSays.ListenFailed((String) v[0]);
-            case 14: return new Records.BridgeSays.Seen((byte[]) v[0], (byte[]) v[1], (Boolean) v[2]);
-            case 15: return new Records.BridgeSays.ConnectFailed((Long) v[0], (String) v[1]);
-            case 16: return new Records.BridgeSays.AdvertiseFailed((String) v[0]);
-            case 17: return new Records.BridgeSays.ScanFailed((String) v[0]);
-            case 18: return new Records.BridgeAsks.Accepted((Long) v[0]);
-            case 19: return new Records.BridgeAsks.Refused((Long) v[0], (String) v[1]);
-            case 20: return new Records.BridgeAsks.Listen();
-            case 21: return new Records.BridgeAsks.Unlisten();
-            case 22: return new Records.BridgeAsks.Advertise((byte[]) v[0]);
-            case 23: return new Records.BridgeAsks.Unadvertise();
-            case 24: return new Records.BridgeAsks.Scan();
-            case 25: return new Records.BridgeAsks.Unscan();
-            case 26: return new Records.BridgeAsks.Connect((byte[]) v[0], (Long) v[1], (Long) v[2], (Boolean) v[3]);
+            case 8: return new Records.Watch.Reached((byte[]) v[0], (String) v[1]);
+            case 9: return new Records.Watch.NewContact((byte[]) v[0], (String) v[1], (String) v[2], (String) v[3]);
+            case 10: return new Records.BridgeSays.Control((Long) v[0]);
+            case 11: return new Records.BridgeSays.Channel((Long) v[0]);
+            case 12: return new Records.BridgeSays.Incoming((byte[]) v[0], (Boolean) v[1]);
+            case 13: return new Records.BridgeSays.State((Boolean) v[0], (String) v[1]);
+            case 14: return new Records.BridgeSays.Listening((Long) v[0]);
+            case 15: return new Records.BridgeSays.ListenFailed((String) v[0]);
+            case 16: return new Records.BridgeSays.Seen((byte[]) v[0], (byte[]) v[1], (Boolean) v[2]);
+            case 17: return new Records.BridgeSays.ConnectFailed((Long) v[0], (String) v[1]);
+            case 18: return new Records.BridgeSays.AdvertiseFailed((String) v[0]);
+            case 19: return new Records.BridgeSays.ScanFailed((String) v[0]);
+            case 20: return new Records.BridgeAsks.Accepted((Long) v[0]);
+            case 21: return new Records.BridgeAsks.Refused((Long) v[0], (String) v[1]);
+            case 22: return new Records.BridgeAsks.Listen();
+            case 23: return new Records.BridgeAsks.Unlisten();
+            case 24: return new Records.BridgeAsks.Advertise((byte[]) v[0]);
+            case 25: return new Records.BridgeAsks.Unadvertise();
+            case 26: return new Records.BridgeAsks.Scan();
+            case 27: return new Records.BridgeAsks.Unscan();
+            case 28: return new Records.BridgeAsks.Connect((byte[]) v[0], (Long) v[1], (Long) v[2], (Boolean) v[3]);
             default: throw new IllegalStateException("no record " + id);
         }
     }

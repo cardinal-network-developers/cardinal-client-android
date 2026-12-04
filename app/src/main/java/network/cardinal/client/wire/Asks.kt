@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node e7d7b43 (cardinal_node branch r29, version 0.1.29); sha-256 63f8839a52c01fd91e55b8ffe5d3cf2190a951c9a58c355665b38182c2433710)
+// Generated from interface/interface.bin (node 7a68446 (cardinal_node branch simplify, interface 4); sha-256 563d02a8d21fe62d07671f04cda4f4dafeb7802c424fc2c807e0f8190865a433)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire
@@ -320,8 +320,10 @@ object Asks {
         @JvmField val hostsOnly: Boolean? = null,
         /** 4 `no_introductions` bool, optional */
         @JvmField val noIntroductions: Boolean? = null,
+        /** 5 `meant_for` text, optional */
+        @JvmField val meantFor: String? = null,
     ) : Args<Records.Replies.Invite>(Descs.Q_INVITE) {
-        override fun wireValues() = arrayOf<Any?>(address, name, hostsOnly, noIntroductions)
+        override fun wireValues() = arrayOf<Any?>(address, name, hostsOnly, noIntroductions, meantFor)
     }
 
     /** `accept` (43) */
@@ -416,10 +418,9 @@ object Asks {
         @JvmField val people: List<Ref>? = null,
         /** 3 `for_call` bool, optional */
         @JvmField val forCall: Boolean? = null,
-        /** 4 `history` bool, optional */
-        @JvmField val history: Boolean? = null,
     ) : Args<Records.Replies.GroupCreate>(Descs.Q_GROUP_CREATE) {
-        override fun wireValues() = arrayOf<Any?>(name, people, forCall, history)
+        // 4 `history` bool: no longer used, never sent, passed over when read
+        override fun wireValues() = arrayOf<Any?>(name, people, forCall)
     }
 
     /** `group-join` (72) */
@@ -1371,8 +1372,10 @@ object Asks {
         @JvmField val people: List<Ref>? = null,
         /** 4 `role` text, optional */
         @JvmField val role: String? = null,
+        /** 5 `space` ref, optional */
+        @JvmField val space: Ref? = null,
     ) : Args<Done>(Descs.Q_APP_ANSWER) {
-        override fun wireValues() = arrayOf<Any?>(id, yes, people, role)
+        override fun wireValues() = arrayOf<Any?>(id, yes, people, role, space)
     }
 
     /** `approvals` (222); pages after through approvals */
