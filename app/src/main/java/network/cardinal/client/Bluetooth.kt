@@ -494,8 +494,15 @@ fun scanError(code: Int): String = when (code) {
 /**
  * Tells the service a window is open, for as long as it is: Bluetooth set
  * to "while Cardinal is open" is on while one is (`watch` with `window`).
+ *
+ * It is also where the window hears what `watch` tells as it happens (a
+ * contact reached again, a new contact): the service keeps one that came
+ * while no window watched with `window`, and sends it to the next one
+ * after the reply, so what came while the app was closed is shown when it
+ * opens, as it would have been then. Each is given to [heard], on the
+ * thread that reads it.
  */
-class WindowOpen(private val path: String) {
+class WindowOpen(private val path: String, private val heard: (Typed) -> Unit = {}) {
     @Volatile private var socket: LocalSocket? = null
     @Volatile private var open = false
 
@@ -511,11 +518,18 @@ class WindowOpen(private val path: String) {
                         s.close()
                         break
                     }
-                    ServiceLink.send(s, Wire.encode(Asks.Watch(window = true)))
-                    // News is not needed here: the connection is what counts.
-                    while (ServiceLink.receive(s) != null) {
+                    val watch = Asks.Watch(window = true)
+                    ServiceLink.send(s, Wire.encode(watch))
+                    ServiceLink.replyTo(watch, ServiceLink.receive(s) ?: throw IOException("no answer"))
+                    while (true) {
+                        val message = ServiceLink.receive(s) ?: break
+                        when (val event = Wire.read(message, Records.Watch.KINDS)) {
+                            is Records.Watch.Changed, null -> {}
+                            else -> heard(event)
+                        }
                     }
                 } catch (_: IOException) {
+                } catch (_: ServiceError) {
                 }
                 if (open) Thread.sleep(1000)
             }

@@ -495,7 +495,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val app = getApplication<Application>()
         app.startForegroundService(Intent(app, CardinalService::class.java))
         viewModelScope.launch {
-            service.news(::heard).collectLatest { alive ->
+            service.news().collectLatest { alive ->
                 if (alive) {
                     awayFor = 0
                     refused = null
@@ -2314,13 +2314,16 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /**
      * What `watch` tells as it happens, besides that something changed:
      * a contact reached again (D109), and a new contact (D110), whose
-     * invitation was meant for another name than theirs. Nothing keeps
-     * either, so a window not watching then does not hear it.
+     * invitation was meant for another name than theirs. Heard on the
+     * window's own watch ([WindowOpen]), so that one that came while no
+     * window was open is kept by the service and heard when one opens. Each
+     * names the person by the start of their identity, as `contacts` does:
+     * a contact reached again is called what the list calls them.
      */
-    private fun heard(e: network.cardinal.client.wire.Typed) {
+    fun heard(e: network.cardinal.client.wire.Typed) {
         viewModelScope.launch {
             when (e) {
-                is Records.Watch.Reached -> sayOnce(reachedAgain(e.name))
+                is Records.Watch.Reached -> sayOnce(reachedAgain(calledInList(people, Id(e.identity)) ?: e.name))
                 is Records.Watch.NewContact -> meantForFrom(e)?.let { meantFor = it }
             }
         }

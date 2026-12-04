@@ -39,11 +39,16 @@ class SimplifyTest {
         val q = appQuestionFrom(
             Made.appQuestion(
                 Records.AppQuestion.ASKS_SPACE, 7, "Calendar",
-                what = "Calendar wants to see a calendar: Garden club, Rota. Only the one you pick.",
+                what = "Calendar wants to see a calendar: Garden club, Rota. Only the one you pick. " +
+                    "Any program on this device could read all of your Cardinal data.",
                 spaces = listOf(Made.appSpace("Garden club", garden), Made.appSpace("", rota)),
             ),
         )
         assertEquals(listOf("Garden club", UNNAMED_SPACE), q.spaces.map { it.name })
+        // The service's words are shown as they are: of a program of this
+        // app's own, that any program here could read it all; of another
+        // app's, which Android keeps apart, not.
+        assertTrue(q.what.endsWith("Any program on this device could read all of your Cardinal data."))
         assertEquals("Calendar asks to use one of your things", questionTitle(q))
         // Nothing picked, no yes; one the question does not list, none either.
         assertFalse(canAllow(q, null, emptyList()))
@@ -112,20 +117,32 @@ class SimplifyTest {
     @Test
     fun a_contact_reached_again_and_a_name_meant_for_another() {
         assertEquals("Reached Ana again", reachedAgain("Ana"))
-        val ana = bytes(5)
-        // `watch`'s events, as their bytes are read.
+        // `watch`'s events name the person by the start of their identity,
+        // 8 bytes, as `contacts` and `conversations` do.
+        val ana = bytes(5, 8)
         val reached = Made.roundTrip(Records.Watch.Reached(ana, "Ana"), Records.Watch.KINDS) as Records.Watch.Reached
         assertEquals("Ana", reached.name)
+        assertEquals(Id(ana), Id(reached.identity))
+        val listed = listOf(
+            Person("Choir", ConversationId.of(Id(ana)), true, false, 0, ""),
+            Person("Ana B.", ConversationId.with(Id(ana)), true, false, 0, ""),
+        )
+        // Called what the list calls them, a group of the same bytes aside; one not listed has no name here.
+        assertEquals("Ana B.", calledInList(listed, Id(reached.identity)))
+        assertNull(calledInList(listed, Id(bytes(6, 8))))
         val thunder = Made.roundTrip(Records.Watch.NewContact(ana, "Bob", "Thunder", "Bob"), Records.Watch.KINDS)
             as Records.Watch.NewContact
         val m = meantForFrom(thunder)!!
         assertEquals(Id(ana), m.who)
+        assertEquals(ConversationId.with(m.who), listed[1].id)
         assertEquals("You meant this for Bob. They call themselves Thunder.", meantForLine(m))
         assertEquals("Call them Thunder", useTheirName(m))
         // The same name, no name meant (the invitee's device), or none suggested: nothing to say.
         assertNull(meantForFrom(Records.Watch.NewContact(ana, "Bob", "bob ", "Bob")))
         assertNull(meantForFrom(Records.Watch.NewContact(ana, "Thunder", "Thunder", null)))
         assertNull(meantForFrom(Records.Watch.NewContact(ana, "Bob", null, "Bob")))
+        // A whole identity is not what the events carry now.
+        assertTrue(runCatching { Wire.encode(Records.Watch.Reached(bytes(5), "Ana")) }.isFailure)
         // `invite` says whom it is for, field 5; an empty one is not sent.
         val f = fields(Asks.Invite(meantFor = "Bob"))
         assertEquals("Bob", f[5L])

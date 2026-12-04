@@ -181,8 +181,11 @@ import kotlin.math.floor
 
 class MainActivity : ComponentActivity() {
     private val model: AppModel by viewModels()
-    /** "On while Cardinal is open" is on while this is shown (`"window": true`). */
-    private val shown by lazy { WindowOpen(CardinalService.socketPath(this)) }
+    /**
+     * "On while Cardinal is open" is on while this is shown (`"window": true`),
+     * and what `watch` tells as it happens is heard here.
+     */
+    private val shown by lazy { WindowOpen(CardinalService.socketPath(this), model::heard) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // The splash, in the window's own colour, until the first frame.

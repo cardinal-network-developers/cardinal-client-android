@@ -30,7 +30,7 @@ object Made {
         thisDevice: Boolean = false,
         revoked: Boolean = false,
         program: String = "/data/local/tmp/cardinal-calendar",
-    ) = Records.Approval(change, covers, device, space ?: ByteArray(32), id, name, program, revoked, thisDevice, space)
+    ) = Records.Approval(change, covers, device, id, name, program, revoked, thisDevice, space)
 
     fun device(name: String, key: ByteArray, online: Boolean = true, oldSoftware: Boolean? = null) =
         Records.Device(null, null, null, key, name, online, Records.Device.POWER_DEVICE, false, null, null, null, null, oldSoftware)

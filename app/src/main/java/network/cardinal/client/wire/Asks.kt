@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node 7a68446 (cardinal_node branch simplify, interface 4); sha-256 563d02a8d21fe62d07671f04cda4f4dafeb7802c424fc2c807e0f8190865a433)
+// Generated from interface/interface.bin (node e4291af (cardinal_node branch simplify, interface 4); sha-256 5ad77620a6c762f87f68f89b4790e41bec0ac8d11b2e8b4ac4ab02316ea19c0c)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire
@@ -551,7 +551,7 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(group, who, role)
     }
 
-    /** `group-post-again` (83); the node's own */
+    /** `group-post-again` (83) */
     class GroupPostAgain(
         /** 1 `group` ref, optional */
         @JvmField val group: Ref? = null,

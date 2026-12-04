@@ -476,8 +476,12 @@ it is for, "Who is it for? (optional)" (`invite` `meant_for`, D110), which
 remakes the invitation and says so; when it is used by someone who calls
 themselves otherwise, `watch`'s `new contact` brings "You meant this for
 Bob. They call themselves Thunder.", with Keep (the name it was meant for,
-as the service records them) and Call them Thunder. Neither event is kept:
-a window not open then does not hear it.
+as the service records them) and Call them Thunder. Both name the person
+by the start of their identity, the 8 bytes `contacts` gives, and the
+window calls them what its list does. The window hears both on its own
+`watch` with `window` (WindowOpen), held while it is shown: one that came
+while no window watched so is kept by the service and sent to the next,
+and is shown then as it would have been.
 
 A contact of a kind this version cannot check (D112) says the service's
 `unreadable` under their name in the conversation and in Details: "Update to

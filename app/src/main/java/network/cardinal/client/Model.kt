@@ -1556,6 +1556,14 @@ const val SAID_ONCE_MS = 10_000L
  */
 fun reachedAgain(name: String) = "Reached $name again"
 
+/**
+ * What the list calls the person `watch` names (`reached`, `new contact`):
+ * by the start of their identity, the same bytes `contacts` and
+ * `conversations` give. Null where they are not listed (yet).
+ */
+fun calledInList(people: List<Person>, who: Id): String? =
+    people.firstOrNull { !it.id.group && it.id.id == who }?.name
+
 /** A new contact whose invitation was meant for another name than the one they give themselves (D110). */
 data class MeantFor(val who: Id, val meantFor: String, val suggested: String)
 
