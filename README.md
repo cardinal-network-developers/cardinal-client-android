@@ -325,10 +325,15 @@ waits shown, oldest first (`to_confirm`), and OK keeps exactly those shown,
 named by the groups they left (`group-confirm-move`'s `moves`), whatever
 becomes of that device; one that came after the line was drawn is not kept. That it has ended here, with the service's reason
 (`ended`), when the person was taken out: it is then kept to read, with no
-field to write in and no call, and the list says Ended. What this device
-held back from it (`held_back`), with Post again (`group-post-again`); what
-was not posted again since the person's role no longer allows it
-(`not_posted`); and the person's own changes that did not take
+field to write in and no call, and the list says Ended. Where it moved on to
+a group of a kind this version cannot read (D112), the service's reason is
+"Update to follow Garden club", said as it is, and the list says Update to
+follow. What the person wrote on this device that the group it moved on to
+did not carry (`held_back`, D106): "2 things you wrote were not carried into
+Garden club when it moved on.", with Send again (`group-post-again`), which
+sends it into the group as new messages written now; nothing is sent again
+on its own. What was not carried and their role there no longer lets them
+send again (`not_posted`); and the person's own changes that did not take
 (`did_not_stand`), each with what it was for (`did_not_stand_changes`). A
 reader sees, in place of the field, that they can read the group and not
 write in it. The words are the Linux window's, and plain functions
@@ -440,3 +445,54 @@ of in a notification: one declined from the card, one accepted from it;
 a second device of Grandma's, on this computer (paired through the
 emulator's 10.0.2.2 and an `adb reverse` of its port), sees each answer
 without doing anything.
+
+## The simplified specification
+
+The app is built against node `simplify` (interface 4, `interface/FROM`),
+whose devices reconcile only with each other: a device on 0.1.29 or before
+and one of these sync nothing (D113). Your devices says so under such a
+device of the person's, as `devices` gives `old_software`: "Runs an older
+version, which cannot sync with this one: update it".
+
+Nothing is public (D102): what a service still sends as `public` is not
+shown. A new group sends its name and its people, and no `history` (D111).
+
+Programs on the phone use the person's things through the application
+interface, and the service asks the person through the window
+(`app-questions`, Apps.kt): the question comes over whatever is shown, the
+oldest first, in the service's words. A program asking to see one of the
+person's spaces of its application (`asks` `space`, D105) is shown the
+service's picker, the spaces it lists (`spaces`), and Allow names the one
+picked (`app-answer` `space`); one asking to start a space has Allow and
+Don't allow; a share asks with whom, of the person's contacts, and as what.
+Settings › Applications lists every approval in the account by the space it
+covers (`approvals`' `space` and `covers`), with what the program may do,
+on which device, and Revoke (`approval-revoke`).
+
+Using an invitation of someone already a contact reaches them again (D109):
+nothing new is made, and the window says "Reached Ana again", from
+`accept`'s `again` or `watch`'s `reached`, once. Invite someone takes whom
+it is for, "Who is it for? (optional)" (`invite` `meant_for`, D110), which
+remakes the invitation and says so; when it is used by someone who calls
+themselves otherwise, `watch`'s `new contact` brings "You meant this for
+Bob. They call themselves Thunder.", with Keep (the name it was meant for,
+as the service records them) and Call them Thunder. Neither event is kept:
+a window not open then does not hear it.
+
+A contact of a kind this version cannot check (D112) says the service's
+`unreadable` under their name in the conversation and in Details: "Update to
+check Ben's identity".
+
+    CARDINAL_CALENDAR_ANDROID=…/x86_64-linux-android/release/cardinal-calendar \
+    CARDINAL_BIN_OLD=…/0.1.29/cardinal \
+    DRIVE_ONLY=apps,reached_again,meant_for,not_carried,old_software scripts/drive.py
+
+drives them: `apps` puts the node's command-line calendar on the phone
+(built for the emulator) and runs it as the app's own user against the
+service's application socket (`files/s-apps`), as two programs; `reached_again`
+opens Sam's new invitation; `meant_for` makes an invitation for Bob that
+Thunder, on this computer, uses through an `adb forward` to the phone's
+port; `not_carried` writes in Garden club in airplane mode while Sam takes
+Kit out; `old_software` pairs a 0.1.29 device to the phone. A contact or a
+group of an unknown base cannot be brought about from outside the node, and
+is held by SimplifyTest instead.
