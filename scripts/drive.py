@@ -7020,7 +7020,16 @@ def phone_apps(ctx):
     second asks to see one, and the service's picker lists both: the one
     picked is the one approved. Settings › Applications lists the
     approvals by the calendar they cover, and Revoke takes one back. Then a
-    share, with whom chosen."""
+    share, with whom chosen. A question left waiting is answered no at the
+    end, so that no dialog stays over the parts after."""
+    try:
+        apps_driven(ctx)
+    finally:
+        for q in phone_ask({"cmd": "app-questions"}).get("questions", []):
+            phone_ask({"cmd": "app-answer", "id": q["id"], "yes": False})
+
+
+def apps_driven(ctx):
     check("the service's application socket is there", calendar_on_phone())
     to_people()
     for name in ("Garden club", "Rota"):
@@ -7070,11 +7079,12 @@ def phone_apps(ctx):
                                  for a in phone_ask({"cmd": "approvals"}).get("approvals", [])), 20))
     check("and the page says so", until_true(lambda: says("Revoked · on this phone"), 15))
     shot("simplify-apps-5-revoked")
-    sam = sam_called()
+    with_lea(ctx)
+    lea = name_for_phone("Lea")
     p = calendar("cal-a", "share", "Garden club")
     until(lambda: says("Calendar asks to share"), "the share question", 60)
-    check("a share asks with whom, and what they can do", says(sam) and says("See and change it"))
-    tap_exact(sam)
+    check("a share asks with whom, and what they can do", seek(lea, 10) and says("See and change it"))
+    tap_exact(lea)
     shot("simplify-apps-6-share")
     tap_exact("Share")
     out, ok = finished(p)
