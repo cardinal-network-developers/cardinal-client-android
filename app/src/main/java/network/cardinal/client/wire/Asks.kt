@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node 0d54260 (cardinal_node branch simplify, 0.1.30, interface 4); sha-256 5ad77620a6c762f87f68f89b4790e41bec0ac8d11b2e8b4ac4ab02316ea19c0c)
+// Generated from interface/interface.bin (node 37c3508 (cardinal_node main, 0.1.31, interface 4); sha-256 ddc940e43fa8632f85cfd928c85719b71fb3568c150e9f69b0382106d5386431)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire
@@ -859,6 +859,16 @@ object Asks {
         @JvmField val space: Ref? = null,
     ) : Args<Records.Replies.HistoryEmpty>(Descs.Q_HISTORY_EMPTY) {
         override fun wireValues() = arrayOf<Any?>(space)
+    }
+
+    /** `light` (142); the node's own */
+    class Light(
+        /** 1 `space` ref, optional */
+        @JvmField val space: Ref? = null,
+        /** 2 `on` bool, optional */
+        @JvmField val on: Boolean? = null,
+    ) : Args<Records.Replies.Light>(Descs.Q_LIGHT) {
+        override fun wireValues() = arrayOf<Any?>(space, on)
     }
 
     /** `guardians` (150); the node's own */
