@@ -2595,7 +2595,7 @@ def phone_keep_group(ctx):
     to_people()
     # After the other parts the list is longer than the screen: scrolled down
     # to it, a Calls heading above it would be in sight.
-    seek("Walkers", 20)
+    seek("Walkers")
     calls = [n for n in screen() if n["text"] == "Calls"]
     walkers = says("Walkers")
     check("it is listed with groups, not under Calls",
