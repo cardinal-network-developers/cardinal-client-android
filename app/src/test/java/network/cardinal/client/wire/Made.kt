@@ -190,6 +190,8 @@ object Made {
             null, null, null, null, null, null, null, null, null, null, null, unreached, addedBy, null, null,
         )
 
+    fun usage(name: String, kind: String?) = Records.SpaceUsage(true, 1, 0, 2, 3, name, "full", ByteArray(32), kind)
+
     /** A typed record as its bytes are read back: what was made is what the service's bytes would make. */
     fun <T : Typed> roundTrip(t: T, kinds: Array<out MessageDesc<*>>): Typed? = Wire.read(Wire.encode(t), kinds)
 }

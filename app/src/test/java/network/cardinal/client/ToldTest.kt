@@ -348,4 +348,11 @@ class ToldTest {
         assertEquals("Jane said no.", no.lines.last())
         assertEquals(listOf("No thanks"), no.answers.map { it.words })
     }
+
+    @Test
+    fun storage_names_the_journal_by_its_kind() {
+        assertEquals("Your journal", usageFrom(Made.usage("3f2a19", "journal")).name)
+        assertEquals("Choir", usageFrom(Made.usage("Choir", "other")).name)
+        assertEquals("A space", usageFrom(Made.usage("", null)).name)
+    }
 }

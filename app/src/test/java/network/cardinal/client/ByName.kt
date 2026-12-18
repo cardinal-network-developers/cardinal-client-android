@@ -745,7 +745,7 @@ fun memberFrom(m: Rec) = Member(
 
 fun usageFrom(u: Rec) = SpaceUsage(
     space = anId(u.optString("space")),
-    name = u.optString("name").ifEmpty { "A space" },
+    name = if (u.optString("kind") == "journal") YOUR_JOURNAL else u.optString("name").ifEmpty { "A space" },
     live = u.optLong("live_bytes"),
     history = u.optLong("history_bytes"),
     log = u.optLong("log_bytes"),

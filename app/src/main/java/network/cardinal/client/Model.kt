@@ -1289,11 +1289,15 @@ data class SpaceUsage(val space: Id, val name: String, val live: Long, val histo
 
 fun usageFrom(u: Records.SpaceUsage) = SpaceUsage(
     space = Id(u.space),
-    name = u.name.ifEmpty { "A space" },
+    // The person's journal, by the kind the service says (D235, D291), named as such.
+    name = if (u.kind == "journal") YOUR_JOURNAL else u.name.ifEmpty { "A space" },
     live = u.liveBytes,
     history = u.historyBytes,
     log = u.logBytes,
 )
+
+/** The person's journal in Storage (D235): their read positions and settings of their own. */
+const val YOUR_JOURNAL = "Your journal"
 
 /** "Files 1.2 MB, history 300.0 kB, log 40.0 kB". */
 fun usageLine(u: SpaceUsage) = "Files ${sizeWord(u.live)}, history ${sizeWord(u.history)}, log ${sizeWord(u.log)}"
