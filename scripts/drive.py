@@ -5594,7 +5594,9 @@ def recovering_on_phone(root):
         shot("android-recovering-7-pair-again")
         # D296: one she no longer has is left off, on her word, held by the service.
         seek_tap("I no longer have it", exact=True)
-        check("I no longer have it leaves the device off the list", until_true(lambda: not says(ana_device), 20))
+        # Its own line, by its name alone: the set-aside line beneath names it too.
+        check("I no longer have it leaves the device off the list",
+              until_true(lambda: not [n for n in screen() if n["text"] == ana_device], 20))
         print("the phone's recover after it:", {k: v for k, v in phone_ask({"cmd": "recover"}).items()
                                                  if k in ("no_longer_had", "still_had", "set_aside")}, flush=True)
         seek_tap("Done", exact=True)
