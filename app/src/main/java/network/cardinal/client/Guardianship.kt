@@ -618,3 +618,7 @@ const val REMOVED_TITLE = "This device was removed"
 const val REMOVED_SAYS = "It is no longer one of your devices, so it can't read or change anything of yours. Pair it " +
     "again to use it: it starts again as a new device, and keeps what it holds."
 const val PAIR_IT_AGAIN = "Pair it again"
+
+/** Step 5, beside a device to pair again, and for the step (D296). */
+const val NO_LONGER_HAVE = "I no longer have it"
+const val SET_ASIDE_STEP = "Set this aside"

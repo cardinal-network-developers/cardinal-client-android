@@ -599,7 +599,11 @@ fun RecoverySteps(app: AppModel, step: SetupStep) {
             Text(PAIR_AGAIN_HOW)
             for (p in step.back.pairAgain) {
                 Column(Modifier.padding(start = 8.dp)) {
-                    Text(p.name, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(p.name, Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                        // One the person no longer has is left off (clients.md step 5, D296).
+                        TextButton(onClick = { app.noLongerHave(step.back, p) }) { Text(NO_LONGER_HAVE) }
+                    }
                     Text(
                         p.key.hex,
                         fontFamily = FontFamily.Monospace,
@@ -610,6 +614,7 @@ fun RecoverySteps(app: AppModel, step: SetupStep) {
             }
             for (line in step.back.setAside) Dim(line, small = true)
             Button(onClick = { app.backToStart() }, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+            TextButton(onClick = { app.setPairingAside() }) { Text(SET_ASIDE_STEP) }
         }
         else -> {}
     }

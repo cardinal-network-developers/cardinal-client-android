@@ -2135,6 +2135,23 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         wordsProved(step.back)
     }
 
+    /**
+     * Step 5, a device the person no longer has (D296): said to the service,
+     * which holds it in the account for every device of theirs; it is left
+     * off the list it says.
+     */
+    fun noLongerHave(back: Back, device: PairAgain) = act {
+        val r = service.ask(Asks.RecoverSteps(device = device.key.bytes, had = false))
+        val gone = r.noLongerHad.map(::Id)
+        setup = SetupStep.PairAgain(back.copy(pairAgain = back.pairAgain.filter { p -> gone.none { p.key.startsWith(it) } }))
+    }
+
+    /** Step 5 set aside, as the person says (D296): the sequence ends without it. */
+    fun setPairingAside() = act {
+        service.ask(Asks.RecoverSteps(step = 5, setAside = true))
+        backToStart()
+    }
+
     fun showNewWordsAgain(back: Back) {
         setup = SetupStep.NewWords(back)
     }

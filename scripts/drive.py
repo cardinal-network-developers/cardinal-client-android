@@ -5554,6 +5554,9 @@ def recovering_on_phone(root):
               not phone_ask({"cmd": "recover"}).get("words"))
         check("the device she lost is to pair again, by its name", seek(ana_device))
         shot("android-recovering-7-pair-again")
+        # D296: one she no longer has is left off, on her word, held by the service.
+        seek_tap("I no longer have it", exact=True)
+        check("I no longer have it leaves the device off the list", until_true(lambda: not says(ana_device), 20))
         seek_tap("Done", exact=True)
         check("Done opens the app as Ana", until_true(lambda: says("New chat"), 30))
         shot("android-recovering-8-back")
