@@ -1852,6 +1852,12 @@ def phone_setup(root, session):
     # A message's banner would lie over what is tapped: banners are shown
     # only where they are under test.
     adb("shell", "settings", "put", "global", "heads_up_notifications_enabled", "0")
+    # The phone's power and network as the emulator has them: a part that
+    # unplugged it (hosting, group_video) or made its network metered does
+    # not carry that into the sessions after it. Unplugged, a phone helps
+    # nobody and dials no device it lost (D86), which no later part means.
+    adb("shell", "dumpsys", "battery", "reset")
+    adb("shell", "cmd", "netpolicy", "set", "metered-network", "AndroidWifi", "false")
     # The emulators Play Store updates Googles apps in the first minutes
     # after a boot, which fills its data partition (6 GB) until the app no
     # longer installs (INSTALL_FAILED_INSUFFICIENT_STORAGE). The emulator is
@@ -3001,13 +3007,17 @@ def phone_ring_declined_elsewhere(ctx):
         paired = until_true(lambda: second.ask({"cmd": "status"}).get("identity") == phone_id, 60)
         check("a second device of the phone's person, on this computer, pairs", paired or print("  typed:", typed))
         paired_at = time.monotonic()
-        print(f"paired at {time.strftime('%H:%M:%S')}", flush=True)
+        print(f"paired at {time.strftime('%H:%M:%S')}; the phone dials:", phone_dials(), flush=True)
         second.ask({"cmd": "conditions", "plugged_in": False, "metered": False})
         phone = phone_is_called(sam)
         made = sam.ask({"cmd": "group-create", "name": f"Sam, {phone}", "people": [phone], "for_call": True})
         g = made["group"]
         until(lambda: offer_in(phone_ask, g), "the phone is offered it", 120)
-        until(lambda: offer_in(second.ask, g), "the second device is offered it", 120)
+        try:
+            until(lambda: offer_in(second.ask, g), "the second device is offered it", 120)
+        except TimeoutError:
+            print(f"at {time.strftime('%H:%M:%S')} the phone dials:", phone_dials(), flush=True)
+            raise
         print(f"the second device is offered it {time.monotonic() - paired_at:.0f} s after pairing", flush=True)
         to_people()
         sam.ask({"cmd": "call-start", "group": g})
@@ -3036,6 +3046,13 @@ def phone_ring_declined_elsewhere(ctx):
         second.stop()
 
 
+def phone_dials():
+    """Whether the phone helps, is alone and when it dials next (status's
+    `redial`), and its conditions: what a device it lost waits on."""
+    return {"redial": phone_ask({"cmd": "status"}).get("redial"),
+            "conditions": phone_ask({"cmd": "conditions"})}
+
+
 def phone_review(ctx):
     """After a loss, the review (clients.md: "The count of reviews waiting
     shows on a device that survived a removal, and Keep all and Not me from
@@ -3061,10 +3078,14 @@ def phone_review(ctx):
         paired = until_true(lambda: second.ask({"cmd": "status"}).get("identity") == phone_id, 60)
         check("a second device of the phone's person, on this computer, pairs", paired or print("  typed:", typed))
         paired_at = time.monotonic()
-        print(f"paired at {time.strftime('%H:%M:%S')}", flush=True)
+        print(f"paired at {time.strftime('%H:%M:%S')}; the phone dials:", phone_dials(), flush=True)
         sam_at = sam.ask({"cmd": "status"})["identity"]
-        sam_id = until(lambda: next((c["identity"] for c in second.ask({"cmd": "contacts"}).get("contacts", [])
-                                     if c["identity"] == sam_at), None), "the laptop knows Sam", 180)
+        try:
+            sam_id = until(lambda: next((c["identity"] for c in second.ask({"cmd": "contacts"}).get("contacts", [])
+                                         if c["identity"] == sam_at), None), "the laptop knows Sam", 180)
+        except TimeoutError:
+            print(f"at {time.strftime('%H:%M:%S')} the phone dials:", phone_dials(), flush=True)
+            raise
         print(f"the laptop knows Sam {time.monotonic() - paired_at:.0f} s after pairing", flush=True)
         second.ask({"cmd": "say", "who": bytes.fromhex(sam_id), "text": "from the lost laptop"})
         heard = lambda m: [x for x in sam.ask({"cmd": "messages", "who": phone_is_called(sam)}).get("messages", [])
@@ -6822,7 +6843,7 @@ def phone_hosting(sam, them, root):
         paired = until_true(lambda: second.ask({"cmd": "status"}).get("identity") == phone_id, 60)
         check("a second device of the phone's person, on this computer, pairs", paired or print("  typed:", typed))
         paired_at = time.monotonic()
-        print(f"paired at {time.strftime('%H:%M:%S')}", flush=True)
+        print(f"paired at {time.strftime('%H:%M:%S')}; the phone dials:", phone_dials(), flush=True)
         # Unplugged, so that the phone alone is the device of Grandma's that can host.
         second.ask({"cmd": "conditions", "plugged_in": False, "metered": False})
 
