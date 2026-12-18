@@ -155,6 +155,16 @@ object Made {
         emptyList(), emptyList(), emptyList(), true, 0, "", false, 3, emptyList(), emptyList(), r.toList(), 2, null, null, null,
     )
 
+    fun introduction(
+        from: String,
+        name: String,
+        selfGiven: String? = null,
+        kind: String = "meet",
+        contact: Boolean? = null,
+        contactName: String? = null,
+        contactOwn: Boolean? = null,
+    ) = Records.Introduction(from, null, ByteArray(16), kind, name, null, selfGiven, null, contact, contactName, contactOwn)
+
     /** A typed record as its bytes are read back: what was made is what the service's bytes would make. */
     fun <T : Typed> roundTrip(t: T, kinds: Array<out MessageDesc<*>>): Typed? = Wire.read(Wire.encode(t), kinds)
 }

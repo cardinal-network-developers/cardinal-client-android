@@ -2226,7 +2226,7 @@ fun Setup(app: AppModel) {
                         Text(LOST)
                     }
                 }
-                SetupStep.Recover, is SetupStep.Reading, is SetupStep.NewWords, is SetupStep.PairAgain ->
+                SetupStep.Recover, is SetupStep.Reading, is SetupStep.NewWords, is SetupStep.ProveNewWords, is SetupStep.PairAgain ->
                     RecoverySteps(app, step)
                 is SetupStep.Words -> {
                     Text("Write these 24 words down", style = MaterialTheme.typography.headlineMedium)

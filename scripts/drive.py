@@ -1412,9 +1412,9 @@ def phone_groups(sam, lea, root):
         phone = next(c["name"] for c in lea.ask({"cmd": "contacts"})["contacts"] if c["name"] != "Kim")
         print("lea introduces Kim:", lea.ask({"cmd": "introduce", "who": "Kim", "to": phone}), flush=True)
         adb("shell", "input", "keyevent", "4")
-        if not until_true(lambda: says("Lea would like you to meet Kim."), 30):
+        if not until_true(lambda: says("Lea would like you to meet \u201cKim\u201d."), 30):
             print("the phone's introductions:", phone_ask({"cmd": "introductions"}), flush=True)
-        until(lambda: says("Lea would like you to meet Kim."), "the introduction on the phone", 5)
+        until(lambda: says("Lea would like you to meet \u201cKim\u201d."), "the introduction on the phone", 5)
         check("an introduction waits above the list", True)
         shot("android-22-introduction")
         tap_exact("Meet")
@@ -5457,7 +5457,17 @@ def recovering_on_phone(root):
               until_true(lambda: {c["name"].lower() for c in phone_ask({"cmd": "contacts"})["contacts"]}
                          >= {"bo", "eve"}, 90))
         seek_tap("I have written them down", exact=True)
+        # D199: three of the new words proved, and only then forgotten on the device.
+        until(lambda: says("Check your new words"), "the new words asked for", 15)
+        asked = sorted({int(m) for n in screen() for m in re.findall(r"Word number (\d+)", n["text"])})
+        check("three of the new words are asked for", len(asked) == 3)
+        for n in asked:
+            type_in(f"Word number {n}", new_words.get(n, "x"))
+        adb("shell", "input", "keyevent", "4")
+        seek_tap("Done", exact=True)
         until(lambda: says("Pair your other devices again"), "the devices to pair again", 15)
+        check("once proved, the device no longer gives the new words",
+              not phone_ask({"cmd": "recover"}).get("words"))
         check("the device she lost is to pair again, by its name", seek(ana_device))
         shot("android-recovering-7-pair-again")
         seek_tap("Done", exact=True)

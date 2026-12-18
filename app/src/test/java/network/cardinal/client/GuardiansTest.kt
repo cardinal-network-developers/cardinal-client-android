@@ -279,4 +279,18 @@ class GuardiansTest {
         assertFalse(showsGuardians(Screen.Part(SettingsPart.NOTIFICATIONS)))
         assertFalse(showsGuardians(Screen.People))
     }
+
+    @Test
+    fun the_new_words_are_proved_before_the_device_forgets_them() {
+        val words = (1..24).map { "w$it" }
+        repeat(50) {
+            val ask = wordsToAsk(24, java.util.Random(it.toLong()))
+            assertEquals(3, ask.size)
+            assertTrue(ask[0] in 0..7 && ask[1] in 8..15 && ask[2] in 16..23)
+        }
+        assertTrue(newWordsMatch(words, listOf(0, 9, 20), listOf("w1", " W10 ", "w21")))
+        assertFalse(newWordsMatch(words, listOf(0, 9, 20), listOf("w1", "w10", "w22")))
+        assertFalse(newWordsMatch(words, listOf(0, 9, 20), listOf("w1", "w10")))
+        assertFalse(newWordsMatch(words, listOf(30), listOf("w31")))
+    }
 }

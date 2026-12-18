@@ -277,4 +277,31 @@ class ToldTest {
         assertEquals(OBJECTED, objected.single().lines.last())
         assertTrue(objected.single().answers.isEmpty())
     }
+
+    @Test
+    fun an_introduction_says_each_name_with_whose_it_is() {
+        fun line(i: Records.Introduction) = introductionFrom(i).line
+        assertEquals("Carol would like you to meet Ben.", line(Made.introduction("Carol", "Ben")))
+        assertEquals(
+            "Carol would like you to meet Robert from accounting, who calls themselves \u201cBob\u201d.",
+            line(Made.introduction("Carol", "Robert from accounting", selfGiven = "Bob")),
+        )
+        // The 2 line's introducer gives no claim unless they say one: then only the name they give themselves.
+        assertEquals("Lea would like you to meet \u201cKim\u201d.", line(Made.introduction("Lea", "", selfGiven = "Kim")))
+        assertEquals("Lea would like you to meet someone.", line(Made.introduction("Lea", " ")))
+        assertEquals("Carol would like you to meet Ben.", line(Made.introduction("Carol", "Ben", selfGiven = "ben")))
+        assertEquals(
+            "Carol introduced you to Robert, who calls themselves \u201cBob\u201d, and they said yes.",
+            line(Made.introduction("Carol", "Robert", selfGiven = "Bob", kind = "introduced")),
+        )
+        assertEquals("Carol introduced you to Ben, who said yes.", line(Made.introduction("Carol", "Ben", kind = "introduced")))
+        // D257, in D282's words: someone already a contact wants to reach the person again.
+        val again = introductionFrom(Made.introduction("Carol", "Ana", contact = true, contactName = "Mum", contactOwn = true))
+        assertEquals("Carol says Ana wants to reach you again. This is your contact Mum.", again.line)
+        assertEquals("Meet again", again.yes)
+        assertEquals(
+            "Carol says \u201cAna\u201d wants to reach you again. This is your contact \u201cAna\u201d.",
+            line(Made.introduction("Carol", "", selfGiven = "Ana", contact = true, contactName = "Ana", contactOwn = false)),
+        )
+    }
 }

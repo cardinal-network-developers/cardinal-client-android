@@ -542,6 +542,50 @@ fun refusedWords(store: Store) = when {
 }
 
 /**
+ * Whom an introduction names, with whose each name is (D143): the
+ * introducer's own claim (`name`), where they gave one, plain; the name the
+ * one introduced gives themselves (`self_given`), in quotation marks.
+ */
+fun introducedWhom(name: String, selfGiven: String?): String {
+    val claim = name.trim().ifEmpty { null }
+    val theirs = selfGiven?.trim()?.ifEmpty { null }?.takeIf { s -> claim == null || !s.equals(claim, ignoreCase = true) }
+    return when {
+        claim != null && theirs != null -> "$claim, who calls themselves \u201c$theirs\u201d"
+        claim != null -> claim
+        theirs != null -> "\u201c$theirs\u201d"
+        else -> "someone"
+    }
+}
+
+/** What an introduction waiting for this person says: whom they are asked to meet, or that someone said yes. */
+fun introductionSays(from: String, meet: Boolean, name: String, selfGiven: String?): String {
+    val whom = introducedWhom(name, selfGiven)
+    val both = name.isNotBlank() && !selfGiven.isNullOrBlank() && !selfGiven.trim().equals(name.trim(), ignoreCase = true)
+    return when {
+        meet -> "$from would like you to meet $whom."
+        both -> "$from introduced you to $whom, and they said yes."
+        else -> "$from introduced you to $whom, who said yes."
+    }
+}
+
+/**
+ * An introduction of someone who is this person's contact already, as
+ * after their recovery (D244, D257, D282): "Carol says Ana wants to reach
+ * you again. This is your contact Ana."
+ */
+fun reintroductionLine(i: Records.Introduction): String? {
+    if (i.contact != true || i.kind != Records.Introduction.KIND_MEET) return null
+    val name = i.name.trim().ifEmpty { null } ?: i.selfGiven?.trim()?.ifEmpty { null }?.let { "\u201c$it\u201d" } ?: "Someone"
+    val called = i.contactName?.trim()?.ifEmpty { null }
+    val contact = when {
+        called != null && i.contactOwn == false -> "This is your contact \u201c$called\u201d."
+        called != null -> "This is your contact $called."
+        else -> "They are your contact already."
+    }
+    return "${i.from} says $name wants to reach you again. $contact"
+}
+
+/**
  * What starting again removes, said before it is done, from what the
  * service's program counted there. Files kept on this device only are the
  * person's own and exist nowhere else, so they stay.
@@ -565,14 +609,14 @@ fun startAgainRemoves(store: Store): String {
 
 fun introductionFrom(i: Records.Introduction): Waiting {
     val meet = i.kind == Records.Introduction.KIND_MEET
-    var line = if (meet) "${i.from} would like you to meet ${i.name}." else "${i.from} introduced you to ${i.name}, who said yes."
+    var line = reintroductionLine(i) ?: introductionSays(i.from, meet, i.name, i.selfGiven)
     val note = i.note.orEmpty()
     if (note.isNotBlank()) line += " “$note”"
     val id = Ref.Id(i.id)
     return Waiting(
         listOf(line),
         listOf(
-            Answer(if (meet) "Meet" else "Connect", Asks.IntroductionAccept(id = id)),
+            Answer(if (meet && i.contact == true) "Meet again" else if (meet) "Meet" else "Connect", Asks.IntroductionAccept(id = id)),
             Answer("No thanks", Asks.IntroductionDecline(id = id)),
         ),
     )

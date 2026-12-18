@@ -550,3 +550,21 @@ private fun utcDay(ms: Long): String =
 
 private fun localDay(ms: Long, locale: java.util.Locale): String =
     java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG, locale).format(java.util.Date(ms))
+
+/** Above the new words asked for, after a recovery: why (D199). */
+const val PROVE_NEW_WORDS = "Type these words from what you wrote down. Once they match, this device forgets them: " +
+    "only what you wrote down has them."
+
+/** Said where the new words typed do not match. */
+const val NEW_WORDS_DO_NOT_MATCH = "Those don't match your new words. Look at what you wrote down, or show the words again."
+
+/** Three of the new words to ask for, by place: one from each third, so the whole sheet is looked at. */
+fun wordsToAsk(n: Int, random: java.util.Random = java.util.Random()): List<Int> {
+    if (n < 3) return (0 until n).toList()
+    val third = n / 3
+    return listOf(random.nextInt(third), third + random.nextInt(third), 2 * third + random.nextInt(n - 2 * third))
+}
+
+/** Whether the words typed are the new words at those places, as written: case and spaces aside. */
+fun newWordsMatch(words: List<String>, ask: List<Int>, typed: List<String>): Boolean =
+    ask.size == typed.size && ask.zip(typed).all { (i, t) -> words.getOrNull(i)?.equals(t.trim(), ignoreCase = true) == true }

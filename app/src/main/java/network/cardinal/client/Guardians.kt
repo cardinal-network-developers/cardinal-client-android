@@ -554,6 +554,27 @@ fun RecoverySteps(app: AppModel, step: SetupStep) {
                 Text("I have written them down")
             }
         }
+        is SetupStep.ProveNewWords -> {
+            var typed by remember(step) { mutableStateOf(step.ask.map { "" }) }
+            Text("Check your new words", style = MaterialTheme.typography.headlineMedium)
+            Text(PROVE_NEW_WORDS)
+            step.ask.forEachIndexed { i, n ->
+                OutlinedTextField(
+                    value = typed[i],
+                    onValueChange = { v -> typed = typed.toMutableList().also { it[i] = v } },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Word number ${n + 1}") },
+                    singleLine = true,
+                )
+            }
+            if (app.proveSaid.isNotEmpty()) Text(app.proveSaid, color = MaterialTheme.colorScheme.error)
+            Button(
+                onClick = { app.proveNewWords(step, typed) },
+                enabled = typed.all { it.isNotBlank() },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Done") }
+            TextButton(onClick = { app.showNewWordsAgain(step.back) }) { Text("Show the words again") }
+        }
         is SetupStep.PairAgain -> {
             Text("Pair your other devices again", style = MaterialTheme.typography.headlineMedium)
             Text(PAIR_AGAIN_HOW)

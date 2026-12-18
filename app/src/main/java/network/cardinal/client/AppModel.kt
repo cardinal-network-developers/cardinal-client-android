@@ -65,13 +65,16 @@ sealed interface SetupStep {
     data class Reading(val now: Recovering) : SetupStep
     /** Back: the new words, shown once. */
     data class NewWords(val back: Back) : SetupStep
+    /** The new words proved, by the ones asked for, before the device forgets them (D199). */
+    data class ProveNewWords(val back: Back, val ask: List<Int>) : SetupStep
     /** Then the devices to pair again. */
     data class PairAgain(val back: Back) : SetupStep
 }
 
 /** The setup steps that stay on show once the phone is the person's again. */
 private val SetupStep.afterRecovery: Boolean
-    get() = this is SetupStep.Reading || this is SetupStep.NewWords || this is SetupStep.PairAgain
+    get() = this is SetupStep.Reading || this is SetupStep.NewWords || this is SetupStep.ProveNewWords ||
+        this is SetupStep.PairAgain
 
 /** An invitation to pass on, as text and a QR code. */
 data class ShownInvitation(val heading: String, val says: String, val code: String)
@@ -1997,6 +2000,41 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** The new words are written down: the devices to pair again, if any, then the app. */
     fun newWordsWritten(back: Back) {
+        setup = SetupStep.ProveNewWords(back, wordsToAsk(back.words.size))
+        proveSaid = ""
+    }
+
+    /** What is said beside the new words asked for, where they did not match. */
+    var proveSaid by mutableStateOf("")
+        private set
+
+    /**
+     * The words asked for, as typed: where they match, the device is told
+     * they are written down, and forgets them (`recover-words-written`,
+     * D199); then the devices to pair again. Where not, nothing is sent.
+     */
+    fun proveNewWords(step: SetupStep.ProveNewWords, typed: List<String>) = viewModelScope.launch {
+        if (!newWordsMatch(step.back.words, step.ask, typed)) {
+            proveSaid = NEW_WORDS_DO_NOT_MATCH
+            return@launch
+        }
+        try {
+            service.ask(Asks.RecoverWordsWritten())
+        } catch (e: ServiceError) {
+            proveSaid = e.message.orEmpty()
+            return@launch
+        } catch (_: java.io.IOException) {
+            proveSaid = "Cardinal is not running"
+            return@launch
+        }
+        wordsProved(step.back)
+    }
+
+    fun showNewWordsAgain(back: Back) {
+        setup = SetupStep.NewWords(back)
+    }
+
+    private fun wordsProved(back: Back) {
         if (back.pairAgain.isNotEmpty() || back.setAside.isNotEmpty()) {
             setup = SetupStep.PairAgain(back)
         } else {
