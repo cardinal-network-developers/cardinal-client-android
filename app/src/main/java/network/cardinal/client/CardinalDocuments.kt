@@ -37,14 +37,14 @@ class CardinalDocuments : DocumentsProvider() {
     private fun <R : Typed> ask(args: Args<R>): R = try {
         service.askNow(args)
     } catch (e: Exception) {
-        throw FileNotFoundException(e.message ?: "Cardinal is not running")
+        throw FileNotFoundException(e.message ?: "Cardinal Contact is not running")
     }
 
     /** A folder's listing, typed: one of the service's no is no such document. */
     private fun listing(at: String): Records.Replies.Files = try {
         service.askNow(Asks.Files(path = at))
     } catch (e: Exception) {
-        throw FileNotFoundException(e.message ?: "Cardinal is not running")
+        throw FileNotFoundException(e.message ?: "Cardinal Contact is not running")
     }
 
     private fun path(id: String) = id.trimStart('/')

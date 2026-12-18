@@ -189,7 +189,7 @@ class BluetoothBridge(private val context: Context, private val path: String, pr
     private fun state(): BridgeSays.State {
         val why = when {
             adapter == null -> "this phone has no Bluetooth"
-            !hasBluetoothPermissions(context) -> "Cardinal may not use Bluetooth: allow it in the app's permissions"
+            !hasBluetoothPermissions(context) -> "Cardinal Contact may not use Bluetooth: allow it in the app's permissions"
             !adapter.isEnabled -> "Bluetooth is off on this phone"
             adapter.bluetoothLeAdvertiser == null -> "this phone cannot advertise over Bluetooth Low Energy"
             else -> null

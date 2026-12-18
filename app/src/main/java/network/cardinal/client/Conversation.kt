@@ -197,7 +197,7 @@ fun ChatPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
     }
     // A camera that is declared needs saying yes to before another app may use it for this one.
     val cameraYes = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
-        if (yes) takePhoto() else app.say("Cardinal may not use the camera. You can allow it in Settings.")
+        if (yes) takePhoto() else app.say("Cardinal Contact may not use the camera. You can allow it in Settings.")
     }
     // A video call asks for the camera first, where it is not yet allowed.
     val videoYes = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->

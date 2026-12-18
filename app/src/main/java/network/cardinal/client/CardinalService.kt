@@ -293,11 +293,11 @@ class CardinalService : Service() {
      * service hear only when it has said so.
      */
     private fun foreground(calling: Boolean) {
-        val channel = NotificationChannel(CHANNEL, "Cardinal", NotificationManager.IMPORTANCE_MIN)
+        val channel = NotificationChannel(CHANNEL, NAME, NotificationManager.IMPORTANCE_MIN)
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         Notices.channel(this)
         val note = Notification.Builder(this, CHANNEL)
-            .setContentTitle("Cardinal is running")
+            .setContentTitle("$NAME is running")
             .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
             .build()
         // dataSync stops after six hours a day from Android 15.
@@ -620,9 +620,9 @@ class CardinalService : Service() {
          * again. Nothing when done, or why it was not, in the program's words.
          */
         fun clear(context: Context): String? {
-            val said = says(context, "--clear") ?: return "Cardinal's data could not be removed."
+            val said = says(context, "--clear") ?: return "Cardinal Contact's data could not be removed."
             return if (said.isSuccess) null
-            else said.exceptionOrNull()?.message?.takeIf { it.isNotEmpty() } ?: "Cardinal's data could not be removed."
+            else said.exceptionOrNull()?.message?.takeIf { it.isNotEmpty() } ?: "Cardinal Contact's data could not be removed."
         }
     }
 }

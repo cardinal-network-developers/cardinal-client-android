@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node 2448920 (cardinal_node fresh-start, 0.2.0, cardinal2, interface 5); sha-256 c815a3e54f01bc2431233a0da7607e37dc5dbd5644a5349cbbef459ead7a833b)
+// Generated from interface/interface.bin (node 8dc3794 (cardinal_node fresh-start, 0.2.0, cardinal2, interface 5); sha-256 c2a8f4eac8e2dac277f9298e2b8d21cab6481276b0005100be2a55767250b214)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire
@@ -447,14 +447,18 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(who, suite)
     }
 
-    /** `basic-nodes` (52) */
+    /** `basic-nodes` (52); pages after through nodes */
     class BasicNodes(
         /** 1 `space` ref, optional */
         @JvmField val space: Ref? = null,
         /** 2 `kind` bytes, optional */
         @JvmField val kind: ByteArray? = null,
+        /** 3 `after` uint, optional */
+        @JvmField val after: Long? = null,
+        /** 4 `limit` uint, optional */
+        @JvmField val limit: Long? = null,
     ) : Args<Records.Replies.BasicNodes>(Descs.Q_BASIC_NODES) {
-        override fun wireValues() = arrayOf<Any?>(space, kind)
+        override fun wireValues() = arrayOf<Any?>(space, kind, after, limit)
     }
 
     /** `basic-set` (53) */
@@ -1204,10 +1208,10 @@ object Asks {
         @JvmField val words: String? = null,
         /** 2 `at` text, optional */
         @JvmField val at: String? = null,
-        /** 4 `key` bytes, optional */
-        @JvmField val key: ByteArray? = null,
+        /** 3 `key` text, optional */
+        @JvmField val key: String? = null,
     ) : Args<Records.Replies.RestoreFromHost>(Descs.Q_RESTORE_FROM_HOST) {
-        // 3 `key` text: no longer used, never sent, passed over when read
+        // 4 `key` bytes: no longer used, never sent, passed over when read
         override fun wireValues() = arrayOf<Any?>(words, at, key)
     }
 

@@ -255,7 +255,7 @@ fun AppQuestionDialog(app: AppModel, q: AppQuestion) {
 /** Settings › Applications: every approval in the account, by the space it covers, with Revoke. */
 @Composable
 fun Applications(app: AppModel) {
-    val all = app.approvals ?: return Text("Cardinal on this phone cannot say which programs may use your things.")
+    val all = app.approvals ?: return Text("Cardinal Contact on this phone cannot say which programs may use your things.")
     if (all.isEmpty()) {
         Text(NO_APPROVALS, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return

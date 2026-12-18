@@ -104,8 +104,8 @@ class WakeTest {
 
     @Test
     fun theBatteryLineSaysPlainlyWhetherCallsRingAsleep() {
-        assertEquals("Allowed: Cardinal can ring you while the phone sleeps.", sleepLine(true))
+        assertEquals("Allowed: Cardinal Contact can ring you while the phone sleeps.", sleepLine(true))
         assertEquals("Not allowed: a call may not ring you while the phone sleeps.", sleepLine(false))
-        assertEquals("Let Cardinal ring you while the phone sleeps", SLEEP_RING)
+        assertEquals("Let Cardinal Contact ring you while the phone sleeps", SLEEP_RING)
     }
 }

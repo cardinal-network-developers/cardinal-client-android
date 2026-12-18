@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- The 2 line's app, named apart from the 0.1.x app beside it (a working name). -->
-    <string name="app_name">Cardinal 2</string>
+    <string name="app_name">Cardinal Contact</string>
 
     <!-- The two places at the top. -->
     <string name="chats">Chats</string>

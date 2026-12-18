@@ -45,6 +45,22 @@ const val FROZEN = "Your identity is frozen: it was told two things that cannot 
     "so nothing can change it now. Start again with a new identity, and have each " +
     "of your contacts recognize it in person."
 
+/**
+ * A change of this person's guardians waiting for the guardians in office,
+ * as the guardians page says it; `now` is this device's clock, in ms.
+ */
+fun changeSentence(c: Records.GuardianChange, now: Long): String {
+    val until = c.waitsUntilMs
+    val whenSaid = if (until != null && until > now) {
+        "They can confirm it in about ${waitWords((until - now + 999) / 1000)}."
+    } else {
+        "They can confirm it now."
+    }
+    return "A change of your guardians to ${andList(c.names.orEmpty())}, any " +
+        "${c.threshold} of them, waits for your guardians: ${c.confirmed} of " +
+        "the ${c.needed ?: 0L} needed confirmed. $whenSaid Until then your guardians stay as they are."
+}
+
 /** `now`: this device's clock, in ms, which a change's wait is told by. */
 fun mineFrom(m: Records.Replies.Guardians, now: Long = System.currentTimeMillis()): Mine {
     val names = m.names
@@ -65,21 +81,7 @@ fun mineFrom(m: Records.Replies.Guardians, now: Long = System.currentTimeMillis(
         }
     }
     // A change waits for the guardians in office, as the service says it.
-    val changing = m.changes.map { c ->
-        val until = c.waitsUntilMs
-        val whenSaid = if (until != null && until > now) {
-            "They can confirm it in about ${waitWords((until - now + 999) / 1000)}."
-        } else {
-            "They can confirm it now."
-        }
-        MyChange(
-            "A change of your guardians to ${andList(c.names.orEmpty())}, any " +
-                "${c.threshold} of them, waits for your guardians: ${c.confirmed} of " +
-                "the ${c.needed ?: 0L} needed confirmed. $whenSaid Until then your guardians stay as they are.",
-            c.fingerprint,
-            c.objected,
-        )
-    }
+    val changing = m.changes.map { c -> MyChange(changeSentence(c, now), c.fingerprint, c.objected) }
     val asked = m.asked
     val ready = m.ready
     val said = listOfNotNull(
@@ -387,15 +389,15 @@ fun asksWhom(error: String?, status: Long? = null) =
 const val LOST = "I lost my devices, and my guardians can help"
 
 const val ASK_FOR_INVITATION = "Ask one of your guardians for a recovery invitation. They make it in " +
-    "Cardinal, under People you guard, and send it to you or show it to you. Paste or type it here."
+    "Cardinal Contact, under People you guard, and send it to you or show it to you. Paste or type it here."
 
 const val READ_HOW = "Out loud, face to face or by voice, so they know it is you. Each of them types " +
     "these five words before agreeing, and again before confirming, after the wait you chose."
 
 const val ANOTHER_HOW = "Paste another guardian's recovery invitation, or, if they are here with you, " +
-    "make one for them to take up in Cardinal."
+    "make one for them to take up in Cardinal Contact."
 
-const val HERE_SAYS = "They take it up in Cardinal, under New chat › Use an invitation, or by scanning it, and choose " +
+const val HERE_SAYS = "They take it up in Cardinal Contact, under New chat › Use an invitation, or by scanning it, and choose " +
     "whom it is for. Only someone who guards you can use it; anyone else's device tells them so, and " +
     "sends nothing back."
 
@@ -575,40 +577,14 @@ const val HAVE_SHEET = "I have my recovery sheet"
 const val SHEET_HOW = "Type your 24 recovery words, and one of the always-on devices your sheet lists: its address " +
     "and its key. That device gives this one back who you are."
 
-const val SHEET_KEY_SAYS = "That isn't a key as the sheet prints it. Look at it again: it is groups of four letters and digits."
-
-/** The letters of a key as a recovery sheet prints it: Crockford's base 32, in lower case (the node's host.rs). */
-private const val SHEET_LETTERS = "0123456789abcdefghjkmnpqrstvwxyz"
-
 /**
- * The key a sheet prints, however it was typed (dashes and spaces aside,
- * o read as 0, i and l as 1): its 32 bytes; null where it is not one. The
- * sheet adds three bytes of BLAKE3 as a check, which this app does not
- * compute: a slip shows as the host not reached, not here.
+ * What the sheet's way back asks (`restore-from-host`, D312): the words,
+ * the address, and the key as the person typed it from the sheet. The
+ * service reads the key as the sheet prints it and checks its check bytes;
+ * a slip is its refusal ("that key has a slip in it"), said as it gives it.
  */
-fun sheetKey(text: String): ByteArray? {
-    var acc = 0
-    var bits = 0
-    val bytes = mutableListOf<Byte>()
-    for (raw in text) {
-        if (raw == '-' || raw.isWhitespace()) continue
-        val c = when (val l = raw.lowercaseChar()) {
-            'o' -> '0'
-            'i', 'l' -> '1'
-            else -> l
-        }
-        val v = SHEET_LETTERS.indexOf(c)
-        if (v < 0) return null
-        acc = (acc shl 5) or v
-        bits += 5
-        if (bits >= 8) {
-            bits -= 8
-            bytes += (acc shr bits).toByte()
-            acc = acc and ((1 shl bits) - 1)
-        }
-    }
-    return if (bytes.size == 32 + 3) bytes.take(32).toByteArray() else null
-}
+fun restoreAsk(words: String, at: String, key: String) =
+    Asks.RestoreFromHost(words = words.trim().split(Regex("\\s+")).joinToString(" "), at = at.trim(), key = key)
 
 /** Said once the sheet's way back took. */
 fun restoredLine(at: String) = "You are back, from your always-on device at $at."

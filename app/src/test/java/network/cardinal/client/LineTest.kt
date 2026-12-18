@@ -31,11 +31,36 @@ class LineTest {
         for (f in listOf("Conversation.kt", "MainActivity.kt", "CardinalDocuments.kt")) {
             assertFalse(f, source("src/main/java/network/cardinal/client/$f").contains("\"network.cardinal.client."))
         }
-        assertTrue(source("src/main/res/values/strings.xml").contains("<string name=\"app_name\">Cardinal 2</string>"))
+        assertTrue(source("src/main/res/values/strings.xml").contains("<string name=\"app_name\">Cardinal Contact</string>"))
         // The test apps reach this app, not the 0.1.x one.
         assertTrue(source("../program/src/main/AndroidManifest.xml").contains("<package android:name=\"network.cardinal.client2\" />"))
         assertTrue(source("../program/src/main/java/network/cardinal/program/Ask.kt").contains("setPackage(\"network.cardinal.client2\")"))
         assertTrue(source("../sharer/src/main/java/network/cardinal/sharer/Share.kt").contains("ComponentName(\"network.cardinal.client2\""))
+    }
+
+    /**
+     * The app is "Cardinal Contact" wherever a person sees its name, never
+     * "Cardinal 2"; "Cardinal" alone is the network, and the shared folder
+     * is named as the computer names it.
+     */
+    @Test
+    fun the_app_is_named_cardinal_contact() {
+        assertEquals("Cardinal Contact", NAME)
+        val dir = File("src/main")
+        val all = dir.walkTopDown().filter { it.isFile && (it.extension == "kt" || it.extension == "xml") }.toList()
+        assertTrue(all.size > 20)
+        for (f in all) assertFalse(f.path, f.readText().contains("Cardinal 2"))
+        assertEquals("Starting Cardinal Contact", STARTING)
+        assertTrue(OLD_DATA.startsWith("Cardinal Contact's data on this device"))
+        assertTrue(NOT_READ.startsWith("Cardinal Contact's service on this phone"))
+        assertEquals("Also while Cardinal Contact is closed", BLUETOOTH_CLOSED)
+        assertTrue(SLEEP_RING.startsWith("Let Cardinal Contact ring you"))
+        assertEquals("About Cardinal Contact", partTitle(SettingsPart.ABOUT))
+        assertEquals("Files" to "Your Cardinal Dev folder, the same on every device you own", Place(kind = "folder").heading(""))
+        // The guardians' help names this app's screens.
+        assertTrue(ASK_FOR_INVITATION.contains("in Cardinal Contact, under People you guard"))
+        // Where it means the network, it stays.
+        assertTrue(source("src/main/java/network/cardinal/client/AppModel.kt").contains("\"This isn't a Cardinal invitation."))
     }
 
     @Test

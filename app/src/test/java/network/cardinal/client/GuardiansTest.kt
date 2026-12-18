@@ -294,39 +294,23 @@ class GuardiansTest {
         assertFalse(newWordsMatch(words, listOf(30), listOf("w31")))
     }
 
-    /** A key as a sheet prints it (the node's host::sheet_key), with any three check bytes. */
-    private fun printed(key: ByteArray, check: ByteArray): String {
-        val letters = "0123456789abcdefghjkmnpqrstvwxyz"
-        val out = StringBuilder()
-        var acc = 0
-        var bits = 0
-        for (b in key + check) {
-            acc = (acc shl 8) or (b.toInt() and 0xff)
-            bits += 8
-            while (bits >= 5) {
-                bits -= 5
-                if (out.isNotEmpty() && out.count { it != '-' } % 4 == 0) out.append('-')
-                out.append(letters[(acc shr bits) and 31])
-            }
-            acc = acc and ((1 shl bits) - 1)
-        }
-        return out.toString()
-    }
-
+    /**
+     * The sheet's way back sends the key as the person typed it, in field
+     * 3, and nothing in field 4 (D312); a slip is the service's to find, and
+     * its refusal is what the page says.
+     */
     @Test
-    fun a_sheet_key_reads_back_however_it_is_typed() {
-        val key = ByteArray(32) { 0x5a }
-        val s = printed(key, byteArrayOf(1, 2, 3))
-        assertEquals(56 + 13, s.length)
-        org.junit.Assert.assertArrayEquals(key, sheetKey(s))
-        org.junit.Assert.assertArrayEquals(key, sheetKey(s.uppercase()))
-        org.junit.Assert.assertArrayEquals(key, sheetKey(s.replace('-', ' ')))
-        val ones = ByteArray(32) { 1 }
-        val k = printed(ones, byteArrayOf(9, 9, 9))
-        org.junit.Assert.assertArrayEquals(ones, sheetKey(k.replace('1', 'l')))
-        org.junit.Assert.assertArrayEquals(ones, sheetKey(k.replace('0', 'O')))
-        assertNull(sheetKey("5a5a"))
-        assertNull(sheetKey(s + "u"))
+    fun the_sheets_key_goes_as_typed_and_the_service_finds_a_slip() {
+        val typed = "5A5A-5a5a o0il 1234"
+        val ask = restoreAsk(" w1  w2\nw3 ", " 192.168.1.20:7172 ", typed)
+        assertEquals(
+            "{0: 172, 1: \"w1 w2 w3\", 2: \"192.168.1.20:7172\", 3: \"$typed\"}",
+            Base.render(Base.decode(network.cardinal.client.wire.Wire.encode(ask))),
+        )
+        val slip = "that key has a slip in it. Check it against your recovery sheet; nothing was changed."
+        val no = Base.encode(Record().with(0, Api.FAILED).with(1, slip))
+        val e = org.junit.Assert.assertThrows(ServiceError::class.java) { ServiceLink.replyTo(ask, no) }
+        assertEquals(slip, e.message)
         assertEquals("You are back, from your always-on device at 192.168.1.20:7172.", restoredLine("192.168.1.20:7172"))
     }
 }

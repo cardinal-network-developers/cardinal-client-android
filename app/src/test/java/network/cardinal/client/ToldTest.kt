@@ -66,17 +66,17 @@ class ToldTest {
             secretsLine(Made.secrets(keyIn = "the app")),
         )
         assertEquals(
-            "Cardinal keeps this device's secrets in files only your account can read: no store answered. " +
+            "Cardinal Contact keeps this device's secrets in files only your account can read: no store answered. " +
                 "The disk they are on is not encrypted: encrypting it protects them." to true,
             secretsLine(Made.secrets(why = "missing", whyWords = "no store answered", disk = "not encrypted")),
         )
         assertEquals(
-            "Cardinal keeps this device's secrets in files only your account can read, as you chose. " +
+            "Cardinal Contact keeps this device's secrets in files only your account can read, as you chose. " +
                 "The disk they are on is encrypted." to false,
             secretsLine(Made.secrets(why = "chosen", disk = "encrypted")),
         )
         assertEquals(
-            "Cardinal keeps this device's secrets in files only your account can read, since it starts before " +
+            "Cardinal Contact keeps this device's secrets in files only your account can read, since it starts before " +
                 "anyone signs in. Whether the disk they are on is encrypted is not known: encrypting it protects them." to true,
             secretsLine(Made.secrets(why = "starts at boot", disk = "unknown")),
         )

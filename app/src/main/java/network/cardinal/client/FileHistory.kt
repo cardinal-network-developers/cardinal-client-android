@@ -42,9 +42,9 @@ private sealed interface Asked<out T> {
 private suspend fun <T> asking(work: suspend () -> List<T>): Asked<T> = try {
     Asked.Got(work())
 } catch (e: ServiceError) {
-    Asked.Failed(e.message ?: "Cardinal could not list them")
+    Asked.Failed(e.message ?: "Cardinal Contact could not list them")
 } catch (_: java.io.IOException) {
-    Asked.Failed("Cardinal is not running")
+    Asked.Failed("Cardinal Contact is not running")
 }
 
 /** A row's action that waits on the service: a spinner in it while it does, and the others held. */

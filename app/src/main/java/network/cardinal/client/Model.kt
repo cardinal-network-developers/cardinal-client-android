@@ -296,8 +296,8 @@ fun notSavedLine(status: Records.Replies.Status): String? {
     val undone = minOf(status.notSavedUndone, all)
     val kept = when (val n = all - undone) {
         0L -> null
-        1L -> "1 change in your Cardinal folder could not be saved. It is still on this device."
-        else -> "$n changes in your Cardinal folder could not be saved. They are still on this device."
+        1L -> "1 change in your $FOLDER folder could not be saved. It is still on this device."
+        else -> "$n changes in your $FOLDER folder could not be saved. They are still on this device."
     }
     val gone = when (undone) {
         0L -> null
@@ -480,25 +480,42 @@ fun storeFrom(s: Records.Program.Store): Store = Store(
     local = s.holds.local,
 )
 
+/**
+ * The app's name wherever a person sees it (the launcher's is
+ * `app_name`, the same): "Cardinal" alone is the network. App id, package
+ * and the service's program keep their names.
+ */
+const val NAME = "Cardinal Contact"
+
+/**
+ * The shared folder's name where the window names it ("your Cardinal Dev
+ * folder"): the name the service gives it on a computer (`~/Cardinal
+ * Dev`), as the GTK window says it where nothing is mounted.
+ */
+const val FOLDER = "Cardinal Dev"
+
+/** Said while the service is starting, or away. */
+const val STARTING = "Starting $NAME"
+
 /** What is said of data an earlier version of Cardinal wrote. */
-const val OLD_DATA = "Cardinal's data on this device was written by an earlier version, and this version " +
+const val OLD_DATA = "Cardinal Contact's data on this device was written by an earlier version, and this version " +
     "cannot read it. Nothing was changed. Keep using the earlier version, or copy out the files you want " +
     "with it and then start again here."
 
 /** And of data a later version wrote. */
-const val LATER_DATA = "Cardinal's data on this device was written by a later version, and this version " +
-    "cannot read it. Nothing was changed. Update Cardinal on this device to use it."
+const val LATER_DATA = "Cardinal Contact's data on this device was written by a later version, and this version " +
+    "cannot read it. Nothing was changed. Update Cardinal Contact on this device to use it."
 
 /** And where it cannot be told which. */
-const val OTHER_DATA = "Cardinal's data on this device was written by another version, and this version " +
+const val OTHER_DATA = "Cardinal Contact's data on this device was written by another version, and this version " +
     "cannot read it. Nothing was changed."
 
 /** And of data whose marker is there and cannot be read. */
-const val UNREADABLE_DATA = "Cardinal cannot tell what its data on this device is, so it has not started. " +
+const val UNREADABLE_DATA = "Cardinal Contact cannot tell what its data on this device is, so it has not started. " +
     "Nothing was changed."
 
 /** What is said where a service already holds the data this one would start on. */
-const val ALREADY_RUNNING = "Cardinal is already running."
+const val ALREADY_RUNNING = "Cardinal Contact is already running."
 
 /**
  * Said in place of everything where the service on the phone speaks an
@@ -507,14 +524,14 @@ const val ALREADY_RUNNING = "Cardinal is already running."
  * that either is older or to be updated. The app brings its own service,
  * so this is one left running by another build.
  */
-const val NOT_READ = "Cardinal's service on this phone speaks something this app doesn't."
+const val NOT_READ = "Cardinal Contact's service on this phone speaks something this app doesn't."
 
 /**
  * Said where the service answers that it does not know a request
  * (`unknown request`): what the person asked for is not done, in D132's
  * words.
  */
-const val UNKNOWN_HERE = "Cardinal's service on this phone doesn't know how to do this: it speaks something this app doesn't."
+const val UNKNOWN_HERE = "Cardinal Contact's service on this phone doesn't know how to do this: it speaks something this app doesn't."
 
 /**
  * What the window says in place of everything for the service that said
@@ -601,12 +618,12 @@ fun startAgainRemoves(store: Store): String {
     val gone = listOfNotNull(
         "who you are on it".takeIf { store.identity },
         "the people you know and your conversations".takeIf { store.spaces > 0 },
-        "the files Cardinal keeps here (${sizeWord(store.bytes)})".takeIf { store.bytes > 0 },
+        "the files Cardinal Contact keeps here (${sizeWord(store.bytes)})".takeIf { store.bytes > 0 },
     )
     // The last of several is joined with "and".
     val listed = gone.mapIndexed { i, part -> if (gone.size > 1 && i == gone.lastIndex) "and $part" else part }
     val what = if (gone.isEmpty()) "" else ": " + listed.joinToString(", ")
-    val says = "This removes Cardinal's data from this device$what. It cannot be undone."
+    val says = "This removes Cardinal Contact's data from this device$what. It cannot be undone."
     return when (store.local) {
         0L -> says
         1L -> "$says 1 file kept only on this device stays."
@@ -833,7 +850,7 @@ data class Place(val kind: String = "", val who: Id? = null, val name: String? =
     fun heading(path: String): Pair<String, String> {
         val last = path.substringAfterLast('/').takeIf { it.isNotEmpty() }
         return when {
-            last == null -> "Files" to "Your Cardinal folder, the same on every device you own"
+            last == null -> "Files" to "Your $FOLDER folder, the same on every device you own"
             category && path == GROUPS -> last to "A folder for each group you're in"
             category -> last to "A folder for each person you know, shared with them"
             shared && group != null -> last to "Shared with everyone in ${name ?: last}"
@@ -1306,15 +1323,15 @@ const val ADD_AS_ADMIN_WHY = "Then it can add and remove your devices, as this o
 
 const val BLUETOOTH = "Bluetooth: find people nearby with no network"
 const val BLUETOOTH_WHY = "Your own devices, and the people you trust, are found when they are in range, " +
-    "with no network at all. On while Cardinal is open."
-const val BLUETOOTH_CLOSED = "Also while Cardinal is closed"
+    "with no network at all. On while Cardinal Contact is open."
+const val BLUETOOTH_CLOSED = "Also while Cardinal Contact is closed"
 const val BLUETOOTH_CLOSED_WHY = "Keeps looking in the background, as far as the phone lets it. Costs some battery."
-const val BLUETOOTH_TOO_OLD = "This phone's Bluetooth is too old for Cardinal to find people nearby. " +
+const val BLUETOOTH_TOO_OLD = "This phone's Bluetooth is too old for Cardinal Contact to find people nearby. " +
     "Wi-Fi and the internet still work."
 /** Where the app and the service on the phone are not of one build, as they are in one app. */
 const val BLUETOOTH_DIFFERENT = "This app and its service on this phone speak something different from " +
     "each other. Restart the phone."
-const val BLUETOOTH_REFUSED = "Without the phone's permission, Cardinal cannot use Bluetooth."
+const val BLUETOOTH_REFUSED = "Without the phone's permission, Cardinal Contact cannot use Bluetooth."
 
 /**
  * What one space costs on this phone (`space-usage`, D85): the bytes of
@@ -1345,7 +1362,7 @@ fun usageLine(u: SpaceUsage) = "Files ${sizeWord(u.live)}, history ${sizeWord(u.
 fun keepLine(keep: String): String {
     val k = keep.trim().lowercase()
     return when {
-        k.isEmpty() -> "This phone keeps history as Cardinal's default says."
+        k.isEmpty() -> "This phone keeps history as Cardinal Contact's default says."
         k == "forever" -> "This phone keeps all history."
         k.trimEnd('s').removeSuffix("day").trim() == "0" -> "This phone keeps no history."
         else -> "This phone keeps history for $k."

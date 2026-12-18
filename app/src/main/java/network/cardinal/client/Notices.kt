@@ -544,7 +544,7 @@ class NoticeActions : BroadcastReceiver() {
                             val text = runCatching { link.ask(Asks.Clip()) }.getOrNull()?.text
                             if (!text.isNullOrEmpty()) {
                                 val clipboard = app.getSystemService(android.content.ClipboardManager::class.java)
-                                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Cardinal", text))
+                                clipboard.setPrimaryClip(android.content.ClipData.newPlainText(NAME, text))
                             }
                             Notices.cancelClip(app)
                         }

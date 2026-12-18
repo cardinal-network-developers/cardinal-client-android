@@ -572,8 +572,8 @@ fun notSavedLine(status: Rec): String? {
     val undone = minOf(status.optLong("not_saved_undone"), all)
     val kept = when (val n = all - undone) {
         0L -> null
-        1L -> "1 change in your Cardinal folder could not be saved. It is still on this device."
-        else -> "$n changes in your Cardinal folder could not be saved. They are still on this device."
+        1L -> "1 change in your Cardinal Dev folder could not be saved. It is still on this device."
+        else -> "$n changes in your Cardinal Dev folder could not be saved. They are still on this device."
     }
     val gone = when (undone) {
         0L -> null
@@ -1183,4 +1183,5 @@ fun changeFrom(c: Rec) = GroupChange(
         RoleChange(it.optString("name"), it.optString("from"), it.optString("to"))
     },
     lost = c.optBoolean("lost") && c.textOrNull("device") != null,
+    fresh = c.optBoolean("fresh"),
 )

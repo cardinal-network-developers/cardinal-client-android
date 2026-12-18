@@ -129,15 +129,15 @@ fun agoWords(secs: Long): String = if (secs < 60) "just now" else "${waitWords(s
 const val REACHABLE_NOW = "Reachable now"
 
 /** Asked once, at the first call, and offered in Settings (D86). */
-const val SLEEP_RING = "Let Cardinal ring you while the phone sleeps"
-const val SLEEP_RING_WHY = "Once your phone has been asleep a while, Android holds back apps like Cardinal, so a " +
-    "call can ring late or not at all. If you allow it, Cardinal keeps running while the phone sleeps. It uses " +
+const val SLEEP_RING = "Let Cardinal Contact ring you while the phone sleeps"
+const val SLEEP_RING_WHY = "Once your phone has been asleep a while, Android holds back apps like Cardinal Contact, so a " +
+    "call can ring late or not at all. If you allow it, Cardinal Contact keeps running while the phone sleeps. It uses " +
     "a little more battery. You can change this in the phone's settings."
 const val SLEEP_RING_ALLOW = "Allow"
 
 /** Under Calls in Settings: whether the phone lets Cardinal run while it sleeps. */
 fun sleepLine(allowed: Boolean) =
-    if (allowed) "Allowed: Cardinal can ring you while the phone sleeps."
+    if (allowed) "Allowed: Cardinal Contact can ring you while the phone sleeps."
     else "Not allowed: a call may not ring you while the phone sleeps."
 
 /** Under Calls in Settings, where Android does not let a call fill the screen. */

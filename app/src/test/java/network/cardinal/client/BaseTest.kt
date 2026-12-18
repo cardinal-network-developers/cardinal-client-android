@@ -138,11 +138,13 @@ class BaseTest {
     }
 
     @Test
-    fun a_hosts_key_is_bytes_and_the_old_text_is_never_sent() {
+    fun a_hosts_key_is_sent_as_the_sheet_prints_it_and_the_bytes_never() {
         val key = "5a".repeat(32)
-        val restore = request("restore-from-host", "words" to "w", "at" to "10.0.0.2:7171", "key" to key)
+        // As the sheet prints it, in field 3 (D312); field 4, the bytes, is no longer used.
+        val printed = "bdd5-mpjt-5bdd"
+        val restore = request("restore-from-host", "words" to "w", "at" to "10.0.0.2:7171", "key" to printed)
         assertEquals(
-            "{0: 172, 1: \"w\", 2: \"10.0.0.2:7171\", 4: h'$key'}",
+            "{0: 172, 1: \"w\", 2: \"10.0.0.2:7171\", 3: \"$printed\"}",
             Base.render(Base.decode(Api.encode(restore))),
         )
         // The sheet lists each host's key as bytes, in field 4; field 2, the old text, is read no more.

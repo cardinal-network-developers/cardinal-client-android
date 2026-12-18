@@ -73,7 +73,7 @@ class ApplicationBridge : Service() {
                 return AppBridge.handOver(path, name)
             } catch (e: Malformed) {
                 Log.w(TAG, "the bridge answered something else: ${e.message}")
-                throw IllegalStateException("Cardinal's service answered something else: ${e.message}")
+                throw IllegalStateException("Cardinal Contact's service answered something else: ${e.message}")
             } catch (e: IOException) {
                 last = e
             }
@@ -100,7 +100,7 @@ class ApplicationBridge : Service() {
         const val ACTION = "network.cardinal.apps.APPLICATION_INTERFACE"
 
         /** What a program is told where the service does not come. */
-        const val NOT_RUNNING = "Cardinal is not running on this phone: open it, and try again."
+        const val NOT_RUNNING = "Cardinal Contact is not running on this phone: open it, and try again."
 
         private const val TRIES = 20
         private const val WAIT_MS = 500L
@@ -132,19 +132,19 @@ object AppBridge {
      */
     fun programName(packages: List<String>, signers: (String) -> List<ByteArray>): String {
         val pkg = when (packages.size) {
-            0 -> throw SecurityException("Cardinal cannot tell which app is asking.")
+            0 -> throw SecurityException("Cardinal Contact cannot tell which app is asking.")
             1 -> packages[0]
             else -> throw SecurityException(
-                "Cardinal cannot tell apart the apps that share this user (${packages.sorted().joinToString(", ")}).",
+                "Cardinal Contact cannot tell apart the apps that share this user (${packages.sorted().joinToString(", ")}).",
             )
         }
         val certificates = signers(pkg)
         if (certificates.size != 1) {
-            throw SecurityException("$pkg is signed by ${certificates.size} certificates; Cardinal names an app by one.")
+            throw SecurityException("$pkg is signed by ${certificates.size} certificates; Cardinal Contact names an app by one.")
         }
         val name = "$pkg ${MessageDigest.getInstance("SHA-256").digest(certificates[0]).toHex()}"
         if (name.toByteArray().size > MOST_NAME || name.any { it.isISOControl() }) {
-            throw SecurityException("Cardinal cannot name $pkg.")
+            throw SecurityException("Cardinal Contact cannot name $pkg.")
         }
         return name
     }
@@ -162,7 +162,7 @@ object AppBridge {
         val code = r[0L] as? Long ?: throw Malformed("the bridge's answer has no number")
         if (code == 0L) return
         val why = r[1L] as? String ?: "error $code"
-        throw IllegalStateException("Cardinal would not take the connection: $why")
+        throw IllegalStateException("Cardinal Contact would not take the connection: $why")
     }
 
     /**
@@ -177,7 +177,7 @@ object AppBridge {
         try {
             Os.socketpair(OsConstants.AF_UNIX, OsConstants.SOCK_SEQPACKET, 0, ours, theirs)
         } catch (e: ErrnoException) {
-            throw IllegalStateException("Cardinal could not make a connection: ${e.message}")
+            throw IllegalStateException("Cardinal Contact could not make a connection: ${e.message}")
         }
         try {
             val said = LocalSocket(LocalSocket.SOCKET_SEQPACKET).use { s ->

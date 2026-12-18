@@ -160,14 +160,14 @@ NEIGHBOUR = "A neighbour: your devices keep in touch with theirs."
 NOT_NEIGHBOUR = "Not a neighbour: your devices do not keep in touch with theirs."
 QUIET_MESSAGES = "Quiet message notifications"
 FULL_SCREEN_NOT_ALLOWED = "Not allowed: a call shows as a banner, not over the lock screen."
-SLEEP_RING = "Let Cardinal ring you while the phone sleeps"
-SLEEP_ALLOWED = "Allowed: Cardinal can ring you while the phone sleeps."
+SLEEP_RING = "Let Cardinal Contact ring you while the phone sleeps"
+SLEEP_ALLOWED = "Allowed: Cardinal Contact can ring you while the phone sleeps."
 SLEEP_NOT_ALLOWED = "Not allowed: a call may not ring you while the phone sleeps."
-OLD_DATA = ("Cardinal's data on this device was written by an earlier version, and this version "
+OLD_DATA = ("Cardinal Contact's data on this device was written by an earlier version, and this version "
             "cannot read it. Nothing was changed. Keep using the earlier version, or copy out the "
             "files you want with it and then start again here.")
-LATER_DATA = ("Cardinal's data on this device was written by a later version, and this version "
-              "cannot read it. Nothing was changed. Update Cardinal on this device to use it.")
+LATER_DATA = ("Cardinal Contact's data on this device was written by a later version, and this version "
+              "cannot read it. Nothing was changed. Update Cardinal Contact on this device to use it.")
 results = []
 
 
@@ -1233,7 +1233,7 @@ def system_files(sam, them):
     """The Cardinal folder in the phone's own Files app: copied out of, copied
     into, and renamed in, as any app would use it."""
     files_app = "com.google.android.documentsui/com.android.documentsui.LauncherActivity"
-    to_sams = lambda: (tap_exact("Show roots"), tap_exact("Cardinal 2"), tap_exact("People"), tap_exact("Samuel"))
+    to_sams = lambda: (tap_exact("Show roots"), tap_exact("Cardinal Contact"), tap_exact("People"), tap_exact("Samuel"))
     names = lambda: [f["name"] for f in sam.ask({"cmd": "files", "path": f"People/{them}"})["files"]]
 
     adb("shell", "am", "start", "-n", files_app)
@@ -1782,7 +1782,7 @@ def phone_refused():
     adb("shell", f"run-as {PACKAGE} sh -c 'echo 7 > {data}/format'")
     later = everything()
     adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
-    until(lambda: says("Cardinal's data on this device was written by a later version"), "the later refusal", 60)
+    until(lambda: says("Cardinal Contact's data on this device was written by a later version"), "the later refusal", 60)
     on_screen = [n["text"] for n in screen()]
     check("of a later version's data the phone says so in the words every window uses", LATER_DATA in on_screen)
     check("and offers no way to start again", not says("Start again"))
@@ -1798,7 +1798,7 @@ def phone_refused():
     check("the phone holds a person's data, with no word of its format",
           "./identity.log" in before and "./format" not in before)
     adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
-    until(lambda: says("Cardinal's data on this device was written by an earlier version"), "the refusal", 60)
+    until(lambda: says("Cardinal Contact's data on this device was written by an earlier version"), "the refusal", 60)
     check("the phone says so in the words every window uses", OLD_DATA in [n["text"] for n in screen()])
     shot("android-30-refused")
     time.sleep(4)
@@ -1809,7 +1809,7 @@ def phone_refused():
     until(lambda: says("Start again on this device?"), "asked first", 15)
     said = [n["text"] for n in screen()]
     check("Start again says what will be removed",
-          any(s.startswith("This removes Cardinal's data from this device: who you are on it, ")
+          any(s.startswith("This removes Cardinal Contact's data from this device: who you are on it, ")
               and "the people you know and your conversations" in s and s.endswith("It cannot be undone.")
               for s in said))
     shot("android-31-start-again")
@@ -1827,7 +1827,7 @@ def phone_refused():
     until(lambda: says("Start again on this device?"), "asked again", 15)
     asked = int(adb("shell", "date", "+%s").strip())
     tap_exact("Start again")
-    until(lambda: says("Welcome to Cardinal"), "setup, again", 60)
+    until(lambda: says("Welcome to Cardinal Contact"), "setup, again", 60)
     # A service that answers, and holds nobody: no identity in what it says.
     fresh = phone_ask({"cmd": "status"})
     check("started again, the phone opens on setup", fresh.get("ok") is True and fresh["identity"] is None)
@@ -1886,7 +1886,7 @@ def phone_setup(root, session):
             adb("shell", "pm", "revoke", PACKAGE, perm)
         adb("shell", "cmd", "bluetooth_manager", "enable")
     adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
-    until(lambda: says("Welcome to Cardinal"), "the welcome page", 40)
+    until(lambda: says("Welcome to Cardinal Contact"), "the welcome page", 40)
     check("the service starts inside the app, and asks for setup", True)
     shot("android-1-welcome")
 
@@ -2138,10 +2138,10 @@ def open_with_this_app():
     """Where the phone asks which app opens a cardinal: link (the 0.1.x app
     holds the scheme too): this one, just once."""
     if until_true(lambda: says("Open with"), 5):
-        # Once chosen, Android offers it first ("Open with Cardinal 2"),
+        # Once chosen, Android offers it first ("Open with Cardinal Contact"),
         # with the other beneath; else it lists both.
-        if not says("Open with Cardinal 2"):
-            tap_exact("Cardinal 2")
+        if not says("Open with Cardinal Contact"):
+            tap_exact("Cardinal Contact")
         if until_true(lambda: says("Just once"), 5):
             tap_exact("Just once")
 
@@ -2158,7 +2158,7 @@ def phone_invitations(ctx):
     # Beside the 0.1.x app, which holds the `cardinal:` scheme too, the phone
     # asks which app opens it: this one, just once.
     if until_true(lambda: says("Open with"), 5):
-        check("beside the 0.1.x app, the phone asks which app opens a cardinal: link", bool(says("Cardinal 2")))
+        check("beside the 0.1.x app, the phone asks which app opens a cardinal: link", bool(says("Cardinal Contact")))
         shot("android-invitations-0-open-with")
         open_with_this_app()
     until(lambda: [n for n in screen() if n["text"] == code], "the link in the field", 20)
@@ -5570,7 +5570,7 @@ def recovering_on_phone(root):
         no_bluetooth()
         quiet_phone(adb)
         adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
-        until(lambda: says("Welcome to Cardinal"), "the welcome page", 60)
+        until(lambda: says("Welcome to Cardinal Contact"), "the welcome page", 60)
         tap(LOST)
         until(lambda: says("Back with your guardians' help"), "the way back", 15)
         shot("android-recovering-1-asking")
@@ -5669,7 +5669,7 @@ def recovering_on_phone(root):
 TEST_ROUTER = "02:00:5e:00:00:01"
 READ_MARKERS = "Let others see when I've read their messages"
 BLUETOOTH = "Bluetooth: find people nearby with no network"
-BLUETOOTH_CLOSED = "Also while Cardinal is closed"
+BLUETOOTH_CLOSED = "Also while Cardinal Contact is closed"
 BLUETOOTH_PERMISSIONS = ["android.permission.BLUETOOTH_SCAN", "android.permission.BLUETOOTH_ADVERTISE",
                          "android.permission.BLUETOOTH_CONNECT"]
 

@@ -327,7 +327,7 @@ class MainActivity : ComponentActivity() {
                 // app's own, would be read with Cardinal's rights, and could
                 // be its keys.
                 val theirs = uris.filter(::handedOver)
-                if (theirs.size < uris.size) model.say("Cardinal shares only what the app sharing it may hand over")
+                if (theirs.size < uris.size) model.say("Cardinal Contact shares only what the app sharing it may hand over")
                 val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
                 if (theirs.isNotEmpty() || (uris.isEmpty() && text.isNotBlank())) {
                     model.incoming = AppModel.Incoming(theirs, text)
@@ -737,7 +737,7 @@ internal fun RingLines(app: AppModel) {
 internal fun cameraToggle(app: AppModel): () -> Unit {
     val context = LocalContext.current
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) app.setCamera(true) else app.cameraFailed("Cardinal may not use the camera, so they cannot see you.")
+        if (granted) app.setCamera(true) else app.cameraFailed("Cardinal Contact may not use the camera, so they cannot see you.")
     }
     return {
         app.cameraTrouble = null
@@ -2048,7 +2048,6 @@ fun TitleBar(title: String, actions: @Composable () -> Unit = {}) {
 /** Settings › Devices: this person's devices, each renamed here, and Add a device. */
 @Composable
 fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
-    var asking by remember { mutableStateOf<Device?>(null) }
     var code by remember { mutableStateOf("") }
     var admin by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Device?>(null) }
@@ -2058,18 +2057,22 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
             if (it.trim() != d.name) app.renameDevice(d.key, it)
         }
     }
-    asking?.let { d ->
+    app.removalAsked?.let { (d, preview) ->
         AlertDialog(
-            onDismissRequest = { asking = null },
+            onDismissRequest = { app.removalAsked = null },
             title = { Text(removeDeviceTitle(d.name)) },
-            text = { Text(removeDeviceSays(d.name)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (l in removeDeviceBody(d.name, preview)) Text(l)
+                }
+            },
             confirmButton = {
                 Column(horizontalAlignment = Alignment.End) {
-                    TextButton(onClick = { asking = null; app.removeDevice(d, lost = true) }) {
+                    TextButton(onClick = { app.removalAsked = null; app.removeDevice(d, lost = true) }) {
                         Text(REMOVE_LOST, color = MaterialTheme.colorScheme.error)
                     }
-                    TextButton(onClick = { asking = null; app.removeDevice(d, lost = false) }) { Text(REMOVE_RETIRED) }
-                    TextButton(onClick = { asking = null }) { Text("Cancel") }
+                    TextButton(onClick = { app.removalAsked = null; app.removeDevice(d, lost = false) }) { Text(REMOVE_RETIRED) }
+                    TextButton(onClick = { app.removalAsked = null }) { Text("Cancel") }
                 }
             },
         )
@@ -2135,7 +2138,7 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
                         Row {
                             IconButton(onClick = { renaming = d }) { Icon(Icons.Filled.Edit, "Rename ${d.name}") }
                             // Every device but this one may be removed, lost or no longer used.
-                            if (d.note != "This device") TextButton(onClick = { asking = d }) { Text(REMOVE_DEVICE) }
+                            if (d.note != "This device") TextButton(onClick = { app.askRemoval(d) }) { Text(REMOVE_DEVICE) }
                         }
                     },
                 )
@@ -2231,7 +2234,7 @@ fun Setup(app: AppModel) {
             Spacer(Modifier.height(32.dp))
             when (val step = app.setup) {
                 SetupStep.Start -> {
-                    Text("Welcome to Cardinal", style = MaterialTheme.typography.headlineMedium)
+                    Text("Welcome to $NAME", style = MaterialTheme.typography.headlineMedium)
                     Text("There is no account. Your name and your files stay on your own devices.")
                     OutlinedTextField(
                         value = name,
@@ -2243,7 +2246,7 @@ fun Setup(app: AppModel) {
                         Text("This is my first device")
                     }
                     OutlinedButton(onClick = { app.nameThisDevice() }, modifier = Modifier.fillMaxWidth()) {
-                        Text("I already use Cardinal on another device")
+                        Text("I already use $NAME on another device")
                     }
                     TextButton(onClick = { app.lostDevices() }, modifier = Modifier.fillMaxWidth()) {
                         Text(LOST)

@@ -48,7 +48,7 @@ private const val TAG = "CardinalVideo"
 /** Video's threads run behind sound's, though not in the background, which may be held back long. */
 private const val LESS_THAN_SOUND = 5
 
-const val NO_CAMERA = "Cardinal cannot use this phone's camera, so they cannot see you."
+const val NO_CAMERA = "Cardinal Contact cannot use this phone's camera, so they cannot see you."
 
 /** A VP8 codec of this phone's, by name: Android's own software one where there is one. */
 private fun vp8Codec(encoder: Boolean): String? {

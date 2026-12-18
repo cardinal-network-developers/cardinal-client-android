@@ -34,7 +34,7 @@ class ShareToDevices : Activity() {
                     else -> "Copied to your $n other devices"
                 }
             } catch (e: Exception) {
-                e.message ?: "Cardinal could not copy it"
+                e.message ?: "Cardinal Contact could not copy it"
             }
             withContext(Dispatchers.Main) {
                 Toast.makeText(app, said, Toast.LENGTH_SHORT).show()

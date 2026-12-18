@@ -46,7 +46,7 @@ internal const val REQUEST_ROWS = """
 | 49 | `introduction-decline` | 1 `id` ref |  |
 | 50 | `names` | 1 `who` ref, 2 `group` ref, 3 `after` uint, 4 `limit` uint | 2 `asked_as` [*claim*], 3 `contact` bool, 4 `groups` [*seen in*], 5 `identity` bytes, 6 `introduced_as` [*claim*], 7 `met` *met*, 8 `name` text, 9 `passed_on` [*claim*], 10 `past_names` [*past name*], 11 `petname` text, 12 `public_name` text, 13 `self_given` text, 14 `more` bool, 15 `next` uint |
 | 51 | `contact-move` | 1 `who` ref, 2 `suite` uint | 2 `space` bytes, 3 `sent` bool |
-| 52 | `basic-nodes` | 1 `space` ref, 2 `kind` bytes | 2 `nodes` [*basic node*] |
+| 52 | `basic-nodes` | 1 `space` ref, 2 `kind` bytes, 3 `after` uint, 4 `limit` uint | 2 `nodes` [*basic node*], 3 `more` bool, 4 `next` uint |
 | 53 | `basic-set` | 1 `space` ref, 2 `kind` bytes, 3 `node` bytes, 4 `parent` bytes, 5 `fields` [*basic field*], 6 `text` text, 7 `reply_to` bytes | 2 `node` bytes, 3 `message` bytes |
 | 54 | `basic-delete` | 1 `space` ref, 2 `node` bytes |  |
 | 70 | `groups` | 1 `after` uint, 2 `limit` uint | 2 `groups` [*group*], 3 `offers` [*offer*], 4 `more` bool, 5 `next` uint, 6 `rejoin` [*rejoin*] |
@@ -126,7 +126,7 @@ internal const val REQUEST_ROWS = """
 | 169 | `keep-work` † (no longer answered) | 1 `name` text, 2 `up_to` text | 2 `kept` uint, 3 `set_aside` [*set aside*] |
 | 170 | `recovery-check` | 1 `words` text |  |
 | 171 | `recovery-sheet` |  | 2 `hosts` [*host*] |
-| 172 | `restore-from-host` | 1 `words` text, 2 `at` text, 3 `key` text (no longer used), 4 `key` bytes | 2 `at` text |
+| 172 | `restore-from-host` | 1 `words` text, 2 `at` text, 3 `key` text, 4 `key` bytes (no longer used) | 2 `at` text |
 | 173 | `recover-undo` | 1 `to` bytes | 2 `group` bytes, 3 `kept_changes` [*kept change*] |
 | 174 | `recover-kept-seen` | 1 `to` [bytes] | 2 `kept_changes` [*kept change*] |
 | 175 | `recover-stop-waiting` | 1 `all` bool, 2 `who` ref | 2 `not_heard` [text], 3 `stopped` [text] |

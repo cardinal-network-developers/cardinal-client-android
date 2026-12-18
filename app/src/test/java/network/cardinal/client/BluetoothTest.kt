@@ -58,9 +58,9 @@ class BluetoothTest {
         assertNull(bluetoothFrom(fixture("""{"mode":"open","on":false,"available":true}""")).line)
         // A blank reason is no reason.
         assertNull(bluetoothFrom(fixture("""{"mode":"off","why_not":""}""")).whyNot)
-        val permission = BluetoothState(whyNot = "Cardinal may not use Bluetooth: allow it in the app's permissions")
+        val permission = BluetoothState(whyNot = "Cardinal Contact may not use Bluetooth: allow it in the app's permissions")
         assertEquals(
-            "Bluetooth can't be used now. Cardinal may not use Bluetooth: allow it in the app's permissions.",
+            "Bluetooth can't be used now. Cardinal Contact may not use Bluetooth: allow it in the app's permissions.",
             permission.line,
         )
     }
@@ -76,7 +76,7 @@ class BluetoothTest {
         assertTrue(old.tooOld)
         assertFalse(old.nearby || old.closedToo)
         assertEquals(
-            "This phone's Bluetooth is too old for Cardinal to find people nearby. Wi-Fi and the internet still work.",
+            "This phone's Bluetooth is too old for Cardinal Contact to find people nearby. Wi-Fi and the internet still work.",
             old.line,
         )
         assertFalse(bluetoothFrom(fixture("""{"mode":"open","on":true,"available":true}""")).tooOld)

@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node 2448920 (cardinal_node fresh-start, 0.2.0, cardinal2, interface 5); sha-256 c815a3e54f01bc2431233a0da7607e37dc5dbd5644a5349cbbef459ead7a833b)
+// Generated from interface/interface.bin (node 8dc3794 (cardinal_node fresh-start, 0.2.0, cardinal2, interface 5); sha-256 c2a8f4eac8e2dac277f9298e2b8d21cab6481276b0005100be2a55767250b214)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire;
@@ -5145,15 +5145,21 @@ public final class Records {
         public static final class BasicNodes extends Typed {
             /** 2 `nodes` [*basic node*] */
             @NotNull public final List<Records.BasicNode> nodes;
+            /** 3 `more` bool */
+            public final boolean more;
+            /** 4 `next` uint, optional */
+            @Nullable public final Long next;
 
-            BasicNodes(@NotNull List<Records.BasicNode> nodes) {
+            BasicNodes(@NotNull List<Records.BasicNode> nodes, boolean more, @Nullable Long next) {
                 super(Descs.Q_BASIC_NODES_REPLY);
                 this.nodes = nodes;
+                this.more = more;
+                this.next = next;
             }
 
             @Override
             public @NotNull Object[] wireValues() {
-                return new Object[] {nodes};
+                return new Object[] {nodes, more, next};
             }
         }
 
@@ -8572,8 +8578,8 @@ final class Descs {
     static final Request<Records.Replies.Names> Q_NAMES = new Request<>(50L, "names", Page.After, "asked_as,groups,introduced_as,passed_on,past_names", "after,limit", Q_NAMES_REPLY, false, "1:who:?R|2:group:?R|3:after:?U|4:limit:?U", ArgsMaker.ONE, 38);
     static final Desc<Records.Replies.ContactMove> Q_CONTACT_MOVE_REPLY = new Desc<>("contact-move reply", "2:space:B32|3:sent:O", ReplyMaker.ONE, 29);
     static final Request<Records.Replies.ContactMove> Q_CONTACT_MOVE = new Request<>(51L, "contact-move", Page.Whole, "", "", Q_CONTACT_MOVE_REPLY, false, "1:who:?R|2:suite:?U", ArgsMaker.ONE, 39);
-    static final Desc<Records.Replies.BasicNodes> Q_BASIC_NODES_REPLY = new Desc<>("basic-nodes reply", "2:nodes:L@basic node", ReplyMaker.ONE, 30);
-    static final Request<Records.Replies.BasicNodes> Q_BASIC_NODES = new Request<>(52L, "basic-nodes", Page.Whole, "", "", Q_BASIC_NODES_REPLY, false, "1:space:?R|2:kind:?B", ArgsMaker.ONE, 40);
+    static final Desc<Records.Replies.BasicNodes> Q_BASIC_NODES_REPLY = new Desc<>("basic-nodes reply", "2:nodes:L@basic node|3:more:O|4:next:?U", ReplyMaker.ONE, 30);
+    static final Request<Records.Replies.BasicNodes> Q_BASIC_NODES = new Request<>(52L, "basic-nodes", Page.After, "nodes", "after,limit", Q_BASIC_NODES_REPLY, false, "1:space:?R|2:kind:?B|3:after:?U|4:limit:?U", ArgsMaker.ONE, 40);
     static final Desc<Records.Replies.BasicSet> Q_BASIC_SET_REPLY = new Desc<>("basic-set reply", "2:node:B16|3:message:?B16", ReplyMaker.ONE, 31);
     static final Request<Records.Replies.BasicSet> Q_BASIC_SET = new Request<>(53L, "basic-set", Page.Whole, "", "", Q_BASIC_SET_REPLY, false, "1:space:?R|2:kind:?B|3:node:?B16|4:parent:?B16|5:fields:?L@basic field|6:text:?T|7:reply_to:?B16", ArgsMaker.ONE, 41);
     static final Request<Done> Q_BASIC_DELETE = new Request<>(54L, "basic-delete", Page.Whole, "", "", WireKt.DONE, false, "1:space:?R|2:node:?B16", ArgsMaker.ONE, 42);
@@ -8712,7 +8718,7 @@ final class Descs {
     static final Desc<Records.Replies.RecoverySheet> Q_RECOVERY_SHEET_REPLY = new Desc<>("recovery-sheet reply", "2:hosts:L@host", ReplyMaker.ONE, 91);
     static final Request<Records.Replies.RecoverySheet> Q_RECOVERY_SHEET = new Request<>(171L, "recovery-sheet", Page.Whole, "", "", Q_RECOVERY_SHEET_REPLY, false, "", ArgsMaker.ONE, 116);
     static final Desc<Records.Replies.RestoreFromHost> Q_RESTORE_FROM_HOST_REPLY = new Desc<>("restore-from-host reply", "2:at:T", ReplyMaker.ONE, 92);
-    static final Request<Records.Replies.RestoreFromHost> Q_RESTORE_FROM_HOST = new Request<>(172L, "restore-from-host", Page.Whole, "", "", Q_RESTORE_FROM_HOST_REPLY, false, "1:words:?T|2:at:?T|4:key:?B", ArgsMaker.ONE, 117);
+    static final Request<Records.Replies.RestoreFromHost> Q_RESTORE_FROM_HOST = new Request<>(172L, "restore-from-host", Page.Whole, "", "", Q_RESTORE_FROM_HOST_REPLY, false, "1:words:?T|2:at:?T|3:key:?T", ArgsMaker.ONE, 117);
     static final Desc<Records.Replies.RecoverUndo> Q_RECOVER_UNDO_REPLY = new Desc<>("recover-undo reply", "2:group:B32|3:kept_changes:L@kept change", ReplyMaker.ONE, 93);
     static final Request<Records.Replies.RecoverUndo> Q_RECOVER_UNDO = new Request<>(173L, "recover-undo", Page.Whole, "", "", Q_RECOVER_UNDO_REPLY, false, "1:to:?B", ArgsMaker.ONE, 118);
     static final Desc<Records.Replies.RecoverKeptSeen> Q_RECOVER_KEPT_SEEN_REPLY = new Desc<>("recover-kept-seen reply", "2:kept_changes:L@kept change", ReplyMaker.ONE, 94);
@@ -9135,7 +9141,7 @@ final class ArgsMaker extends Maker {
             case 37: return new Asks.IntroductionDecline((Ref) v[0]);
             case 38: return new Asks.Names((Ref) v[0], (Ref) v[1], (Long) v[2], (Long) v[3]);
             case 39: return new Asks.ContactMove((Ref) v[0], (Long) v[1]);
-            case 40: return new Asks.BasicNodes((Ref) v[0], (byte[]) v[1]);
+            case 40: return new Asks.BasicNodes((Ref) v[0], (byte[]) v[1], (Long) v[2], (Long) v[3]);
             case 41: return new Asks.BasicSet((Ref) v[0], (byte[]) v[1], (byte[]) v[2], (byte[]) v[3], (List<Records.BasicField>) v[4], (String) v[5], (byte[]) v[6]);
             case 42: return new Asks.BasicDelete((Ref) v[0], (byte[]) v[1]);
             case 43: return new Asks.Groups((Long) v[0], (Long) v[1]);
@@ -9212,7 +9218,7 @@ final class ArgsMaker extends Maker {
             case 114: return new Asks.RecoverFinish((Boolean) v[0]);
             case 115: return new Asks.RecoveryCheck((String) v[0]);
             case 116: return new Asks.RecoverySheet();
-            case 117: return new Asks.RestoreFromHost((String) v[0], (String) v[1], (byte[]) v[2]);
+            case 117: return new Asks.RestoreFromHost((String) v[0], (String) v[1], (String) v[2]);
             case 118: return new Asks.RecoverUndo((byte[]) v[0]);
             case 119: return new Asks.RecoverKeptSeen((List<byte[]>) v[0]);
             case 120: return new Asks.RecoverStopWaiting((Boolean) v[0], (Ref) v[1]);
@@ -9297,7 +9303,7 @@ final class ReplyMaker extends Maker {
             case 27: return new Records.Replies.IntroductionAccept((String) v[0], (byte[]) v[1], (Boolean) v[2], (String) v[3], (List<Records.SameName>) v[4]);
             case 28: return new Records.Replies.Names((List<Records.Claim>) v[0], (Boolean) v[1], (List<Records.SeenIn>) v[2], (byte[]) v[3], (List<Records.Claim>) v[4], (Records.Met) v[5], (String) v[6], (List<Records.Claim>) v[7], (List<Records.PastName>) v[8], (String) v[9], (String) v[10], (String) v[11], (Boolean) v[12], (Long) v[13]);
             case 29: return new Records.Replies.ContactMove((byte[]) v[0], (Boolean) v[1]);
-            case 30: return new Records.Replies.BasicNodes((List<Records.BasicNode>) v[0]);
+            case 30: return new Records.Replies.BasicNodes((List<Records.BasicNode>) v[0], (Boolean) v[1], (Long) v[2]);
             case 31: return new Records.Replies.BasicSet((byte[]) v[0], (byte[]) v[1]);
             case 32: return new Records.Replies.Groups((List<Records.Group>) v[0], (List<Records.Offer>) v[1], (Boolean) v[2], (Long) v[3], (List<Records.Rejoin>) v[4]);
             case 33: return new Records.Replies.GroupCreate((byte[]) v[0], (String) v[1], (List<Records.SameName>) v[2], (Boolean) v[3], (Boolean) v[4], (Long) v[5]);

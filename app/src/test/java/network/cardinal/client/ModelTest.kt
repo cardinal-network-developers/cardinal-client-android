@@ -303,7 +303,7 @@ class ModelTest {
 
         // Deletions and choices between two versions are undone, and said apart.
         assertEquals(
-            "1 change in your Cardinal folder could not be saved. It is still on this device. 2 deletions or " +
+            "1 change in your Cardinal Dev folder could not be saved. It is still on this device. 2 deletions or " +
                 "choices between two versions could not be saved, and are undone: those files are as they were.",
             notSavedLine(fixture(JSONObject().put("not_saved", 3).put("not_saved_undone", 2))),
         )
@@ -341,11 +341,11 @@ class ModelTest {
         assertEquals(null, notSavedLine(fixture(JSONObject())))
         assertEquals(null, notSavedLine(fixture(JSONObject().put("not_saved", 0))))
         assertEquals(
-            "3 changes in your Cardinal folder could not be saved. They are still on this device.",
+            "3 changes in your Cardinal Dev folder could not be saved. They are still on this device.",
             notSavedLine(fixture(JSONObject().put("not_saved", 3))),
         )
         assertEquals(
-            "1 change in your Cardinal folder could not be saved. It is still on this device.",
+            "1 change in your Cardinal Dev folder could not be saved. It is still on this device.",
             notSavedLine(fixture(JSONObject().put("not_saved", 1))),
         )
 
@@ -374,7 +374,7 @@ class ModelTest {
         )
         assertEquals(true, earlier.refused)
         assertEquals(
-            "Cardinal's data on this device was written by an earlier version, and this version cannot read it. " +
+            "Cardinal Contact's data on this device was written by an earlier version, and this version cannot read it. " +
                 "Nothing was changed. Keep using the earlier version, or copy out the files you want with it and " +
                 "then start again here.",
             refusedWords(earlier),
@@ -383,32 +383,32 @@ class ModelTest {
         assertEquals("Start again on this device?", START_AGAIN_ASKS)
         assertEquals(true, earlier.earlier)
         assertEquals(
-            "This removes Cardinal's data from this device: who you are on it, the people you know and your " +
-                "conversations, and the files Cardinal keeps here (2.4 MB). It cannot be undone.",
+            "This removes Cardinal Contact's data from this device: who you are on it, the people you know and your " +
+                "conversations, and the files Cardinal Contact keeps here (2.4 MB). It cannot be undone.",
             startAgainRemoves(earlier),
         )
         // What is not there is not said.
         assertEquals(
-            "This removes Cardinal's data from this device: who you are on it, and the people you know and " +
+            "This removes Cardinal Contact's data from this device: who you are on it, and the people you know and " +
                 "your conversations. It cannot be undone.",
             startAgainRemoves(earlier.copy(bytes = 0)),
         )
         assertEquals(true, startAgainRemoves(earlier.copy(local = 2)).endsWith(" 2 files kept only on this device stay."))
         assertEquals(true, startAgainRemoves(earlier.copy(local = 1)).endsWith(" 1 file kept only on this device stays."))
         assertEquals(
-            "This removes Cardinal's data from this device. It cannot be undone.",
+            "This removes Cardinal Contact's data from this device. It cannot be undone.",
             startAgainRemoves(Store("other", "earlier")),
         )
         // A later version's data, and data it cannot tell the version of, have their own
         // words, and starting again is not offered. The service's sentence is never shown.
         val later = earlier.copy(writtenBy = "later", refusal = "The Cardinal data in /x was written by a later version.")
         assertEquals(
-            "Cardinal's data on this device was written by a later version, and this version cannot read it. " +
-                "Nothing was changed. Update Cardinal on this device to use it.",
+            "Cardinal Contact's data on this device was written by a later version, and this version cannot read it. " +
+                "Nothing was changed. Update Cardinal Contact on this device to use it.",
             refusedWords(later),
         )
         assertEquals(
-            "Cardinal's data on this device was written by another version, and this version cannot read it. " +
+            "Cardinal Contact's data on this device was written by another version, and this version cannot read it. " +
                 "Nothing was changed.",
             refusedWords(later.copy(writtenBy = "another")),
         )
@@ -421,7 +421,7 @@ class ModelTest {
         assertFalse(unreadable.earlier)
         assertFalse(unreadable.copy(writtenBy = "earlier").earlier)
         assertEquals(
-            "Cardinal cannot tell what its data on this device is, so it has not started. Nothing was changed.",
+            "Cardinal Contact cannot tell what its data on this device is, so it has not started. Nothing was changed.",
             refusedWords(unreadable),
         )
         // A second service on the same data says so as it stops, and so does clearing under one.
@@ -429,7 +429,7 @@ class ModelTest {
         assertEquals(true, saysAlreadyRunning("Cardinal is running on this data. Stop it first. Nothing was changed."))
         assertFalse(saysAlreadyRunning(""))
         assertFalse(saysAlreadyRunning("listening on 0.0.0.0:7171"))
-        assertEquals("Cardinal is already running.", ALREADY_RUNNING)
+        assertEquals("Cardinal Contact is already running.", ALREADY_RUNNING)
         assertFalse(storeFrom(rec("store" to "current")).refused)
         assertFalse(storeFrom(rec("store" to "empty", "holds" to rec())).refused)
     }

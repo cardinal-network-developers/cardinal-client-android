@@ -216,4 +216,29 @@ object Made {
 
     /** A typed record as its bytes are read back: what was made is what the service's bytes would make. */
     fun <T : Typed> roundTrip(t: T, kinds: Array<out MessageDesc<*>>): Typed? = Wire.read(Wire.encode(t), kinds)
+
+    /** A group change by position, with D305's `fresh`. */
+    fun freshChange(by: String, device: String?, lost: Boolean?, fresh: Boolean?) =
+        Records.GroupChange(null, by, ByteArray(32), emptyList(), null, emptyList(), device, null, lost, fresh)
+
+    fun removal(name: String, keys: List<String>?, members: List<Pair<String, List<String>>>?, carried: List<Triple<String, Int, Long>>?) =
+        Records.Replies.RemoveDevice(
+            0, name, keys, members?.map { (g, m) -> Records.MembersAdded(m, g, ByteArray(32)) },
+            carried?.map { (g, n, other) -> Records.CarriedWork(ByteArray(32), g, List(n) { ByteArray(16) }, other) },
+        )
+
+    fun guardianChange(fingerprint: String, names: List<String>, device: String?, inEffect: Boolean?, objected: Boolean) =
+        Records.GuardianChange(
+            null, 0, "", null, 0, null, 0, "", fingerprint, names.size.toLong(), ByteArray(8), inEffect, names, 2, null,
+            objected, 2, null, device,
+        )
+
+    fun guardiansChanging(vararg c: Records.GuardianChange) = Records.Replies.Guardians(
+        emptyList(), c.toList(), emptyList(), true, 0, "", false, 3, emptyList(), emptyList(), emptyList(), 2, null, null, null,
+    )
+
+    fun groupMoved(name: String, moved: Records.GroupChange?, fell: List<Records.GroupChange>) = Records.Group(
+        false, fell.map { ByteArray(32) }, fell, null, ByteArray(32), 0, false, null, 3, moved, name, 0, reach(), "member", 0,
+        null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+    )
 }

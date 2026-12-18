@@ -3,6 +3,7 @@ package network.cardinal.client
 import kotlinx.coroutines.runBlocking
 import network.cardinal.client.wire.Args
 import network.cardinal.client.wire.Asks
+import network.cardinal.client.wire.Ref
 import network.cardinal.client.wire.Typed
 import network.cardinal.client.wire.Wire
 import org.junit.Assert.assertEquals
@@ -223,5 +224,39 @@ class PagingTest {
         val (shown, more) = messagesBack(aChat(person), 3) { new.typed(it) }
         assertEquals((80 until 200).map { "message $it" } + (225 until 450).map { "message $it" }, shown.map { it.text })
         assertTrue(more)
+    }
+
+    /**
+     * A Basic's nodes (`basic-nodes`, D311.4), cut as the node cuts them:
+     * in node-id order from `after`, at most [perPage] to a page (and
+     * `limit`), with `more` and `next`.
+     */
+    private class Nodes(val count: Int, val perPage: Int) : Service() {
+        fun id(i: Int) = ByteArray(16) { if (it == 15) i.toByte() else 0 }
+
+        override fun answer(r: Record): Record {
+            val after = (r[3] as Long?)?.toInt() ?: 0
+            val limit = (r[4] as Long?)?.toInt() ?: Int.MAX_VALUE
+            val end = minOf(count, after + minOf(perPage, limit))
+            val page = (after until end).map {
+                Record().with(1, id(it)).with(2, ByteArray(16)).with(3, ByteArray(8)).with(4, true).with(5, emptyList<Any>())
+            }
+            val out = Record().with(0, 0L).with(2, page).with(3, end < count)
+            if (end < count) out[4] = end.toLong()
+            return out
+        }
+    }
+
+    @Test
+    fun a_basics_nodes_come_page_after_page() {
+        val s = Nodes(5, 2)
+        val all = s.typed(Asks.BasicNodes(space = Ref.Id(ByteArray(32)), kind = "calendar".toByteArray()))
+        assertEquals((0 until 5).map { s.id(it).toList() }, all.nodes.map { it.id.toList() })
+        assertEquals(false to null, all.more to all.next)
+        assertEquals(3, s.asked.size)
+        // A page asked for itself is that page alone.
+        val one = Nodes(5, 2).typed(Asks.BasicNodes(space = Ref.Id(ByteArray(32)), kind = "calendar".toByteArray(), after = 2, limit = 2))
+        assertEquals(listOf(2, 3).map { s.id(it).toList() }, one.nodes.map { it.id.toList() })
+        assertEquals(true to 4L, one.more to one.next)
     }
 }

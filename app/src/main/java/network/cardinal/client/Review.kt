@@ -186,20 +186,57 @@ fun removeWordsSays(why: String) = "${sentence(why)} Type your 24 recovery words
 /**
  * What removing a device says, from `remove-device`'s reply: what became of
  * what it wrote, and what it added that stays, which software MUST show
- * (`identity.md`).
+ * (`identity.md`), and what of it a successor carried (D295).
  */
 fun removedLines(r: Records.Replies.RemoveDevice, lost: Boolean): List<String> {
     val name = r.name
-    val out = mutableListOf(
+    return listOf(
         if (lost) "Removed $name. What it wrote that your other devices had not seen waits for your review."
         else "Removed $name. What it wrote that reached your other devices is kept.",
-    )
+    ) + removalShown(name, r)
+}
+
+/**
+ * What a removal of the device [name] leaves, as `remove-device` says it,
+ * done or previewed (D305): the devices and members it added, which stay,
+ * and what of its work a successor carried, which stays there.
+ */
+fun removalShown(name: String, r: Records.Replies.RemoveDevice): List<String> {
+    val out = mutableListOf<String>()
     r.keysAdded?.takeIf { it.isNotEmpty() }?.let { out += "$name added ${andList(it)}, which stay your devices until you remove them too." }
     for (m in r.membersAdded.orEmpty()) {
         out += "$name added ${andList(m.members)} to ${m.name}; they stay until its owner takes them out."
     }
+    out += carriedLines(name, r.carried.orEmpty())
     return out
 }
+
+/** Per group a successor carried work of the device [device] into: what stays there (D295). */
+fun carriedLines(device: String, carried: List<Records.CarriedWork>): List<String> =
+    carried.filter { it.messages.isNotEmpty() || it.other > 0 }.map { w ->
+        val what = listOfNotNull(
+            when (val n = w.messages.size) { 0 -> null; 1 -> "1 message"; else -> "$n messages" },
+            when (val n = w.other) { 0L -> null; 1L -> "1 other thing"; else -> "$n other things" },
+        )
+        "What $device wrote in ${w.name} before the group moved on stays there: ${andList(what)}."
+    }
+
+/**
+ * The dialog that asks before removing [name]: what removing means, and
+ * below it what the service's preview (`remove-device` `preview`, D305)
+ * says the removal leaves, where it gave one.
+ */
+fun removeDeviceBody(name: String, preview: Records.Replies.RemoveDevice?): List<String> =
+    listOf(removeDeviceSays(name)) + (preview?.let { removalShown(name, it) } ?: emptyList())
+
+/**
+ * How a preview's answer is taken: a refusal as the removal would be
+ * (error 1: this device, an admin the person cannot remove) is said in
+ * place of the dialog; the recovery words needed (error 5)
+ * or any other refusal gives the dialog without a preview, the removal's
+ * own reply saying it all after.
+ */
+fun previewTaken(e: ServiceError): String? = if (e.status == Records.STATUS_FAILED) e.message.orEmpty() else null
 
 /** Review your spaces: each space, its latest messages with Not me from here, and Keep all. */
 @Composable

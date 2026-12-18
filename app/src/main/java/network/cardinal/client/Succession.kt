@@ -20,6 +20,8 @@ data class GroupChange(
     val roles: List<RoleChange> = emptyList(),
     /** Made by a device since removed as lost, or by a recovery: it fell with it (D282). */
     val lost: Boolean = false,
+    /** A fresh start (D294): what was deleted was left behind (D305). */
+    val fresh: Boolean = false,
 ) {
     val isEmpty: Boolean get() = takenOut.isEmpty() && roles.isEmpty()
 }
@@ -78,6 +80,7 @@ fun changeFrom(c: Records.GroupChange) = GroupChange(
     takenOut = c.takenOut,
     roles = c.roles.map { RoleChange(it.name, it.from, it.to) },
     lost = c.lost == true && !c.device.isNullOrBlank(),
+    fresh = c.fresh == true,
 )
 
 private fun movedFrom(c: Records.GroupChange) = Moved(
@@ -107,6 +110,7 @@ fun movesFrom(g: Records.Group) = Moves(
 
 /** D260: a change a lost device made, undone with its removal, said by the device. */
 fun fellLine(device: String, c: GroupChange, group: String): String {
+    if (c.fresh) return "Your lost $device started $group fresh. That was undone."
     val did = c.takenOut.takeIf { it.isNotEmpty() }?.let { listOf("removed ${andList(it)} from $group") }.orEmpty() +
         c.roles.map { "made ${it.name} ${aRole(it.to)} in $group" }
     return "Your lost $device ${andList(did.ifEmpty { listOf("moved $group on") })}. That was undone."
@@ -150,11 +154,16 @@ fun movedLine(group: String, m: Moves): String? {
     if (m.toConfirm.isNotEmpty()) return confirmMovesLine(group, m.toConfirm)
     if (m.confirm.isNotEmpty()) return confirmMoveLine(group, moved)
     if (moved.by == "You") return null
+    if (moved.change.fresh) return freshLine(if (moved.by == "Its owner") "Its owner" else moved.by, group)
     val what = clauses(moved.change).takeIf { it.isNotEmpty() }?.let { andList(it) }
         ?: "its owner took someone out of it, or changed what someone may do there"
     val by = if (moved.by == "Its owner") "Its owner" else moved.by
     return "$by moved $group on: $what. It carries on here with what it had."
 }
+
+/** To a member a fresh start followed (D294, D305): what was left behind. */
+fun freshLine(by: String, group: String) =
+    "$by started $group fresh. Messages and files that were deleted were left behind, and can't be brought back here."
 
 /**
  * What another of this person's devices did in moving a group on, asked of
@@ -182,6 +191,7 @@ private fun moveDone(group: String, moved: Moved): String {
         "Your " + (Regex("^\\S+'s (.+)$").find(d)?.groupValues?.get(1) ?: d)
     } ?: "Another of your devices"
     val c = moved.change
+    if (c.fresh) return "$who started $group fresh, leaving behind what was deleted."
     val them = { n: String -> if (n == "You") "you" else n }
     val out = c.takenOut.takeIf { it.isNotEmpty() }?.let { listOf("removed ${andList(it.map(them))} from $group") }.orEmpty()
     val roles = c.roles.map { "made ${them(it.name)} ${aRole(it.to)}" }

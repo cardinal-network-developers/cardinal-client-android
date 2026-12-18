@@ -900,9 +900,15 @@ fun GroupDetails(app: AppModel, group: Person, notes: SnackbarHostState) {
                         TextButton(onClick = { app.handOn(group.id, who, ask = false) }) { Text(WITHDRAW) }
                     }
                 }
-                // Whom this person added just as it moved on (D295), each with Add again, asked with the note.
+                // Whom this person added just as it moved on (D295): the note with OK, which puts it
+                // aside on this device (D305), and Add again for each.
+                if (group.trust.notAdded.isNotEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Quiet(notAddedLine(andList(group.trust.notAdded.map { it.first }), group.name), Modifier.weight(1f))
+                        TextButton(onClick = { app.notAddedSeen(group.id) }) { Text(NOT_ADDED_SEEN) }
+                    }
+                }
                 for (who in group.trust.notAdded) {
-                    Quiet(notAddedLine(who.first, group.name))
                     TextButton(onClick = { app.addAgain(group.id, who) }) { Text(addAgain(who.first)) }
                 }
                 // Its owner may start it fresh (D294), asked first.
@@ -1055,7 +1061,7 @@ fun partTitle(p: SettingsPart) = when (p) {
     SettingsPart.HELPING -> "Helping others"
     SettingsPart.NETWORK -> "Network"
     SettingsPart.APPLICATIONS -> "Applications"
-    SettingsPart.ABOUT -> "About Cardinal"
+    SettingsPart.ABOUT -> "About $NAME" // glossary: ok (the app's About, not a panel)
 }
 
 fun partLine(p: SettingsPart) = when (p) {
@@ -1154,7 +1160,7 @@ fun SettingsPartPage(app: AppModel, part: SettingsPart, notes: SnackbarHostState
                     val version = remember {
                         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
                     }
-                    Text("Cardinal ${version.orEmpty()}", style = MaterialTheme.typography.titleMedium)
+                    Text("$NAME ${version.orEmpty()}", style = MaterialTheme.typography.titleMedium)
                     Text("There is no account and no server. Your conversations and files stay on your own devices.")
                 }
                 SettingsPart.RECOVERY -> {}
@@ -1385,7 +1391,7 @@ fun meantForMade(name: String) = "This invitation is for $name. Only you see thi
 
 /** What goes with an invitation in the share sheet. */
 fun invitationMessage(name: String, code: String) =
-    "$name invites you to talk on Cardinal. Open this on your phone, or paste it into Cardinal's Use an invitation:\n\n$code"
+    "$name invites you to talk on Cardinal. Open this on your phone, or paste it into Cardinal Contact's Use an invitation:\n\n$code"
 
 /**
  * Invite someone: an invitation to pass on, by the phone's share sheet, a

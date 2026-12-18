@@ -5,7 +5,9 @@
 interface 5, version 0.2.0 or later, else it says "Cardinal's service on this
 phone speaks something this app doesn't." (D132). It is its own app beside
 the 0.1.x one on one phone: app id `network.cardinal.client2`, named
-"Cardinal 2", its providers' authorities the app id's, its service program
+"Cardinal Contact" wherever a person sees its name ("Cardinal" alone is the
+network; the shared folder is "Cardinal Dev", as `~/Cardinal Dev` on a
+computer), its providers' authorities the app id's, its service program
 `libcardinald2.so` (the node's `cardinald2`) run with `CARDINAL2_*`. What it
 says of the phone's power and network (`conditions`) is held on one
 connection while the foreground service runs, since it lapses when the
@@ -23,12 +25,16 @@ locked-out spaces with Let everyone in again; `Told.kt`); the device's key
 for its secrets from the Android Keystore, given on standard input
 (`DeviceKey.kt`, D147); after a loss, the count of reviews waiting, Review
 your spaces, the marks on what a removed device wrote, Not me from here,
-Remove… on Your devices (`Review.kt`); recovery's new words proved before
-the device forgets them, the recovery sheet's way back, Reach your people,
+Remove… on Your devices, with what the removal leaves previewed before it
+is confirmed (D305; `Review.kt`); recovery's new words proved before
+the device forgets them, the recovery sheet's way back (the key sent as
+typed, which the service checks, D312), Reach your people,
 a removed device that pairs again; the always-on question at New group and
 the note on every add (D166, D241, D280); handing a group on, a fresh start,
-who was not added (D293-D295); requests to introduce; a recovery of the
-person under way, with Object (D292); names: which leads, the same-name
+who was not added, with OK to put the note aside (D293-D295, D305), a
+fresh start said as one (D305); requests to introduce; a recovery of the
+person under way, and a change of guardians another device made, with
+Object on an admin device (D292, D305); names: which leads, the same-name
 warning, Calls themselves, ✓, Introduce as, the names sheet, People you have
 seen (`Names.kt`); suites and moved conversations (`Suites.kt`). Model tests
 for each; `tests/resources/replies` holds replies of `cardinal2` services,

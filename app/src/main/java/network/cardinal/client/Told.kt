@@ -103,7 +103,7 @@ fun secretsLine(s: Records.Secrets?): Pair<String, Boolean>? {
         s.why == "starts at boot" -> ", since it starts before anyone signs in"
         else -> ""
     }
-    val first = "Cardinal keeps this device's secrets in files only your account can read$why."
+    val first = "Cardinal Contact keeps this device's secrets in files only your account can read$why."
     val (disk, warn) = when (s.disk) {
         "encrypted" -> "The disk they are on is encrypted." to false
         "not encrypted" -> "The disk they are on is not encrypted: encrypting it protects them." to true
@@ -318,20 +318,47 @@ const val RECOVERY_ALERT = "A recovery of you is under way. If this isn't you, o
 const val OBJECT = "Object"
 
 /**
+ * Only an admin or root key may object (identity.md): on a device that is
+ * not one, an alert says so in place of Object.
+ */
+const val ONLY_ADMINS_OBJECT = "Only a device that manages your other devices can object. Object from one of them."
+
+/** The answers and closing line of an alert: Object, until objected, and only on an admin device. */
+private fun objecting(lines: MutableList<String>, fingerprint: String, objected: Boolean, admin: Boolean): List<Answer> {
+    if (objected) lines += OBJECTED else if (!admin) lines += ONLY_ADMINS_OBJECT
+    return if (objected || !admin) emptyList() else listOf(Answer(OBJECT, Asks.GuardiansObject(fingerprint = fingerprint)))
+}
+
+/**
  * Each recovery of this person under way that enough guardians endorsed
  * and that is not in effect (`guardians`' `pending`): a card above the
- * chats, with Object until the person has objected.
+ * chats, with Object until the person has objected, on an admin device
+ * ([admin]).
  */
-fun recoveryAlerts(g: Records.Replies.Guardians): List<Waiting> =
+fun recoveryAlerts(g: Records.Replies.Guardians, admin: Boolean = true): List<Waiting> =
     g.recoveries.filter { it.pending == true && !it.inEffect }.map { r ->
         val lines = mutableListOf(
             RECOVERY_ALERT,
             "Someone asked your guardians to recover who you are, on a new device that shows “${r.fingerprint}”: " +
                 "${r.endorsed} of them agreed, ${r.confirmed} confirmed.",
         )
-        if (r.objected) lines += OBJECTED
-        val answers = if (r.objected) emptyList() else listOf(Answer(OBJECT, Asks.GuardiansObject(fingerprint = r.fingerprint)))
-        Waiting(lines, answers)
+        Waiting(lines, objecting(lines, r.fingerprint, r.objected, admin))
+    }
+
+/** clients.md, a change of your guardians made on another of your devices (D305): which device asked. */
+fun changeAlertLine(device: String) = "Your $device asked to change your guardians. If this isn't you, object."
+
+/**
+ * Each change of this person's guardians that another of their devices
+ * made (`device`, D305) and that is not in effect: a card above the
+ * chats, saying which device asked and the guardians page's sentence for
+ * it, with Object until objected, on an admin device ([admin]). The
+ * device that made it is told nothing here: its guardians page shows it.
+ */
+fun changeAlerts(g: Records.Replies.Guardians, admin: Boolean, now: Long = System.currentTimeMillis()): List<Waiting> =
+    g.changes.filter { it.inEffect != true && !it.device.isNullOrBlank() }.map { c ->
+        val lines = mutableListOf(changeAlertLine(c.device!!.trim()), changeSentence(c, now))
+        Waiting(lines, objecting(lines, c.fingerprint, c.objected, admin))
     }
 
 /** To the owner, beside a member: handing the group on (D293). */
@@ -383,6 +410,11 @@ fun notAddedLine(who: String, group: String) =
     "You added $who to $group just as it moved on, so they aren't in it now. Add them again, or leave them out."
 
 fun addAgain(who: String) = "Add $who again"
+
+/** Beside that note: puts it aside on this device (`group-not-added-seen`, D305). */
+const val NOT_ADDED_SEEN = "OK"
+
+fun notAddedSeenAsk(id: ConversationId) = Asks.GroupNotAddedSeen(group = id.groupRef)
 
 /** Whom a request to introduce names, as this person calls them: their own name plain, one the other gives themselves quoted (D141). */
 private fun requestNamed(r: Records.IntroductionRequest) = if (r.own) r.name else "“${r.name}”"

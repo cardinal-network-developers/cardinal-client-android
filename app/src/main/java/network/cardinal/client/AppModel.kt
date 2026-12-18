@@ -287,7 +287,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         private set
     var sync by mutableStateOf("")
         private set
-    var away by mutableStateOf<String?>("Starting Cardinal")
+    var away by mutableStateOf<String?>(STARTING)
         private set
 
     /** Changes in the folder that could not be saved, where there are any. */
@@ -602,7 +602,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      */
     private fun gone() {
         // What the service's program said as it stopped stands until it is asked again.
-        if (away != ALREADY_RUNNING && away?.startsWith("Cardinal cannot lock") != true) away = "Starting Cardinal"
+        if (away != ALREADY_RUNNING && away?.startsWith("Cardinal cannot lock") != true) away = STARTING
         awayFor += 1
         if (refused != null || asking || awayFor % ASK_WHY_EVERY != 2) return
         asking = true
@@ -619,7 +619,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             if (refused == null && away != null) {
                 away = when {
                     saysAlreadyRunning(stopped) -> ALREADY_RUNNING
-                    else -> cannotLock(stopped) ?: "Starting Cardinal"
+                    else -> cannotLock(stopped) ?: STARTING
                 }
             }
         }
@@ -780,8 +780,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             } else {
                 emptyList()
             }
-            // A recovery of this person under way, on every device of theirs (D292).
-            val alerts = runCatching { recoveryAlerts(service.ask(Asks.Guardians())) }.getOrDefault(emptyList())
+            // A recovery of this person under way, on every device of theirs (D292), and a change
+            // of their guardians another of their devices made (D305); Object on an admin device.
+            val admin = status.devices.firstOrNull { it.this_ }?.power.let {
+                it == null || it == Records.Device.POWER_ADMIN || it == Records.Device.POWER_ROOT
+            }
+            val alerts = runCatching {
+                service.ask(Asks.Guardians()).let { g -> recoveryAlerts(g, admin) + changeAlerts(g, admin) }
+            }.getOrDefault(emptyList())
             waiting = alerts + lockedOutCards(status.spaces) + notices + succeedWithoutCards(status.spaces) +
                 listOfNotNull(stillSees) + groups.groups.mapNotNull(::refusedAddedFrom) +
                 offers.map { handedOnFrom(it) ?: offerFrom(it) } + groups.groups.mapNotNull(::takeOnFrom) +
@@ -871,7 +877,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         } catch (_: java.io.IOException) {
-            away = "Starting Cardinal"
+            away = STARTING
         } catch (e: ServiceError) {
             note = e.message
         }
@@ -1085,7 +1091,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             } catch (e: ServiceError) {
                 failed = failed + (what to (e.message ?: "That did not work. Try again."))
             } catch (_: java.io.IOException) {
-                failed = failed + (what to "Cardinal isn't running.")
+                failed = failed + (what to "Cardinal Contact isn't running.")
             }
             load()
             pending = null
@@ -1169,7 +1175,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             } catch (e: ServiceError) {
                 note = e.message
             } catch (_: java.io.IOException) {
-                note = "Cardinal is not running"
+                note = "Cardinal Contact is not running"
             }
             if (callId == call) answering = false
             load()
@@ -1671,6 +1677,29 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Remove… on a device: first what removing it would leave, as the
+     * service previews it (`remove-device` `preview`, D305), then the
+     * dialog that asks ([removalAsked]). A refusal as the removal would be
+     * is said in place of the dialog; a preview the service does not give
+     * (the words needed, or any other refusal) leaves the dialog without it.
+     */
+    fun askRemoval(d: Device) = viewModelScope.launch {
+        removalAsked = try {
+            RemovalAsked(d, service.ask(Asks.RemoveDevice(who = d.key.ref, preview = true)))
+        } catch (e: ServiceError) {
+            previewTaken(e)?.let { note = it; null } ?: RemovalAsked(d, null)
+        } catch (_: java.io.IOException) {
+            note = "Cardinal Contact is not running"
+            null
+        }
+    }
+
+    /** The dialog that asks before a removal: the device, and what the service's preview said it leaves. */
+    data class RemovalAsked(val device: Device, val preview: Records.Replies.RemoveDevice?)
+
+    var removalAsked by mutableStateOf<RemovalAsked?>(null)
+
     /** A removal waiting for the person's recovery words: the device, how it went, and what the service said. */
     data class Removing(val device: Device, val lost: Boolean, val said: String)
 
@@ -1693,6 +1722,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun startFresh(id: ConversationId, group: String) = act {
         service.ask(Asks.GroupStartFresh(group = id.groupRef))
         note = startedFreshLine(group)
+    }
+
+    /** Puts aside, on this device, the note of whom a move left out of the group (D305). */
+    fun notAddedSeen(id: ConversationId) = act {
+        service.ask(notAddedSeenAsk(id))
     }
 
     /** Adds again someone added just as the group moved on (D295), by id. */
@@ -1892,7 +1926,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             } catch (e: ServiceError) {
                 done(e.message)
             } catch (_: java.io.IOException) {
-                done("Cardinal is not running")
+                done("Cardinal Contact is not running")
             }
             load()
         }
@@ -1946,7 +1980,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     } catch (e: ServiceError) {
         e.message ?: "That did not work"
     } catch (_: java.io.IOException) {
-        "Cardinal is not running"
+        "Cardinal Contact is not running"
     }
 
     // The welcome page's way back with guardians.
@@ -2081,7 +2115,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         } catch (e: ServiceError) {
             finishSaid = e.message ?: ""
         } catch (_: java.io.IOException) {
-            finishSaid = "Cardinal is not running"
+            finishSaid = "Cardinal Contact is not running"
         }
     }
 
@@ -2098,7 +2132,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         } catch (e: ServiceError) {
             finishSaid = e.message ?: ""
         } catch (_: java.io.IOException) {
-            finishSaid = "Cardinal is not running"
+            finishSaid = "Cardinal Contact is not running"
         }
         finishing = false
     }
@@ -2129,7 +2163,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             proveSaid = e.message.orEmpty()
             return@launch
         } catch (_: java.io.IOException) {
-            proveSaid = "Cardinal is not running"
+            proveSaid = "Cardinal Contact is not running"
             return@launch
         }
         wordsProved(step.back)
@@ -2188,25 +2222,22 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * The sheet's way back (hosts.md "Restore", D161): the 24 words, the
-     * host's address and its key as the sheet prints them. On the host's
-     * yes this phone is the person's, and goes on as any device does.
+     * host's address and its key as the sheet prints them, sent as typed:
+     * the service checks the key (D312), and its refusal is said here. On
+     * the host's yes this phone is the person's, and goes on as any device
+     * does.
      */
     fun restoreFromSheet(words: String, at: String, key: String) = viewModelScope.launch {
-        val bytes = sheetKey(key)
-        if (bytes == null) {
-            sheetSaid = SHEET_KEY_SAYS
-            return@launch
-        }
         sheetSaid = "Restoring…"
         try {
-            val r = service.ask(Asks.RestoreFromHost(words = words.trim().split(Regex("\\s+")).joinToString(" "), at = at.trim(), key = bytes))
+            val r = service.ask(restoreAsk(words, at, key))
             sheetSaid = ""
             note = restoredLine(r.at)
             backToStart()
         } catch (e: ServiceError) {
             sheetSaid = e.message.orEmpty()
         } catch (_: java.io.IOException) {
-            sheetSaid = "Cardinal is not running"
+            sheetSaid = "Cardinal Contact is not running"
         }
     }
 
@@ -2222,7 +2253,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             } catch (e: ServiceError) {
                 note = e.message
             } catch (_: java.io.IOException) {
-                note = "Cardinal is not running"
+                note = "Cardinal Contact is not running"
             }
             load()
         }
@@ -2473,9 +2504,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val words = try {
             work()
         } catch (e: ServiceError) {
-            e.message ?: "Cardinal could not do that"
+            e.message ?: "Cardinal Contact could not do that"
         } catch (_: java.io.IOException) {
-            "Cardinal is not running"
+            "Cardinal Contact is not running"
         }
         note = words
         val said = File(getApplication<Application>().filesDir, "said")
@@ -2702,7 +2733,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 note = e.message
             }
         } catch (_: java.io.IOException) {
-            failed = failed + (CONNECT to "Cardinal isn't running. Open it again, then Connect.")
+            failed = failed + (CONNECT to "Cardinal Contact isn't running. Open it again, then Connect.")
         }
         pending = null
         load()
