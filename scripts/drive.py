@@ -2124,6 +2124,14 @@ def phone_invitations(ctx):
     lea.cli("init", "--yes", "--name", "Lea")
     code = lea.ask({"cmd": "invite", "address": f"10.0.2.2:{lea.port}", "name": "Lea"})["code"]
     adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", code)
+    # Beside the 0.1.x app, which holds the `cardinal:` scheme too, the phone
+    # asks which app opens it: this one, just once.
+    if until_true(lambda: says("Open with"), 5):
+        check("beside the 0.1.x app, the phone asks which app opens a cardinal: link", bool(says("Cardinal 2")))
+        shot("android-invitations-0-open-with")
+        tap_exact("Cardinal 2")
+        if until_true(lambda: says("Just once"), 5):
+            tap_exact("Just once")
     until(lambda: [n for n in screen() if n["text"] == code], "the link in the field", 20)
     check("a link fills in the invitation", True)
     check("a link connects nobody by itself", not lea.ask({"cmd": "conversations"})["conversations"])
