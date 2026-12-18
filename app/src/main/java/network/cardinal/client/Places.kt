@@ -336,8 +336,9 @@ fun ChatsPage(app: AppModel, notes: SnackbarHostState, chosen: ConversationId? =
                     }
                 }
             }
-            items(app.told, key = { "told " + it.line }) { w -> RequestRow(app, w) }
-            items(app.waiting, key = { it.line }) { w -> RequestRow(app, w) }
+            // Keyed by all they say: two cards may begin alike (two recoveries under way, two notices).
+            items(app.told.distinctBy { it.lines }, key = { "told " + it.lines.joinToString("\n") }) { w -> RequestRow(app, w) }
+            items(app.waiting.distinctBy { it.lines }, key = { it.lines.joinToString("\n") }) { w -> RequestRow(app, w) }
             items(app.chats, key = { it.id }) { person -> ChatRow(app, person, person.id == chosen) }
             // Groups made for a call, under Calls: the most recent call first.
             if (app.calls.isNotEmpty()) {
