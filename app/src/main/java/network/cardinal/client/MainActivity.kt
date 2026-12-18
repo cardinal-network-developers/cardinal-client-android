@@ -2015,6 +2015,16 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            // How this device keeps its secrets (D147): a warning where the disk is not known to be encrypted.
+            app.secrets?.let { (line, warn) ->
+                item {
+                    Text(
+                        line,
+                        Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+                        color = if (warn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             items(app.devices, key = { it.key }) { d ->
                 ListItem(
                     leadingContent = { Icon(deviceIcon(d.name), null) },

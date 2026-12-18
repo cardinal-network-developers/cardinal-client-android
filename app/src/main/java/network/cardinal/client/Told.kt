@@ -1,0 +1,207 @@
+package network.cardinal.client
+
+import network.cardinal.client.wire.Asks
+import network.cardinal.client.wire.Records
+import network.cardinal.client.wire.Ref
+import network.cardinal.client.wire.Typed
+
+/*
+ * What a window MUST tell (the 2 line, piece 2 of the port): trust, reading,
+ * and what was refused. clients.md's words where it gives them; where it
+ * gives none, plain words in the same voice, as the GTK window says them
+ * (gtk2-2), with none of experience.md's never-words (key, epoch, identity,
+ * session) but in a sentence the spec or the service gives whole. What the
+ * service says in words is shown as it says it, as a sentence.
+ */
+
+/** What the service said, trimmed, or nothing where it said nothing. */
+fun saidText(s: String?): String? = s?.trim()?.takeIf { it.isNotEmpty() }
+
+/** clients.md: someone who can no longer be trusted, beside their name. */
+fun noLongerTrusted(name: String) = "$name can no longer be trusted"
+
+/** clients.md's answer, to a group's owner, for a member who can no longer be trusted. */
+const val TAKE_THEM_OUT = "Take them out"
+
+/** A card told until seen: its one answer. */
+const val SEEN = "OK"
+
+/**
+ * A member of a group this device knows to be frozen (`groups`' `frozen`):
+ * the start of their identity, what this person calls them, whether they
+ * own the group, and whom their additions brought in.
+ */
+data class FrozenShown(val id: Id, val name: String, val owner: Boolean, val added: List<String> = emptyList())
+
+fun frozenFrom(f: Records.FrozenMember) = FrozenShown(Id(f.id), f.name, f.owner, f.added)
+
+/**
+ * What a group says of one of its frozen members (clients.md): that they
+ * can no longer be trusted; where they own it, that nobody can take them
+ * out and any member can start again; beneath, whom they added.
+ */
+fun frozenLines(f: FrozenShown): List<String> {
+    val first = if (f.owner) {
+        "${noLongerTrusted(f.name)}. Nobody can take them out. Any of you can start again in a new group."
+    } else {
+        "${noLongerTrusted(f.name)}."
+    }
+    return listOfNotNull(first, f.added.takeIf { it.isNotEmpty() }?.let { "They added ${andList(it)}." })
+}
+
+/** Take them out is offered to the group's owner, for a frozen member who does not own it (`group-remove`). */
+fun offersTakeThemOut(myRole: String?, f: FrozenShown) = myRole == "owner" && !f.owner
+
+/** clients.md: people the person refused in a group, counted, never named (D179). */
+fun refusedLine(n: Long, group: String): String? = when {
+    n <= 0 -> null
+    n == 1L -> "1 person you refused is in $group."
+    else -> "$n people you refused are in $group."
+}
+
+/** clients.md: on each message and file a group carried that the person's devices could not check. */
+fun carriedLine(by: String?): String = "Put here by ${saidText(by) ?: "someone"}; your devices could not check it"
+
+/** clients.md: a group moved here by an owner who can no longer be trusted. */
+fun movedByFrozenLine(group: String, by: String?) =
+    "${saidText(by) ?: "Its owner"} moved $group here, and can no longer be trusted."
+
+/** What a group held before the person came was put there by someone on a state their devices could not check. */
+fun carriedByLine(group: String, by: String?): String? =
+    saidText(by)?.let { "What $group held before you came was put here by $it; your devices could not check it." }
+
+/**
+ * Beneath a person's name in the list: that they can no longer be trusted
+ * (clients.md), or are contested (identity.md: "MUST display the identity
+ * as contested"); else nothing.
+ */
+fun untrustedMark(frozen: Boolean, contested: Boolean): String? = when {
+    frozen -> "Can no longer be trusted"
+    contested -> "Contested"
+    else -> null
+}
+
+/** D199, in D275's words: the device this person met a contact through was removed. */
+fun metDeviceRemovedLine(name: String) = "$name's devices say the one you met was removed. Meet $name again to talk."
+
+/** While this person's own identity is contested or frozen: what they write and offer waits, as the service says it. */
+fun writesWaitLine(said: String?): String? = saidText(said)?.let(::sentence)
+
+/**
+ * How this device keeps its secrets at rest (`status`' `secrets`, D147),
+ * which a window tells its person; and whether it is a warning (a disk not
+ * known to be encrypted).
+ */
+fun secretsLine(s: Records.Secrets?): Pair<String, Boolean>? {
+    s ?: return null
+    saidText(s.keyIn)?.let { return "This device's secrets are kept safe by $it." to false }
+    val why = when {
+        saidText(s.whyWords) != null -> ": ${saidText(s.whyWords)}"
+        s.why == "chosen" -> ", as you chose"
+        s.why == "starts at boot" -> ", since it starts before anyone signs in"
+        else -> ""
+    }
+    val first = "Cardinal keeps this device's secrets in files only your account can read$why."
+    val (disk, warn) = when (s.disk) {
+        "encrypted" -> "The disk they are on is encrypted." to false
+        "not encrypted" -> "The disk they are on is not encrypted: encrypting it protects them." to true
+        else -> "Whether the disk they are on is encrypted is not known: encrypting it protects them." to true
+    }
+    return "$first $disk" to warn
+}
+
+/** Event 4, `renamed` (clients.md: Saved as). */
+fun renamedLine(name: String) = "Saved as $name."
+
+/** Event 6, `space key refused`, which a window MUST tell. */
+fun spaceKeyRefusedLine(name: String) =
+    "One of $name's devices listed something this app refused, so what that device writes in some of your " +
+        "conversations is not accepted here."
+
+/** Event 7, `moved at once`, which a window MUST tell (D219). */
+fun movedAtOnceLine(name: String) =
+    "You and $name both moved your conversation at once, in ways that don't fit together. Nothing changed: " +
+        "either of you may move it again."
+
+/**
+ * What `watch` tells as it happens, past a change, in words: a card above
+ * the chats until the person's OK (events 5 to 7, which must not be
+ * missed), or a passing note (event 4). Each names the person as the list
+ * calls them, else as the event does. Nothing for the rest.
+ */
+data class Told(val line: String, val card: Boolean)
+
+fun toldOf(e: Typed, called: (Id) -> String?): Told? = when (e) {
+    is Records.Watch.Renamed -> Told(renamedLine(e.name), card = false)
+    is Records.Watch.InvitationRefused -> saidText(e.text)?.let { Told(sentence(it), card = true) }
+    is Records.Watch.SpaceKeyRefused -> Told(spaceKeyRefusedLine(called(Id(e.identity)) ?: e.name), card = true)
+    is Records.Watch.MovedAtOnce -> Told(movedAtOnceLine(called(Id(e.identity)) ?: e.name), card = true)
+    else -> null
+}
+
+/** A told card above the chats: its line, and OK, which sends nothing. */
+fun toldCard(line: String) = Waiting(listOf(line), listOf(Answer(SEEN, null)))
+
+/** clients.md's answer to a group handed on: joining the one in its place. */
+const val STAY_IN_IT = "Stay in it"
+
+/**
+ * A group offered in place of one the person is in, handed on or moved by
+ * an owner who can no longer be trusted (`offer`'s `handed_on`): the
+ * service's words as its line, Stay in it and No thanks. Null for any
+ * other offer.
+ */
+fun handedOnFrom(o: Records.Offer): Waiting? {
+    val said = saidText(o.handedOn) ?: return null
+    val group = Ref.Id(o.group)
+    return Waiting(
+        listOf(sentence(said)),
+        listOf(Answer(STAY_IN_IT, Asks.GroupJoin(group = group)), Answer("No thanks", Asks.GroupDecline(group = group))),
+    )
+}
+
+/**
+ * Someone this person refused was added to a group since they last said
+ * they had seen it: a window MUST tell (D179), until `group-refused-seen`.
+ */
+fun refusedAddedFrom(g: Records.Group): Waiting? {
+    // `refused_added` is when one was last added, by this device's clock, until seen.
+    if (g.refusedAdded == null || g.ended != null) return null
+    val line = refusedLine(maxOf(g.refused ?: 0L, 1L), g.name) ?: return null
+    return Waiting(listOf(line), listOf(Answer(SEEN, Asks.GroupRefusedSeen(group = Ref.Id(g.group)))))
+}
+
+/** What a group says beneath its name of trust: frozen members, refused, moved by someone frozen, carried. */
+data class GroupTrust(
+    val frozen: List<FrozenShown> = emptyList(),
+    val refused: Long = 0,
+    val movedByFrozen: Boolean = false,
+    val movedBy: String? = null,
+    val carriedBy: String? = null,
+)
+
+fun groupTrustFrom(g: Records.Group) = GroupTrust(
+    frozen = g.frozen.orEmpty().map(::frozenFrom),
+    refused = g.refused ?: 0,
+    movedByFrozen = g.movedByFrozen == true,
+    movedBy = if (g.movedByFrozen == true) g.moved?.by else null,
+    carriedBy = g.carriedBy,
+)
+
+/** The group's lines of trust, in order, standing while it is open; frozen members' are drawn with their button. */
+fun groupTrustLines(group: String, t: GroupTrust, open: Boolean): List<String> = if (!open) emptyList() else listOfNotNull(
+    if (t.movedByFrozen) movedByFrozenLine(group, t.movedBy) else null,
+    carriedByLine(group, t.carriedBy),
+    refusedLine(t.refused, group),
+)
+
+/** What a person is said to be in their conversation: the service's own words of them (`untrusted`), as a sentence. */
+fun untrustedLine(said: String?): String? = saidText(said)?.let(::sentence)
+
+/** D199's sentence for the person in a conversation, where `contacts` says the device met through was removed. */
+fun metRemovedFrom(contacts: Records.Replies.Contacts, id: ConversationId, people: List<Person>): String? {
+    if (id.group) return null
+    val theirs = contacts.contacts.firstOrNull { it.identity.contentEquals(id.id.bytes) } ?: return null
+    if (theirs.metDeviceRemoved != true) return null
+    return metDeviceRemovedLine(people.firstOrNull { it.id == id }?.name ?: theirs.name)
+}

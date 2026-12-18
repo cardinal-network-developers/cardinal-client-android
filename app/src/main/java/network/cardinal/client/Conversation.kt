@@ -657,7 +657,59 @@ private fun ChatLines(app: AppModel, person: Person) {
             color = MaterialTheme.colorScheme.error,
         )
     }
-    if (person.isGroup) GroupMoves(app, person)
+    // What the service says of someone contested or frozen, and a device met through that was removed (D199).
+    val warnings = if (person.isGroup) emptyList() else listOfNotNull(untrustedLine(person.untrusted), app.metRemoved)
+    for (line in warnings) {
+        Text(
+            line,
+            Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
+    if (person.isGroup) {
+        GroupMoves(app, person)
+        GroupTrustNotes(app, person)
+    }
+}
+
+/**
+ * Under a group's name: its members who can no longer be trusted, with Take
+ * them out for its owner, asked first; who moved it here and can no longer
+ * be trusted; what it carried that the person's devices could not check;
+ * and how many people the person refused are in it.
+ */
+@Composable
+private fun GroupTrustNotes(app: AppModel, group: Person) {
+    val quiet = MaterialTheme.typography.bodySmall
+    var asking by remember(group.id) { mutableStateOf<FrozenShown?>(null) }
+    asking?.let { f ->
+        AlertDialog(
+            onDismissRequest = { asking = null },
+            title = { Text("Take ${f.name} out of ${group.name}?") },
+            text = { Text("${noLongerTrusted(f.name)}. Until they are taken out, whoever holds their devices can still write here.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    asking = null
+                    app.takeOutFrozen(group.id, group.name, f)
+                }) { Text(TAKE_THEM_OUT) }
+            },
+            dismissButton = { TextButton(onClick = { asking = null }) { Text("Cancel") } },
+        )
+    }
+    if (group.open) {
+        for (f in group.trust.frozen) {
+            Row(Modifier.padding(horizontal = 18.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    for (line in frozenLines(f)) Text(line, style = quiet, color = MaterialTheme.colorScheme.error)
+                }
+                if (offersTakeThemOut(app.myRole, f)) TextButton(onClick = { asking = f }) { Text(TAKE_THEM_OUT) }
+            }
+        }
+    }
+    for (line in groupTrustLines(group.name, group.trust, group.open)) {
+        Text(line, Modifier.padding(horizontal = 18.dp, vertical = 2.dp), style = quiet, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 /** Where a message is written: a reply or an edit above it, the files going with it, the field and Send. */
@@ -875,6 +927,8 @@ private fun MessageRow(
                     Text(m.text, color = fg, style = chat(MaterialTheme.typography.bodyLarge))
                 }
                 for (file in m.files) FileInBubble(app, id, person, m, file, fg, onSave, open = { acting = true })
+                // Put in a group by someone on a state this person's devices could not check (clients.md).
+                if (m.carried) Text(carriedLine(person.trust.carriedBy), color = fg, style = MaterialTheme.typography.bodySmall)
                 Meta(m, name, row.last, fg)
             }
             DropdownMenu(expanded = acting, onDismissRequest = { acting = false }) {

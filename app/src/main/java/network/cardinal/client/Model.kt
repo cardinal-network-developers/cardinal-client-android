@@ -57,6 +57,12 @@ data class Person(
     val picture: String? = null,
     /** For a group: what the service says of how it moved on, or ended here. */
     val moves: Moves = Moves(),
+    /** For a person: what the service says of them where it knows them contested or frozen (`untrusted`). */
+    val untrusted: String? = null,
+    /** For a person: "Contested" or "Can no longer be trusted", beneath their name in the list (D276). */
+    val mark: String? = null,
+    /** For a group: its frozen members, people refused in it, moved by someone frozen, what it carried. */
+    val trust: GroupTrust = GroupTrust(),
 ) {
     val isGroup: Boolean get() = id.group
 
@@ -98,6 +104,8 @@ data class Message(
     val files: List<Attached> = emptyList(),
     /** Who wrote it, in a group. */
     val from: String? = null,
+    /** Put in a group by someone on a state this person's devices could not check (`carried`). */
+    val carried: Boolean = false,
 )
 
 /** Above the oldest message shown, where there are earlier ones. */
@@ -640,6 +648,7 @@ fun groupFrom(g: Records.Group): Person {
         lastTime = last?.time,
         reach = reachFrom(g.reach),
         moves = movesFrom(g),
+        trust = groupTrustFrom(g),
     )
 }
 
@@ -794,6 +803,8 @@ fun personFrom(c: Records.Conversation): Person {
         own = c.own,
         suggested = c.suggested,
         picture = c.picture,
+        untrusted = c.untrusted,
+        mark = untrustedMark(c.frozen == true, c.contested == true),
     )
 }
 
@@ -811,6 +822,7 @@ fun messageFrom(m: Records.Message): Message {
         from = if (m.mine) null else m.from,
         reactions = m.reactions.map { Reactions(it.text, it.count.toInt(), it.mine) },
         files = m.attachments.mapIndexed { i, a -> Attached(a.name, a.size, i, id, a.type) },
+        carried = m.carried == true,
     )
 }
 

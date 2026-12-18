@@ -298,6 +298,15 @@ fun ChatsPage(app: AppModel, notes: SnackbarHostState, chosen: ConversationId? =
             }
             if (app.keptChanges.isNotEmpty()) item(key = "kept changes") { KeptChangesCard(app, app.keptChanges) }
             items(app.newDevices, key = { "new " + it.key }) { d -> NewDeviceCard(app, d) }
+            // While what this person writes waits (D146): the service's words, a warning, while it says so.
+            app.writesWait?.let { said ->
+                item(key = "writes wait") {
+                    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+                        Text(said, Modifier.padding(14.dp), color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+            items(app.told, key = { "told " + it.line }) { w -> RequestRow(app, w) }
             items(app.waiting, key = { it.line }) { w -> RequestRow(app, w) }
             items(app.chats, key = { it.id }) { person -> ChatRow(app, person, person.id == chosen) }
             // Groups made for a call, under Calls: the most recent call first.
@@ -428,13 +437,17 @@ private fun ChatRow(app: AppModel, person: Person, chosen: Boolean = false) {
         supportingContent = {
             // A group that ended here says so before what was last written.
             val line = offer?.let(::cardLine) ?: if (person.open) person.preview else "Ended · " + person.preview
-            Text(
-                line,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                fontWeight = weight,
-                color = if (unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Column {
+                // Contested, or can no longer be trusted (D276): beneath the name, as a warning.
+                person.mark?.let { Text(it, maxLines = 1, color = MaterialTheme.colorScheme.error) }
+                Text(
+                    line,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontWeight = weight,
+                    color = if (unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         },
         trailingContent = {
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -40,6 +40,54 @@ object Made {
         null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
     )
 
+    fun secrets(keyIn: String? = null, why: String? = null, disk: String? = null, whyWords: String? = null) =
+        Records.Secrets(keyIn, why, disk, whyWords)
+
+    fun frozen(id: ByteArray, name: String, owner: Boolean = false, added: List<String> = emptyList()) =
+        Records.FrozenMember(added, id, name, owner)
+
+    fun reach() = Records.GroupReach(emptyList(), false, false, false, false, false, emptyList(), emptyList())
+
+    fun offer(name: String, group: ByteArray, handedOn: String? = null, was: ByteArray? = null) =
+        Records.Offer("Ana", group, 3, name, reach(), null, null, handedOn, was)
+
+    fun moved(by: String?) = Records.GroupChange(null, by, null, emptyList(), null, emptyList(), null, null, null)
+
+    /** A group as `groups` lists it, with what piece 2 reads of it. */
+    fun group(
+        name: String,
+        group: ByteArray,
+        role: String? = "member",
+        ended: String? = null,
+        moved: Records.GroupChange? = null,
+        frozen: List<Records.FrozenMember>? = null,
+        refused: Long? = null,
+        movedByFrozen: Boolean? = null,
+        carriedBy: String? = null,
+        refusedAdded: Long? = null,
+    ) = Records.Group(
+        false, emptyList(), emptyList(), ended, group, 0, false, null, 3, moved, name, 0, reach(), role, 0, null,
+        null, null, null, null, frozen, refused, movedByFrozen, carriedBy, refusedAdded, null, null, null, null, null,
+        null, null, null,
+    )
+
+    fun conversation(name: String, id: ByteArray, untrusted: String? = null, contested: Boolean? = null, frozen: Boolean? = null) =
+        Records.Conversation(
+            true, id, false, null, name, false, true, null, Records.ContactReach(emptyList(), false, false, false),
+            false, null, true, 0, untrusted, contested, frozen,
+        )
+
+    fun message(text: String, id: ByteArray, carried: Boolean? = null) = Records.Message(
+        emptyList(), false, "Hal", id, false, null, emptyList(), null, null, null, text, null, carried, null, null, null,
+    )
+
+    fun contactMet(name: String, identity: ByteArray, metDeviceRemoved: Boolean?) = Records.Contact(
+        "", false, identity, false, null, name, false, false, null, null, false, false, null, true, null, null, null, null,
+        null, null, null, null, null, null, null, null, null, metDeviceRemoved, null, null, null, null, null,
+    )
+
+    fun contacts(vararg c: Records.Contact) = Records.Replies.Contacts(c.toList(), false, null)
+
     /** A typed record as its bytes are read back: what was made is what the service's bytes would make. */
     fun <T : Typed> roundTrip(t: T, kinds: Array<out MessageDesc<*>>): Typed? = Wire.read(Wire.encode(t), kinds)
 }

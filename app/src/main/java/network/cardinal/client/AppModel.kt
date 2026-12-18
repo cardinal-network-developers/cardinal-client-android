@@ -105,6 +105,22 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var waiting by mutableStateOf(emptyList<Waiting>())
         private set
 
+    /** What `watch` told that must not be missed (events 5 to 7): a card each, until the person's OK. */
+    var told by mutableStateOf(emptyList<Waiting>())
+        private set
+
+    /** While this person's own identity is contested or frozen: what they write and offer waits (D146). */
+    var writesWait by mutableStateOf<String?>(null)
+        private set
+
+    /** How this device keeps its secrets, and whether it is a warning (D147). */
+    var secrets by mutableStateOf<Pair<String, Boolean>?>(null)
+        private set
+
+    /** Of the person in the conversation on show: the device met through was removed (D199). */
+    var metRemoved by mutableStateOf<String?>(null)
+        private set
+
     /** The members of the group on show. */
     var members by mutableStateOf(emptyList<Member>())
         private set
@@ -641,6 +657,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             sync = syncLine(status)
             notSaved = notSavedLine(status)
             network = networkFrom(status.network)
+            writesWait = writesWaitLine(status.writesWait)
+            secrets = secretsLine(status.secrets)
             lookForNewDevices(status)
             loadCall()
             val them = service.ask(Asks.Conversations()).conversations.map(::personFrom)
@@ -668,7 +686,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             // What waits above everything: groups offered, then someone new
             // who can see where the always-on device is, then introductions.
             val offers = offersWaiting(groups)
-            waiting = listOfNotNull(stillSees) + offers.map(::offerFrom) +
+            // Someone refused was added to a group (D179), told until seen;
+            // a group handed on is offered in the service's words.
+            waiting = listOfNotNull(stillSees) + groups.groups.mapNotNull(::refusedAddedFrom) +
+                offers.map { handedOnFrom(it) ?: offerFrom(it) } +
                 theirs.mapNotNull(::addedFrom) +
                 service.ask(Asks.Introductions()).introductions.map(::introductionFrom)
             // A group on show that moved on is on show under its new id,
@@ -1169,7 +1190,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         if (id.group) {
             loadMembers(id)
         } else {
-            val (how, back, cannotRead) = contactLines(service.ask(Asks.Contacts()), id, people)
+            val contacts = service.ask(Asks.Contacts())
+            val (how, back, cannotRead) = contactLines(contacts, id, people)
+            metRemoved = metRemovedFrom(contacts, id, people)
             met = how
             recovered = back
             unreadable = cannotRead
@@ -1198,6 +1221,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * answer about someone just refused is given once, whatever it is.
      */
     fun answer(about: Waiting, answer: Answer) = act {
+        // A told card goes at the person's OK, and sends nothing.
+        if (about in told) {
+            told = told - about
+            return@act
+        }
         if (about.refusing) stillSees = null
         for (r in answer.requests) {
             try {
@@ -1490,6 +1518,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * Takes someone out of a group: its owner's, and the group moves on
      * without them. The page follows it to its new id when it is listed.
      */
+    /** Takes out of a group a member who can no longer be trusted, by their id: never by a name another may share. */
+    fun takeOutFrozen(id: ConversationId, group: String, f: FrozenShown) = act {
+        service.ask(Asks.GroupRemove(group = id.groupRef, who = Ref.Id(f.id.bytes)))
+        note = takenOutLine(f.name, group)
+    }
+
     fun takeOutOfGroup(id: ConversationId, group: String, who: String) = act {
         service.ask(Asks.GroupRemove(group = id.groupRef, who = Ref.Typed(who)))
         note = takenOutLine(who, group)
@@ -2319,6 +2353,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             when (e) {
                 is Records.Watch.Reached -> sayOnce(reachedAgain(calledInList(people, Id(e.identity)) ?: e.name))
                 is Records.Watch.NewContact -> meantForFrom(e)?.let { meantFor = it }
+                // Events 4 to 7: a note, or a card until OK (6 and 7 a window MUST tell).
+                else -> toldOf(e) { calledInList(people, it) }?.let { t ->
+                    if (t.card) {
+                        if (told.none { it.line == t.line }) told = told + toldCard(t.line)
+                    } else {
+                        note = t.line
+                    }
+                }
             }
         }
     }
