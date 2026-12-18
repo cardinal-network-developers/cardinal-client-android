@@ -137,7 +137,7 @@ fun movedAtOnceLine(name: String) =
 data class Told(val line: String, val card: Boolean)
 
 fun toldOf(e: Typed, called: (Id) -> String?): Told? = when (e) {
-    is Records.Watch.Renamed -> Told(renamedLine(e.name), card = false)
+    is Records.Watch.Renamed -> Told(listOfNotNull(renamedLine(e.name), sameNameSaid(e.sameName)).joinToString(" "), card = false)
     is Records.Watch.InvitationRefused -> saidText(e.text)?.let { Told(sentence(it), card = true) }
     is Records.Watch.SpaceKeyRefused -> Told(spaceKeyRefusedLine(called(Id(e.identity)) ?: e.name), card = true)
     is Records.Watch.MovedAtOnce -> Told(movedAtOnceLine(called(Id(e.identity)) ?: e.name), card = true)

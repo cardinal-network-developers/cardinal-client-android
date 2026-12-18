@@ -20,6 +20,10 @@ class ToldTest {
         val called = { id: Id -> if (id == Id(ana)) "Ana B." else null }
         assertEquals(Told("Saved as Robert.", card = false), toldOf(Records.Watch.Renamed(ana, "Robert", null), called))
         assertEquals(
+            Told("Saved as Bo. Same name as Bo.", card = false),
+            toldOf(Records.Watch.Renamed(ana, "Bo", listOf(Made.same("Bo", bytes(6, 8), "petname"))), called),
+        )
+        assertEquals(
             Told("Ana could not use your invitation.", card = true),
             toldOf(Records.Watch.InvitationRefused(ana, " ana could not use your invitation "), called),
         )
