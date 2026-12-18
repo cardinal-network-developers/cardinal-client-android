@@ -11,8 +11,28 @@ says of the phone's power and network (`conditions`) is held on one
 connection while the foreground service runs, since it lapses when the
 connection closes (D291). Recovery asks nothing of when the devices were lost
 (D212). The drive runs `cardinal2` (`CARDINAL2_BIN`) and the app's package;
-`DRIVE_PHONE_PORT` moves the phone's service off 17272. What the 2 line adds
-that the app does not show yet: night-builds/2026-12-18.1/survey-android.md.
+`DRIVE_PHONE_PORT` moves the phone's service off 17272. The survey of what the
+2 line asks of the app is night-builds/2026-12-18.1/survey-android.md, and
+what was built of it night-builds/2026-12-18.1/android2.md.
+
+What the app shows of the 2 line, in the GTK window's words where clients.md
+gives none: what a window MUST tell (watch events 4-7, `writes_wait`,
+`secrets`, contested and frozen people and members, a group's frozen members
+with Take them out, refused people added, carried work, a group handed on,
+locked-out spaces with Let everyone in again; `Told.kt`); the device's key
+for its secrets from the Android Keystore, given on standard input
+(`DeviceKey.kt`, D147); after a loss, the count of reviews waiting, Review
+your spaces, the marks on what a removed device wrote, Not me from here,
+Remove… on Your devices (`Review.kt`); recovery's new words proved before
+the device forgets them, the recovery sheet's way back, Reach your people,
+a removed device that pairs again; the always-on question at New group and
+the note on every add (D166, D241, D280); handing a group on, a fresh start,
+who was not added (D293-D295); requests to introduce; a recovery of the
+person under way, with Object (D292); names: which leads, the same-name
+warning, Calls themselves, ✓, Introduce as, the names sheet, People you have
+seen (`Names.kt`); suites and moved conversations (`Suites.kt`). Model tests
+for each; `tests/resources/replies` holds replies of `cardinal2` services,
+read both ways against `ApiTable.kt`, copied from the 2 line's interface.md.
 
 The Cardinal service, in the app as a foreground service, and a Compose window
 on it. The window speaks the same interface as every other client
