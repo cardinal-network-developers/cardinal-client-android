@@ -284,6 +284,19 @@ fun ChatsPage(app: AppModel, notes: SnackbarHostState, chosen: ConversationId? =
         }
         LazyColumn(contentPadding = inner) {
             item(key = "offline") { OfflineLine() }
+            // How many spaces wait for the person's review, until none (D243): it leads to the review.
+            app.reviewsWaiting?.let { line ->
+                item(key = "reviews waiting") {
+                    Surface(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+                            .clickable { app.show(Screen.Review) },
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.errorContainer,
+                    ) {
+                        Text(line, Modifier.padding(14.dp), color = MaterialTheme.colorScheme.onErrorContainer)
+                    }
+                }
+            }
             // Once for each network the service asks of, quietly, and put aside with ✕.
             if (asking) item(key = "network") { NetworkRow(app) }
             app.notSaved?.let { said ->

@@ -38,6 +38,8 @@ sealed interface Screen {
     data object Files : Screen
     /** Settings › Devices: this person's devices, and adding one. */
     data object Devices : Screen
+    /** Review your spaces, after a loss (D212, D243). */
+    data object Review : Screen
     /** Invite someone, or (not [invite]) use an invitation. */
     data class Add(val invite: Boolean = false) : Screen
     /** Settings: the profile, and the list of its parts. */
@@ -115,6 +117,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** How this device keeps its secrets, and whether it is a warning (D147). */
     var secrets by mutableStateOf<Pair<String, Boolean>?>(null)
+        private set
+
+    /** How many of the person's spaces wait for their review, shown until none (D243). */
+    var reviewsWaiting by mutableStateOf<String?>(null)
+        private set
+
+    /** Review your spaces, as `review` lists them. */
+    var review by mutableStateOf(emptyList<ReviewShown>())
         private set
 
     /** Of the person in the conversation on show: the device met through was removed (D199). */
@@ -614,6 +624,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             is Screen.Chat, is Screen.Add, Screen.Settings -> show(Screen.People)
             Screen.Files -> if (path.isNotEmpty()) up() else show(Screen.People)
             Screen.Devices, is Screen.Part -> show(Screen.Settings)
+            Screen.Review -> show(Screen.People)
             Screen.People -> return false
         }
         return true
@@ -658,6 +669,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             notSaved = notSavedLine(status)
             network = networkFrom(status.network)
             writesWait = writesWaitLine(status.writesWait)
+            reviewsWaiting = reviewsWaitingLine(status.reviewsWaiting)
             secrets = secretsLine(status.secrets)
             lookForNewDevices(status)
             loadCall()
@@ -731,6 +743,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     val reply = service.ask(Asks.Files(path = path))
                     files = reply.files.map(::fileFrom)
                     place = placeFrom(reply.place)
+                }
+                Screen.Review -> {
+                    val journals = status.spaces.filter { it.kind == "journal" }.map { Id(it.id) }
+                    review = service.ask(Asks.Review()).spaces.map { r ->
+                        reviewShown(r, journal = journals.any { j -> Id(r.space).startsWith(j) })
+                    }
                 }
                 Screen.Devices -> {
                     myName = service.ask(Asks.Me()).name
@@ -1527,6 +1545,40 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * Takes someone out of a group: its owner's, and the group moves on
      * without them. The page follows it to its new id when it is listed.
      */
+    /** Keeps what was the person's in a space of the review, leaving out what they marked Not me from here and after. */
+    fun keepReviewed(r: ReviewShown, notMe: List<Id>) = act {
+        service.ask(reviewKeep(r.space, notMe))
+        note = reviewKeptLine(r.name, notMe.size)
+    }
+
+    /**
+     * Removes one of the person's devices, lost or no longer used
+     * (`remove-device`); where the service needs the recovery words (error
+     * 5), says so and waits for them ([removing]). What it added that
+     * stays, and whom the person guards that it held, are told after.
+     */
+    fun removeDevice(d: Device, lost: Boolean, words: String? = null) = act {
+        try {
+            val r = service.ask(Asks.RemoveDevice(who = d.key.ref, lost = lost, words = words?.trim()?.ifEmpty { null }))
+            removing = null
+            removed = removedLines(r, lost)
+            runCatching { lostHeldLine(service.ask(Asks.Guarding())) }.getOrNull()?.let { line ->
+                if (told.none { it.line == line }) told = told + toldCard(line)
+            }
+        } catch (e: ServiceError) {
+            if (e.status == Records.STATUS_NEEDS_WORDS) removing = Removing(d, lost, removeWordsSays(e.message.orEmpty()))
+            else throw e
+        }
+    }
+
+    /** A removal waiting for the person's recovery words: the device, how it went, and what the service said. */
+    data class Removing(val device: Device, val lost: Boolean, val said: String)
+
+    var removing by mutableStateOf<Removing?>(null)
+
+    /** What a removal said, until the person's OK. */
+    var removed by mutableStateOf<List<String>?>(null)
+
     /** Takes out of a group a member who can no longer be trusted, by their id: never by a name another may share. */
     fun takeOutFrozen(id: ConversationId, group: String, f: FrozenShown) = act {
         service.ask(Asks.GroupRemove(group = id.groupRef, who = Ref.Id(f.id.bytes)))

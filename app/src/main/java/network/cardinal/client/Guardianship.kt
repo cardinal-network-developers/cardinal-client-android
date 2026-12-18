@@ -501,8 +501,8 @@ private fun back(words: String?, pairAgain: List<Records.PairAgain>?, lost: List
     },
     setAside = lost.orEmpty().filter { (it.setAside ?: 0L) > 0 }.map {
         val name = it.name?.ifEmpty { null } ?: "the device ${it.key.toHex()}"
-        "${it.setAside} things written with $name are set aside, not kept, since they may " +
-            "not be yours."
+        // D212: what they wrote waits for the person's review.
+        setAsideLine(it.setAside ?: 0L, name)
     },
 )
 

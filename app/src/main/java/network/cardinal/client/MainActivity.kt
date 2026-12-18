@@ -1029,6 +1029,7 @@ fun Pages(app: AppModel) {
                 is Screen.Add -> if (s.invite) InvitePage(app, notes) else UseInvitationPage(app, notes)
                 Screen.Settings -> SettingsPage(app, notes)
                 is Screen.Part -> SettingsPartPage(app, s.part, notes)
+                Screen.Review -> ReviewPage(app, notes)
             }
         }
     }
@@ -1994,6 +1995,7 @@ fun TitleBar(title: String, actions: @Composable () -> Unit = {}) {
 /** Settings › Devices: this person's devices, each renamed here, and Add a device. */
 @Composable
 fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
+    var asking by remember { mutableStateOf<Device?>(null) }
     var code by remember { mutableStateOf("") }
     var admin by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Device?>(null) }
@@ -2002,6 +2004,44 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
             renaming = null
             if (it.trim() != d.name) app.renameDevice(d.key, it)
         }
+    }
+    asking?.let { d ->
+        AlertDialog(
+            onDismissRequest = { asking = null },
+            title = { Text(removeDeviceTitle(d.name)) },
+            text = { Text(removeDeviceSays(d.name)) },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(onClick = { asking = null; app.removeDevice(d, lost = true) }) {
+                        Text(REMOVE_LOST, color = MaterialTheme.colorScheme.error)
+                    }
+                    TextButton(onClick = { asking = null; app.removeDevice(d, lost = false) }) { Text(REMOVE_RETIRED) }
+                    TextButton(onClick = { asking = null }) { Text("Cancel") }
+                }
+            },
+        )
+    }
+    app.removing?.let { r ->
+        var words by remember(r) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { app.removing = null },
+            title = { Text("Your recovery words") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(r.said)
+                    OutlinedTextField(value = words, onValueChange = { words = it }, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = { TextButton(onClick = { app.removeDevice(r.device, r.lost, words) }) { Text(REMOVE) } },
+            dismissButton = { TextButton(onClick = { app.removing = null }) { Text("Cancel") } },
+        )
+    }
+    app.removed?.let { lines ->
+        AlertDialog(
+            onDismissRequest = { app.removed = null },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { for (l in lines) Text(l) } },
+            confirmButton = { TextButton(onClick = { app.removed = null }) { Text(SEEN) } },
+        )
     }
     Scaffold(
         topBar = { BackBar(app, "Your devices") },
@@ -2039,7 +2079,11 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
                         }
                     },
                     trailingContent = {
-                        IconButton(onClick = { renaming = d }) { Icon(Icons.Filled.Edit, "Rename ${d.name}") }
+                        Row {
+                            IconButton(onClick = { renaming = d }) { Icon(Icons.Filled.Edit, "Rename ${d.name}") }
+                            // Every device but this one may be removed, lost or no longer used.
+                            if (d.note != "This device") TextButton(onClick = { asking = d }) { Text(REMOVE_DEVICE) }
+                        }
                     },
                 )
             }

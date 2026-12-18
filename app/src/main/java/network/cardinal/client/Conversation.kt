@@ -929,6 +929,10 @@ private fun MessageRow(
                 for (file in m.files) FileInBubble(app, id, person, m, file, fg, onSave, open = { acting = true })
                 // Put in a group by someone on a state this person's devices could not check (clients.md).
                 if (m.carried) Text(carriedLine(person.trust.carriedBy), color = fg, style = MaterialTheme.typography.bodySmall)
+                // What a removed device wrote, marked in place, never hidden (D212, D230).
+                setAsideMark(m, m.from ?: name)?.let {
+                    Text(it, color = fg, style = MaterialTheme.typography.bodySmall, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+                }
                 Meta(m, name, row.last, fg)
             }
             DropdownMenu(expanded = acting, onDismissRequest = { acting = false }) {

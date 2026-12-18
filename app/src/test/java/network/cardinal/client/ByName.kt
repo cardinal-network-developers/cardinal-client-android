@@ -1055,8 +1055,7 @@ fun backFrom(v: Rec): Back = Back(
     },
     setAside = objects(v.optList("lost_devices")).filter { it.optLong("set_aside") > 0 }.map {
         val name = it.textOrNull("name") ?: "the device ${it.optString("key")}"
-        "${it.optLong("set_aside")} things written with $name are set aside, not kept, since they may " +
-            "not be yours."
+        setAsideLine(it.optLong("set_aside"), name)
     },
 )
 

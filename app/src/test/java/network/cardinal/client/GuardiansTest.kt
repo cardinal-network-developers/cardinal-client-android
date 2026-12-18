@@ -192,7 +192,7 @@ class GuardiansTest {
         assertEquals(listOf("one", "two", "three"), back.words)
         assertEquals(listOf("Laptop", "A device whose name is not remembered"), back.pairAgain.map { it.name })
         assertEquals(
-            listOf("3 things written with Laptop are set aside, not kept, since they may not be yours."),
+            listOf("3 things written with Laptop wait for your review, and are shown marked until then."),
             back.setAside,
         )
     }

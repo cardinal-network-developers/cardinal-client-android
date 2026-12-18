@@ -113,6 +113,28 @@ object Made {
         startedAt, null, startedByName, whyNot,
     )
 
+    /** A space of the review, with its latest messages at the times given. */
+    fun review(name: String, space: ByteArray, held: Boolean, latest: List<Pair<Records.Message, Long?>> = emptyList()) =
+        Records.Review(
+            space, name, false,
+            latest.map { (m, at) ->
+                Records.Message(
+                    m.attachments, m.edited, m.from, m.id, m.mine, m.picture, m.reactions, m.readBy, m.replyTo, m.state,
+                    m.text, at, m.carried, m.unconfirmed, m.notTheirs, m.author,
+                )
+            },
+            held, null,
+        )
+
+    fun guarding(lostHeld: List<String>? = null, words: String? = null) = Records.Replies.Guarding(
+        emptyList(), emptyList(), emptyList(), emptyList(), 0, emptyList(), lostHeld, words, null,
+    )
+
+    fun removed(name: String, keys: List<String>? = null, members: List<Pair<String, List<String>>> = emptyList()) =
+        Records.Replies.RemoveDevice(
+            0, name, keys, members.map { (g, who) -> Records.MembersAdded(who, g, ByteArray(32)) }.ifEmpty { null }, null,
+        )
+
     /** A typed record as its bytes are read back: what was made is what the service's bytes would make. */
     fun <T : Typed> roundTrip(t: T, kinds: Array<out MessageDesc<*>>): Typed? = Wire.read(Wire.encode(t), kinds)
 }

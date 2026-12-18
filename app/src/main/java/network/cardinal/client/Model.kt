@@ -106,6 +106,10 @@ data class Message(
     val from: String? = null,
     /** Put in a group by someone on a state this person's devices could not check (`carried`). */
     val carried: Boolean = false,
+    /** Written with a device since removed, and not confirmed yet (`unconfirmed`, D212). */
+    val unconfirmed: Boolean = false,
+    /** Its writer said it was not theirs, in their review (`not_theirs`, D230). */
+    val notTheirs: Boolean = false,
 )
 
 /** Above the oldest message shown, where there are earlier ones. */
@@ -829,6 +833,8 @@ fun messageFrom(m: Records.Message): Message {
         reactions = m.reactions.map { Reactions(it.text, it.count.toInt(), it.mine) },
         files = m.attachments.mapIndexed { i, a -> Attached(a.name, a.size, i, id, a.type) },
         carried = m.carried == true,
+        unconfirmed = m.unconfirmed == true,
+        notTheirs = m.notTheirs == true,
     )
 }
 
