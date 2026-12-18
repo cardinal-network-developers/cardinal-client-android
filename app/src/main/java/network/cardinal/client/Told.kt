@@ -205,3 +205,75 @@ fun metRemovedFrom(contacts: Records.Replies.Contacts, id: ConversationId, peopl
     if (theirs.metDeviceRemoved != true) return null
     return metDeviceRemovedLine(people.firstOrNull { it.id == id }?.name ?: theirs.name)
 }
+
+/** The answer to a space someone cannot read (`refresh`): sent only on the person's word (D145). */
+const val LET_IN_AGAIN = "Let everyone in again"
+
+/** What the person may do where they are locked out themselves (D145). */
+const val LOCKED_OUT_YOURSELF = "If you write there, you can let everyone in again from here on, yourself too. " +
+    "What you could not read stays so."
+
+/**
+ * A space this device cannot read what is new in (`status`' `spaces`:
+ * `locked_out`, `locked_out_since`, `name`), which a window MUST tell its
+ * person, with since when (D144).
+ */
+fun lockedOutLine(space: String, since: Long?, now: java.util.Date = java.util.Date()): String {
+    val at = since?.let { " since ${whenSaid(it, now)}" }.orEmpty()
+    return "You can't read what is new in $space$at: when someone last changed who can read it, you were left " +
+        "out. The others in it are told, and any of them can let you in again."
+}
+
+/** The spaces this device is locked out of, a card each with Let everyone in again (`refresh` of it). */
+fun lockedOutCards(spaces: List<Records.Space>, now: java.util.Date = java.util.Date()): List<Waiting> =
+    spaces.filter { it.lockedOut != null }.map { s ->
+        val name = saidText(s.name) ?: "a space"
+        Waiting(
+            listOf(lockedOutLine(name, s.lockedOutSince, now), LOCKED_OUT_YOURSELF),
+            listOf(Answer(LET_IN_AGAIN, Asks.Refresh(space = Ref.Id(s.id)))),
+            subject = name,
+        )
+    }
+
+/**
+ * A member who says they cannot read a space (`locked-out`'s `notices`):
+ * who and where, since when, who last changed who can read it, whether it
+ * changed since, what a new one would do of someone contested or frozen,
+ * and why the person may not answer it; Let everyone in again only where
+ * `may_rotate`.
+ */
+fun lockedOutNoticeCard(n: Records.LockedOutNotice, now: java.util.Date = java.util.Date()): Waiting {
+    val since = n.saidAt?.let { ", since ${whenSaid(it, now)}" }.orEmpty()
+    val lines = mutableListOf("${n.name} can't read what is new in ${n.spaceName}$since.")
+    saidText(n.startedByName)?.let { by ->
+        val at = n.startedAt?.let { ", ${whenSaid(it, now)}" }.orEmpty()
+        lines += "$by last changed who can read it$at."
+    }
+    if (!n.current) lines += "It has been changed again since."
+    if (n.frozen) {
+        lines += "${noLongerTrusted(n.name)}, so letting everyone in again would leave them out as well."
+    } else if (n.contested) {
+        lines += "${n.name} is contested: two people hold their recovery words. Letting everyone in again would " +
+            "leave them out as well."
+    }
+    if (!n.mayRotate) saidText(n.whyNot)?.let { lines += sentence(it) }
+    val answers = if (n.mayRotate) listOf(Answer(LET_IN_AGAIN, Asks.Refresh(space = Ref.Id(n.space)))) else emptyList()
+    return Waiting(lines, answers, subject = n.spaceName)
+}
+
+/** Said once everyone was let in again (`refresh`'s reply): whom it left out. */
+fun letInLine(space: String, leftOut: List<String>) =
+    if (leftOut.isEmpty()) "Everyone in $space can read it again." else "Everyone in $space can read it again, but ${andList(leftOut)}."
+
+/**
+ * Spaces this person owns with members who can no longer be trusted
+ * (`status`' `succeed_without`): to take them out, which alone stops what
+ * someone holding their devices could still write there.
+ */
+fun succeedWithoutLine(space: String, who: List<String>): String? = if (who.isEmpty()) null else
+    "${andList(who)} can no longer be trusted, in $space, which you own. Take them out: until then, whoever holds " +
+        "their devices can still write there."
+
+fun succeedWithoutCards(spaces: List<Records.Space>): List<Waiting> = spaces.mapNotNull { s ->
+    succeedWithoutLine(saidText(s.name) ?: "a space", s.succeedWithout.orEmpty())?.let { Waiting(listOf(it), emptyList()) }
+}

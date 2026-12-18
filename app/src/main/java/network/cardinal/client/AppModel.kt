@@ -688,7 +688,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             val offers = offersWaiting(groups)
             // Someone refused was added to a group (D179), told until seen;
             // a group handed on is offered in the service's words.
-            waiting = listOfNotNull(stillSees) + groups.groups.mapNotNull(::refusedAddedFrom) +
+            // Spaces this device or a member cannot read (D144, D145), asked
+            // only where status counts notices (D276); whom to take out where it owns one.
+            val notices = if ((status.lockedOutNotices ?: 0) > 0) {
+                runCatching { service.ask(Asks.LockedOut()).notices.map { lockedOutNoticeCard(it) } }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+            waiting = lockedOutCards(status.spaces) + notices + succeedWithoutCards(status.spaces) +
+                listOfNotNull(stillSees) + groups.groups.mapNotNull(::refusedAddedFrom) +
                 offers.map { handedOnFrom(it) ?: offerFrom(it) } +
                 theirs.mapNotNull(::addedFrom) +
                 service.ask(Asks.Introductions()).introductions.map(::introductionFrom)
@@ -1231,6 +1239,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             try {
                 val reply = service.ask(r.ask!!)
                 tellIfWaiting(reply, r.group)
+                if (reply is Records.Replies.Refresh) note = letInLine(about.subject ?: "it", reply.leftOut)
             } catch (e: ServiceError) {
                 note = e.message
             }

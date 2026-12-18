@@ -170,4 +170,61 @@ class ToldTest {
         )
         for (s in said) for (w in listOf(" key", "epoch", "identity", "session")) assertFalse("$w: $s", s.contains(w))
     }
+
+    @Test
+    fun locked_out_spaces_and_notices_say_which_and_since_when() {
+        val now = java.util.Date(1_765_000_000_000)
+        val choir = bytes(4, 8)
+        val cards = lockedOutCards(
+            listOf(Made.space(choir, "Choir", lockedOut = ByteArray(16), since = now.time), Made.space(bytes(5, 8), "Band")),
+            now,
+        )
+        assertEquals(1, cards.size)
+        assertEquals(
+            listOf(
+                "You can't read what is new in Choir since ${whenSaid(now.time, now)}: when someone last changed who " +
+                    "can read it, you were left out. The others in it are told, and any of them can let you in again.",
+                LOCKED_OUT_YOURSELF,
+            ),
+            cards[0].lines,
+        )
+        // Let everyone in again: refresh of that space, and only that, on the person's word.
+        assertEquals(listOf(LET_IN_AGAIN), cards[0].answers.map { it.words })
+        assertEquals(Asks.Refresh(space = Ref.Id(choir)), cards[0].answers[0].ask)
+        assertEquals("Choir", cards[0].subject)
+
+        val space = bytes(6)
+        val may = lockedOutNoticeCard(
+            Made.notice("Bo", "Choir", space, mayRotate = true, current = false, saidAt = now.time,
+                startedByName = "Ana", startedAt = now.time), now,
+        )
+        assertEquals(
+            listOf(
+                "Bo can't read what is new in Choir, since ${whenSaid(now.time, now)}.",
+                "Ana last changed who can read it, ${whenSaid(now.time, now)}.",
+                "It has been changed again since.",
+            ),
+            may.lines,
+        )
+        assertEquals(Asks.Refresh(space = Ref.Id(space)), may.answers.single().ask)
+        val not = lockedOutNoticeCard(Made.notice("Eve", "Choir", space, mayRotate = false, frozen = true, whyNot = "only a writer can"), now)
+        assertEquals(
+            listOf(
+                "Eve can't read what is new in Choir.",
+                "Eve can no longer be trusted, so letting everyone in again would leave them out as well.",
+                "Only a writer can.",
+            ),
+            not.lines,
+        )
+        assertTrue(not.answers.isEmpty())
+        assertEquals("Everyone in Choir can read it again.", letInLine("Choir", emptyList()))
+        assertEquals("Everyone in Choir can read it again, but Eve.", letInLine("Choir", listOf("Eve")))
+        assertEquals(
+            listOf(
+                "Eve and Hal can no longer be trusted, in Choir, which you own. Take them out: until then, whoever " +
+                    "holds their devices can still write there.",
+            ),
+            succeedWithoutCards(listOf(Made.space(choir, "Choir", succeedWithout = listOf("Eve", "Hal")), Made.space(bytes(5, 8), "Band"))).map { it.line },
+        )
+    }
 }

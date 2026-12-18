@@ -371,7 +371,13 @@ data class Answer(
  * where their always-on device is, or an introduction. The first answer is
  * the one suggested.
  */
-data class Waiting(val lines: List<String>, val answers: List<Answer>, val refusing: Boolean = false) {
+data class Waiting(
+    val lines: List<String>,
+    val answers: List<Answer>,
+    val refusing: Boolean = false,
+    /** What it is about, where an answer's reply is said by its name (a space let in again). */
+    val subject: String? = null,
+) {
     val line: String get() = lines.first()
     val yes: String get() = answers.first().words
 }

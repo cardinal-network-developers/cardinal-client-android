@@ -88,6 +88,31 @@ object Made {
 
     fun contacts(vararg c: Records.Contact) = Records.Replies.Contacts(c.toList(), false, null)
 
+    fun space(
+        id: ByteArray,
+        name: String? = null,
+        lockedOut: ByteArray? = null,
+        since: Long? = null,
+        succeedWithout: List<String>? = null,
+    ) = Records.Space(3, id, "other", 0, 3, lockedOut, since, name, null, succeedWithout)
+
+    fun notice(
+        name: String,
+        spaceName: String,
+        space: ByteArray,
+        mayRotate: Boolean,
+        current: Boolean = true,
+        frozen: Boolean = false,
+        contested: Boolean = false,
+        saidAt: Long? = null,
+        startedByName: String? = null,
+        startedAt: Long? = null,
+        whyNot: String? = null,
+    ) = Records.LockedOutNotice(
+        contested, current, ByteArray(16), frozen, ByteArray(32), mayRotate, name, false, saidAt, space, spaceName,
+        startedAt, null, startedByName, whyNot,
+    )
+
     /** A typed record as its bytes are read back: what was made is what the service's bytes would make. */
     fun <T : Typed> roundTrip(t: T, kinds: Array<out MessageDesc<*>>): Typed? = Wire.read(Wire.encode(t), kinds)
 }
