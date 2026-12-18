@@ -2115,6 +2115,15 @@ def phone_details(ctx):
 
 
 
+def open_with_this_app():
+    """Where the phone asks which app opens a cardinal: link (the 0.1.x app
+    holds the scheme too): this one, just once."""
+    if until_true(lambda: says("Open with"), 5):
+        tap_exact("Cardinal 2")
+        if until_true(lambda: says("Just once"), 5):
+            tap_exact("Just once")
+
+
 def phone_invitations(ctx):
     """A `cardinal:` link fills in the field and connects Lea; the scanner;
     Invite someone, with its QR code read off the screen; Your devices."""
@@ -7284,6 +7293,7 @@ def phone_reached_again(ctx):
     code = sam.ask({"cmd": "invite", "address": f"10.0.2.2:{sam.port}", "name": "Sam"})["code"]
     to_people()
     adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", code)
+    open_with_this_app()
     until(lambda: [n for n in screen() if n["text"] == code], "the invitation in the field", 20)
     keyboard_away()
     tap("Connect")
