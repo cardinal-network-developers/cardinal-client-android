@@ -40,6 +40,8 @@ sealed interface Screen {
     data object Devices : Screen
     /** Review your spaces, after a loss (D212, D243). */
     data object Review : Screen
+    /** Reach your people, after a recovery (step 6). */
+    data object ReachPeople : Screen
     /** Invite someone, or (not [invite]) use an invitation. */
     data class Add(val invite: Boolean = false) : Screen
     /** Settings: the profile, and the list of its parts. */
@@ -121,6 +123,18 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** How this device keeps its secrets, and whether it is a warning (D147). */
     var secrets by mutableStateOf<Pair<String, Boolean>?>(null)
         private set
+
+    /** Contacts not reached since a recovery (step 6), and those back in touch, who may be asked. */
+    var toReach by mutableStateOf(emptyList<ToReach>())
+        private set
+    var reached by mutableStateOf(emptyList<Pair<Id, String>>())
+        private set
+
+    /** Asks someone back in touch to put the person back in touch with [r] (`group-connect` `via`, D244). */
+    fun askToReach(r: ToReach, via: Id, viaName: String, note: String) = act {
+        service.ask(Asks.GroupConnect(who = r.id.ref, via = via.ref, note = note.trim().ifEmpty { null }))
+        this@AppModel.note = askedLine(viaName, r.name)
+    }
 
     /** Of each contact, by identity: the same-name warning and Introduce as. */
     var names by mutableStateOf(emptyMap<Id, ContactNames>())
@@ -657,7 +671,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             is Screen.Chat, is Screen.Add, Screen.Settings -> show(Screen.People)
             Screen.Files -> if (path.isNotEmpty()) up() else show(Screen.People)
             Screen.Devices, is Screen.Part -> show(Screen.Settings)
-            Screen.Review -> show(Screen.People)
+            Screen.Review, Screen.ReachPeople -> show(Screen.People)
             Screen.People -> return false
         }
         return true
@@ -719,7 +733,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             val theirs = made.map { g -> shownAs[g.id]?.let { g.copy(name = it) } ?: g }
             people = (them + theirs).sortedByDescending { it.lastTime ?: 0L }
             // What contacts add of names: the same-name warning, Introduce as (D141, D143).
-            names = runCatching { contactNames(service.ask(Asks.Contacts()), people) }.getOrDefault(emptyMap())
+            runCatching { service.ask(Asks.Contacts()) }.getOrNull()?.let { c ->
+                names = contactNames(c, people)
+                // After a recovery: whom to reach again, and who is back in touch (step 6).
+                toReach = toReach(c)
+                reached = backInTouch(c)
+            }
             // A program waits on its question: it is asked over whatever is shown.
             appQuestions = try {
                 service.ask(Asks.AppQuestions()).questions.map(::appQuestionFrom)
@@ -783,6 +802,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     files = reply.files.map(::fileFrom)
                     place = placeFrom(reply.place)
                 }
+                Screen.ReachPeople -> {}
                 Screen.Review -> {
                     val journals = status.spaces.filter { it.kind == "journal" }.map { Id(it.id) }
                     review = service.ask(Asks.Review()).spaces.map { r ->

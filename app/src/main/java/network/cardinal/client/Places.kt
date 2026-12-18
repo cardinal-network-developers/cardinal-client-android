@@ -287,6 +287,19 @@ fun ChatsPage(app: AppModel, notes: SnackbarHostState, chosen: ConversationId? =
         }
         LazyColumn(contentPadding = inner) {
             item(key = "offline") { OfflineLine() }
+            // After a recovery, while anyone is left to reach again (step 6).
+            if (app.toReach.isNotEmpty()) {
+                item(key = "reach your people") {
+                    Surface(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+                            .clickable { app.show(Screen.ReachPeople) },
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                    ) {
+                        Text(gettingBackLine(app.toReach.size), Modifier.padding(14.dp))
+                    }
+                }
+            }
             // How many spaces wait for the person's review, until none (D243): it leads to the review.
             app.reviewsWaiting?.let { line ->
                 item(key = "reviews waiting") {

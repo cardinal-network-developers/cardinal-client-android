@@ -184,6 +184,12 @@ object Made {
     fun same(name: String, identity: ByteArray, source: String, group: ByteArray? = null, introducer: ByteArray? = null) =
         Records.SameName(group, identity, introducer, name, source, null)
 
+    fun contactToReach(name: String, identity: ByteArray, unreached: Boolean?, addedBy: String? = null, refused: Boolean = false) =
+        Records.Contact(
+            "", false, identity, false, null, name, false, false, null, null, refused, false, null, true, null, null, null, null,
+            null, null, null, null, null, null, null, null, null, null, null, unreached, addedBy, null, null,
+        )
+
     /** A typed record as its bytes are read back: what was made is what the service's bytes would make. */
     fun <T : Typed> roundTrip(t: T, kinds: Array<out MessageDesc<*>>): Typed? = Wire.read(Wire.encode(t), kinds)
 }

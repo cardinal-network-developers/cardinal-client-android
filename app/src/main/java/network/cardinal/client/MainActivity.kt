@@ -1030,6 +1030,7 @@ fun Pages(app: AppModel) {
                 Screen.Settings -> SettingsPage(app, notes)
                 is Screen.Part -> SettingsPartPage(app, s.part, notes)
                 Screen.Review -> ReviewPage(app, notes)
+                Screen.ReachPeople -> ReachPeoplePage(app, notes)
             }
         }
     }
