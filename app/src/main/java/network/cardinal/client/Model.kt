@@ -473,27 +473,28 @@ const val UNREADABLE_DATA = "Cardinal cannot tell what its data on this device i
 const val ALREADY_RUNNING = "Cardinal is already running."
 
 /**
- * Said in place of everything where the service on the phone is older than
- * any this app's records read (before 0.1.27): plainly, what to do. The
- * app brings its own service, so this is one left running from before an
- * update.
+ * Said in place of everything where the service on the phone speaks an
+ * interface this app does not, or is from before the 2 line's first
+ * release, whose replies these records do not read: in D132's words, never
+ * that either is older or to be updated. The app brings its own service,
+ * so this is one left running by another build.
  */
-const val UPDATE_THE_SERVICE = "Cardinal's service on this phone is older than this app. Update the service."
+const val NOT_READ = "Cardinal's service on this phone speaks something this app doesn't."
 
-/** Said in place of everything where the service speaks an interface this app does not. */
-const val DIFFERENT_VERSION = "Cardinal on this phone is a different version."
+/**
+ * Said where the service answers that it does not know a request
+ * (`unknown request`): what the person asked for is not done, in D132's
+ * words.
+ */
+const val UNKNOWN_HERE = "Cardinal's service on this phone doesn't know how to do this: it speaks something this app doesn't."
 
 /**
  * What the window says in place of everything for the service that said
- * [hello], or null where it works with it: the interface this app was
- * written for, or the one before it (API_OLDEST to API); and a service of
- * 0.1.27 or later, whose replies these records read (`Wire.newEnough`).
+ * [hello], or null where it works with it: the 2 line's interface ([API]),
+ * of 0.2.0 or later (the export's `min_service`, `Wire.newEnough`).
  */
-fun awayFrom(hello: Records.Replies.Hello): String? = when {
-    hello.api !in API_OLDEST.toLong()..API.toLong() -> DIFFERENT_VERSION
-    !Wire.newEnough(hello.version) -> UPDATE_THE_SERVICE
-    else -> null
-}
+fun awayFrom(hello: Records.Replies.Hello): String? =
+    if (hello.api == API.toLong() && Wire.newEnough(hello.version)) null else NOT_READ
 
 /**
  * Whether what the service's program said, on stopping or on being asked to
@@ -763,8 +764,8 @@ data class Device(
     val oldSoftware: Boolean = false,
 )
 
-/** Under a device that runs software too old to sync with this one (D113). */
-const val OLD_SOFTWARE = "Runs an older version, which cannot sync with this one: update it"
+/** Under a device that runs software that cannot sync with this one (D113), in D132's words. */
+const val OLD_SOFTWARE = "Speaks something this app doesn't, so the two sync nothing."
 
 /** A conversation with a person, typed: as [personFrom] reads it by name. */
 fun personFrom(c: Records.Conversation): Person {
@@ -1199,8 +1200,8 @@ const val BLUETOOTH_CLOSED_WHY = "Keeps looking in the background, as far as the
 const val BLUETOOTH_TOO_OLD = "This phone's Bluetooth is too old for Cardinal to find people nearby. " +
     "Wi-Fi and the internet still work."
 /** Where the app and the service on the phone are not of one build, as they are in one app. */
-const val BLUETOOTH_DIFFERENT = "This app and its service on this phone are of different versions. " +
-    "Update Cardinal, or restart the phone."
+const val BLUETOOTH_DIFFERENT = "This app and its service on this phone speak something different from " +
+    "each other. Restart the phone."
 const val BLUETOOTH_REFUSED = "Without the phone's permission, Cardinal cannot use Bluetooth."
 
 /**
@@ -1388,9 +1389,9 @@ fun callGroupsFrom(groups: Records.Replies.Groups, made: List<Person>, them: Lis
 /** This person's role in each group, by its id, from `groups`. */
 fun groupRolesFrom(groups: Records.Replies.Groups): Map<Id, String> = groups.groups.associate { Id(it.group) to it.role.orEmpty() }
 
-/** The groups offered that wait above everything: from a service with groups made for a call, not those. */
-fun offersWaiting(groups: Records.Replies.Groups, api: Int): List<Records.Offer> =
-    groups.offers.filter { api < CALL_GROUPS_API || it.forCall != true }
+/** The groups offered that wait above everything: not those made for a call. */
+fun offersWaiting(groups: Records.Replies.Groups): List<Records.Offer> =
+    groups.offers.filter { it.forCall != true }
 
 /** What a conversation with a person shows of them from `contacts`: how they met, recovered, and unreadable. */
 fun contactLines(contacts: Records.Replies.Contacts, id: ConversationId, people: List<Person>): Triple<String, Recovered?, String?> {

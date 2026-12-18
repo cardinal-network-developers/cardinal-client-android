@@ -296,7 +296,7 @@ class TypedTest {
      */
     private fun shownByName(name: String, r: Rec): List<Any?> = when (name) {
         // AppModel.load (main c7d55cd): what it took of `hello`.
-        "hello" -> listOf(r.optInt("api") !in API_OLDEST..API, r.optInt("api"), r.optString("version"))
+        "hello" -> listOf(r.optInt("api") != API, r.optInt("api"), r.optString("version"))
         "conversations" -> r.recs("conversations").map { c -> listOf(personFrom(c), talkFrom(c).copy(seen = "")) } + listOf(r.optBoolean("more"))
         "groups" -> {
             val made = r.recs("groups").map(::groupFrom)
@@ -305,7 +305,7 @@ class TypedTest {
                 r.recs("rejoin").map(::rejoinFrom),
                 groupRolesByName(r),
                 r.recs("groups").map { groupTalkFrom(it).copy(seen = "") },
-                (2..3).map { api -> offersWaitingByName(r, api).map(::offerFrom) },
+                offersWaitingByName(r).map(::offerFrom),
                 callGroupsByName(r, made, them),
             )
         }
@@ -370,7 +370,7 @@ class TypedTest {
 
     /** What the app shows of a reply, read typed: by the app's own functions, which AppModel, CardinalService and Notices call. */
     private fun shownTyped(name: String, t: Typed): List<Any?> = when (t) {
-        is Records.Replies.Hello -> listOf(awayFrom(t) == DIFFERENT_VERSION, t.api.toInt(), t.version)
+        is Records.Replies.Hello -> listOf(awayFrom(t) == NOT_READ, t.api.toInt(), t.version)
         is Records.Replies.Conversations -> t.conversations.map { c -> listOf(personFrom(c), talkFrom(c).copy(seen = "")) } + listOf(t.more)
         is Records.Replies.Groups -> {
             val made = t.groups.map(::groupFrom)
@@ -379,7 +379,7 @@ class TypedTest {
                 t.rejoin.orEmpty().map(::rejoinFrom),
                 groupRolesFrom(t),
                 t.groups.map { groupTalkFrom(it).copy(seen = "") },
-                (2..3).map { api -> offersWaiting(t, api).map(::offerFrom) },
+                offersWaiting(t).map(::offerFrom),
                 callGroupsFrom(t, made, them),
             )
         }
@@ -646,31 +646,24 @@ class TypedTest {
 
     /**
      * What the window says in place of everything, from `hello` (AppModel's
-     * own [awayFrom]): an interface it does not speak, or a service older
-     * than any whose replies these records read, "Update the service", as
-     * Daniel decided on 2026-11-26; a service of 0.1.27 or later, nothing.
+     * own [awayFrom]): nothing for a service of the 2 line (interface 5,
+     * 0.2.0 or later); for any other, that it speaks something this app
+     * doesn't (D132), never that it is older or to be updated.
      */
     @Test
-    fun a_service_older_than_the_records_is_told_to_update() {
+    fun only_a_service_of_the_2_line_is_read() {
         fun hello(api: Long, version: String) =
             Wire.reply(Asks.Hello().request.reply, Base.encode(Record().with(0, 0L).with(2, api).with(3, version)))
-        assertEquals(null, awayFrom(hello(2, "0.1.27")))
-        assertEquals(null, awayFrom(hello(3, "0.1.28")))
-        assertEquals(null, awayFrom(hello(3, "0.2.0-rc1")))
-        // Node simplify's own (D105): interface 4.
-        assertEquals(null, awayFrom(hello(4, "0.1.29")))
-        for (old in listOf("0.1.26", "0.1.18", "0.1.27-rc1", "v0.1.27", "0.1", "")) {
-            assertEquals(old, UPDATE_THE_SERVICE, awayFrom(hello(3, old)))
-        }
-        assertTrue(UPDATE_THE_SERVICE.endsWith("Update the service."))
-        for (api in listOf(0L, 1L, 5L, 1L shl 40)) {
-            assertEquals("api $api", DIFFERENT_VERSION, awayFrom(hello(api, "0.1.27")))
-            assertEquals("api $api", DIFFERENT_VERSION, awayFrom(hello(api, "0.1.26")))
-        }
-        // The 0.1.27 services' own hello, captured.
+        for (v in listOf("0.2.0", "0.2.1", "0.3.0", "1.0.0")) assertEquals(v, null, awayFrom(hello(5, v)))
+        // The 1 line's (interfaces 2 to 4, 0.1.x), a 2 line release candidate, and what is not 5.
+        val others = listOf(2L to "0.1.27", 3L to "0.1.28", 4L to "0.1.29", 4L to "0.1.31", 5L to "0.1.31",
+            5L to "0.2.0-rc1", 5L to "", 5L to "v0.2.0", 0L to "0.2.0", 6L to "0.2.0", (1L shl 40) to "0.2.0")
+        for ((api, v) in others) assertEquals("$api $v", NOT_READ, awayFrom(hello(api, v)))
+        for (word in listOf("update", "older", "newer", "version")) assertFalse(word, NOT_READ.lowercase().contains(word))
+        // The 0.1.27 services' own hello, captured: not this line's.
         val real = Wire.reply(Asks.Hello().request.reply, "1d000002100333302e312e3237".hexBytes()!!)
         assertEquals(2L to "0.1.27", real.api to real.version)
-        assertEquals(null, awayFrom(real))
+        assertEquals(NOT_READ, awayFrom(real))
     }
 
     /**
@@ -682,10 +675,11 @@ class TypedTest {
         assertEquals(listOf(0L, 1L, 2L, 3L, 4L, 5L, 6L), listOf(Api.OK, Api.FAILED, Api.MALFORMED, Api.UNKNOWN, Api.TOO_LARGE, Api.NEEDS_WORDS, Api.NEEDS_FOR))
         assertEquals(262144, Wire.MAX_MESSAGE)
         assertEquals(Wire.MAX_MESSAGE, Api.MAX_MESSAGE)
-        assertEquals("0.1.27", Records.MIN_SERVICE)
-        val newEnough = listOf("0.1.27", "0.1.28", "0.1.28-rc1", "0.2.0", "1.0.0", "0.1.100", "18446744073709551615.0.0")
+        // The 2 line's first (D194): nothing of the 1 line is read.
+        assertEquals("0.2.0", Records.MIN_SERVICE)
+        val newEnough = listOf("0.2.0", "0.2.1", "0.2.1-rc1", "0.3.0", "1.0.0", "0.2.100", "18446744073709551615.0.0")
         val older = listOf(
-            "0.1.26", "0.1.9", "0.0.99", "0.1.27-rc1", "0.1.27-rc.1", "0.1.27-0",
+            "0.1.31", "0.1.27", "0.1.100", "0.0.99", "0.2.0-rc1", "0.2.0-rc.1", "0.2.0-0",
         )
         val unreadable = listOf(
             "0.1", "", "x.1.27", "v0.1.27", "0.1.27.0", "00.1.27", "0.01.27", "0.1.027", "0.1.27-", "0.1.27-rc..1",

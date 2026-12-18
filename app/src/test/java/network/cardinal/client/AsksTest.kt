@@ -220,14 +220,11 @@ class AsksTest {
             if (code != null) old.put("code", code.trim())
             same("recover-start $code", old, Asks.RecoverStart(code = code?.trim()))
         }
-        for (lost in 0..4) {
-            for (without in listOf(true, false)) {
-                val at = lostAt(lost)
-                val old = request("recover-finish")
-                at?.let { old.put("lost_at", it) }
-                if (without) old.put("without_account", true)
-                same("recover-finish $lost $without", old, Asks.RecoverFinish(lostAt = at, withoutAccount = if (without) true else null))
-            }
+        // D212: `recover-finish` takes no `lost_at`.
+        for (without in listOf(true, false)) {
+            val old = request("recover-finish")
+            if (without) old.put("without_account", true)
+            same("recover-finish $without", old, Asks.RecoverFinish(withoutAccount = if (without) true else null))
         }
     }
 

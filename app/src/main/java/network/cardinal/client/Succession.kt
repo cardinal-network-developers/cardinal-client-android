@@ -180,18 +180,19 @@ const val MOVED_SEEN = "OK"
 /** Why a group ended here, and that it stays to read. */
 fun endedLine(group: String, m: Moves): String? {
     val why = m.ended?.trim()?.trimEnd('.') ?: return null
-    // A group moved on to one this Cardinal cannot read (D112): the
-    // service's own words ("Update to follow Garden club"), since updating
-    // is what brings it back; until then it stays to read.
-    if (updateToFollow(why)) return "$why. Until then, what was written here stays, to read."
+    // A group moved on to one this app cannot read (D112): the service's
+    // own words, in D132's ("This app can't follow Garden club: it uses a
+    // format this app doesn't read"); it stays as it was, to read.
+    if (cannotFollow(why)) return "$why. What was written here stays, to read, and nothing new can be written here."
     return "$group has ended: $why. What was written here until then stays, to read. Nothing new can be written here."
 }
 
 /**
- * Whether why a group ended is that it moved on to one this version
- * cannot read (D112): the service says "Update to follow" and its name.
+ * Whether why a group ended is that it moved on to one this app cannot
+ * read (D112): the 2 line's service says "This app can't follow" and its
+ * name (D132).
  */
-fun updateToFollow(why: String) = why.startsWith("Update to ")
+fun cannotFollow(why: String) = why.trim().startsWith("This app can't follow ")
 
 /**
  * What this person wrote here on this device that the group it moved on to

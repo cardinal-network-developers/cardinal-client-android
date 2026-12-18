@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- To see Cardinal, and so bind to it (Android 11 and later). -->
+    <!-- To see Cardinal (the 2 line's app), and so bind to it (Android 11 and later). -->
     <queries>
-        <package android:name="network.cardinal.client" />
+        <package android:name="network.cardinal.client2" />
     </queries>
     <application android:label="Test calendar" />
     <!-- For tests only: run by `am instrument`, it asks Cardinal (Ask.kt). It

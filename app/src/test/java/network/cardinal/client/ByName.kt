@@ -476,8 +476,8 @@ fun callGroupsByName(groups: Rec, made: List<Person>, them: List<Person>): List<
 // AppModel.kt (main c7d55cd): load's groupRoles and the offers that wait.
 fun groupRolesByName(groups: Rec): Map<Id, String> = groups.recs("groups").associate { anId(it.getString("group")) to it.optString("role") }
 
-fun offersWaitingByName(groups: Rec, api: Int): List<Rec> =
-    groups.recs("offers").filter { api < CALL_GROUPS_API || !it.optBoolean("for_call") }
+fun offersWaitingByName(groups: Rec): List<Rec> =
+    groups.recs("offers").filter { !it.optBoolean("for_call") }
 
 // AppModel.kt (main c7d55cd): loadChat's lines of a person, trustedContacts, sharable.
 fun contactLinesByName(contacts: Rec, id: String, people: List<Person>): Triple<String, Recovered?, String?> {

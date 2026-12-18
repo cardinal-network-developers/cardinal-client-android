@@ -17,16 +17,11 @@ import network.cardinal.client.wire.Typed
 import network.cardinal.client.wire.Wire
 
 /**
- * The interface this client was written for (`hello`'s `api`): 4, the
- * simplified specification's (a program approved for one space, D105).
- * It works with a service that says 2 or 3, hiding what a 2 does not have
- * (groups made for a call, ringing some of a group); the app brings its
- * own service, so only one left running from before an update says less.
+ * The interface this client speaks (`hello`'s `api`): 5, the 2 line's
+ * (`cardinal2`), and nothing else. The 2 line starts afresh (D194): no
+ * service of it says less, so nothing is hidden for an earlier one.
  */
-const val API = 4
-
-/** The earliest interface this client works with. */
-const val API_OLDEST = 2
+const val API = 5
 
 /**
  * The service said no: its words, and its error's number ([Records.STATUS_FAILED]
@@ -181,6 +176,72 @@ class ServiceLink(private val path: String) {
             if (n < 0) return null
             if (n > Records.MAX_MESSAGE) throw Malformed("a message larger than ${Records.MAX_MESSAGE} bytes")
             return buf.copyOf(n)
+        }
+    }
+}
+
+/** A connection to the service as [HeldLink] holds it: one message out, one in, and closing it. */
+interface Held : java.io.Closeable {
+    fun send(message: ByteArray)
+
+    /** The next message, or null where the service closed the connection. */
+    fun receive(): ByteArray?
+}
+
+/**
+ * One connection to the service, kept open between requests, for what
+ * stands only as long as the connection it was said on: the phone's
+ * `conditions`, which lapse when it closes (D291). A connection the service
+ * closed (it stopped, or started again) is opened afresh once, and what was
+ * asked is asked on it; the service's no ([ServiceError]) keeps it open.
+ */
+class HeldLink(private val open: () -> Held) {
+    private var held: Held? = null
+
+    /** Asks on the held connection, opening one where none is held. */
+    @Synchronized
+    fun <R : Typed> ask(args: Args<R>): R {
+        held?.let { h ->
+            try {
+                return once(h, args)
+            } catch (_: java.io.IOException) {
+                drop()
+            }
+        }
+        val h = open()
+        held = h
+        try {
+            return once(h, args)
+        } catch (e: java.io.IOException) {
+            drop()
+            throw e
+        }
+    }
+
+    /** Closes it: what was said on it lapses. */
+    @Synchronized
+    fun close() = drop()
+
+    private fun drop() {
+        runCatching { held?.close() }
+        held = null
+    }
+
+    private fun <R : Typed> once(h: Held, args: Args<R>): R {
+        h.send(Wire.encode(args))
+        val reply = h.receive() ?: throw java.io.IOException("no answer")
+        return ServiceLink.replyTo(args, reply)
+    }
+
+    companion object {
+        /** Held to the service listening at [path]. */
+        fun at(path: String) = HeldLink {
+            val socket = ServiceLink.connect(path)
+            object : Held {
+                override fun send(message: ByteArray) = ServiceLink.send(socket, message)
+                override fun receive(): ByteArray? = ServiceLink.receive(socket)
+                override fun close() = socket.close()
+            }
         }
     }
 }

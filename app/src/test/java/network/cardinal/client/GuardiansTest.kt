@@ -1,6 +1,5 @@
 package network.cardinal.client
 
-import java.util.Calendar
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -196,17 +195,6 @@ class GuardiansTest {
             listOf("3 things written with Laptop are set aside, not kept, since they may not be yours."),
             back.setAside,
         )
-    }
-
-    @Test
-    fun when_the_devices_were_lost() {
-        val now = Calendar.getInstance().apply { set(2026, Calendar.NOVEMBER, 21, 15, 30, 0); set(Calendar.MILLISECOND, 0) }
-        assertNull(lostAt(0, now))
-        assertEquals(now.timeInMillis - 3_600_000, lostAt(1, now))
-        val midnight = (now.clone() as Calendar).apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0) }
-        assertEquals(midnight.timeInMillis, lostAt(2, now))
-        assertEquals((midnight.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, -1) }.timeInMillis, lostAt(3, now))
-        assertEquals((midnight.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, -7) }.timeInMillis, lostAt(4, now))
     }
 
     @Test

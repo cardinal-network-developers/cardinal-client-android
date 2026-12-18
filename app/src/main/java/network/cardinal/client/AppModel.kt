@@ -91,10 +91,6 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var people by mutableStateOf(emptyList<Person>())
         private set
 
-    /** What `hello` said of the service's interface: below 3, nothing of groups made for a call is shown. */
-    var api by mutableStateOf(API_OLDEST)
-        private set
-
     /** Groups made for a call, joined or offered, as Calls lists them: the most recent call first. */
     var calls by mutableStateOf(emptyList<CallGroup>())
         private set
@@ -618,7 +614,6 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 away = it
                 return
             }
-            api = hello.api.toInt()
             val status = service.ask(Asks.Status())
             // Back with guardians' help, the person is shown their new
             // words before anything else, though the phone is theirs again.
@@ -656,7 +651,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             groupRoles = groupRolesFrom(groups)
             // Groups made for a call are listed under Calls, and shown by
             // their members' names as this person names them.
-            calls = if (api >= CALL_GROUPS_API) loadCalls(groups, made, them) else emptyList()
+            calls = loadCalls(groups, made, them)
             val shownAs = calls.associate { it.id to callShownName(it) }
             val theirs = made.map { g -> shownAs[g.id]?.let { g.copy(name = it) } ?: g }
             people = (them + theirs).sortedByDescending { it.lastTime ?: 0L }
@@ -672,7 +667,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             }
             // What waits above everything: groups offered, then someone new
             // who can see where the always-on device is, then introductions.
-            val offers = offersWaiting(groups, api)
+            val offers = offersWaiting(groups)
             waiting = listOfNotNull(stillSees) + offers.map(::offerFrom) +
                 theirs.mapNotNull(::addedFrom) +
                 service.ask(Asks.Introductions()).introductions.map(::introductionFrom)
@@ -1331,7 +1326,6 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * exactly them and this person, which is made where there is none.
      */
     fun newGroupCall(who: List<String>) = act {
-        if (api < CALL_GROUPS_API) return@act
         val chosen = picked(who)
         if (chosen.size < 2) return@act
         val g = callGroupOf(chosen)
@@ -1349,7 +1343,6 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * and the group is rung, the one on this call too.
      */
     fun widenCall(who: List<String>) = act {
-        if (api < CALL_GROUPS_API) return@act
         val with = callWho ?: return@act
         val other = people.firstOrNull { !it.isGroup && sameWho(with, it.id.id) } ?: return@act
         val chosen = listOf(other) + picked(who).filter { it.id != other.id }
@@ -1873,8 +1866,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Finishes a recovery in effect: this phone becomes the person's. */
-    fun finishRecovery(lostWhen: Int, withoutAccount: Boolean) = viewModelScope.launch {
-        val req = Asks.RecoverFinish(lostAt = lostAt(lostWhen), withoutAccount = if (withoutAccount) true else null)
+    fun finishRecovery(withoutAccount: Boolean) = viewModelScope.launch {
+        // D212: no `lost_at`; what the lost devices wrote waits for the review.
+        val req = Asks.RecoverFinish(withoutAccount = if (withoutAccount) true else null)
         finishing = true
         finishSaid = "Finishing…"
         try {
@@ -2524,8 +2518,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         try {
             service.ask(Asks.DeviceRename(device = key.ref, name = name.trim()))
         } catch (e: ServiceError) {
-            if (e.message?.contains("unknown command") == true) {
-                note = "This version of Cardinal cannot rename devices. Update it to rename one."
+            if (e.status == Records.STATUS_UNKNOWN_REQUEST) {
+                note = UNKNOWN_HERE
             } else {
                 throw e
             }

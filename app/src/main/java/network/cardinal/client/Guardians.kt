@@ -433,7 +433,6 @@ fun WhomDialog(app: AppModel, code: String, guarded: List<String>, dismiss: () -
 @Composable
 fun RecoverySteps(app: AppModel, step: SetupStep) {
     var noAccount by remember { mutableStateOf(false) }
-    var lostWhen by remember { mutableStateOf(0) }
     when (step) {
         SetupStep.Recover -> {
             var code by remember { mutableStateOf("") }
@@ -484,7 +483,7 @@ fun RecoverySteps(app: AppModel, step: SetupStep) {
                     dismissButton = {
                         TextButton(onClick = {
                             noAccount = false
-                            app.finishRecovery(if (now.lostDevices) lostWhen else 0, withoutAccount = true)
+                            app.finishRecovery(withoutAccount = true)
                         }) { Text("Go on without my account", color = MaterialTheme.colorScheme.error) }
                     },
                 )
@@ -503,15 +502,12 @@ fun RecoverySteps(app: AppModel, step: SetupStep) {
                 }
             }
             if (now.inEffect) {
-                if (now.lostDevices) {
-                    Text("When did you lose your devices?", fontWeight = FontWeight.Bold)
-                    Dim(LOST_HOW)
-                    LOST_WHEN.forEachIndexed { i, said -> Choice(said, lostWhen == i) { lostWhen = i } }
-                }
+                // D212: nothing is asked of when the devices were lost; what
+                // they wrote is reviewed afterwards (`review`), not cut by time.
                 Button(
                     enabled = !app.finishing,
                     onClick = {
-                        if (now.held) app.finishRecovery(if (now.lostDevices) lostWhen else 0, withoutAccount = false)
+                        if (now.held) app.finishRecovery(withoutAccount = false)
                         else noAccount = true
                     },
                     modifier = Modifier.fillMaxWidth(),

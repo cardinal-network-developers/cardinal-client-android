@@ -177,7 +177,7 @@ fun CompactControls(
                         RoundButton(Icons.Filled.FolderShared, "Shared files", "Files", side, { app.openShared(who, fromCall = true) })
                     }
                     // Add people between two; the group's people on a group call.
-                    if (app.api >= CALL_GROUPS_API && app.callState == "live") {
+                    if (app.callState == "live") {
                         RoundButton(
                             if (app.callInGroup) Icons.Filled.Group else Icons.Filled.PersonAdd,
                             callPeopleWords(app),

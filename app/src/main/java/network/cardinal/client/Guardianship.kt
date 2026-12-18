@@ -4,7 +4,6 @@ import network.cardinal.client.wire.Args
 import network.cardinal.client.wire.Asks
 import network.cardinal.client.wire.Records
 import network.cardinal.client.wire.Ref
-import java.util.Calendar
 
 /*
  * Guardians as the service has them (D77-D80), in words: this person's own
@@ -393,9 +392,6 @@ const val ASK_FOR_INVITATION = "Ask one of your guardians for a recovery invitat
 const val READ_HOW = "Out loud, face to face or by voice, so they know it is you. Each of them types " +
     "these five words before agreeing, and again before confirming, after the wait you chose."
 
-const val LOST_HOW = "What they wrote before then is kept. Anything written with them after that is " +
-    "set aside, since someone else may have them now."
-
 const val ANOTHER_HOW = "Paste another guardian's recovery invitation, or, if they are here with you, " +
     "make one for them to take up in Cardinal."
 
@@ -427,43 +423,6 @@ const val PAIR_AGAIN_HOW = "The recovery kept none of your old devices, always-o
 const val NO_ACCOUNT_YET = "It comes back once a guardian who holds it and this device are in touch, so " +
     "waiting a little may be enough. Going on without it starts you with an empty account, for good: no " +
     "contacts, conversations or settings come back."
-
-/** When the person says they lost their devices, as offered (`recover-finish`, `lost_at`). */
-val LOST_WHEN = listOf(
-    "I am not sure, or more than a week ago",
-    "Within the last hour",
-    "Earlier today",
-    "Yesterday",
-    "In the last week",
-)
-
-/**
- * The moment, in ms, a choice of [LOST_WHEN] stands for: the start of the
- * day or hour, so that nothing after the loss is kept. Null for not sure.
- */
-fun lostAt(choice: Int, now: Calendar = Calendar.getInstance()): Long? {
-    val at = now.clone() as Calendar
-    val midnight = {
-        at.set(Calendar.HOUR_OF_DAY, 0)
-        at.set(Calendar.MINUTE, 0)
-        at.set(Calendar.SECOND, 0)
-        at.set(Calendar.MILLISECOND, 0)
-    }
-    when (choice) {
-        1 -> at.add(Calendar.HOUR_OF_DAY, -1)
-        2 -> midnight()
-        3 -> {
-            at.add(Calendar.DAY_OF_MONTH, -1)
-            midnight()
-        }
-        4 -> {
-            at.add(Calendar.DAY_OF_MONTH, -7)
-            midnight()
-        }
-        else -> return null
-    }
-    return at.timeInMillis
-}
 
 /** One step of a recovery, done or not yet. */
 data class RecoveryStep(val done: Boolean, val words: String)

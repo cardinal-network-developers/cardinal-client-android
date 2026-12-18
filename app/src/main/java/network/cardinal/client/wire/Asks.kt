@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node 37c3508 (cardinal_node main, 0.1.31, interface 4); sha-256 ddc940e43fa8632f85cfd928c85719b71fb3568c150e9f69b0382106d5386431)
+// Generated from interface/interface.bin (node 35df989 (cardinal_node fresh-start, 0.2.0, cardinal2, interface 5); sha-256 e991d89f59343d1d5c80e9f9db40d819b31c42b57abcee425cfdcf78256bb8d0)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire
@@ -108,7 +108,7 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(device, name)
     }
 
-    /** `remove-device` (13); the node's own */
+    /** `remove-device` (13) */
     class RemoveDevice(
         /** 1 `who` ref, optional */
         @JvmField val who: Ref? = null,
@@ -150,7 +150,20 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(code, at, admin, words, device)
     }
 
-    /** `contacts` (30); the node's own; pages after through contacts */
+    /** `starts-at-boot` (17); the node's own */
+    class StartsAtBoot(
+        /** 1 `on` bool, optional */
+        @JvmField val on: Boolean? = null,
+    ) : Args<Records.Replies.StartsAtBoot>(Descs.Q_STARTS_AT_BOOT) {
+        override fun wireValues() = arrayOf<Any?>(on)
+    }
+
+    /** `pair-again` (18) */
+    class PairAgain : Args<Done>(Descs.Q_PAIR_AGAIN) {
+        override fun wireValues() = arrayOf<Any?>()
+    }
+
+    /** `contacts` (30); pages after through contacts */
     class Contacts(
         /** 1 `all` bool, optional */
         @JvmField val all: Boolean? = null,
@@ -158,8 +171,10 @@ object Asks {
         @JvmField val after: Long? = null,
         /** 3 `limit` uint, optional */
         @JvmField val limit: Long? = null,
+        /** 4 `seen` bool, optional */
+        @JvmField val seen: Boolean? = null,
     ) : Args<Records.Replies.Contacts>(Descs.Q_CONTACTS) {
-        override fun wireValues() = arrayOf<Any?>(all, after, limit)
+        override fun wireValues() = arrayOf<Any?>(all, after, limit, seen)
     }
 
     /** `contact` (31) */
@@ -176,8 +191,10 @@ object Asks {
         @JvmField val category: String? = null,
         /** 6 `host` text, optional */
         @JvmField val host: String? = null,
+        /** 7 `public_name` text, optional */
+        @JvmField val publicName: String? = null,
     ) : Args<Records.Replies.Contact>(Descs.Q_CONTACT) {
-        override fun wireValues() = arrayOf<Any?>(who, setting, name, picture, category, host)
+        override fun wireValues() = arrayOf<Any?>(who, setting, name, picture, category, host, publicName)
     }
 
     /** `contact-status` (32); pages after through devices, last_look, nearby_tries, sessions, their_reach, your_reach */
@@ -322,8 +339,10 @@ object Asks {
         @JvmField val noIntroductions: Boolean? = null,
         /** 5 `meant_for` text, optional */
         @JvmField val meantFor: String? = null,
+        /** 6 `suite` uint, optional */
+        @JvmField val suite: Long? = null,
     ) : Args<Records.Replies.Invite>(Descs.Q_INVITE) {
-        override fun wireValues() = arrayOf<Any?>(address, name, hostsOnly, noIntroductions, meantFor)
+        override fun wireValues() = arrayOf<Any?>(address, name, hostsOnly, noIntroductions, meantFor, suite)
     }
 
     /** `accept` (43) */
@@ -362,7 +381,7 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(id)
     }
 
-    /** `introductions` (46); pages after through introductions */
+    /** `introductions` (46); pages after through introductions, requests */
     class Introductions(
         /** 1 `after` uint, optional */
         @JvmField val after: Long? = null,
@@ -380,8 +399,10 @@ object Asks {
         @JvmField val to: Ref? = null,
         /** 3 `note` text, optional */
         @JvmField val note: String? = null,
+        /** 4 `name` text, optional */
+        @JvmField val name: String? = null,
     ) : Args<Done>(Descs.Q_INTRODUCE) {
-        override fun wireValues() = arrayOf<Any?>(who, to, note)
+        override fun wireValues() = arrayOf<Any?>(who, to, note, name)
     }
 
     /** `introduction-accept` (48) */
@@ -398,6 +419,70 @@ object Asks {
         @JvmField val id: Ref? = null,
     ) : Args<Done>(Descs.Q_INTRODUCTION_DECLINE) {
         override fun wireValues() = arrayOf<Any?>(id)
+    }
+
+    /** `names` (50); pages after through asked_as, groups, introduced_as, passed_on, past_names */
+    class Names(
+        /** 1 `who` ref, optional */
+        @JvmField val who: Ref? = null,
+        /** 2 `group` ref, optional */
+        @JvmField val group: Ref? = null,
+        /** 3 `after` uint, optional */
+        @JvmField val after: Long? = null,
+        /** 4 `limit` uint, optional */
+        @JvmField val limit: Long? = null,
+    ) : Args<Records.Replies.Names>(Descs.Q_NAMES) {
+        override fun wireValues() = arrayOf<Any?>(who, group, after, limit)
+    }
+
+    /** `contact-move` (51) */
+    class ContactMove(
+        /** 1 `who` ref, optional */
+        @JvmField val who: Ref? = null,
+        /** 2 `suite` uint, optional */
+        @JvmField val suite: Long? = null,
+    ) : Args<Records.Replies.ContactMove>(Descs.Q_CONTACT_MOVE) {
+        override fun wireValues() = arrayOf<Any?>(who, suite)
+    }
+
+    /** `basic-nodes` (52) */
+    class BasicNodes(
+        /** 1 `space` ref, optional */
+        @JvmField val space: Ref? = null,
+        /** 2 `kind` bytes, optional */
+        @JvmField val kind: ByteArray? = null,
+    ) : Args<Records.Replies.BasicNodes>(Descs.Q_BASIC_NODES) {
+        override fun wireValues() = arrayOf<Any?>(space, kind)
+    }
+
+    /** `basic-set` (53) */
+    class BasicSet(
+        /** 1 `space` ref, optional */
+        @JvmField val space: Ref? = null,
+        /** 2 `kind` bytes, optional */
+        @JvmField val kind: ByteArray? = null,
+        /** 3 `node` bytes (16), optional */
+        @JvmField val node: ByteArray? = null,
+        /** 4 `parent` bytes (16), optional */
+        @JvmField val parent: ByteArray? = null,
+        /** 5 `fields` [*basic field*], optional */
+        @JvmField val fields: List<Records.BasicField>? = null,
+        /** 6 `text` text, optional */
+        @JvmField val text: String? = null,
+        /** 7 `reply_to` bytes (16), optional */
+        @JvmField val replyTo: ByteArray? = null,
+    ) : Args<Records.Replies.BasicSet>(Descs.Q_BASIC_SET) {
+        override fun wireValues() = arrayOf<Any?>(space, kind, node, parent, fields, text, replyTo)
+    }
+
+    /** `basic-delete` (54) */
+    class BasicDelete(
+        /** 1 `space` ref, optional */
+        @JvmField val space: Ref? = null,
+        /** 2 `node` bytes (16), optional */
+        @JvmField val node: ByteArray? = null,
+    ) : Args<Done>(Descs.Q_BASIC_DELETE) {
+        override fun wireValues() = arrayOf<Any?>(space, node)
     }
 
     /** `groups` (70); pages after through groups, offers, rejoin */
@@ -418,9 +503,13 @@ object Asks {
         @JvmField val people: List<Ref>? = null,
         /** 3 `for_call` bool, optional */
         @JvmField val forCall: Boolean? = null,
+        /** 5 `reach` bool, optional */
+        @JvmField val reach: Boolean? = null,
+        /** 6 `suite` uint, optional */
+        @JvmField val suite: Long? = null,
     ) : Args<Records.Replies.GroupCreate>(Descs.Q_GROUP_CREATE) {
         // 4 `history` bool: no longer used, never sent, passed over when read
-        override fun wireValues() = arrayOf<Any?>(name, people, forCall)
+        override fun wireValues() = arrayOf<Any?>(name, people, forCall, reach, suite)
     }
 
     /** `group-join` (72) */
@@ -473,7 +562,7 @@ object Asks {
         @JvmField val people: List<Ref>? = null,
         /** 3 `shown` text, optional */
         @JvmField val shown: String? = null,
-    ) : Args<Done>(Descs.Q_GROUP_ADD) {
+    ) : Args<Records.Replies.GroupAdd>(Descs.Q_GROUP_ADD) {
         override fun wireValues() = arrayOf<Any?>(group, people, shown)
     }
 
@@ -509,8 +598,10 @@ object Asks {
         @JvmField val introductions: Boolean? = null,
         /** 4 `for_call` bool, optional */
         @JvmField val forCall: Boolean? = null,
+        /** 5 `introduce_unasked` bool, optional */
+        @JvmField val introduceUnasked: Boolean? = null,
     ) : Args<Done>(Descs.Q_GROUP_SET) {
-        override fun wireValues() = arrayOf<Any?>(group, name, introductions, forCall)
+        override fun wireValues() = arrayOf<Any?>(group, name, introductions, forCall, introduceUnasked)
     }
 
     /** `group-member` (80) */
@@ -535,8 +626,10 @@ object Asks {
         @JvmField val who: Ref? = null,
         /** 3 `note` text, optional */
         @JvmField val note: String? = null,
+        /** 4 `via` ref, optional */
+        @JvmField val via: Ref? = null,
     ) : Args<Records.Replies.GroupConnect>(Descs.Q_GROUP_CONNECT) {
-        override fun wireValues() = arrayOf<Any?>(group, who, note)
+        override fun wireValues() = arrayOf<Any?>(group, who, note, via)
     }
 
     /** `group-role` (82) */
@@ -592,6 +685,70 @@ object Asks {
         /** 1 `group` ref, optional */
         @JvmField val group: Ref? = null,
     ) : Args<Records.Replies.GroupRejoin>(Descs.Q_GROUP_REJOIN) {
+        override fun wireValues() = arrayOf<Any?>(group)
+    }
+
+    /** `locked-out` (88) */
+    class LockedOut(
+        /** 1 `space` ref, optional */
+        @JvmField val space: Ref? = null,
+    ) : Args<Records.Replies.LockedOut>(Descs.Q_LOCKED_OUT) {
+        override fun wireValues() = arrayOf<Any?>(space)
+    }
+
+    /** `refresh` (89) */
+    class Refresh(
+        /** 1 `space` ref, optional */
+        @JvmField val space: Ref? = null,
+    ) : Args<Records.Replies.Refresh>(Descs.Q_REFRESH) {
+        override fun wireValues() = arrayOf<Any?>(space)
+    }
+
+    /** `group-refused-seen` (90) */
+    class GroupRefusedSeen(
+        /** 1 `group` ref, optional */
+        @JvmField val group: Ref? = null,
+    ) : Args<Done>(Descs.Q_GROUP_REFUSED_SEEN) {
+        override fun wireValues() = arrayOf<Any?>(group)
+    }
+
+    /** `group-move` (91) */
+    class GroupMove(
+        /** 1 `group` ref, optional */
+        @JvmField val group: Ref? = null,
+        /** 2 `suite` uint, optional */
+        @JvmField val suite: Long? = null,
+    ) : Args<Records.Replies.GroupMove>(Descs.Q_GROUP_MOVE) {
+        override fun wireValues() = arrayOf<Any?>(group, suite)
+    }
+
+    /** `group-hand-on` (92) */
+    class GroupHandOn(
+        /** 1 `group` ref, optional */
+        @JvmField val group: Ref? = null,
+        /** 2 `who` ref, optional */
+        @JvmField val who: Ref? = null,
+        /** 3 `ask` bool, optional */
+        @JvmField val ask: Boolean? = null,
+    ) : Args<Done>(Descs.Q_GROUP_HAND_ON) {
+        override fun wireValues() = arrayOf<Any?>(group, who, ask)
+    }
+
+    /** `group-take-on` (93) */
+    class GroupTakeOn(
+        /** 1 `group` ref, optional */
+        @JvmField val group: Ref? = null,
+        /** 2 `yes` bool, optional */
+        @JvmField val yes: Boolean? = null,
+    ) : Args<Done>(Descs.Q_GROUP_TAKE_ON) {
+        override fun wireValues() = arrayOf<Any?>(group, yes)
+    }
+
+    /** `group-start-fresh` (94) */
+    class GroupStartFresh(
+        /** 1 `group` ref, optional */
+        @JvmField val group: Ref? = null,
+    ) : Args<Records.Replies.GroupStartFresh>(Descs.Q_GROUP_START_FRESH) {
         override fun wireValues() = arrayOf<Any?>(group)
     }
 
@@ -1008,13 +1165,7 @@ object Asks {
 
     // 165 `recover-keep-succession`: no longer answered
 
-    /** `recover-lost-at` (166); the node's own */
-    class RecoverLostAt(
-        /** 1 `lost_at` uint, optional */
-        @JvmField val lostAt: Long? = null,
-    ) : Args<Records.Replies.RecoverLostAt>(Descs.Q_RECOVER_LOST_AT) {
-        override fun wireValues() = arrayOf<Any?>(lostAt)
-    }
+    // 166 `recover-lost-at`: no longer answered
 
     /** `recover-cancel` (167); the node's own */
     class RecoverCancel : Args<Records.Replies.RecoverCancel>(Descs.Q_RECOVER_CANCEL) {
@@ -1025,21 +1176,12 @@ object Asks {
     class RecoverFinish(
         /** 1 `without_account` bool, optional */
         @JvmField val withoutAccount: Boolean? = null,
-        /** 2 `lost_at` uint, optional */
-        @JvmField val lostAt: Long? = null,
     ) : Args<Records.Replies.RecoverFinish>(Descs.Q_RECOVER_FINISH) {
-        override fun wireValues() = arrayOf<Any?>(withoutAccount, lostAt)
+        // 2 `lost_at` uint: no longer used, never sent, passed over when read
+        override fun wireValues() = arrayOf<Any?>(withoutAccount)
     }
 
-    /** `keep-work` (169); the node's own */
-    class KeepWork(
-        /** 1 `name` text, optional */
-        @JvmField val name: String? = null,
-        /** 2 `up_to` text, optional */
-        @JvmField val upTo: String? = null,
-    ) : Args<Records.Replies.KeepWork>(Descs.Q_KEEP_WORK) {
-        override fun wireValues() = arrayOf<Any?>(name, upTo)
-    }
+    // 169 `keep-work`: no longer answered
 
     /** `recovery-check` (170); the node's own */
     class RecoveryCheck(
@@ -1091,6 +1233,45 @@ object Asks {
         @JvmField val who: Ref? = null,
     ) : Args<Records.Replies.RecoverStopWaiting>(Descs.Q_RECOVER_STOP_WAITING) {
         override fun wireValues() = arrayOf<Any?>(all, who)
+    }
+
+    /** `recover-words-written` (176); the node's own */
+    class RecoverWordsWritten : Args<Done>(Descs.Q_RECOVER_WORDS_WRITTEN) {
+        override fun wireValues() = arrayOf<Any?>()
+    }
+
+    /** `review` (177); pages after through spaces */
+    class Review(
+        /** 1 `after` uint, optional */
+        @JvmField val after: Long? = null,
+        /** 2 `limit` uint, optional */
+        @JvmField val limit: Long? = null,
+    ) : Args<Records.Replies.Review>(Descs.Q_REVIEW) {
+        override fun wireValues() = arrayOf<Any?>(after, limit)
+    }
+
+    /** `review-keep` (178) */
+    class ReviewKeep(
+        /** 1 `space` ref, optional */
+        @JvmField val space: Ref? = null,
+        /** 2 `not_me` [bytes], optional */
+        @JvmField val notMe: List<ByteArray>? = null,
+    ) : Args<Records.Replies.ReviewKeep>(Descs.Q_REVIEW_KEEP) {
+        override fun wireValues() = arrayOf<Any?>(space, notMe)
+    }
+
+    /** `recover-steps` (179); the node's own */
+    class RecoverSteps(
+        /** 1 `step` uint, optional */
+        @JvmField val step: Long? = null,
+        /** 2 `set_aside` bool, optional */
+        @JvmField val setAside: Boolean? = null,
+        /** 3 `device` bytes, optional */
+        @JvmField val device: ByteArray? = null,
+        /** 4 `had` bool, optional */
+        @JvmField val had: Boolean? = null,
+    ) : Args<Records.Replies.RecoverSteps>(Descs.Q_RECOVER_STEPS) {
+        override fun wireValues() = arrayOf<Any?>(step, setAside, device, had)
     }
 
     /** `router` (180); the node's own */
@@ -1420,8 +1601,10 @@ object Asks {
     class AppJoin(
         /** 1 `space` ref, optional */
         @JvmField val space: Ref? = null,
+        /** 2 `reach` bool, optional */
+        @JvmField val reach: Boolean? = null,
     ) : Args<Records.Replies.AppJoin>(Descs.Q_APP_JOIN) {
-        override fun wireValues() = arrayOf<Any?>(space)
+        override fun wireValues() = arrayOf<Any?>(space, reach)
     }
 
     /** `wake` (226) */
@@ -1451,5 +1634,18 @@ object Asks {
         @JvmField val id: Ref? = null,
     ) : Args<Records.Replies.Undelete>(Descs.Q_UNDELETE) {
         override fun wireValues() = arrayOf<Any?>(path, id)
+    }
+
+    /** `journal-replace` (229); the node's own */
+    class JournalReplace : Args<Records.Replies.JournalReplace>(Descs.Q_JOURNAL_REPLACE) {
+        override fun wireValues() = arrayOf<Any?>()
+    }
+
+    /** `app-decline` (230) */
+    class AppDecline(
+        /** 1 `space` ref, optional */
+        @JvmField val space: Ref? = null,
+    ) : Args<Done>(Descs.Q_APP_DECLINE) {
+        override fun wireValues() = arrayOf<Any?>(space)
     }
 }

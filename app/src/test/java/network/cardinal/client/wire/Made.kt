@@ -18,7 +18,7 @@ object Made {
         role: String? = null,
         what: String = "",
         spaces: List<Records.AppSpace>? = null,
-    ) = Records.AppQuestion(asks, id, name, program, role, what, spaces)
+    ) = Records.AppQuestion(asks, id, name, program, role, what, spaces, null)
 
     fun approval(
         id: ByteArray,
@@ -37,6 +37,7 @@ object Made {
 
     fun contact(name: String, identity: ByteArray, unreadable: String? = null) = Records.Contact(
         "", false, identity, false, null, name, false, false, null, null, false, false, null, true, null, null, null, unreadable,
+        null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
     )
 
     /** A typed record as its bytes are read back: what was made is what the service's bytes would make. */

@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds the service for phones and puts it where the app picks it up.
+# Builds the service for phones and puts it where the app picks it up: the
+# 2 line's (`cardinald2`, node fresh-start), as libcardinald2.so.
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
 node=${CARDINAL_NODE:-$here/../node}
@@ -17,14 +18,15 @@ export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page
 for pair in x86_64-linux-android:x86_64 aarch64-linux-android:arm64-v8a; do
     target=${pair%:*}
     abi=${pair#*:}
-    (cd "$node" && cargo build --release -p cardinald --no-default-features --bin cardinald --target "$target")
+    (cd "$node" && cargo build --release -p cardinald --no-default-features --bin cardinald2 --target "$target")
     mkdir -p "$here/app/src/main/jniLibs/$abi"
-    cp "$node/target/$target/release/cardinald" "$here/app/src/main/jniLibs/$abi/libcardinald.so"
+    rm -f "$here/app/src/main/jniLibs/$abi/libcardinald.so"
+    cp "$node/target/$target/release/cardinald2" "$here/app/src/main/jniLibs/$abi/libcardinald2.so"
     # Every segment must be aligned to 16 KB at least.
-    for align in $("$ndk/llvm-readelf" -lW "$here/app/src/main/jniLibs/$abi/libcardinald.so" |
+    for align in $("$ndk/llvm-readelf" -lW "$here/app/src/main/jniLibs/$abi/libcardinald2.so" |
         awk '$1 == "LOAD" { print $NF }'); do
         if [ $((align)) -lt 16384 ]; then
-            echo "libcardinald.so for $abi is aligned to $align, not 16 KB pages" >&2
+            echo "libcardinald2.so for $abi is aligned to $align, not 16 KB pages" >&2
             exit 1
         fi
     done

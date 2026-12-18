@@ -73,10 +73,12 @@
             android:screenOrientation="fullSensor"
             tools:replace="screenOrientation" />
 
-        <!-- The Cardinal folder in the phone's Files app and every file picker. -->
+        <!-- The Cardinal folder in the phone's Files app and every file picker.
+             Its authority, and the FileProvider's, are the app id's: two apps
+             cannot hold one, and the 0.1.x app holds network.cardinal.client's. -->
         <provider
             android:name=".CardinalDocuments"
-            android:authorities="network.cardinal.client.documents"
+            android:authorities="${applicationId}.documents"
             android:exported="true"
             android:grantUriPermissions="true"
             android:permission="android.permission.MANAGE_DOCUMENTS">
@@ -88,7 +90,7 @@
         <!-- Files handed to other apps to open: copies in the cache. -->
         <provider
             android:name="androidx.core.content.FileProvider"
-            android:authorities="network.cardinal.client.files"
+            android:authorities="${applicationId}.files"
             android:exported="false"
             android:grantUriPermissions="true">
             <meta-data

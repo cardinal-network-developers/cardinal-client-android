@@ -79,7 +79,8 @@ on the phone, the space picker, Settings › Applications by space, Revoke,
 a share; needs the app built with the node's cardinal-calendar among its
 libraries, CARDINAL_TEST_PROGRAMS=1 scripts/build-daemon.sh), reached_again (D109), meant_for (D110, through an adb forward to
 the phone's port), not_carried (D106, airplane mode while Sam moves the
-group on), old_software (D113; needs CARDINAL_BIN_OLD, a 0.1.29 cardinal)
+group on), old_software (D113; needs CARDINAL2_BIN_OLD, a 0.1.29 cardinal: none
+meets the 2 line, D194)
 and bridge (a program of another app, the test app program/, which binds
 to Cardinal: needs ./gradlew :program:assembleDebug, and the calendar).
 - desktop_call needs ../client-gtk built and Xvfb.
@@ -117,9 +118,11 @@ import cardinal_api
 
 HERE = Path(__file__).resolve().parent.parent
 SDK = Path(os.environ.get("ANDROID_SDK_ROOT", Path.home() / "Android/Sdk"))
-BIN = os.environ.get("CARDINAL_BIN", str(HERE.parent / "node/target/debug/cardinal"))
+# The 2 line's command (`cardinal2`, node fresh-start), as the phone's service is.
+BIN = os.environ.get("CARDINAL2_BIN", str(HERE.parent / "node/target/debug/cardinal2"))
 # A release before rateless reconciliation (0.1.29), for a device that cannot sync with the phone (D113).
-BIN_OLD = os.environ.get("CARDINAL_BIN_OLD")
+# On the 2 line there is none to run (D194): no 1 line software meets it.
+BIN_OLD = os.environ.get("CARDINAL2_BIN_OLD")
 SHARER = str(Path(__file__).resolve().parent.parent / "sharer/build/outputs/apk/debug/sharer-debug.apk")
 APK = HERE / "app/build/outputs/apk/debug/app-debug.apk"
 # Reads QR codes off a screenshot as a camera would: the GTK client's
@@ -131,10 +134,12 @@ AVD = os.environ.get("AVD", "Medium_Phone_API_36")
 # The emulator's console port: 5554 unless another run on this computer has it.
 PORT = os.environ.get("EMULATOR_PORT", "5554")
 SERIAL = f"emulator-{PORT}"
-PACKAGE = "network.cardinal.client"
+# The 2 line's app (its id), beside the 0.1.x app; its classes keep the code's package.
+PACKAGE = "network.cardinal.client2"
+CLASSES = "network.cardinal.client"
 GROUP_ID = "g:"
 OUT = Path(os.environ.get("DRIVE_SHOTS", HERE / "shots"))
-TMP = os.environ.get("CARDINAL_TMP", "/tmp")
+TMP = os.environ.get("CARDINAL2_TMP") or os.environ.get("CARDINAL_TMP", "/tmp")
 # What the node says the host's devices see (hosting.rs's SEES and the
 # rest), with a mailbox and without, and what one device without one sees.
 SEES = ("The host's devices see who leaves you envelopes, when, and how big, "
@@ -260,6 +265,19 @@ def no_bluetooth():
             adb("shell", "pm", "revoke", PACKAGE, perm)
 
 
+def phone_conditions(plugged, metered=False):
+    """The phone's power and network, made so: the app says them to its
+    service on the connection it holds (D291). What a drive said on its own
+    connection would lapse as that closes."""
+    if plugged:
+        adb("shell", "dumpsys", "battery", "set", "ac", "1")
+    else:
+        adb("shell", "dumpsys", "battery", "unplug")
+    adb("shell", "cmd", "netpolicy", "set", "metered-network", "AndroidWifi", "true" if metered else "false")
+    until(lambda: (lambda c: c.get("plugged_in") is plugged and c.get("metered") is metered)(
+        phone_ask({"cmd": "conditions"})), "the phone's conditions, as the app says them", 30)
+
+
 def phone_asker():
     """Puts on the phone what asks its service ([cardinal_api.phone_asker])."""
     cardinal_api.phone_asker(adb, TMP)
@@ -315,7 +333,7 @@ def shot(name):
 # Where the phone's service listens. Not 7171: what the emulator sends to its
 # network may come out on this machine's loopback, where this machine's own
 # service has that port.
-PHONE_PORT = 17272
+PHONE_PORT = int(os.environ.get("DRIVE_PHONE_PORT") or 17272)
 
 
 def quiet_phone(adb):
@@ -346,7 +364,7 @@ def stop_people():
 
 class Person:
     def __init__(self, root, name, bin=None):
-        # Another build's program (CARDINAL_BIN_OLD) for a device that runs an older version.
+        # Another build's program (CARDINAL2_BIN_OLD) for a device that runs an older version.
         self.bin = bin or BIN
         s = socket.socket()
         s.bind(("127.0.0.1", 0))
@@ -356,16 +374,16 @@ class Person:
         self.home = Path(root) / name
         (self.home / "files").mkdir(parents=True)
         self.sock = self.home / "s"
-        self.env = {**os.environ, "CARDINAL_HOME": str(self.home), "CARDINAL_SOCKET": str(self.sock),
-                    "HOME": str(self.home), "CARDINAL_LOG": "info,cardinald=debug",
+        self.env = {**os.environ, "CARDINAL2_HOME": str(self.home), "CARDINAL2_SOCKET": str(self.sock),
+                    "HOME": str(self.home), "CARDINAL2_LOG": "info,cardinald=debug",
                     # No real router is looked at or asked: none is seen, and
                     # a router asked is on loopback, where nothing answers.
-                    "CARDINAL_TEST_ROUTER_MAC": "none", "CARDINAL_TEST_GATEWAY": "127.0.0.1:9",
+                    "CARDINAL2_TEST_ROUTER_MAC": "none", "CARDINAL2_TEST_GATEWAY": "127.0.0.1:9",
                     # Nothing is said on this machine's networks: a service up
                     # to 0.1.28 advertises a pairing code by multicast DNS
                     # even with --no-discovery. Nor are releases looked for on
                     # the internet: asked through loopback, where nothing answers.
-                    "CARDINAL_TEST_MDNS_INTERFACE": "127.0.0.1", "ALL_PROXY": "http://127.0.0.1:9"}
+                    "CARDINAL2_TEST_MDNS_INTERFACE": "127.0.0.1", "ALL_PROXY": "http://127.0.0.1:9"}
         self.start()
         LIVE.append(self)
 
@@ -391,9 +409,25 @@ class Person:
         return r.stdout
 
     def ask(self, req):
+        # What is said of the device's conditions stands only while the
+        # connection it was said on is open (D291): held, as a window holds it.
+        if req.get("cmd") == "conditions" and ("plugged_in" in req or "metered" in req):
+            return self.hold(req)
         return cardinal_api.ask(self.sock, req)
 
+    def hold(self, req):
+        """Asks on a connection kept open until the service stops."""
+        held = getattr(self, "held", None)
+        if held is None:
+            held = self.held = cardinal_api.connect(self.sock, 30)
+        held.send(cardinal_api.encode_request(req))
+        return cardinal_api.decode_reply(req["cmd"], cardinal_api.receive(held))
+
     def stop(self):
+        held = getattr(self, "held", None)
+        if held is not None:
+            held.close()
+            self.held = None
         self.proc.terminate()
         try:
             self.proc.wait(10)
@@ -404,7 +438,7 @@ class Person:
 def desktop_call(sam, root):
     """The phone and the Linux window on one call, each sending its own tone
     through its own Opus: Android's on the phone, libopus on the desktop."""
-    gtk = HERE.parent / "client-gtk/target/debug/cardinal-gtk"
+    gtk = HERE.parent / "client-gtk/target/debug/cardinal2-gtk"
     # DRIVE_DISPLAY_OFFSET moves it, as it moves the GTK drives' displays,
     # so that runs beside each other on one machine keep apart.
     display = f":{94 + int(os.environ.get('DRIVE_DISPLAY_OFFSET') or 0)}"
@@ -428,7 +462,7 @@ def desktop_call(sam, root):
         until(bus.exists, "the window's own session bus", 10)
         time.sleep(0.6)
         env = {**os.environ, "DISPLAY": display, "GDK_BACKEND": "x11", "GSK_RENDERER": "cairo",
-               "CARDINAL_SOCKET": str(sam.sock), "NO_AT_BRIDGE": "1", "GTK_THEME": "Yaru",
+               "CARDINAL2_SOCKET": str(sam.sock), "NO_AT_BRIDGE": "1", "GTK_THEME": "Yaru",
                "DBUS_SESSION_BUS_ADDRESS": f"unix:path={bus}",
                # The window keeps its own notes and pictures: not in a person's own.
                "XDG_DATA_HOME": str(Path(root) / "data"), "XDG_CACHE_HOME": str(Path(root) / "cache"),
@@ -598,7 +632,7 @@ def ring_asleep(sam, them):
               "answered over the lock screen", 15)
         check("it is answered over the lock screen", True)
         def hears():
-            services = adb("shell", "dumpsys", "activity", "services", f"{PACKAGE}/.CardinalService")
+            services = adb("shell", "dumpsys", "activity", "services", f"{PACKAGE}/{CLASSES}.CardinalService")
             types = re.findall(r"types=0x([0-9a-f]+)", services)
             return bool(types) and int(types[-1], 16) & 0x80
         # The phone's service hears of the call a moment after the laptop.
@@ -654,7 +688,7 @@ def ring_asleep(sam, them):
     until(lambda: "Is calling you" not in adb("shell", "dumpsys", "notification", "--noredact"),
           "the ringing stops", 10)
     check("and stops the ringing", True)
-    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
     until(lambda: says("Message Sam"), "back in the conversation", 15)
 
 
@@ -1184,7 +1218,7 @@ def system_files(sam, them):
     """The Cardinal folder in the phone's own Files app: copied out of, copied
     into, and renamed in, as any app would use it."""
     files_app = "com.google.android.documentsui/com.android.documentsui.LauncherActivity"
-    to_sams = lambda: (tap_exact("Show roots"), tap_exact("Cardinal"), tap_exact("People"), tap_exact("Samuel"))
+    to_sams = lambda: (tap_exact("Show roots"), tap_exact("Cardinal 2"), tap_exact("People"), tap_exact("Samuel"))
     names = lambda: [f["name"] for f in sam.ask({"cmd": "files", "path": f"People/{them}"})["files"]]
 
     adb("shell", "am", "start", "-n", files_app)
@@ -1223,7 +1257,7 @@ def system_files(sam, them):
     until(lambda: "phone-notes.txt" in [n.lower() for n in names()], "renamed", 20)
     check("the Files app renames a file in Cardinal", "phone-note.txt" not in names())
     shot("android-17-files-app")
-    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
 
 
 def moves_asleep(sam):
@@ -1253,7 +1287,7 @@ def moves_asleep(sam):
         adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
         adb("shell", "wm", "dismiss-keyguard")
         until(lambda: "connected to" in adb("shell", "cmd", "wifi", "status"), "back on Wi-Fi", 60)
-        adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+        adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
         until(lambda: says("Message Sam"), "back in the conversation", 20)
 
 
@@ -1285,7 +1319,7 @@ def phone_wakes():
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
     time.sleep(32)
     seen = woke()
-    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
     until(lambda: woke() > seen, "the service hears Cardinal opened", 20)
     check("opening Cardinal tells it too", True)
     until(lambda: says("Message Sam"), "back in the conversation", 20)
@@ -1330,7 +1364,7 @@ def phone_groups(sam, lea, root):
     """A group made on the phone, offered to two people who join, its
     messages saying who wrote them, and an introduction waiting above the list
     that the phone says yes to."""
-    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
     to_people()
     # What the phone calls them by now: a step before renames Sam.
     called = {c["identity"]: c["name"] for c in phone_ask({"cmd": "contacts"})["contacts"]}
@@ -1492,7 +1526,7 @@ def phone_d89(sam, lea, root):
 
 def to_people():
     """Back to Chats, from wherever the phone is."""
-    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
     for _ in range(6):
         if says("New chat"):
             return
@@ -1717,7 +1751,7 @@ def phone_refused():
     # What a version yet to come would leave: a format this one does not know.
     adb("shell", f"run-as {PACKAGE} sh -c 'echo 7 > {data}/format'")
     later = everything()
-    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
     until(lambda: says("Cardinal's data on this device was written by a later version"), "the later refusal", 60)
     on_screen = [n["text"] for n in screen()]
     check("of a later version's data the phone says so in the words every window uses", LATER_DATA in on_screen)
@@ -1733,7 +1767,7 @@ def phone_refused():
     before = everything()
     check("the phone holds a person's data, with no word of its format",
           "./identity.log" in before and "./format" not in before)
-    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
     until(lambda: says("Cardinal's data on this device was written by an earlier version"), "the refusal", 60)
     check("the phone says so in the words every window uses", OLD_DATA in [n["text"] for n in screen()])
     shot("android-30-refused")
@@ -1815,7 +1849,7 @@ def phone_setup(root, session):
         for perm in BLUETOOTH_PERMISSIONS:
             adb("shell", "pm", "revoke", PACKAGE, perm)
         adb("shell", "cmd", "bluetooth_manager", "enable")
-    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
     until(lambda: says("Welcome to Cardinal"), "the welcome page", 40)
     check("the service starts inside the app, and asks for setup", True)
     shot("android-1-welcome")
@@ -2523,7 +2557,7 @@ def phone_call_add_group(ctx):
     talk = Speaking(bo)
     bo_id = next(c["identity"] for c in phone_ask({"cmd": "contacts"})["contacts"] if c["name"] == "Bo")
     until(lambda: any(v.get("identity") == bo_id for v in call_of(phone_ask).get("voices", [])), "the phone hears Bo", 30)
-    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
     tap("Who is in it")
     until(lambda: says("On the call"), "who is on the call", 30)
     rows = screen()
@@ -2717,7 +2751,7 @@ def group_video_call(ctx, members, decline, pattern="smpte"):
     until(lambda: call_of(phone_ask).get("state") == "live" and all(not call_of(p.ask) for p in decline),
           f"{members[0].name} on it, the others not", 30)
     cam = OnTheCall(members[0], pattern, 440, (16, 9), 2)
-    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
     until(lambda: says("sharing video. Show?"), "the phone asks to show video", 30)
     tap("Show video")
     until(lambda: (faces_by_name().get(members[0].name) or {}).get("picture"), f"{members[0].name}'s picture", 40)
@@ -3120,7 +3154,7 @@ def cannot_run(p):
         if need == "gst" and not shutil.which("gst-launch-1.0"):
             return "no gst-launch-1.0"
         if need == "gtk":
-            gtk = HERE.parent / "client-gtk/target/debug/cardinal-gtk"
+            gtk = HERE.parent / "client-gtk/target/debug/cardinal2-gtk"
             if not gtk.exists():
                 return f"no desktop window at {gtk}"
             if not shutil.which("Xvfb") or not shutil.which("dbus-daemon"):
@@ -3135,7 +3169,7 @@ def cannot_run(p):
         if need == "program" and not PROGRAM_APK.exists():
             return f"no {PROGRAM_APK} (./gradlew :program:assembleDebug)"
         if need == "old" and not (BIN_OLD and Path(BIN_OLD).exists()):
-            return "no cardinal of 0.1.29 (CARDINAL_BIN_OLD)"
+            return "no cardinal of 0.1.29 (CARDINAL2_BIN_OLD)"
     return None
 
 
@@ -4581,7 +4615,7 @@ def phone_group_video(sam, root):
     status = phone_ask({"cmd": "status"})
     print("the phone's conditions:", status.get("conditions"), flush=True)
     if (status.get("conditions") or {}).get("metered"):
-        phone_ask({"cmd": "conditions", "metered": False, "plugged_in": False})
+        phone_conditions(False, metered=False)
     ana, bo = Person(root, "Ana"), Person(root, "Bo")
     calls = []
     try:
@@ -4792,14 +4826,14 @@ def phone_group_video(sam, root):
         shot("gv-android-6-grid-camera")
 
         # Metered: small at most.
-        phone_ask({"cmd": "conditions", "metered": True, "plugged_in": False})
+        phone_conditions(False, metered=True)
         until(lambda: video_report().get("metered") and all(x["level"] <= 1 for x in drawn().get("faces") or [{}])
               and all((x["picture"] or [9999])[0] <= 340 for x in drawn().get("faces") or [{}]),
               "small at most on a metered link", 30)
         check("on a metered link the phone asks everyone for small, and small comes", True)
         said = video_report().get("levels_said") or []
         print("levels said:", said[-12:], flush=True)
-        phone_ask({"cmd": "conditions", "metered": False, "plugged_in": False})
+        phone_conditions(False, metered=False)
         until(lambda: all(x["level"] == 2 for x in drawn().get("faces") or [{}]), "large again unmetered", 30)
         check("unmetered, large again", True)
 
@@ -5343,7 +5377,7 @@ def recovering_on_phone(root):
         adb("install", "-g", "-r", APK, timeout=120)
         no_bluetooth()
         quiet_phone(adb)
-        adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+        adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
         until(lambda: says("Welcome to Cardinal"), "the welcome page", 60)
         tap(LOST)
         until(lambda: says("Back with your guardians' help"), "the way back", 15)
@@ -5391,9 +5425,11 @@ def recovering_on_phone(root):
                                  "understood": True}).get("ok") is not False, f"{g.name} confirms", 60)
         check("the phone sees it in effect, the account given back",
               until_true(lambda: (lambda v: v.get("in_effect") and v.get("held"))(phone_ask({"cmd": "recover"})), 90))
-        check("the page asks when the devices were lost", seek("When did you lose your devices?"))
+        seek("Finish")
+        # D212: what the lost devices wrote is reviewed afterwards, so nothing
+        # is asked of when they were lost.
+        check("the page asks nothing of when the devices were lost", not says("When did you lose your devices?"))
         shot("android-recovering-5-in-effect")
-        seek_tap("Within the last hour", exact=True)
         seek_tap("Finish", exact=True)
         check("Finish makes the phone Ana's",
               until_true(lambda: phone_ask({"cmd": "status"}).get("identity") == ana_id, 90))
@@ -5768,7 +5804,7 @@ def phone_storage():
 
 def back_to_settings():
     """The app brought back, on Settings."""
-    adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
     time.sleep(1.5)
     if not until_true(lambda: says("This network") or says(BLUETOOTH), 5):
         to_settings("Network")
@@ -5810,7 +5846,7 @@ def phone_clip():
     the decision.)"""
     adb("shell", "am", "start", "-a", "android.intent.action.SEND", "-t", "text/plain",
         "--es", "android.intent.extra.TEXT", "'shared from the phone'",
-        "-n", f"{PACKAGE}/.ShareToDevices")
+        "-n", f"{PACKAGE}/{CLASSES}.ShareToDevices")
     until(lambda: phone_ask({"cmd": "clip"}).get("text") == "shared from the phone", "the copy kept", 20)
     c = phone_ask({"cmd": "clip"})
     check("Copy to your devices in the share sheet copies what was shared", c.get("here") is True)
@@ -5837,7 +5873,7 @@ def phone_share(sam, them):
 
     def share_sheet(*extra):
         adb("shell", "am", "start", "-a", "android.intent.action.SEND", *extra,
-            "-n", f"{PACKAGE}/.ShareWithSomeone")
+            "-n", f"{PACKAGE}/{CLASSES}.ShareWithSomeone")
 
     before = len(said())
     from_another_app("report.txt=the report")
@@ -6605,7 +6641,7 @@ def phone_hosting(sam, them, root):
         ben_id = next(c for c in phone_ask({"cmd": "conversations"})["conversations"] if c["name"] == "Ben")["id"]
 
         # Unplugged, the phone can host nobody: Offer to keep Sam's messages… is greyed, saying why.
-        phone_ask({"cmd": "conditions", "plugged_in": False, "metered": False})
+        phone_conditions(False)
         mine = phone_ask({"cmd": "hosting"})
         print("the phone's hosting, unplugged:", mine, flush=True)
         check("unplugged, the phone has no device that can host, and says why",
@@ -6622,7 +6658,7 @@ def phone_hosting(sam, them, root):
               seek(mine["why_not"], 15) and not says("Host Sam"))
 
         # Plugged in, the phone hosts as it can behind the emulator's NAT.
-        phone_ask({"cmd": "conditions", "plugged_in": True, "metered": False})
+        phone_conditions(True)
         dev = until(lambda: phone_ask({"cmd": "hosting"}).get("devices"), "the phone can host", 30)[0]
         print("the phone as a host:", dev, flush=True)
         check("plugged in behind a NAT, the phone can host: introductions and relay, no mailbox",
@@ -6668,7 +6704,7 @@ def phone_hosting(sam, them, root):
         shot("hosting-4-settings-host")
         about_sam()
         ends_from_about("You host Sam", "the phone as host")
-        phone_ask({"cmd": "conditions", "plugged_in": False, "metered": False})
+        phone_conditions(False)
 
         # Sam's device, plugged in and no host: it offers what it can.
         sam.ask({"cmd": "conditions", "plugged_in": True, "metered": False})
@@ -6743,7 +6779,7 @@ def phone_hosting(sam, them, root):
         check("with the phone off, a message to it waits at its host", True)
 
         # Back on: it collects what waited.
-        adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+        adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
         got = lambda: [m["text"] for m in phone_ask({"cmd": "messages", "who": ben_id}).get("messages", [])]
         until(lambda: "while you were away" in got(), "the phone collects it", 90)
         check("back on, the phone collects the envelope", True)
@@ -7171,7 +7207,7 @@ def phone_meant_for(ctx):
         until(lambda: any(c.get("suggested") == "Thunder" for c in phone_ask({"cmd": "contacts"}).get("contacts", [])),
               "thunder is the phone's contact", 60)
         time.sleep(2)
-        adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+        adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
         line = "You meant this for Bob. They call themselves Thunder."
         seen = until_true(lambda: says(line), 60)
         check("opened after, the phone says whom it was meant for and what they call themselves "
@@ -7275,7 +7311,7 @@ def phone_old_software(ctx):
         old.stop()
         adb("shell", "am", "force-stop", PACKAGE)
         time.sleep(2)
-        adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+        adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
         until(lambda: phone_ask({"cmd": "devices"}).get("devices"), "the phone's service again", 60)
         check("the phone's service started again, with the old device gone, still says so",
               older() or print("  ", phone_ask({"cmd": "devices"})))

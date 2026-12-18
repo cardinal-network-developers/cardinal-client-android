@@ -249,16 +249,14 @@ fun ChatsPage(app: AppModel, notes: SnackbarHostState, chosen: ConversationId? =
                             making = true
                         },
                     )
-                    if (app.api >= CALL_GROUPS_API) {
-                        DropdownMenuItem(
-                            text = { Text(NEW_GROUP_CALL) },
-                            leadingIcon = { Icon(Icons.Filled.Call, null) },
-                            onClick = {
-                                starting = false
-                                calling = true
-                            },
-                        )
-                    }
+                    DropdownMenuItem(
+                        text = { Text(NEW_GROUP_CALL) },
+                        leadingIcon = { Icon(Icons.Filled.Call, null) },
+                        onClick = {
+                            starting = false
+                            calling = true
+                        },
+                    )
                 }
             }
         },
@@ -588,7 +586,7 @@ fun DetailsPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
                 Text(presenceLine(person), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 // What their devices sent that this one cannot read, or their
                 // identity of a kind this version cannot check (D112): the
-                // service's sentence, "Update to check Ben's identity".
+                // service's sentence, in D132's words.
                 app.unreadable?.let {
                     Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
                 }

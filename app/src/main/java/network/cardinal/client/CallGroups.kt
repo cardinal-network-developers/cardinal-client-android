@@ -12,9 +12,6 @@ import java.util.Date
  * shown by its members' names as this person names them.
  */
 
-/** The interface that knows of groups made for a call and of ringing some of a group. */
-const val CALL_GROUPS_API = 3
-
 /** Where calls and conversations are started: New chat's item. */
 const val NEW_GROUP_CALL = "New group call"
 

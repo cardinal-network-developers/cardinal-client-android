@@ -1,5 +1,19 @@
 # Cardinal for Android
 
+**The 2 line (branch `cardinal2`).** This app speaks to the 2 line's service
+(`cardinal2`, node `fresh-start`, interface 5) and nothing else: a service of
+interface 5, version 0.2.0 or later, else it says "Cardinal's service on this
+phone speaks something this app doesn't." (D132). It is its own app beside
+the 0.1.x one on one phone: app id `network.cardinal.client2`, named
+"Cardinal 2", its providers' authorities the app id's, its service program
+`libcardinald2.so` (the node's `cardinald2`) run with `CARDINAL2_*`. What it
+says of the phone's power and network (`conditions`) is held on one
+connection while the foreground service runs, since it lapses when the
+connection closes (D291). Recovery asks nothing of when the devices were lost
+(D212). The drive runs `cardinal2` (`CARDINAL2_BIN`) and the app's package;
+`DRIVE_PHONE_PORT` moves the phone's service off 17272. What the 2 line adds
+that the app does not show yet: night-builds/2026-12-18.1/survey-android.md.
+
 The Cardinal service, in the app as a foreground service, and a Compose window
 on it. The window speaks the same interface as every other client
 (`apps.md#the-local-interface`): one record of the base encoding

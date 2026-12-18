@@ -272,7 +272,7 @@ class MainActivity : ComponentActivity() {
 
     /** Opens a file in the app this phone opens such files with. */
     private fun show(file: File) {
-        val uri = androidx.core.content.FileProvider.getUriForFile(this, "network.cardinal.client.files", file)
+        val uri = androidx.core.content.FileProvider.getUriForFile(this, CardinalDocuments.filesAuthority(this), file)
         val type = android.webkit.MimeTypeMap.getSingleton()
             .getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"
         val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -800,15 +800,13 @@ private fun CallButtons(app: AppModel, video: CallVideo?) {
             }
         }
         // Add people between two; the group's people on a group call.
-        if (app.api >= CALL_GROUPS_API) {
-            Spacer(Modifier.height(12.dp))
-            OutlinedButton(onClick = { openCallPeople(app) }, modifier = Modifier.heightIn(min = 48.dp)) {
-                if (roomy) {
-                    Icon(if (app.callInGroup) Icons.Filled.Group else Icons.Filled.PersonAdd, null)
-                    Spacer(Modifier.size(8.dp))
-                }
-                Text(callPeopleWords(app), style = capped(MaterialTheme.typography.labelLarge, 1.5f), maxLines = 1)
+        Spacer(Modifier.height(12.dp))
+        OutlinedButton(onClick = { openCallPeople(app) }, modifier = Modifier.heightIn(min = 48.dp)) {
+            if (roomy) {
+                Icon(if (app.callInGroup) Icons.Filled.Group else Icons.Filled.PersonAdd, null)
+                Spacer(Modifier.size(8.dp))
             }
+            Text(callPeopleWords(app), style = capped(MaterialTheme.typography.labelLarge, 1.5f), maxLines = 1)
         }
         Spacer(Modifier.height(24.dp))
     }

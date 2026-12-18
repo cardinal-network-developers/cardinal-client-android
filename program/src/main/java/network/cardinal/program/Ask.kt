@@ -100,7 +100,7 @@ class Ask : Instrumentation() {
 
             override fun onServiceDisconnected(name: ComponentName) {}
         }
-        val intent = Intent("network.cardinal.apps.APPLICATION_INTERFACE").setPackage("network.cardinal.client")
+        val intent = Intent("network.cardinal.apps.APPLICATION_INTERFACE").setPackage("network.cardinal.client2")
         check(context.bindService(intent, conn, Context.BIND_AUTO_CREATE)) { "Cardinal is not on this phone" }
         try {
             check(bound.await(20, TimeUnit.SECONDS)) { "Cardinal did not answer the binding" }

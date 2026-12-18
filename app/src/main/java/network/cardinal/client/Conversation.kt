@@ -146,8 +146,8 @@ import kotlinx.coroutines.launch
 
 /** Who someone is in a conversation's top bar: online, or not now. */
 fun presenceLine(p: Person): String = when {
-    // Moved on to a group this version cannot read (D112): updating follows it.
-    !p.open && updateToFollow(p.moves.ended.orEmpty()) -> "Update to follow"
+    // Moved on to a group this app cannot read (D112), in D132's words.
+    !p.open && cannotFollow(p.moves.ended.orEmpty()) -> "This app can't follow it"
     !p.open -> "Ended"
     p.isGroup -> peopleWord(p.members)
     p.connected -> "Online"
@@ -187,7 +187,7 @@ fun ChatPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
     val takePhoto = {
         val f = app.photoFile()
         photo = f
-        val uri = androidx.core.content.FileProvider.getUriForFile(context, "network.cardinal.client.files", f)
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, CardinalDocuments.filesAuthority(context), f)
         try {
             camera.launch(uri)
         } catch (_: android.content.ActivityNotFoundException) {

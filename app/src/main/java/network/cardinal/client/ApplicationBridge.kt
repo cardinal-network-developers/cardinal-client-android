@@ -29,7 +29,7 @@ import network.cardinal.apps.IApplicationInterface
  * who calls from Android ([Binder.getCallingUid]), names it by its package
  * and the SHA-256 of its signing certificate ([AppBridge.programName]),
  * and hands the service one end of a new `SOCK_SEQPACKET` pair with that
- * name over the service's bridge (`CARDINAL_APP_BRIDGE`,
+ * name over the service's bridge (`CARDINAL2_APP_BRIDGE`,
  * [AppBridge.handOver]). The program gets the other end: a connection to
  * the application interface, as its own, on which `hello` says
  * `isolated`, since Android keeps it from Cardinal's files. The name is
@@ -96,7 +96,7 @@ class ApplicationBridge : Service() {
     companion object {
         private const val TAG = "CardinalApps"
 
-        /** What a program binds with, to the package `network.cardinal.client`. */
+        /** What a program binds with, to this app's package (the 2 line's: `network.cardinal.client2`). */
         const val ACTION = "network.cardinal.apps.APPLICATION_INTERFACE"
 
         /** What a program is told where the service does not come. */

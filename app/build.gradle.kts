@@ -9,11 +9,14 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "network.cardinal.client"
+        // The 2 line's app (`cardinal2`), beside the 0.1.x app on one phone:
+        // its own id, so its own data, providers and settings. The code's
+        // package (namespace) is the same.
+        applicationId = "network.cardinal.client2"
         minSdk = 29
         targetSdk = 34
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "0.2.0"
     }
 
     buildTypes {

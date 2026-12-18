@@ -4,6 +4,7 @@ import network.cardinal.client.wire.Args
 import network.cardinal.client.wire.Asks
 import network.cardinal.client.wire.Records
 import network.cardinal.client.wire.Typed
+import android.content.Context
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.os.CancellationSignal
@@ -55,7 +56,7 @@ class CardinalDocuments : DocumentsProvider() {
         c.newRow()
             .add(Root.COLUMN_ROOT_ID, "cardinal")
             .add(Root.COLUMN_DOCUMENT_ID, "/")
-            .add(Root.COLUMN_TITLE, "Cardinal")
+            .add(Root.COLUMN_TITLE, context!!.getString(R.string.app_name))
             .add(Root.COLUMN_SUMMARY, "Your files, and those you share")
             .add(Root.COLUMN_ICON, R.drawable.cardinal)
             .add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD)
@@ -68,7 +69,7 @@ class CardinalDocuments : DocumentsProvider() {
         if (at.isEmpty()) {
             c.newRow()
                 .add(Document.COLUMN_DOCUMENT_ID, "/")
-                .add(Document.COLUMN_DISPLAY_NAME, "Cardinal")
+                .add(Document.COLUMN_DISPLAY_NAME, context!!.getString(R.string.app_name))
                 .add(Document.COLUMN_MIME_TYPE, Document.MIME_TYPE_DIR)
                 .add(Document.COLUMN_FLAGS, Document.FLAG_DIR_SUPPORTS_CREATE)
             return c
@@ -86,7 +87,7 @@ class CardinalDocuments : DocumentsProvider() {
         val at = path(parentId)
         val listing = listing(at)
         for (e in listing.files) row(c, at, e, listing.place)
-        c.setNotificationUri(context!!.contentResolver, DocumentsContract.buildChildDocumentsUri(AUTHORITY, parentId))
+        c.setNotificationUri(context!!.contentResolver, DocumentsContract.buildChildDocumentsUri(authority(context!!), parentId))
         return c
     }
 
@@ -195,11 +196,15 @@ class CardinalDocuments : DocumentsProvider() {
     }
 
     private fun changed(folder: String) {
-        context?.contentResolver?.notifyChange(DocumentsContract.buildChildDocumentsUri(AUTHORITY, id(folder)), null)
+        context?.let { it.contentResolver.notifyChange(DocumentsContract.buildChildDocumentsUri(authority(it), id(folder)), null) }
     }
 
     companion object {
-        const val AUTHORITY = "network.cardinal.client.documents"
+        /** The provider's authority: the app id's own (the manifest's `${'$'}{applicationId}.documents`). */
+        fun authority(context: Context) = context.packageName + ".documents"
+
+        /** The FileProvider's authority, for files handed to other apps to open. */
+        fun filesAuthority(context: Context) = context.packageName + ".files"
 
         private val ROOT_COLUMNS = arrayOf(
             Root.COLUMN_ROOT_ID, Root.COLUMN_DOCUMENT_ID, Root.COLUMN_TITLE, Root.COLUMN_SUMMARY,

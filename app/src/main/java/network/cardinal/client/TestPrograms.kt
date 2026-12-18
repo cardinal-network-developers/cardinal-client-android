@@ -44,7 +44,7 @@ object TestPrograms {
         val name = lines.firstOrNull()?.trim().orEmpty()
         val out = File(context.filesDir, SAID)
         val lib = File(context.applicationInfo.nativeLibraryDir, name)
-        if (!NAME.matches(name) || name == "libcardinald.so" || !lib.exists()) {
+        if (!NAME.matches(name) || name == "libcardinald2.so" || !lib.exists()) {
             out.writeText("no program $name\nexit 127\n")
             return
         }
@@ -52,7 +52,7 @@ object TestPrograms {
             val p = ProcessBuilder(listOf(lib.path) + lines.drop(1))
                 .redirectErrorStream(true)
                 .redirectOutput(out)
-            p.environment()["CARDINAL_APP_SOCKET"] = File(context.filesDir, "s-apps").path
+            p.environment()["CARDINAL2_APP_SOCKET"] = File(context.filesDir, "s-apps").path
             val code = runCatching { p.start().waitFor() }.getOrDefault(126)
             out.appendText("\nexit $code\n")
         }.start()

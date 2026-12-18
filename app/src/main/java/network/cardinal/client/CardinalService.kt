@@ -34,6 +34,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Keeps the Cardinal service running. It is the same program every platform
@@ -61,6 +62,12 @@ class CardinalService : Service() {
     @Volatile private var plugged = false
     @Volatile private var metered = true
     private val conditions = Conditions()
+    /**
+     * Where the phone's conditions are said: a connection kept open while
+     * this service runs, since what is said lapses when the connection it
+     * was said on closes (D291).
+     */
+    private val held by lazy { HeldLink.at(socketPath(this)) }
     private var screen: BroadcastReceiver? = null
     private val nudges = Nudges()
     private val nudged = Channel<Unit>(Channel.CONFLATED)
@@ -186,7 +193,7 @@ class CardinalService : Service() {
             val p = plugged
             val m = metered
             val ok = runCatching {
-                ServiceLink(socketPath(this@CardinalService)).ask(Asks.Conditions(pluggedIn = p, metered = m))
+                withContext(Dispatchers.IO) { held.ask(Asks.Conditions(pluggedIn = p, metered = m)) }
             }.isSuccess
             if (ok) synchronized(conditions) { conditions.told(p, m) }
         }
@@ -478,7 +485,7 @@ class CardinalService : Service() {
     private fun launch(): Process {
         val builder = program(this)
         // Where other apps' programs are handed over (ApplicationBridge.kt).
-        builder.environment()["CARDINAL_APP_BRIDGE"] = appBridgePath(this)
+        builder.environment()["CARDINAL2_APP_BRIDGE"] = appBridgePath(this)
         builder.redirectErrorStream(true)
         builder.redirectOutput(ProcessBuilder.Redirect.appendTo(File(filesDir, "service.log")))
         return builder.start()
@@ -494,6 +501,7 @@ class CardinalService : Service() {
         scope.cancel()
         stopRinging()
         process?.destroy()
+        runCatching { held.close() }
         super.onDestroy()
     }
 
@@ -524,7 +532,7 @@ class CardinalService : Service() {
         /**
          * Where the service takes connections of other apps' programs, which
          * this app names ([ApplicationBridge]): its application interface's
-         * bridge (`CARDINAL_APP_BRIDGE`).
+         * bridge (`CARDINAL2_APP_BRIDGE`).
          */
         fun appBridgePath(context: Context): String = File(context.filesDir, "a").path
 
@@ -533,22 +541,25 @@ class CardinalService : Service() {
 
         /** The service's program, with where its data is, and what it is asked. */
         private fun program(context: Context, vararg asked: String): ProcessBuilder {
-            val program = File(context.applicationInfo.nativeLibraryDir, "libcardinald.so").path
+            // The 2 line's service program (`cardinald2`), named by the node's
+            // `cardinal_update::DAEMON_BIN`, as a library Android unpacks.
+            val program = File(context.applicationInfo.nativeLibraryDir, "libcardinald2.so").path
             val home = File(context.filesDir, "cardinal")
             home.mkdirs()
             val builder = ProcessBuilder(program, *asked)
-            builder.environment()["CARDINAL_HOME"] = home.path
-            builder.environment()["CARDINAL_SOCKET"] = socketPath(context)
-            builder.environment()["CARDINAL_BLE_BRIDGE"] = bridgePath(context)
+            // The 2 line reads `CARDINAL2_*` alone (the node's paths.rs).
+            builder.environment()["CARDINAL2_HOME"] = home.path
+            builder.environment()["CARDINAL2_SOCKET"] = socketPath(context)
+            builder.environment()["CARDINAL2_BLE_BRIDGE"] = bridgePath(context)
             builder.environment()["HOME"] = context.filesDir.path
-            builder.environment()["CARDINAL_LOG"] = "info,cardinald=debug"
+            builder.environment()["CARDINAL2_LOG"] = "info,cardinald=debug"
             // For tests: a `test-router` file names the router the service
             // is to see (a hardware address), and a router asked is on
             // loopback, where nothing answers, so no real one is asked.
             val router = File(context.filesDir, "test-router")
             if (router.exists()) {
-                builder.environment()["CARDINAL_TEST_ROUTER_MAC"] = router.readText().trim()
-                builder.environment()["CARDINAL_TEST_GATEWAY"] = "127.0.0.1:9"
+                builder.environment()["CARDINAL2_TEST_ROUTER_MAC"] = router.readText().trim()
+                builder.environment()["CARDINAL2_TEST_GATEWAY"] = "127.0.0.1:9"
             }
             return builder
         }

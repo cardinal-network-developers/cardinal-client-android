@@ -30,7 +30,7 @@ class Share : Activity() {
         }
         send.type = "text/plain"
         intent.getStringExtra("text")?.let { send.putExtra(Intent.EXTRA_TEXT, it) }
-        send.component = ComponentName("network.cardinal.client", "network.cardinal.client.ShareWithSomeone")
+        send.component = ComponentName("network.cardinal.client2", "network.cardinal.client.ShareWithSomeone")
         send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         startActivity(send)
         finish()
