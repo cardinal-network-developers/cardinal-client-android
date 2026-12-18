@@ -115,6 +115,8 @@ data class Message(
     val unconfirmed: Boolean = false,
     /** Its writer said it was not theirs, in their review (`not_theirs`, D230). */
     val notTheirs: Boolean = false,
+    /** In a group, the start of its writer's identity (D283), so that two members of one name are told apart. */
+    val author: Id? = null,
 )
 
 /** Above the oldest message shown, where there are earlier ones. */
@@ -899,7 +901,18 @@ fun messageFrom(m: Records.Message): Message {
         carried = m.carried == true,
         unconfirmed = m.unconfirmed == true,
         notTheirs = m.notTheirs == true,
+        author = m.author?.let(::Id),
     )
+}
+
+/**
+ * Who wrote a message in a group, by its author among the members (D283):
+ * their name as the group's Details lists them; where the service gives no
+ * author, or the writer is not listed, the name it gives.
+ */
+fun writerName(m: Message, members: List<Member>): String? {
+    val a = m.author ?: return m.from
+    return members.firstOrNull { it.id.startsWith(a) || a.startsWith(it.id) }?.name ?: m.from
 }
 
 /** An entry of a folder, typed: as [fileFrom] reads it by name. */

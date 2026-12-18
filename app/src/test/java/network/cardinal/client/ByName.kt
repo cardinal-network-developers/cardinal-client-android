@@ -167,6 +167,7 @@ fun messageFrom(m: Rec) = Message(
     carried = m.optBoolean("carried"),
     unconfirmed = m.optBoolean("unconfirmed"),
     notTheirs = m.optBoolean("not_theirs"),
+    author = m.textOrNull("author")?.let(::anId),
 )
 
 // Model.kt

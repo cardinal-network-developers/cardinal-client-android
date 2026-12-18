@@ -892,9 +892,10 @@ private fun MessageRow(
         Modifier.fillMaxWidth().padding(top = if (row.first) 8.dp else 2.dp, bottom = if (m.reactions.isEmpty()) 0.dp else 14.dp),
         horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start,
     ) {
-        if (m.from != null && row.first) {
+        val writer = if (person.isGroup) writerName(m, app.members) else m.from
+        if (writer != null && row.first) {
             Text(
-                m.from,
+                writer,
                 Modifier.padding(start = 12.dp, bottom = 2.dp).clearAndSetSemantics { },
                 style = chat(MaterialTheme.typography.labelMedium),
                 fontWeight = FontWeight.Bold,

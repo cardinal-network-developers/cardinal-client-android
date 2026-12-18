@@ -381,4 +381,16 @@ class ToldTest {
         assertEquals("Contested. Two people hold Eve's recovery words.", memberUntrusted(false, true, "two people hold Eve's recovery words"))
         assertEquals("Can no longer be trusted", memberUntrusted(true, true, null))
     }
+
+    @Test
+    fun a_group_message_says_who_wrote_it_by_its_author() {
+        val bo1 = Member(Id(bytes(1, 8)), "Bo", null, false, true, false)
+        val bo2 = Member(Id(bytes(2, 8)), "Bo (Choir)", null, false, false, false)
+        val m = messageFrom(Made.message("hi", bytes(9, 16))).copy(from = "Bo", author = Id(bytes(2, 8)))
+        assertEquals("Bo (Choir)", writerName(m, listOf(bo1, bo2)))
+        assertEquals("Bo", writerName(m.copy(author = null), listOf(bo1, bo2)))
+        assertEquals("Bo", writerName(m.copy(author = Id(bytes(3, 8))), listOf(bo1, bo2)))
+        // Runs break where the author changes, though the name is the same.
+        assertFalse(sameRun(m, m.copy(author = Id(bytes(1, 8)))))
+    }
 }
