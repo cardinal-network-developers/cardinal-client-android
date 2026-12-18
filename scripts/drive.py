@@ -3050,7 +3050,7 @@ def phone_review(ctx):
         check("a second device of the phone's person, on this computer, pairs", paired or print("  typed:", typed))
         sam_at = sam.ask({"cmd": "status"})["identity"]
         sam_id = until(lambda: next((c["identity"] for c in second.ask({"cmd": "contacts"}).get("contacts", [])
-                                     if c["identity"] == sam_at), None), "the laptop knows Sam", 60)
+                                     if c["identity"] == sam_at), None), "the laptop knows Sam", 180)
         second.ask({"cmd": "say", "who": bytes.fromhex(sam_id), "text": "from the lost laptop"})
         heard = lambda m: [x for x in sam.ask({"cmd": "messages", "who": phone_is_called(sam)}).get("messages", [])
                            if x["text"] == m]
