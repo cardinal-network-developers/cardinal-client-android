@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node 35df989 (cardinal_node fresh-start, 0.2.0, cardinal2, interface 5); sha-256 e991d89f59343d1d5c80e9f9db40d819b31c42b57abcee425cfdcf78256bb8d0)
+// Generated from interface/interface.bin (node 2448920 (cardinal_node fresh-start, 0.2.0, cardinal2, interface 5); sha-256 c815a3e54f01bc2431233a0da7607e37dc5dbd5644a5349cbbef459ead7a833b)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire;
@@ -1424,8 +1424,10 @@ public final class Records {
         @Nullable public final byte[] to;
         /** 9 `lost` bool, optional */
         @Nullable public final Boolean lost;
+        /** 10 `fresh` bool, optional */
+        @Nullable public final Boolean fresh;
 
-        GroupChange(@Nullable Long at, @Nullable String by, @Nullable byte[] group, @NotNull List<Records.RoleChange> roles, @Nullable Long seen, @NotNull List<String> takenOut, @Nullable String device, @Nullable byte[] to, @Nullable Boolean lost) {
+        GroupChange(@Nullable Long at, @Nullable String by, @Nullable byte[] group, @NotNull List<Records.RoleChange> roles, @Nullable Long seen, @NotNull List<String> takenOut, @Nullable String device, @Nullable byte[] to, @Nullable Boolean lost, @Nullable Boolean fresh) {
             super(Descs.R_GROUP_CHANGE);
             this.at = at;
             this.by = by;
@@ -1436,11 +1438,12 @@ public final class Records {
             this.device = device;
             this.to = to;
             this.lost = lost;
+            this.fresh = fresh;
         }
 
         @Override
         public @NotNull Object[] wireValues() {
-            return new Object[] {at, by, group, roles, seen, takenOut, device, to, lost};
+            return new Object[] {at, by, group, roles, seen, takenOut, device, to, lost, fresh};
         }
     }
 
@@ -1604,8 +1607,10 @@ public final class Records {
         public final long threshold;
         /** 18 `waits_until_ms` uint, optional */
         @Nullable public final Long waitsUntilMs;
+        /** 19 `device` text, optional */
+        @Nullable public final String device;
 
-        GuardianChange(@Nullable String caution, long confirmDelay, @NotNull String confirmDelayText, @Nullable Long confirmFromMs, long confirmed, @Nullable Boolean confirmedByMe, long delay, @NotNull String delayText, @NotNull String fingerprint, long guardians, @NotNull byte[] id, @Nullable Boolean inEffect, @Nullable List<String> names, @Nullable Long needed, @Nullable Boolean never, boolean objected, long threshold, @Nullable Long waitsUntilMs) {
+        GuardianChange(@Nullable String caution, long confirmDelay, @NotNull String confirmDelayText, @Nullable Long confirmFromMs, long confirmed, @Nullable Boolean confirmedByMe, long delay, @NotNull String delayText, @NotNull String fingerprint, long guardians, @NotNull byte[] id, @Nullable Boolean inEffect, @Nullable List<String> names, @Nullable Long needed, @Nullable Boolean never, boolean objected, long threshold, @Nullable Long waitsUntilMs, @Nullable String device) {
             super(Descs.R_GUARDIAN_CHANGE);
             this.caution = caution;
             this.confirmDelay = confirmDelay;
@@ -1625,11 +1630,12 @@ public final class Records {
             this.objected = objected;
             this.threshold = threshold;
             this.waitsUntilMs = waitsUntilMs;
+            this.device = device;
         }
 
         @Override
         public @NotNull Object[] wireValues() {
-            return new Object[] {caution, confirmDelay, confirmDelayText, confirmFromMs, confirmed, confirmedByMe, delay, delayText, fingerprint, guardians, id, inEffect, names, needed, never, objected, threshold, waitsUntilMs};
+            return new Object[] {caution, confirmDelay, confirmDelayText, confirmFromMs, confirmed, confirmedByMe, delay, delayText, fingerprint, guardians, id, inEffect, names, needed, never, objected, threshold, waitsUntilMs, device};
         }
     }
 
@@ -8411,11 +8417,11 @@ final class Descs {
     static final Desc<Records.Frames> R_FRAMES = new Desc<>("frames", "1:in:U|2:new:U", RecordMaker.ONE, 30);
     static final Desc<Records.FrozenMember> R_FROZEN_MEMBER = new Desc<>("frozen member", "1:added:LT|2:id:B8|3:name:T|4:owner:O", RecordMaker.ONE, 31);
     static final Desc<Records.Group> R_GROUP = new Desc<>("group", "1:admin:O|2:did_not_stand:LB32|3:did_not_stand_changes:L@group change|4:ended:?T|5:group:B32|6:held_back:U|7:introductions:O|8:last:?@last message|9:members:U|10:moved:?@group change|11:name:T|12:not_posted:U|14:reach:@group reach|15:role:?T|16:unread:U|17:was:?B32|18:confirm:?LB32|19:to_confirm:?L@group change|20:for_call:?O|21:last_call:?@call ended|22:frozen:?L@frozen member|23:refused:?U|24:moved_by_frozen:?O|25:carried_by:?T|26:refused_added:?U|27:introduce_unasked:?O|28:suite:?U|29:move_to:?U|30:not_added:?LT|31:not_added_ids:?LB8|32:take_on:?T|33:asked_take_on:?LT|34:asked_take_on_ids:?LB8", RecordMaker.ONE, 32);
-    static final Desc<Records.GroupChange> R_GROUP_CHANGE = new Desc<>("group change", "1:at:?U|2:by:?T|3:group:?B32|4:roles:L@role change|5:seen:?U|6:taken_out:LT|7:device:?T|8:to:?B32|9:lost:?O", RecordMaker.ONE, 33);
+    static final Desc<Records.GroupChange> R_GROUP_CHANGE = new Desc<>("group change", "1:at:?U|2:by:?T|3:group:?B32|4:roles:L@role change|5:seen:?U|6:taken_out:LT|7:device:?T|8:to:?B32|9:lost:?O|10:fresh:?O", RecordMaker.ONE, 33);
     static final Desc<Records.GroupReach> R_GROUP_REACH = new Desc<>("group reach", "1:added:LT|2:ask:O|4:said_no:O|5:set:O|6:shared:O|7:waiting:O|8:what:LT|9:who:LT", RecordMaker.ONE, 34);
     static final Desc<Records.GroupShown> R_GROUP_SHOWN = new Desc<>("group shown", "1:group:B32|2:name:T|3:what:LT", RecordMaker.ONE, 35);
     static final Desc<Records.Guarded> R_GUARDED = new Desc<>("guarded", "1:account_copy:O|2:changes:L@guardian change|3:delay:U|4:delay_text:T|5:guardians:U|6:helpers:U|7:id:B32|8:name:T|9:never:LT|10:persona:B32|11:persona_at:?T|12:recoveries:L@recovery|13:threshold:U|14:waiting:U|15:warning:?T|16:persona_devices:?U", RecordMaker.ONE, 36);
-    static final Desc<Records.GuardianChange> R_GUARDIAN_CHANGE = new Desc<>("guardian change", "1:caution:?T|2:confirm_delay:U|3:confirm_delay_text:T|4:confirm_from_ms:?U|5:confirmed:U|6:confirmed_by_me:?O|7:delay:U|8:delay_text:T|9:fingerprint:T|10:guardians:U|11:id:B|12:in_effect:?O|13:names:?LT|14:needed:?U|15:never:?O|16:objected:O|17:threshold:U|18:waits_until_ms:?U", RecordMaker.ONE, 37);
+    static final Desc<Records.GuardianChange> R_GUARDIAN_CHANGE = new Desc<>("guardian change", "1:caution:?T|2:confirm_delay:U|3:confirm_delay_text:T|4:confirm_from_ms:?U|5:confirmed:U|6:confirmed_by_me:?O|7:delay:U|8:delay_text:T|9:fingerprint:T|10:guardians:U|11:id:B|12:in_effect:?O|13:names:?LT|14:needed:?U|15:never:?O|16:objected:O|17:threshold:U|18:waits_until_ms:?U|19:device:?T", RecordMaker.ONE, 37);
     static final Desc<Records.Holder> R_HOLDER = new Desc<>("holder", "1:checking:O|2:counted:O|3:key:B8|4:last_check:?U|5:last_fail:?U|6:last_pass:?U|7:missed:U|8:name:T|9:online:O|10:reason:?T|11:state:T|12:this:O", RecordMaker.ONE, 38);
     static final Desc<Records.Host> R_HOST = new Desc<>("host", "1:addresses:LT|3:name:T|4:key:B32", RecordMaker.ONE, 39);
     static final Desc<Records.Hostable> R_HOSTABLE = new Desc<>("hostable", "1:name:T|2:outside:O|3:sees:T|4:services:LT", RecordMaker.ONE, 40);
@@ -8518,7 +8524,7 @@ final class Descs {
     static final Desc<Records.Replies.DeviceRename> Q_DEVICE_RENAME_REPLY = new Desc<>("device-rename reply", "2:key:B8|3:name:T", ReplyMaker.ONE, 8);
     static final Request<Records.Replies.DeviceRename> Q_DEVICE_RENAME = new Request<>(12L, "device-rename", Page.Whole, "", "", Q_DEVICE_RENAME_REPLY, false, "1:device:?R|2:name:?T", ArgsMaker.ONE, 11);
     static final Desc<Records.Replies.RemoveDevice> Q_REMOVE_DEVICE_REPLY = new Desc<>("remove-device reply", "2:dropped:U|3:name:T|4:keys_added:?LT|5:members_added:?L@members added|6:carried:?L@carried work", ReplyMaker.ONE, 9);
-    static final Request<Records.Replies.RemoveDevice> Q_REMOVE_DEVICE = new Request<>(13L, "remove-device", Page.Whole, "", "", Q_REMOVE_DEVICE_REPLY, false, "1:who:?R|2:lost:?O|3:words:?T", ArgsMaker.ONE, 12);
+    static final Request<Records.Replies.RemoveDevice> Q_REMOVE_DEVICE = new Request<>(13L, "remove-device", Page.Whole, "", "", Q_REMOVE_DEVICE_REPLY, false, "1:who:?R|2:lost:?O|3:words:?T|4:preview:?O", ArgsMaker.ONE, 12);
     static final Desc<Records.Replies.PairShow> Q_PAIR_SHOW_REPLY = new Desc<>("pair-show reply", "2:addrs:LT|3:code:T", ReplyMaker.ONE, 10);
     static final Request<Records.Replies.PairShow> Q_PAIR_SHOW = new Request<>(14L, "pair-show", Page.Whole, "", "", Q_PAIR_SHOW_REPLY, false, "2:device:?T", ArgsMaker.ONE, 13);
     static final Desc<Records.Replies.PairStatus> Q_PAIR_STATUS_REPLY = new Desc<>("pair-status reply", "2:admin:?T|3:code:?T|4:error:?T|5:files:?O|6:state:T|7:power:?T", ReplyMaker.ONE, 11);
@@ -8784,6 +8790,7 @@ final class Descs {
     static final Desc<Records.Replies.JournalReplace> Q_JOURNAL_REPLACE_REPLY = new Desc<>("journal-replace reply", "2:journal:B32", ReplyMaker.ONE, 128);
     static final Request<Records.Replies.JournalReplace> Q_JOURNAL_REPLACE = new Request<>(229L, "journal-replace", Page.Whole, "", "", Q_JOURNAL_REPLACE_REPLY, false, "", ArgsMaker.ONE, 157);
     static final Request<Done> Q_APP_DECLINE = new Request<>(230L, "app-decline", Page.Whole, "", "", WireKt.DONE, false, "1:space:?R", ArgsMaker.ONE, 158);
+    static final Request<Done> Q_GROUP_NOT_ADDED_SEEN = new Request<>(231L, "group-not-added-seen", Page.Whole, "", "", WireKt.DONE, false, "1:group:?R", ArgsMaker.ONE, 159);
     static final MessageDesc<Records.CallMedia.Audio> F_AUDIO = new MessageDesc<>(1L, "audio", "1:audio:B|3:from:?B8", MessageMaker.ONE, 0);
     static final MessageDesc<Records.CallMedia.Frame> F_FRAME = new MessageDesc<>(2L, "frame", "1:frame:B|2:format:B32|3:from:?B8|4:size:?U", MessageMaker.ONE, 1);
     static final MessageDesc<Records.CallMedia.Viewport> F_VIEWPORT = new MessageDesc<>(3L, "viewport", "1:width:U|2:height:U|3:from:?B8", MessageMaker.ONE, 2);
@@ -8991,11 +8998,11 @@ final class RecordMaker extends Maker {
             case 30: return new Records.Frames((Long) v[0], (Long) v[1]);
             case 31: return new Records.FrozenMember((List<String>) v[0], (byte[]) v[1], (String) v[2], (Boolean) v[3]);
             case 32: return new Records.Group((Boolean) v[0], (List<byte[]>) v[1], (List<Records.GroupChange>) v[2], (String) v[3], (byte[]) v[4], (Long) v[5], (Boolean) v[6], (Records.LastMessage) v[7], (Long) v[8], (Records.GroupChange) v[9], (String) v[10], (Long) v[11], (Records.GroupReach) v[12], (String) v[13], (Long) v[14], (byte[]) v[15], (List<byte[]>) v[16], (List<Records.GroupChange>) v[17], (Boolean) v[18], (Records.CallEnded) v[19], (List<Records.FrozenMember>) v[20], (Long) v[21], (Boolean) v[22], (String) v[23], (Long) v[24], (Boolean) v[25], (Long) v[26], (Long) v[27], (List<String>) v[28], (List<byte[]>) v[29], (String) v[30], (List<String>) v[31], (List<byte[]>) v[32]);
-            case 33: return new Records.GroupChange((Long) v[0], (String) v[1], (byte[]) v[2], (List<Records.RoleChange>) v[3], (Long) v[4], (List<String>) v[5], (String) v[6], (byte[]) v[7], (Boolean) v[8]);
+            case 33: return new Records.GroupChange((Long) v[0], (String) v[1], (byte[]) v[2], (List<Records.RoleChange>) v[3], (Long) v[4], (List<String>) v[5], (String) v[6], (byte[]) v[7], (Boolean) v[8], (Boolean) v[9]);
             case 34: return new Records.GroupReach((List<String>) v[0], (Boolean) v[1], (Boolean) v[2], (Boolean) v[3], (Boolean) v[4], (Boolean) v[5], (List<String>) v[6], (List<String>) v[7]);
             case 35: return new Records.GroupShown((byte[]) v[0], (String) v[1], (List<String>) v[2]);
             case 36: return new Records.Guarded((Boolean) v[0], (List<Records.GuardianChange>) v[1], (Long) v[2], (String) v[3], (Long) v[4], (Long) v[5], (byte[]) v[6], (String) v[7], (List<String>) v[8], (byte[]) v[9], (String) v[10], (List<Records.Recovery>) v[11], (Long) v[12], (Long) v[13], (String) v[14], (Long) v[15]);
-            case 37: return new Records.GuardianChange((String) v[0], (Long) v[1], (String) v[2], (Long) v[3], (Long) v[4], (Boolean) v[5], (Long) v[6], (String) v[7], (String) v[8], (Long) v[9], (byte[]) v[10], (Boolean) v[11], (List<String>) v[12], (Long) v[13], (Boolean) v[14], (Boolean) v[15], (Long) v[16], (Long) v[17]);
+            case 37: return new Records.GuardianChange((String) v[0], (Long) v[1], (String) v[2], (Long) v[3], (Long) v[4], (Boolean) v[5], (Long) v[6], (String) v[7], (String) v[8], (Long) v[9], (byte[]) v[10], (Boolean) v[11], (List<String>) v[12], (Long) v[13], (Boolean) v[14], (Boolean) v[15], (Long) v[16], (Long) v[17], (String) v[18]);
             case 38: return new Records.Holder((Boolean) v[0], (Boolean) v[1], (byte[]) v[2], (Long) v[3], (Long) v[4], (Long) v[5], (Long) v[6], (String) v[7], (Boolean) v[8], (String) v[9], (String) v[10], (Boolean) v[11]);
             case 39: return new Records.Host((List<String>) v[0], (String) v[1], (byte[]) v[2]);
             case 40: return new Records.Hostable((String) v[0], (Boolean) v[1], (String) v[2], (List<String>) v[3]);
@@ -9100,7 +9107,7 @@ final class ArgsMaker extends Maker {
             case 9: return new Asks.Me((String) v[0]);
             case 10: return new Asks.Devices((Long) v[0], (Long) v[1]);
             case 11: return new Asks.DeviceRename((Ref) v[0], (String) v[1]);
-            case 12: return new Asks.RemoveDevice((Ref) v[0], (Boolean) v[1], (String) v[2]);
+            case 12: return new Asks.RemoveDevice((Ref) v[0], (Boolean) v[1], (String) v[2], (Boolean) v[3]);
             case 13: return new Asks.PairShow((String) v[0]);
             case 14: return new Asks.PairStatus();
             case 15: return new Asks.PairType((String) v[0], (String) v[1], (Boolean) v[2], (String) v[3], (String) v[4]);
@@ -9247,6 +9254,7 @@ final class ArgsMaker extends Maker {
             case 156: return new Asks.Undelete((String) v[0], (Ref) v[1]);
             case 157: return new Asks.JournalReplace();
             case 158: return new Asks.AppDecline((Ref) v[0]);
+            case 159: return new Asks.GroupNotAddedSeen((Ref) v[0]);
             default: throw new IllegalStateException("no record " + id);
         }
     }

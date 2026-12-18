@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node 35df989 (cardinal_node fresh-start, 0.2.0, cardinal2, interface 5); sha-256 e991d89f59343d1d5c80e9f9db40d819b31c42b57abcee425cfdcf78256bb8d0)
+// Generated from interface/interface.bin (node 2448920 (cardinal_node fresh-start, 0.2.0, cardinal2, interface 5); sha-256 c815a3e54f01bc2431233a0da7607e37dc5dbd5644a5349cbbef459ead7a833b)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire
@@ -116,8 +116,10 @@ object Asks {
         @JvmField val lost: Boolean? = null,
         /** 3 `words` text, optional */
         @JvmField val words: String? = null,
+        /** 4 `preview` bool, optional */
+        @JvmField val preview: Boolean? = null,
     ) : Args<Records.Replies.RemoveDevice>(Descs.Q_REMOVE_DEVICE) {
-        override fun wireValues() = arrayOf<Any?>(who, lost, words)
+        override fun wireValues() = arrayOf<Any?>(who, lost, words, preview)
     }
 
     /** `pair-show` (14) */
@@ -150,7 +152,7 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(code, at, admin, words, device)
     }
 
-    /** `starts-at-boot` (17); the node's own */
+    /** `starts-at-boot` (17) */
     class StartsAtBoot(
         /** 1 `on` bool, optional */
         @JvmField val on: Boolean? = null,
@@ -319,7 +321,7 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(who, group)
     }
 
-    /** `read-markers` (41); the node's own */
+    /** `read-markers` (41) */
     class ReadMarkers(
         /** 1 `on` bool, optional */
         @JvmField val on: Boolean? = null,
@@ -652,7 +654,7 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(group)
     }
 
-    /** `group-moved-seen` (84); the node's own */
+    /** `group-moved-seen` (84) */
     class GroupMovedSeen(
         /** 1 `group` ref, optional */
         @JvmField val group: Ref? = null,
@@ -922,7 +924,7 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>()
     }
 
-    /** `conflicts` (132); the node's own; pages after through conflicts */
+    /** `conflicts` (132); pages after through conflicts */
     class Conflicts(
         /** 1 `after` uint, optional */
         @JvmField val after: Long? = null,
@@ -978,7 +980,7 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(mode)
     }
 
-    /** `keep-old` (138); the node's own */
+    /** `keep-old` (138) */
     class KeepOld(
         /** 1 `keep` text, optional */
         @JvmField val keep: String? = null,
@@ -1000,7 +1002,7 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(dryRun, unnamed, delete)
     }
 
-    /** `space-usage` (140); the node's own; pages after through spaces */
+    /** `space-usage` (140); pages after through spaces */
     class SpaceUsage(
         /** 1 `after` uint, optional */
         @JvmField val after: Long? = null,
@@ -1010,7 +1012,7 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(after, limit)
     }
 
-    /** `history-empty` (141); the node's own */
+    /** `history-empty` (141) */
     class HistoryEmpty(
         /** 1 `space` ref, optional */
         @JvmField val space: Ref? = null,
@@ -1028,12 +1030,12 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(space, on)
     }
 
-    /** `guardians` (150); the node's own */
+    /** `guardians` (150) */
     class Guardians : Args<Records.Replies.Guardians>(Descs.Q_GUARDIANS) {
         override fun wireValues() = arrayOf<Any?>()
     }
 
-    /** `guardians-set` (151); the node's own */
+    /** `guardians-set` (151) */
     class GuardiansSet(
         /** 1 `who` [ref], optional */
         @JvmField val who: List<Ref>? = null,
@@ -1047,7 +1049,7 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(who, threshold, delay, words)
     }
 
-    /** `guardians-object` (152); the node's own */
+    /** `guardians-object` (152) */
     class GuardiansObject(
         /** 1 `fingerprint` text, optional */
         @JvmField val fingerprint: String? = null,
@@ -1055,7 +1057,7 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(fingerprint)
     }
 
-    /** `guardians-ask` (153); the node's own */
+    /** `guardians-ask` (153) */
     class GuardiansAsk(
         /** 1 `who` ref, optional */
         @JvmField val who: Ref? = null,
@@ -1063,12 +1065,12 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(who)
     }
 
-    /** `guarding` (154); the node's own */
+    /** `guarding` (154) */
     class Guarding : Args<Records.Replies.Guarding>(Descs.Q_GUARDING) {
         override fun wireValues() = arrayOf<Any?>()
     }
 
-    /** `guarding-invite` (155); the node's own */
+    /** `guarding-invite` (155) */
     class GuardingInvite(
         /** 1 `who` ref, optional */
         @JvmField val who: Ref? = null,
@@ -1078,7 +1080,7 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(who, at)
     }
 
-    /** `guarding-accept` (156); the node's own */
+    /** `guarding-accept` (156) */
     class GuardingAccept(
         /** 1 `who` ref, optional */
         @JvmField val who: Ref? = null,
@@ -1086,7 +1088,7 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(who)
     }
 
-    /** `guarding-confirm-change` (157); the node's own */
+    /** `guarding-confirm-change` (157) */
     class GuardingConfirmChange(
         /** 1 `who` ref, optional */
         @JvmField val who: Ref? = null,
@@ -1098,7 +1100,7 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(who, fingerprint, understood)
     }
 
-    /** `guarding-never` (158); the node's own */
+    /** `guarding-never` (158) */
     class GuardingNever(
         /** 1 `who` ref, optional */
         @JvmField val who: Ref? = null,
@@ -1108,7 +1110,7 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(who, fingerprint)
     }
 
-    /** `guarding-caution` (159); the node's own */
+    /** `guarding-caution` (159) */
     class GuardingCaution(
         /** 1 `who` ref, optional */
         @JvmField val who: Ref? = null,
@@ -1116,7 +1118,7 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(who)
     }
 
-    /** `guarding-endorse` (160); the node's own */
+    /** `guarding-endorse` (160) */
     class GuardingEndorse(
         /** 1 `who` ref, optional */
         @JvmField val who: Ref? = null,
@@ -1128,7 +1130,7 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(who, fingerprint, understood)
     }
 
-    /** `guarding-confirm` (161); the node's own */
+    /** `guarding-confirm` (161) */
     class GuardingConfirm(
         /** 1 `who` ref, optional */
         @JvmField val who: Ref? = null,
@@ -1140,12 +1142,12 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(who, fingerprint, understood)
     }
 
-    /** `recover` (162); the node's own */
+    /** `recover` (162) */
     class Recover : Args<Records.Replies.Recover>(Descs.Q_RECOVER) {
         override fun wireValues() = arrayOf<Any?>()
     }
 
-    /** `recover-start` (163); the node's own */
+    /** `recover-start` (163) */
     class RecoverStart(
         /** 1 `code` text, optional */
         @JvmField val code: String? = null,
@@ -1155,7 +1157,7 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(code, identity)
     }
 
-    /** `recover-invite` (164); the node's own */
+    /** `recover-invite` (164) */
     class RecoverInvite(
         /** 1 `at` text, optional */
         @JvmField val at: String? = null,
@@ -1167,12 +1169,12 @@ object Asks {
 
     // 166 `recover-lost-at`: no longer answered
 
-    /** `recover-cancel` (167); the node's own */
+    /** `recover-cancel` (167) */
     class RecoverCancel : Args<Records.Replies.RecoverCancel>(Descs.Q_RECOVER_CANCEL) {
         override fun wireValues() = arrayOf<Any?>()
     }
 
-    /** `recover-finish` (168); the node's own */
+    /** `recover-finish` (168) */
     class RecoverFinish(
         /** 1 `without_account` bool, optional */
         @JvmField val withoutAccount: Boolean? = null,
@@ -1183,7 +1185,7 @@ object Asks {
 
     // 169 `keep-work`: no longer answered
 
-    /** `recovery-check` (170); the node's own */
+    /** `recovery-check` (170) */
     class RecoveryCheck(
         /** 1 `words` text, optional */
         @JvmField val words: String? = null,
@@ -1191,12 +1193,12 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(words)
     }
 
-    /** `recovery-sheet` (171); the node's own */
+    /** `recovery-sheet` (171) */
     class RecoverySheet : Args<Records.Replies.RecoverySheet>(Descs.Q_RECOVERY_SHEET) {
         override fun wireValues() = arrayOf<Any?>()
     }
 
-    /** `restore-from-host` (172); the node's own */
+    /** `restore-from-host` (172) */
     class RestoreFromHost(
         /** 1 `words` text, optional */
         @JvmField val words: String? = null,
@@ -1209,7 +1211,7 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(words, at, key)
     }
 
-    /** `recover-undo` (173); the node's own */
+    /** `recover-undo` (173) */
     class RecoverUndo(
         /** 1 `to` bytes, optional */
         @JvmField val to: ByteArray? = null,
@@ -1217,7 +1219,7 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(to)
     }
 
-    /** `recover-kept-seen` (174); the node's own */
+    /** `recover-kept-seen` (174) */
     class RecoverKeptSeen(
         /** 1 `to` [bytes], optional */
         @JvmField val to: List<ByteArray>? = null,
@@ -1225,7 +1227,7 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(to)
     }
 
-    /** `recover-stop-waiting` (175); the node's own */
+    /** `recover-stop-waiting` (175) */
     class RecoverStopWaiting(
         /** 1 `all` bool, optional */
         @JvmField val all: Boolean? = null,
@@ -1235,7 +1237,7 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(all, who)
     }
 
-    /** `recover-words-written` (176); the node's own */
+    /** `recover-words-written` (176) */
     class RecoverWordsWritten : Args<Done>(Descs.Q_RECOVER_WORDS_WRITTEN) {
         override fun wireValues() = arrayOf<Any?>()
     }
@@ -1260,7 +1262,7 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(space, notMe)
     }
 
-    /** `recover-steps` (179); the node's own */
+    /** `recover-steps` (179) */
     class RecoverSteps(
         /** 1 `step` uint, optional */
         @JvmField val step: Long? = null,
@@ -1274,7 +1276,7 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(step, setAside, device, had)
     }
 
-    /** `router` (180); the node's own */
+    /** `router` (180) */
     class Router(
         /** 1 `on` bool, optional */
         @JvmField val on: Boolean? = null,
@@ -1284,7 +1286,7 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(on, thisDevice)
     }
 
-    /** `bluetooth` (181); the node's own */
+    /** `bluetooth` (181) */
     class Bluetooth(
         /** 1 `mode` text, optional */
         @JvmField val mode: String? = null,
@@ -1292,7 +1294,7 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(mode)
     }
 
-    /** `network` (182); the node's own */
+    /** `network` (182) */
     class Network(
         /** 1 `mine` bool, optional */
         @JvmField val mine: Boolean? = null,
@@ -1636,7 +1638,7 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(path, id)
     }
 
-    /** `journal-replace` (229); the node's own */
+    /** `journal-replace` (229) */
     class JournalReplace : Args<Records.Replies.JournalReplace>(Descs.Q_JOURNAL_REPLACE) {
         override fun wireValues() = arrayOf<Any?>()
     }
@@ -1647,5 +1649,13 @@ object Asks {
         @JvmField val space: Ref? = null,
     ) : Args<Done>(Descs.Q_APP_DECLINE) {
         override fun wireValues() = arrayOf<Any?>(space)
+    }
+
+    /** `group-not-added-seen` (231) */
+    class GroupNotAddedSeen(
+        /** 1 `group` ref, optional */
+        @JvmField val group: Ref? = null,
+    ) : Args<Done>(Descs.Q_GROUP_NOT_ADDED_SEEN) {
+        override fun wireValues() = arrayOf<Any?>(group)
     }
 }

@@ -51,7 +51,7 @@ object Made {
     fun offer(name: String, group: ByteArray, handedOn: String? = null, was: ByteArray? = null) =
         Records.Offer("Ana", group, 3, name, reach(), null, null, handedOn, was)
 
-    fun moved(by: String?) = Records.GroupChange(null, by, null, emptyList(), null, emptyList(), null, null, null)
+    fun moved(by: String?) = Records.GroupChange(null, by, null, emptyList(), null, emptyList(), null, null, null, null)
 
     /** A group as `groups` lists it, with what piece 2 reads of it. */
     fun group(
@@ -141,7 +141,7 @@ object Made {
 
     fun change(takenOut: List<String>, device: String?, lost: Boolean?, roles: List<Triple<String, String, String>> = emptyList()) =
         Records.GroupChange(
-            null, "You", ByteArray(32), roles.map { (n, from, to) -> Records.RoleChange(from, n, to) }, null, takenOut, device, null, lost,
+            null, "You", ByteArray(32), roles.map { (n, from, to) -> Records.RoleChange(from, n, to) }, null, takenOut, device, null, lost, null,
         )
 
     fun groupFell(name: String, group: ByteArray, changes: List<Records.GroupChange>) = Records.Group(
