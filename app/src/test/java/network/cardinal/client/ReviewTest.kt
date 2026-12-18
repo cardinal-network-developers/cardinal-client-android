@@ -85,4 +85,30 @@ class ReviewTest {
             removedLines(Made.removed("Phone"), lost = false),
         )
     }
+
+    @Test
+    fun not_me_from_here_in_the_conversation_goes_with_the_reviews_keep() {
+        val m = messageFrom(Made.message("hi", bytes(9, 16)))
+        assertEquals(false, awaitsReview(m))
+        assertEquals(true, awaitsReview(m.copy(mine = true, unconfirmed = true)))
+        assertEquals(false, awaitsReview(m.copy(mine = true, unconfirmed = true, notTheirs = true)))
+        assertEquals(false, awaitsReview(m.copy(unconfirmed = true)))
+        // A group's space is its conversation; a person's is found by `who` (D300); else none.
+        val group = Made.reviewOf("Choir", bytes(1), group = true, who = null)
+        assertEquals(ConversationId.of(Id(bytes(1))), reviewShown(group).chat)
+        val bo = Made.reviewOf("Bo", bytes(2), group = false, who = bytes(5, 8))
+        assertEquals(ConversationId.with(Id(bytes(5, 8))), reviewShown(bo).chat)
+        assertNull(reviewShown(Made.reviewOf("Bo", bytes(2), group = false, who = null)).chat)
+        // The keep leaves out what was ticked here and what was marked in that conversation alone.
+        val chat = ConversationId.with(Id(bytes(5, 8)))
+        val marks = mapOf(
+            Id(bytes(7, 16)) to chat,
+            Id(bytes(6, 16)) to ConversationId.with(Id(bytes(6, 8))),
+            Id(bytes(9, 16)) to chat,
+        )
+        assertEquals(listOf(Id(bytes(9, 16)), Id(bytes(7, 16))), notMeMarked(chat, marks, listOf(Id(bytes(9, 16)))))
+        assertEquals(emptyList<Id>(), notMeMarked(null, marks, emptyList()))
+        assertEquals("1 more marked Not me from here in the conversation.", markedThereLine(1))
+        assertEquals("2 more marked Not me from here in the conversation.", markedThereLine(2))
+    }
 }

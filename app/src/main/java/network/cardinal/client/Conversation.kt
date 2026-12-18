@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -932,6 +933,17 @@ private fun MessageRow(
                 // What a removed device wrote, marked in place, never hidden (D212, D230).
                 setAsideMark(m, m.from ?: name)?.let {
                     Text(it, color = fg, style = MaterialTheme.typography.bodySmall, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+                }
+                // D281: one of the person's own awaiting review may be marked Not me from here, for the review's keep.
+                if (awaitsReview(m)) {
+                    val on = app.notMe[m.id] == id
+                    Row(
+                        Modifier.toggleable(on, role = androidx.compose.ui.semantics.Role.Checkbox) { app.markNotMe(m.id, id, it) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.Checkbox(checked = on, onCheckedChange = null)
+                        Text(NOT_ME, color = fg, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
                 Meta(m, name, row.last, fg)
             }

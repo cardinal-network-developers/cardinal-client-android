@@ -1545,10 +1545,20 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * Takes someone out of a group: its owner's, and the group moves on
      * without them. The page follows it to its new id when it is listed.
      */
+    /** Messages of the person's own marked Not me from here in their conversation (D281), each to its conversation. */
+    var notMe by mutableStateOf(emptyMap<Id, ConversationId>())
+        private set
+
+    fun markNotMe(m: Id, chat: ConversationId, on: Boolean) {
+        notMe = if (on) notMe + (m to chat) else notMe - m
+    }
+
     /** Keeps what was the person's in a space of the review, leaving out what they marked Not me from here and after. */
     fun keepReviewed(r: ReviewShown, notMe: List<Id>) = act {
         service.ask(reviewKeep(r.space, notMe))
         note = reviewKeptLine(r.name, notMe.size)
+        // Marks are let go once the space is kept.
+        this@AppModel.notMe = this@AppModel.notMe.filterValues { it != r.chat }
     }
 
     /**

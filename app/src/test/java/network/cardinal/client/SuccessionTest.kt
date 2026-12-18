@@ -234,4 +234,33 @@ class SuccessionTest {
         )
         assertEquals(emptyList<KeptChange>(), keptChangesFrom(fixture("""{"under_way":false}""")))
     }
+
+    @Test
+    fun a_lost_devices_change_that_fell_is_said_by_the_device() {
+        val g = groupFrom(
+            network.cardinal.client.wire.Made.groupFell(
+                "Garden club", ByteArray(32) { 4 },
+                listOf(
+                    network.cardinal.client.wire.Made.change(listOf("Cy"), "Phone", lost = true),
+                    network.cardinal.client.wire.Made.change(emptyList(), "Phone", lost = true, roles = listOf(Triple("Bo", "member", "admin"))),
+                    network.cardinal.client.wire.Made.change(listOf("Dee"), "Laptop", lost = null),
+                ),
+            ),
+        )
+        assertEquals(
+            listOf(
+                "Your lost Phone removed Cy from Garden club. That was undone.",
+                "Your lost Phone made Bo an admin in Garden club. That was undone.",
+            ),
+            g.moves.fell,
+        )
+        // The one change not of a lost device is said as before, alone.
+        val lines = quietLines(g.name, g.moves)
+        assertEquals(3, lines.size)
+        assertEquals(
+            "A change you made to who is in Garden club, taking Dee out, did not take: another change was made at " +
+                "the same time, and that one stands. Look at who is in it now, and make it again if you still want to.",
+            lines[0],
+        )
+    }
 }

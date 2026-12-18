@@ -80,6 +80,8 @@ data class ReviewShown(
     val latest: List<Pair<Id, String>>,
     val held: Boolean,
     val note: String?,
+    /** Its conversation: a group's by its id, a person's by `who` (D300); none where the service does not say. */
+    val chat: ConversationId? = null,
 )
 
 fun reviewShown(r: Records.Review, journal: Boolean = false, now: java.util.Date = java.util.Date()): ReviewShown {
@@ -94,8 +96,36 @@ fun reviewShown(r: Records.Review, journal: Boolean = false, now: java.util.Date
         val text = m.text.trim().ifEmpty { "A file" }
         Id(m.id) to (m.time?.let { "${whenSaid(it, now)}: $text" } ?: text)
     }
-    return ReviewShown(Id(r.space), r.name, latest, r.held, note)
+    val chat = when {
+        r.group -> ConversationId.of(Id(r.space))
+        r.who != null -> ConversationId.with(Id(r.who!!))
+        else -> null
+    }
+    return ReviewShown(Id(r.space), r.name, latest, r.held, note, chat)
 }
+
+/**
+ * Whether a message is one of the person's own that awaits their review
+ * (D281): written with a device of theirs since removed, not confirmed
+ * yet, and not said already not to be theirs. Each offers Not me from here
+ * where the conversation shows it.
+ */
+fun awaitsReview(m: Message) = m.mine && m.unconfirmed && !m.notTheirs
+
+/** Beside a space of the review: its conversation, where each message awaiting review offers Not me from here. */
+const val REVIEW_SEE_ALL = "See them in the conversation"
+
+/**
+ * What `review-keep` leaves out of a space: each message ticked in the
+ * review, then each marked Not me from here in its conversation ([marked]:
+ * a message's id to its conversation), once each.
+ */
+fun notMeMarked(chat: ConversationId?, marked: Map<Id, ConversationId>, ticked: List<Id>): List<Id> =
+    ticked + marked.filter { (id, c) -> chat != null && c == chat && id !in ticked }.keys.sortedBy { it.hex }
+
+/** In the review, of a space's messages marked in its conversation and not among those shown. */
+fun markedThereLine(n: Int) =
+    if (n == 1) "1 more marked Not me from here in the conversation." else "$n more marked Not me from here in the conversation."
 
 /** The keep button's words: Keep all, or, with some marked, the rest. */
 fun keepWords(marked: Int) = if (marked == 0) REVIEW_KEEP_ALL else KEEP_THE_REST
@@ -199,10 +229,12 @@ private fun ReviewCard(app: AppModel, r: ReviewShown) {
                 Text(line)
                 Check(NOT_ME, id in marked) { on -> marked = if (on) marked + id else marked - id }
             }
+            val there = notMeMarked(r.chat, app.notMe, emptyList()).filter { id -> r.latest.none { it.first == id } }
+            if (there.isNotEmpty()) Text(markedThereLine(there.size))
+            r.chat?.let { chat -> androidx.compose.material3.TextButton(onClick = { app.show(Screen.Chat(chat)) }) { Text(REVIEW_SEE_ALL) } }
             if (r.held) {
-                Button(onClick = { app.keepReviewed(r, r.latest.map { it.first }.filter { it in marked }) }) {
-                    Text(keepWords(marked.size))
-                }
+                val leftOut = notMeMarked(r.chat, app.notMe, r.latest.map { it.first }.filter { it in marked })
+                Button(onClick = { app.keepReviewed(r, leftOut) }) { Text(keepWords(leftOut.size)) }
             }
         }
     }

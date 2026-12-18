@@ -135,6 +135,19 @@ object Made {
             0, name, keys, members.map { (g, who) -> Records.MembersAdded(who, g, ByteArray(32)) }.ifEmpty { null }, null,
         )
 
+    fun change(takenOut: List<String>, device: String?, lost: Boolean?, roles: List<Triple<String, String, String>> = emptyList()) =
+        Records.GroupChange(
+            null, "You", ByteArray(32), roles.map { (n, from, to) -> Records.RoleChange(from, n, to) }, null, takenOut, device, null, lost,
+        )
+
+    fun groupFell(name: String, group: ByteArray, changes: List<Records.GroupChange>) = Records.Group(
+        false, changes.map { ByteArray(32) }, changes, null, group, 0, false, null, 3, null, name, 0, reach(), "owner", 0,
+        null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+    )
+
+    fun reviewOf(name: String, space: ByteArray, group: Boolean, who: ByteArray?) =
+        Records.Review(space, name, group, emptyList(), true, who)
+
     /** A typed record as its bytes are read back: what was made is what the service's bytes would make. */
     fun <T : Typed> roundTrip(t: T, kinds: Array<out MessageDesc<*>>): Typed? = Wire.read(Wire.encode(t), kinds)
 }

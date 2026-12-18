@@ -18,6 +18,8 @@ data class RoleChange(val name: String, val from: String, val to: String)
 data class GroupChange(
     val takenOut: List<String> = emptyList(),
     val roles: List<RoleChange> = emptyList(),
+    /** Made by a device since removed as lost, or by a recovery: it fell with it (D282). */
+    val lost: Boolean = false,
 ) {
     val isEmpty: Boolean get() = takenOut.isEmpty() && roles.isEmpty()
 }
@@ -59,6 +61,12 @@ data class Moves(
     val confirm: List<Id> = emptyList(),
     /** Each of those moves, to be shown before the OK; the OK names exactly these (`moves`). */
     val toConfirm: List<MoveToConfirm> = emptyList(),
+    /**
+     * Of those that did not stand, what a lost device of this person's did,
+     * which fell with its removal (D252, D260), said by the device: "Your
+     * lost Phone removed Cy from Garden club. That was undone."
+     */
+    val fell: List<String> = emptyList(),
 ) {
     /** Whether this person can still write here: not in a group that ended for them. */
     val open: Boolean get() = ended == null
@@ -69,6 +77,7 @@ data class Moves(
 fun changeFrom(c: Records.GroupChange) = GroupChange(
     takenOut = c.takenOut,
     roles = c.roles.map { RoleChange(it.name, it.from, it.to) },
+    lost = c.lost == true && !c.device.isNullOrBlank(),
 )
 
 private fun movedFrom(c: Records.GroupChange) = Moved(
@@ -91,7 +100,17 @@ fun movesFrom(g: Records.Group) = Moves(
     toConfirm = g.toConfirm.orEmpty().mapNotNull { c ->
         c.group?.let { MoveToConfirm(Id(it), c.to?.let(::Id), movedFrom(c)) }
     },
+    // The service says which fell with a lost device (`lost`, D282), and which device.
+    fell = g.didNotStandChanges.filter { it.lost == true && !it.device.isNullOrBlank() }
+        .map { fellLine(it.device!!.trim(), changeFrom(it), g.name) },
 )
+
+/** D260: a change a lost device made, undone with its removal, said by the device. */
+fun fellLine(device: String, c: GroupChange, group: String): String {
+    val did = c.takenOut.takeIf { it.isNotEmpty() }?.let { listOf("removed ${andList(it)} from $group") }.orEmpty() +
+        c.roles.map { "made ${it.name} ${aRole(it.to)} in $group" }
+    return "Your lost $device ${andList(did.ifEmpty { listOf("moved $group on") })}. That was undone."
+}
 
 /** "1 thing" or "3 things". */
 fun things(n: Long) = if (n == 1L) "1 thing" else "$n things"
@@ -225,11 +244,12 @@ fun notPostedLine(group: String, m: Moves): String? {
  * where the service says it.
  */
 fun didNotStandLine(group: String, m: Moves): String? {
-    val n = maxOf(m.didNotStand.size, m.didNotStandChanges.size)
+    // What fell with a lost device is said by the device ([Moves.fell]).
+    val n = maxOf(m.didNotStand.size, m.didNotStandChanges.size) - m.fell.size
     if (n == 0) return null
     val what = if (n == 1) "A change you made" else "$n changes you made"
     val it = if (n == 1) "it" else "them"
-    val doing = m.didNotStandChanges.flatMap(::doings).takeIf { d -> d.isNotEmpty() }
+    val doing = m.didNotStandChanges.filter { !it.lost }.flatMap(::doings).takeIf { d -> d.isNotEmpty() }
         ?.let { d -> ", " + andList(d) + "," }.orEmpty()
     return "$what to who is in $group$doing did not take: another change was made at the same time, and that one " +
         "stands. Look at who is in it now, and make $it again if you still want to."
@@ -241,7 +261,7 @@ fun quietLines(group: String, m: Moves): List<String> = listOfNotNull(
     movedLine(group, m),
     didNotStandLine(group, m),
     notPostedLine(group, m),
-)
+) + m.fell
 
 /**
  * The id under which a conversation is listed now, where `id` is a group's
