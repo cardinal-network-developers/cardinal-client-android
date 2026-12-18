@@ -374,4 +374,11 @@ class ToldTest {
         assertNull(groupFrom(Made.group("Choir", bytes(4))).introduceUnasked)
         assertEquals("Introduce people who ask to meet", INTRODUCE_UNASKED)
     }
+
+    @Test
+    fun a_member_contested_or_frozen_is_said_beside_them() {
+        assertNull(memberUntrusted(false, false, "x"))
+        assertEquals("Contested. Two people hold Eve's recovery words.", memberUntrusted(false, true, "two people hold Eve's recovery words"))
+        assertEquals("Can no longer be trusted", memberUntrusted(true, true, null))
+    }
 }

@@ -742,7 +742,25 @@ fun memberFrom(m: Rec) = Member(
     reach = m.optString("reach").ifEmpty { null },
     through = m.optString("through").ifEmpty { null },
     reachesYou = if (m.has("reaches_you")) m.optBoolean("reaches_you") else null,
+    sameName = sameNameByName(m.recs("same_name")),
+    untrusted = memberUntrusted(m.optBoolean("frozen"), m.optBoolean("contested"), m.textOrNull("untrusted")),
 )
+
+/** The same-name warning, read by name, as [sameNameLine] reads it typed (no whose: the members' reading knows none). */
+fun sameNameByName(same: List<Rec>): String? {
+    val seen = mutableSetOf<String>()
+    val said = mutableListOf<String>()
+    for (s in same) {
+        if (!seen.add(s.optString("identity"))) continue
+        val n = s.optString("name")
+        said += when (s.optString("source")) {
+            "self-given", "passed-on" -> quoted(n)
+            "past-self-given" -> "${quoted(n)}, as they called themselves before"
+            else -> n
+        }
+    }
+    return if (said.isEmpty()) null else "Same name as ${andList(said)}"
+}
 
 fun usageFrom(u: Rec) = SpaceUsage(
     space = anId(u.optString("space")),

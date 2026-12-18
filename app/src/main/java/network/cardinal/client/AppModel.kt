@@ -1798,8 +1798,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             .joinToString(" ")
     }
 
-    fun askToMeet(id: ConversationId, shown: String) = act {
-        service.ask(Asks.GroupConnect(group = id.groupRef, who = Ref.Typed(shown)))
+    fun askToMeet(id: ConversationId, shown: String, who: Id? = null) = act {
+        // By the member's id where known (D283), never by a name another may share.
+        service.ask(Asks.GroupConnect(group = id.groupRef, who = who?.ref ?: Ref.Typed(shown)))
         note = "Asked"
     }
 

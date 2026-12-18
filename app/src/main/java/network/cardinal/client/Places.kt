@@ -875,9 +875,12 @@ fun GroupDetails(app: AppModel, group: Person, notes: SnackbarHostState) {
                         Column(Modifier.weight(1f)) {
                             Text(memberLabel(m))
                             reachWords(m)?.let { Quiet(it) }
+                            // A name another shares (D141), and someone contested or frozen (D276).
+                            m.sameName?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                            m.untrusted?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                         }
                         if (!m.you && !m.contact && group.open) {
-                            TextButton(onClick = { app.askToMeet(group.id, m.shown ?: m.name) }) { Text("Ask to meet") }
+                            TextButton(onClick = { app.askToMeet(group.id, m.shown ?: m.name, m.id) }) { Text("Ask to meet") }
                         }
                         val roles = if (m.you) emptyList() else rolesOffered(mine, m.role)
                         val out = mayTakeOut(mine, m.role, m.you)

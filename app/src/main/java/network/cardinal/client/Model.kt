@@ -650,6 +650,10 @@ data class Member(
     val through: String? = null,
     /** Whether anything could carry what they write here; null where not said. */
     val reachesYou: Boolean? = null,
+    /** The same-name warning of them (D141), where their name matches another's. */
+    val sameName: String? = null,
+    /** Contested, or can no longer be trusted, with what the service says (D276). */
+    val untrusted: String? = null,
 )
 
 fun memberFrom(m: Records.Member) = Member(
@@ -666,7 +670,15 @@ fun memberFrom(m: Records.Member) = Member(
     reach = m.reach?.ifEmpty { null },
     through = m.through?.ifEmpty { null },
     reachesYou = m.reachesYou,
+    sameName = sameNameLine(m.sameName),
+    untrusted = memberUntrusted(m.frozen == true, m.contested == true, m.untrusted),
 )
+
+/** Beside a member this device knows to be contested or frozen: which, in the list's words (D276), then what the service says. */
+fun memberUntrusted(frozen: Boolean, contested: Boolean, said: String?): String? {
+    val mark = untrustedMark(frozen, contested) ?: return null
+    return listOfNotNull(mark, untrustedLine(said)).joinToString(". ")
+}
 
 /** The pictures of a group's writers, by name, where this person has one for them: for a notification. */
 fun writersPictures(r: Records.Replies.GroupMembers): Map<String, String> =
