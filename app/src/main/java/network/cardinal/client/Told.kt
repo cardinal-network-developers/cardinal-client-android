@@ -193,8 +193,8 @@ fun groupTrustFrom(g: Records.Group) = GroupTrust(
     frozen = g.frozen.orEmpty().map(::frozenFrom),
     refused = g.refused ?: 0,
     movedByFrozen = g.movedByFrozen == true,
-    movedBy = if (g.movedByFrozen == true) g.moved?.by else null,
-    carriedBy = g.carriedBy,
+    movedBy = if (g.movedByFrozen == true) g.moved?.by?.ifEmpty { null } else null,
+    carriedBy = g.carriedBy?.ifEmpty { null },
     askedTakeOn = g.askedTakeOnIds.orEmpty().zip(g.askedTakeOn.orEmpty()).map { (id, n) -> Id(id) to n },
     notAdded = g.notAdded.orEmpty().mapIndexed { i, n -> n to g.notAddedIds?.getOrNull(i)?.let(::Id) },
 )

@@ -59,8 +59,11 @@ object Api {
 
     private val fieldPattern = Regex("""(\d+) `([^`]+)` (.+?)(?=, \d+ `|$)""")
 
+    /** The type a field's cell begins with; what follows it (a note, as interface.md has them) is not the type's. */
+    private val leadingType = Regex("""^(\[\*[^*]+\*\]|\[[a-z ]+\]|\*[^*]+\*|int or text|[a-z]+)""")
+
     private fun type(text: String): Ty {
-        val t = text.trim()
+        val t = leadingType.find(text.trim())?.value ?: text.trim()
         return when {
             t.startsWith("[") && t.endsWith("]") -> Ty.Of(type(t.substring(1, t.length - 1)))
             t.startsWith("*") && t.endsWith("*") -> Ty.Rec(t.trim('*'))

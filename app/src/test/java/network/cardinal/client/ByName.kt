@@ -83,6 +83,18 @@ fun groupFrom(g: Rec): Person {
         lastTime = last?.let { if (it.isNull("time")) null else it.getLong("time") },
         reach = reachFrom(g.optRec("reach")),
         moves = movesFrom(g),
+        // The 2 line's (Told.kt, Suites.kt), as the typed reading takes them.
+        trust = GroupTrust(
+            frozen = g.recs("frozen").map { FrozenShown(anId(it.getString("id")), it.optString("name"), it.optBoolean("owner"), it.texts("added")) },
+            refused = g.optLong("refused"),
+            movedByFrozen = g.optBoolean("moved_by_frozen"),
+            movedBy = if (g.optBoolean("moved_by_frozen")) g.optRec("moved")?.textOrNull("by") else null,
+            carriedBy = g.textOrNull("carried_by"),
+            askedTakeOn = g.texts("asked_take_on_ids").zip(g.texts("asked_take_on")).map { (id, n) -> anId(id) to n },
+            notAdded = g.texts("not_added").mapIndexed { i, n -> n to g.texts("not_added_ids").getOrNull(i)?.let(::anId) },
+        ),
+        suite = g.longOrNull("suite"),
+        moveTo = g.longOrNull("move_to"),
     )
 }
 
@@ -118,6 +130,8 @@ fun personFrom(c: Rec): Person {
         own = !c.has("own") || c.optBoolean("own", true),
         suggested = if (c.isNull("suggested")) null else c.optString("suggested"),
         picture = if (c.isNull("picture")) null else c.optString("picture"),
+        untrusted = c.textOrNull("untrusted"),
+        mark = untrustedMark(c.optBoolean("frozen"), c.optBoolean("contested")),
     )
 }
 
@@ -149,6 +163,9 @@ fun messageFrom(m: Rec) = Message(
             )
         }
     } ?: emptyList(),
+    carried = m.optBoolean("carried"),
+    unconfirmed = m.optBoolean("unconfirmed"),
+    notTheirs = m.optBoolean("not_theirs"),
 )
 
 // Model.kt
@@ -196,6 +213,8 @@ fun movesFrom(g: Rec) = Moves(
     toConfirm = objects(g.optList("to_confirm")).mapNotNull { c ->
         c.textOrNull("group")?.let { MoveToConfirm(anId(it), c.textOrNull("to")?.let(::anId), movedFrom(c)) }
     },
+    fell = objects(g.optList("did_not_stand_changes")).filter { it.optBoolean("lost") && it.textOrNull("device") != null }
+        .map { fellLine(it.optString("device").trim(), changeFrom(it), g.getString("name")) },
 )
 
 // Notify.kt
@@ -684,14 +703,25 @@ fun introductionFrom(i: Rec): Waiting {
     val meet = i.optString("kind") == "meet"
     val from = i.getString("from")
     val name = i.getString("name")
-    var line = if (meet) "$from would like you to meet $name." else "$from introduced you to $name, who said yes."
+    var line = if (meet && i.optBoolean("contact")) {
+        val claim = name.trim().ifEmpty { null } ?: i.textOrNull("self_given")?.trim()?.let(::quoted) ?: "Someone"
+        val called = i.textOrNull("contact_name")?.trim()
+        val contact = when {
+            called != null && i.has("contact_own") && !i.optBoolean("contact_own") -> "This is your contact ${quoted(called)}."
+            called != null -> "This is your contact $called."
+            else -> "They are your contact already."
+        }
+        "$from says $claim wants to reach you again. $contact"
+    } else {
+        introductionSays(from, meet, name, i.textOrNull("self_given"))
+    }
     val note = if (i.isNull("note")) "" else i.optString("note")
     if (note.isNotBlank()) line += " “$note”"
     val id = anId(i.getString("id")).ref
     return Waiting(
         listOf(line),
         listOf(
-            Answer(if (meet) "Meet" else "Connect", Asks.IntroductionAccept(id = id)),
+            Answer(if (meet && i.optBoolean("contact")) "Meet again" else if (meet) "Meet" else "Connect", Asks.IntroductionAccept(id = id)),
             Answer("No thanks", Asks.IntroductionDecline(id = id)),
         ),
     )
@@ -1129,4 +1159,5 @@ fun changeFrom(c: Rec) = GroupChange(
     roles = objects(c.optList("roles")).map {
         RoleChange(it.optString("name"), it.optString("from"), it.optString("to"))
     },
+    lost = c.optBoolean("lost") && c.textOrNull("device") != null,
 )

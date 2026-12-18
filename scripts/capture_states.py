@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Replies of real services in states the drives seldom bring about, for the
 typed records' tests (app/src/test/resources/replies): the fields a reply may
-leave out, there. Four services of CARDINAL_BIN on this computer, no phone:
+leave out, there. Four services of CARDINAL2_BIN (the 2 line's cardinal2) on this computer, no phone:
 
 - Ana, Sam, Bo and Cy meet, and each names a picture for the others;
 - Sam says more than a page to Ana, in reply, with a file, edited, reacted to;
@@ -18,7 +18,7 @@ says: `reads`) is asked of each, as it is and with pages small enough to need
 DRIVE_CAPTURE keeps them: a line of the request's name, its message and the
 reply, in hex. Asking changes nothing.
 
-    CARDINAL_BIN=…/cardinal CARDINAL_TMP=/tmp scripts/capture_states.py OUT
+    CARDINAL2_BIN=…/cardinal2 CARDINAL2_TMP=/tmp scripts/capture_states.py OUT
 """
 import shutil
 import struct

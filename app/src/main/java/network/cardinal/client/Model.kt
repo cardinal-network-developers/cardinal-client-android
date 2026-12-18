@@ -862,7 +862,7 @@ fun personFrom(c: Records.Conversation): Person {
         own = c.own,
         suggested = c.suggested,
         picture = c.picture,
-        untrusted = c.untrusted,
+        untrusted = c.untrusted?.ifEmpty { null },
         mark = untrustedMark(c.frozen == true, c.contested == true),
     )
 }

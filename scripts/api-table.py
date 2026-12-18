@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Copies the local interface's tables out of the spec (`apps.md`, Numbers,
-What the program says, What an error says, Records, and Events and frames)
-into ApiTable.kt, row for row, for the unit tests: the way by name, which
-the typed records are held to, reads it. Run with the spec's apps.md:
+"""Copies the local interface's tables out of the spec (Numbers, What the
+program says, What an error says, Records, and Events and frames) into
+ApiTable.kt, row for row, for the unit tests: the way by name, which the
+typed records are held to, reads it. Run with the 2 line's interface.md
+(core fresh-start), or the 1 line's spec/apps.md:
 
-    scripts/api-table.py ../core/spec/apps.md
+    scripts/api-table.py ../core/interface.md
 """
 import re
 import sys
@@ -31,13 +32,16 @@ def rows(text, heading):
 
 def main():
     spec = Path(sys.argv[1]).read_text()
-    requests = rows(spec, "#### Numbers")
+    # interface.md (the 2 line) puts Numbers at ##, apps.md (the 1 line) at ####.
+    top = "## " if "\n## Numbers\n" in spec else "#### "
+    sub = "#" + top
+    requests = rows(spec, top + "Numbers")
     requests = [r for r in requests if re.match(r"\| \d+ \|", r)]
-    program = rows(spec, "##### What the program says")
-    records = rows(spec, "##### Records")
-    streams = rows(spec, "##### Events and frames")
+    program = rows(spec, sub + "What the program says")
+    records = rows(spec, sub + "Records")
+    streams = rows(spec, sub + "Events and frames")
     # The fields an error may carry are said in a sentence, not a table.
-    said = spec[spec.index("##### What an error says"):spec.index("##### Records")]
+    said = spec[spec.index(sub + "What an error says"):spec.index(sub + "Records")]
     errors = re.search(r"fields are: (\d+ `.+?)\.(?:\s|$)", " ".join(said.split())).group(1)
     for r in requests + program + records + streams + [errors]:
         if "$" in r or '"""' in r:
@@ -50,7 +54,7 @@ def main():
     OUT.write_text(
         "package network.cardinal.client\n\n"
         "// The local interface's tables, copied row for row from the spec\n"
-        "// (`apps.md#numbers`) by scripts/api-table.py: run it again on a newer spec\n"
+        "// (`interface.md#numbers`) by scripts/api-table.py: run it again on a newer spec\n"
         "// rather than changing these by hand. Api.kt reads them.\n\n"
         + block("REQUEST_ROWS", "Each request: its number, name, arguments and reply's fields.", requests) + "\n"
         + block("PROGRAM_ROWS", "What the service's program writes when asked with an option: its reply's fields.",
