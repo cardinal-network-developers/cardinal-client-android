@@ -3083,7 +3083,14 @@ def phone_review(ctx):
         until(lambda: says("Review your spaces"), "the review", 15)
         shot("android-review-3-review")
         check("the review lists what the laptop wrote", bool(seek("from the lost laptop", 15)))
-        while says("Keep all"):
+        # The button, not the words above that name it: scrolled to where it is.
+        keep = lambda: [n for n in screen() if n["text"] == "Keep all"]
+        for _ in range(8):
+            if not keep():
+                adb("shell", "input", "swipe", "540", "1700", "540", "900", "300")
+                time.sleep(0.8)
+                if not keep():
+                    break
             tap_exact("Keep all")
             time.sleep(2)
         check("Keep all brings the count to none",
