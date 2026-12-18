@@ -213,7 +213,8 @@ def screen():
             # person has none of their own (clients.md "Names"): found by the
             # name, and "shown" as it is drawn.
             text = n.get("text", "")
-            plain = text[1:-1] if len(text) > 2 and text[0] == "\u201c" and text[-1] == "\u201d" else text
+            # A name leading quoted, alone or before its role ("“Bo” · Owner"): found unquoted.
+            plain = re.sub(r"^\u201c([^\u201d]+)\u201d", r"\1", text)
             nodes.append({"text": plain, "shown": text, "desc": n.get("content-desc", ""),
                           "at": ((a + c) // 2, (b + d) // 2), "box": (a, b, c, d),
                           "class": n.get("class", "")})
