@@ -3000,6 +3000,81 @@ def phone_ring_declined_elsewhere(ctx):
         second.stop()
 
 
+def phone_review(ctx):
+    """After a loss, the review (clients.md: "The count of reviews waiting
+    shows on a device that survived a removal, and Keep all and Not me from
+    here bring it to none"). A second device of the phone's person, on this
+    computer, writes to Sam and is lost; the phone removes it as lost
+    (Remove… on Your devices); the count shows above the chats and in the
+    service; Sam sees the message marked not confirmed; the review lists
+    Sam's conversation; Keep all brings the count to none, and Sam's mark
+    goes."""
+    sam, root = ctx["sam"], ctx["root"]
+    second = Person(root, "Me2")
+    try:
+        adb("reverse", f"tcp:{second.port}", f"tcp:{second.port}")
+        shown = second.ask({"cmd": "pair-show", "device": "my-laptop"})
+        showing = next(a for a in shown["addrs"] if a.startswith("127.0.0.1:")).rsplit(":", 1)[1]
+        typed = {}
+        import threading
+        t = threading.Thread(target=lambda: typed.update(
+            phone_ask({"cmd": "pair-type", "code": shown["code"], "at": f"10.0.2.2:{showing}"}, wait=120)))
+        t.start()
+        t.join(150)
+        phone_id = phone_ask({"cmd": "status"}).get("identity")
+        paired = until_true(lambda: second.ask({"cmd": "status"}).get("identity") == phone_id, 60)
+        check("a second device of the phone's person, on this computer, pairs", paired or print("  typed:", typed))
+        sam_at = sam.ask({"cmd": "status"})["identity"]
+        sam_id = until(lambda: next((c["identity"] for c in second.ask({"cmd": "contacts"}).get("contacts", [])
+                                     if c["identity"] == sam_at), None), "the laptop knows Sam", 60)
+        second.ask({"cmd": "say", "who": bytes.fromhex(sam_id), "text": "from the lost laptop"})
+        heard = lambda m: [x for x in sam.ask({"cmd": "messages", "who": phone_is_called(sam)}).get("messages", [])
+                           if x["text"] == m]
+        until(lambda: heard("from the lost laptop"), "Sam has the laptop's message", 60)
+        until(lambda: any(m["text"] == "from the lost laptop"
+                          for m in phone_ask({"cmd": "messages", "who": bytes.fromhex(sam_at)}).get("messages", [])),
+              "the phone has it too", 60)
+        second.stop()
+        # The laptop is lost: the phone removes it, as lost.
+        to_devices()
+        seek_tap("Remove…", exact=True)
+        until(lambda: says("Remove my-laptop?"), "asked first", 15)
+        shot("android-review-1-remove")
+        tap_exact("It was lost or stolen")
+        if until_true(lambda: says("Your recovery words"), 8):
+            type_in("Your recovery words", phrase(ctx["words"]))
+            tap_exact("Remove")
+        until(lambda: says("Removed my-laptop."), "the removal said", 30)
+        check("Remove… on Your devices removes it, as lost, and says what waits for review",
+              bool(says("waits for your review")))
+        tap_exact("OK")
+        waiting = until(lambda: phone_ask({"cmd": "status"}).get("reviews_waiting"), "reviews waiting", 60)
+        check("the service counts spaces waiting for review", waiting >= 1)
+        to_people()
+        until(lambda: says("waits for your review") or says("wait for your review"), "the count above the chats", 30)
+        check("the count shows above the chats", True)
+        shot("android-review-2-count")
+        m = heard("from the lost laptop")[0]
+        print("Sam's copy:", {k: m.get(k) for k in ("unconfirmed", "not_theirs")}, flush=True)
+        check("Sam sees what the lost laptop wrote marked not confirmed", m.get("unconfirmed") is True)
+        tap("wait")
+        until(lambda: says("Review your spaces"), "the review", 15)
+        shot("android-review-3-review")
+        check("the review lists what the laptop wrote", bool(seek("from the lost laptop", 15)))
+        while says("Keep all"):
+            tap_exact("Keep all")
+            time.sleep(2)
+        check("Keep all brings the count to none",
+              until_true(lambda: not phone_ask({"cmd": "status"}).get("reviews_waiting"), 60))
+        check("and the review says nothing waits", until_true(lambda: says("Nothing waits for your review."), 20))
+        check("Sam's mark goes once it is kept",
+              until_true(lambda: heard("from the lost laptop") and not heard("from the lost laptop")[0].get("unconfirmed"), 60))
+        shot("android-review-4-kept")
+    finally:
+        adb("reverse", "--remove", f"tcp:{second.port}")
+        second.stop()
+
+
 class Capture:
     """With DRIVE_CAPTURE=<file>, the phone's service's replies to what the
     typed records' first piece reads (`conversations`, `groups`,
@@ -3137,6 +3212,7 @@ PARTS = [
          run=lambda c: phone_rotate(c["sam"], Path(c["root"]), c["them"])),
     Part("busy", ("calls",), own=True, run=lambda c: phone_busy(c["sam"], c["root"])),
     Part("ring_declined_elsewhere", ("calls", "groups"), own=True, run=phone_ring_declined_elsewhere),
+    Part("review", ("recovery",), own=True, run=phone_review),
     Part("asleep", ("calls",), own=True, run=lambda c: asleep_timing(c["sam"], c["them"])),
 ]
 AREAS = ("basics", "files", "groups", "recovery", "contacts", "reach", "calls", "settings", "apps")
