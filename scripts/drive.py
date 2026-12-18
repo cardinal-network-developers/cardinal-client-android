@@ -3267,8 +3267,14 @@ def cannot_run(p):
         if need == "program" and not PROGRAM_APK.exists():
             return f"no {PROGRAM_APK} (./gradlew :program:assembleDebug)"
         if need == "old" and not (BIN_OLD and Path(BIN_OLD).exists()):
-            return "no cardinal of 0.1.29 (CARDINAL2_BIN_OLD)"
+            return CROSS_VERSION
     return None
+
+
+# Said of a part that needs another version's software to meet: the 2 line
+# never meets 1 line software (D194), and has no earlier release yet, so a
+# release run reports it skipped, with nothing to run against.
+CROSS_VERSION = "cross-version skipped: no software from before D113 meets the 2 line (D194; CARDINAL2_BIN_OLD)"
 
 
 def row(name, secs, passed, failed, state, why=""):
@@ -3378,7 +3384,9 @@ def main():
     runnable = []
     for p in parts:
         why = cannot_run(p)
-        if why:
+        if why == CROSS_VERSION:
+            row(p.name, 0, 0, 0, "SKIP", why)
+        elif why:
             row(p.name, 0, 0, 0, "FAIL" if release else "SKIP", f"cannot run here: {why}")
         else:
             runnable.append(p)
