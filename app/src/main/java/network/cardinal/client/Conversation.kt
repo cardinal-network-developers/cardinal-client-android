@@ -381,7 +381,7 @@ fun ChatPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
     ) { inner ->
         // Hosting offers between the two stand among the messages, where `hosting` places them.
         val cards = if (person.isGroup) emptyList() else cardsWith(app.hostCards, id.id)
-        val rows = remember(app.messages, cards) { timeline(chatItems(app.messages, cards)) }
+        val rows = remember(app.messages, cards, app.parts) { withParts(timeline(chatItems(app.messages, cards)), app.parts) }
         var anchor by remember { mutableStateOf<Anchor?>(null) }
         // Where each row is in the list's box, as last placed: what a pinch anchors on.
         val placed = remember { mutableMapOf<Any, Pair<Float, Int>>() }
@@ -468,6 +468,7 @@ fun ChatPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
                         when (row) {
                             is Row.Day -> DayLine(row.label)
                             is Row.Card -> HostingCard(app, row.c)
+                            is Row.Part -> PartLine(row.d)
                             is Row.Said -> MessageRow(
                                 app, id, person, row,
                                 onReply = {
@@ -1271,4 +1272,14 @@ private fun Spinner() {
         strokeWidth = 2.dp,
         color = androidx.compose.material3.LocalContentColor.current,
     )
+}
+
+/** Where a moved conversation's parts meet: what changed, and the earlier part's cut (D225). */
+@Composable
+private fun PartLine(d: PartDivider) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        androidx.compose.material3.HorizontalDivider()
+        Text(d.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        d.cut?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
 }

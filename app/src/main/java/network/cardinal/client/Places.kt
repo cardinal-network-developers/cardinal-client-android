@@ -704,6 +704,8 @@ fun DetailsPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
             GoRow(Icons.Filled.Router, "Connection", connectionSummary(person, app.hostings)) {
                 app.show(Screen.Connection(id))
             }
+            // The conversation's suite, beneath Connection, and a move only where the service says one is possible.
+            SuiteRows(app, person, app.chatSuite, app.chatMoveTo)
             HorizontalDivider()
             // 6. Refuse, last, asked first.
             DangerRow("Refuse ${person.name}…") { refusing = true }
@@ -892,6 +894,7 @@ fun GroupDetails(app: AppModel, group: Person, notes: SnackbarHostState) {
             GoRow(Icons.Filled.Notifications, "Notifications", "On this phone: sound, quiet or off") {
                 openNotifications(context, group.id)
             }
+            SuiteRows(app, group, group.suite, group.moveTo)
             // The same choice as when joining, later, shown only where there is an
             // always-on device to share. The service says what is shared.
             // Shown too where it is shared or waits, so that it can be stopped.
@@ -1469,4 +1472,33 @@ fun OfflineLine() {
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+}
+
+/**
+ * A conversation's suite (D206), and Move to a stronger suite… only where the
+ * service says a move is possible (`move_to`, D290), asked first and sent
+ * only on the person's Move.
+ */
+@Composable
+private fun SuiteRows(app: AppModel, p: Person, suite: Long?, moveTo: Long?) {
+    var asking by remember(p.id) { mutableStateOf(false) }
+    suite?.let { Quiet(suiteLine(it), Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+    if (moveTo != null && p.open) {
+        TextButton(onClick = { asking = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(MOVE_TO_STRONGER) }
+        if (asking) {
+            val (title, body) = moveQuestion(p.name, p.isGroup, moveTo)
+            AlertDialog(
+                onDismissRequest = { asking = false },
+                title = { Text(title) },
+                text = { Text(body) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        asking = false
+                        app.moveSuite(p, moveTo)
+                    }) { Text(MOVE) }
+                },
+                dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
+            )
+        }
+    }
 }

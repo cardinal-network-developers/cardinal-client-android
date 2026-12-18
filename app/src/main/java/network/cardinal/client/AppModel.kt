@@ -122,6 +122,26 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var secrets by mutableStateOf<Pair<String, Boolean>?>(null)
         private set
 
+    /** Where the conversation on show's parts meet, where it moved (D225). */
+    var parts by mutableStateOf(emptyList<PartDivider>())
+        private set
+
+    /** Of the person in the conversation on show: their conversation's suite, and the one it can move to (D290). */
+    var chatSuite by mutableStateOf<Long?>(null)
+        private set
+    var chatMoveTo by mutableStateOf<Long?>(null)
+        private set
+
+    /** Moves a conversation to a stronger suite (`contact-move`, `group-move`), only on the person's Move. */
+    fun moveSuite(p: Person, to: Long) = act {
+        note = if (p.isGroup) {
+            service.ask(Asks.GroupMove(group = p.id.groupRef, suite = to))
+            movedToLine(p.name, true, to, null)
+        } else {
+            movedToLine(p.name, false, to, service.ask(Asks.ContactMove(who = p.id.id.ref, suite = to)).sent)
+        }
+    }
+
     /** How many of the person's spaces wait for their review, shown until none (D243). */
     var reviewsWaiting by mutableStateOf<String?>(null)
         private set
@@ -1217,7 +1237,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun loadChat(id: ConversationId) {
-        val (all, more) = messagesBack(id, pagesBack) { service.ask(it) }
+        var newest: List<Records.ConversationPart>? = null
+        val (all, more) = messagesBack(id, pagesBack) { a -> service.ask(a).also { if (newest == null) newest = it.parts.orEmpty() } }
+        parts = partDividers(newest.orEmpty())
         messages = all
         earlier = more
         if (id.group) {
@@ -1225,6 +1247,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         } else {
             val contacts = service.ask(Asks.Contacts())
             val (how, back, cannotRead) = contactLines(contacts, id, people)
+            contacts.contacts.firstOrNull { it.identity.contentEquals(id.id.bytes) }.let { c ->
+                chatSuite = c?.suite
+                chatMoveTo = c?.moveTo
+            }
             metRemoved = metRemovedFrom(contacts, id, people)
             met = how
             recovered = back

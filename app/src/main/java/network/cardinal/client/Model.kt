@@ -63,6 +63,9 @@ data class Person(
     val mark: String? = null,
     /** For a group: its frozen members, people refused in it, moved by someone frozen, what it carried. */
     val trust: GroupTrust = GroupTrust(),
+    /** For a group: the suite it is in (D206), and the one the service says it can move to, by its owner (D290). */
+    val suite: Long? = null,
+    val moveTo: Long? = null,
 ) {
     val isGroup: Boolean get() = id.group
 
@@ -703,6 +706,8 @@ fun groupFrom(g: Records.Group): Person {
         reach = reachFrom(g.reach),
         moves = movesFrom(g),
         trust = groupTrustFrom(g),
+        suite = g.suite,
+        moveTo = g.moveTo,
     )
 }
 

@@ -31,6 +31,11 @@ sealed interface Row {
     data class Card(val c: HostCard) : Row {
         override val key get() = "card ${c.key}"
     }
+
+    /** Where a moved conversation's parts meet (D225). */
+    data class Part(val d: PartDivider) : Row {
+        override val key get() = "part ${d.before?.hex}${d.title}"
+    }
 }
 
 /** Whether [b] carries on [a]'s run. */
