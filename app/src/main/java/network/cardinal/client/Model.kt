@@ -194,16 +194,18 @@ fun reachFrom(r: Records.GroupReach) = Reach(
 /** What a person is told of this person's always-on devices, typed (D75). */
 fun reachFrom(r: Records.ContactReach) = Reach(shared = r.shared, waiting = r.waiting, saidNo = r.saidNo, named = r.named)
 
-/** What a person is asked before joining a group with people in it they have not connected with. */
-fun notConnected(who: List<String>, what: List<String>) =
-    // Where the service asks with nobody to name, it is only the address.
-    if (who.isEmpty()) {
-        "If you share your always-on device with this group, the people in it and anyone added later " +
-            "can see its address, ${what.joinToString(", ")}."
-    } else {
-        "You have not connected with ${who.joinToString(", ")}. If you share your always-on device with " +
-            "this group, they and anyone added later can see its address, ${what.joinToString(", ")}."
-    }
+/**
+ * What a person with an always-on device is asked of a group offered,
+ * clients.md's words (D280): whom they have not connected with, where
+ * there is anyone, then what sharing does for the people in [group], and
+ * who can see the address. Since D166 every group asks, contacts or not;
+ * nothing says a no is safer.
+ */
+fun notConnected(who: List<String>, what: List<String>, group: String = "this group"): String {
+    val sharing = "Sharing your always-on device helps the people in $group reach you when your other devices " +
+        "are off. They, and anyone added later, can see its address, ${what.joinToString(", ")}."
+    return if (who.isEmpty()) sharing else "You have not connected with ${who.joinToString(", ")}. $sharing"
+}
 
 const val JOIN_SHARING = "Join and share it"
 const val JOIN_NOT_SHARING = "Join without sharing it"
@@ -229,14 +231,15 @@ fun waitsFor(reply: Typed, group: String): String? = when (reply) {
 
 const val STOP_SHARING_THERE = "Stop sharing it there"
 
-/** What is asked about an always-on device that is new. */
-fun newDeviceQuestion(device: String) = "Share $device with your groups?"
+/** What is asked about an always-on device that is new (clients.md, D280). */
+fun newDeviceQuestion(device: String) =
+    "Share $device with your groups? It helps the people in them reach you when your other devices are off."
 
 /**
  * Whether a group is ticked for a new always-on device: as the person ticked
- * it, where they did; else as the service says it is shared. A host names
- * itself, unasked, where every other member is a contact (D75), so such a
- * group comes ticked.
+ * it, where they did; else as the service says it is shared. Since D166 a
+ * new device names itself in no group unasked, so a group comes ticked only
+ * where the person shared it already.
  */
 fun deviceTicked(choice: Boolean?, reach: Reach) = choice ?: (reach.shared || reach.waiting)
 
@@ -372,7 +375,7 @@ fun offerFrom(o: Records.Offer): Waiting {
     val lines = mutableListOf("${o.from} added you to ${o.name}.")
     val no = Answer("No thanks", Asks.GroupDecline(group = group))
     if (!reach.ask) return Waiting(lines, listOf(Answer("Join", Asks.GroupJoin(group = group)), no))
-    lines += notConnected(reach.who, reach.what)
+    lines += notConnected(reach.who, reach.what, o.name)
     return Waiting(
         lines,
         listOf(

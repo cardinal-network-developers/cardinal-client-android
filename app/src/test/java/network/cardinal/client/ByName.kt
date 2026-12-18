@@ -38,7 +38,7 @@ fun offerFrom(o: Rec): Waiting {
     val lines = mutableListOf("${o.getString("from")} added you to $name.")
     val no = Answer("No thanks", network.cardinal.client.wire.Asks.GroupDecline(group = group))
     if (!reach.ask) return Waiting(lines, listOf(Answer("Join", network.cardinal.client.wire.Asks.GroupJoin(group = group)), no))
-    lines += notConnected(reach.who, reach.what)
+    lines += notConnected(reach.who, reach.what, name)
     return Waiting(
         lines,
         listOf(

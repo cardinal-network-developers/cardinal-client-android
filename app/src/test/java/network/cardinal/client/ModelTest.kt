@@ -158,8 +158,9 @@ class ModelTest {
         assertEquals(
             listOf(
                 "Ana added you to Club.",
-                "You have not connected with Bo, Dee. If you share your always-on device with this group, " +
-                    "they and anyone added later can see its address, 203.0.113.9:7171.",
+                "You have not connected with Bo, Dee. Sharing your always-on device helps the people in Club " +
+                    "reach you when your other devices are off. They, and anyone added later, can see its " +
+                    "address, 203.0.113.9:7171.",
             ),
             asks.lines,
         )
@@ -219,12 +220,22 @@ class ModelTest {
         assertEquals(null, addedFrom(choir.copy(reach = choir.reach.copy(added = emptyList()))))
         assertEquals(null, addedFrom(Person("Ben", aChat("1"), true, true, 0, "")))
 
-        // A group anyone can read asks where everyone in it is known, too: nobody is named.
+        // Every group asks (D166); where everyone in it is known, nobody is named (D280's words).
         assertEquals(
-            "If you share your always-on device with this group, the people in it and anyone added later can " +
-                "see its address, 203.0.113.9:7171.",
-            notConnected(emptyList(), listOf("203.0.113.9:7171")),
+            "Sharing your always-on device helps the people in Choir reach you when your other devices are " +
+                "off. They, and anyone added later, can see its address, 203.0.113.9:7171.",
+            notConnected(emptyList(), listOf("203.0.113.9:7171"), "Choir"),
         )
+        assertEquals(
+            "You have not connected with Noa, Bo. Sharing your always-on device helps the people in this group " +
+                "reach you when your other devices are off. They, and anyone added later, can see its address, " +
+                "203.0.113.9:7171.",
+            notConnected(listOf("Noa", "Bo"), listOf("203.0.113.9:7171")),
+        )
+        // Nothing says a no is safer (D280).
+        for (said in listOf(notConnected(listOf("Noa"), listOf("a:1"), "Choir"), newDeviceQuestion("nuc"), NEW_DEVICE_SEEN)) {
+            for (word in listOf("safe", "risk", "only while", "cannot reach you")) assertFalse("$word: $said", said.contains(word))
+        }
         // A yes that waits for the always-on device says so, from the group and from the answer.
         val waits = reachFrom(fixture(JSONObject().put("shared", false).put("waiting", true)))
         assertEquals(true, waits.waiting)
@@ -275,7 +286,10 @@ class ModelTest {
         assertEquals(now, newAlwaysOn(emptySet(), now))
         assertEquals(emptyList<AlwaysOn>(), newAlwaysOn(setOf(anId("k1")), now))
         assertEquals(emptyList<AlwaysOn>(), alwaysOnFrom(fixture(JSONObject())))
-        assertEquals("Share nuc with your groups?", newDeviceQuestion("nuc"))
+        assertEquals(
+            "Share nuc with your groups? It helps the people in them reach you when your other devices are off.",
+            newDeviceQuestion("nuc"),
+        )
         // A group already shared with comes ticked, and Share leaves it be.
         val shared = Reach(shared = true)
         assertEquals(true, deviceTicked(null, shared))

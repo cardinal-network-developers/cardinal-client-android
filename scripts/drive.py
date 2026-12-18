@@ -1598,20 +1598,22 @@ def phone_reach(sam, them, root, family, lea):
 
         if family:
             # The always-on device is new, and the phone is in Family, where
-            # everyone else is its person's contact: it names itself there
-            # unasked (D75), and the question, asked once, shows Family ticked.
+            # everyone else is its person's contact. Since D166 it names
+            # itself in no group unasked, not even there: the question, asked
+            # once, lists Family to tick, and ticked, Share shares it.
             until(lambda: says("with your groups?"), "the new always-on device, asked about", 30)
-            until(lambda: told("Family")["reach"]["shared"] is True, "the new device names itself in Family", 30)
-            check("a new always-on device names itself where everyone else is a contact", True)
-            check("the phone says what sharing it shows",
-                  bool(says("People in a group can see its address.")))
+            time.sleep(2)
+            check("a new always-on device names itself in no group unasked, Family too (D166)",
+                  told("Family")["reach"]["shared"] is False)
+            check("the phone says what sharing it does, and what it shows (D280)",
+                  bool(says("It helps the people in them reach you when your other devices are off."))
+                  and bool(says("People in a group can see its address.")))
             shot("android-22b-new-device")
-            # Unticked, Share would stop it there: shared after Share, it was ticked.
+            tap_exact("Family")
             tap_exact("Share")
             until(lambda: not says("with your groups?"), "the question gone", 20)
-            time.sleep(2)
-            check("the question shows Family ticked, and Share keeps it shared",
-                  told("Family")["reach"]["shared"] is True)
+            until(lambda: told("Family")["reach"]["shared"] is True, "Family shown the address", 30)
+            check("Family ticked, Share shares the always-on device with it", True)
 
         def offered(name):
             made = sam.ask({"cmd": "group-create", "name": name, "people": [them, "Noa"]})
@@ -1622,21 +1624,26 @@ def phone_reach(sam, them, root, family, lea):
         club = offered("Club")
         r = told("Club")["reach"]
         check("the service says to ask, of whom, and of what", r["who"] == ["Noa"] and r["what"] == [at])
-        asked = (f"You have not connected with Noa. If you share your always-on device with this group, "
-                 f"they and anyone added later can see its address, {at}.")
+        asked = (f"You have not connected with Noa. Sharing your always-on device helps the people in Club "
+                 f"reach you when your other devices are off. They, and anyone added later, can see its address, {at}.")
         on_screen = [n["text"] for n in screen()]
         check("the phone asks in the words every window uses", asked in on_screen)
         check("and says who added it", f"{told('Club')['from']} added you to Club." in on_screen)
         shot("android-23-asks")
-        plain = phone_ask({"cmd": "group-join", "group": club})
-        check("without an answer nothing joins",
-              plain.get("ok") is False and not any(g["name"] == "Club" for g in phone_ask({"cmd": "groups"})["groups"]))
         joined = lambda name: any(g["name"] == name for g in phone_ask({"cmd": "groups"}).get("groups", []))
         tap("Join without sharing it")
         until(lambda: joined("Club"), "the phone joins Club", 30)
         r = told("Club")["reach"]
         check("Join without sharing it joins, and the group is not shown the address",
               r["shared"] is False and r["ask"] is False)
+
+        # D166: a join with no answer is a no, and joins.
+        quiet = offered("Quiet")
+        plain = phone_ask({"cmd": "group-join", "group": quiet})
+        check("without an answer it joins, and the group is not shown the address (D166)",
+              plain.get("ok") is not False and until_true(lambda: joined("Quiet"), 30)
+              and told("Quiet")["reach"]["shared"] is False)
+        phone_ask({"cmd": "group-leave", "group": quiet})
 
         choir = offered("Choir")
         tap("Join and share it")
