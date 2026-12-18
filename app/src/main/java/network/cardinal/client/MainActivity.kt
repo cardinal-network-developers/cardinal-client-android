@@ -1516,9 +1516,21 @@ fun PickPeople(
     least: Int = 1,
     /** Said above the people, where there is no name to give. */
     says: String? = null,
+    /**
+     * Where people are added to a group: what it is called, for the note on
+     * every add (D241, D254), and whether it is new.
+     */
+    adding: Pair<String, Boolean>? = null,
+    /**
+     * A new group, where the person has an always-on device: they are asked
+     * whether to share it, as the group is made (D166, D182, D280); no
+     * answer is a no. Their answer, before [onDone].
+     */
+    askShare: ((Boolean) -> Unit)? = null,
 ) {
     var name by remember { mutableStateOf("") }
     var chosen by remember { mutableStateOf(setOf<String>()) }
+    var share by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text(title) },
@@ -1537,6 +1549,23 @@ fun PickPeople(
                         Check(p.name, p.name in chosen) { chosen = if (it) chosen + p.name else chosen - p.name }
                     }
                 }
+                adding?.let { (space, new) ->
+                    val group = if (new) name.trim().ifEmpty { "the group" } else space
+                    Text(
+                        historyNote(people.map { it.name }.filter { it in chosen }, group, new),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (askShare != null) {
+                    Spacer(Modifier.size(8.dp))
+                    Check(SHARE_HERE, share) { share = it }
+                    Text(
+                        shareWithNewGroup(name.trim().ifEmpty { "this group" }),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
         },
         confirmButton = {
@@ -1544,6 +1573,7 @@ fun PickPeople(
                 enabled = chosen.size >= least && (!named || name.isNotBlank()),
                 onClick = {
                     onCancel()
+                    askShare?.invoke(share)
                     onDone(name, chosen.toList())
                 },
             ) { Text(action) }

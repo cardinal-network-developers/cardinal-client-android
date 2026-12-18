@@ -282,3 +282,25 @@ fun succeedWithoutLine(space: String, who: List<String>): String? = if (who.isEm
 fun succeedWithoutCards(spaces: List<Records.Space>): List<Waiting> = spaces.mapNotNull { s ->
     succeedWithoutLine(saidText(s.name) ?: "a space", s.succeedWithout.orEmpty())?.let { Waiting(listOf(it), emptyList()) }
 }
+
+/**
+ * The note on every add (D241, D254): part of the step that adds, in calm
+ * words, never a question of its own. [names] are those ticked so far;
+ * [space] what they are added to. A new group says it of anyone added
+ * later too.
+ */
+fun historyNote(names: List<String>, space: String, new: Boolean): String {
+    val who = if (names.isEmpty()) "Whoever you add" else andList(names)
+    return if (new) "$who, and anyone added later, will see $space's whole history: its messages and files, current and deleted."
+    else "$who will see $space's whole history: its messages and files, current and deleted."
+}
+
+/** Beneath Share my always-on device with this group, as a group is made (D280's words). */
+fun shareWithNewGroup(group: String) =
+    "Sharing your always-on device helps the people in $group reach you when your other devices are off. They, and " +
+        "anyone added later, can see its address."
+
+/** People named by id where the list knows them, never by a name another may share (D141, D283). */
+fun peopleRefs(people: List<Person>, names: List<String>): List<Ref> = names.map { n ->
+    people.firstOrNull { !it.isGroup && it.name == n }?.id?.id?.ref ?: Ref.Typed(n)
+}

@@ -195,8 +195,11 @@ fun ChatsPage(app: AppModel, notes: SnackbarHostState, chosen: ConversationId? =
     var starting by remember { mutableStateOf(false) }
     var calling by remember { mutableStateOf(false) }
     if (making) {
+        var share by remember { mutableStateOf<Boolean?>(null) }
         PickPeople(app, "New group", "Make group", named = true, one = false, app.trusted(),
-            onDone = { name, who -> app.newGroup(name, who) }, onCancel = { making = false })
+            onDone = { name, who -> app.newGroup(name, who, share) }, onCancel = { making = false },
+            adding = "" to true,
+            askShare = if (app.haveAlwaysOn) { s -> share = s } else null)
     }
     if (calling) {
         PickPeople(app, NEW_GROUP_CALL, "Call", named = false, one = false, app.trusted(),
@@ -807,7 +810,8 @@ fun GroupDetails(app: AppModel, group: Person, notes: SnackbarHostState) {
     if (adding) {
         val inside = app.members.map { it.name }.toSet()
         PickPeople(app, "Add people to ${group.name}", "Add people", named = false, one = false,
-            app.trusted(inside), onDone = { _, who -> app.addPeople(group.id, who) }, onCancel = { adding = false })
+            app.trusted(inside), onDone = { _, who -> app.addPeople(group.id, who) }, onCancel = { adding = false },
+            adding = group.name to false)
     }
     val context = LocalContext.current
     Scaffold(

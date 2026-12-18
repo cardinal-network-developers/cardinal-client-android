@@ -1531,14 +1531,19 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         service.ask(answerWith(ringing?.inGroup == true, video = false, join = if (joins) true else null, reach = reach))
     }
 
-    fun newGroup(name: String, who: List<String>) = act {
-        val made = service.ask(Asks.GroupCreate(name = name.trim(), people = who.map { Ref.Typed(it) }))
+    fun newGroup(name: String, who: List<String>, share: Boolean? = null) = act {
+        // People by id, never by a name another may share (D141); the
+        // person's answer about their always-on device, where they have one
+        // (D182): left out, it is a no.
+        val made = service.ask(
+            Asks.GroupCreate(name = name.trim(), people = peopleRefs(people, who), reach = if (haveAlwaysOn) share == true else null),
+        )
         refresh()
         show(Screen.Chat(ConversationId.of(Id(made.group))))
     }
 
     fun addPeople(id: ConversationId, who: List<String>) = act {
-        service.ask(Asks.GroupAdd(group = id.groupRef, people = who.map { Ref.Typed(it) }))
+        service.ask(Asks.GroupAdd(group = id.groupRef, people = peopleRefs(people, who)))
     }
 
     /**

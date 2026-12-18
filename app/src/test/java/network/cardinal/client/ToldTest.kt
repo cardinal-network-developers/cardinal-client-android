@@ -232,4 +232,25 @@ class ToldTest {
             succeedWithoutCards(listOf(Made.space(choir, "Choir", succeedWithout = listOf("Eve", "Hal")), Made.space(bytes(5, 8), "Band"))).map { it.line },
         )
     }
+
+    @Test
+    fun every_add_says_who_will_see_the_history_and_new_groups_ask_about_the_host() {
+        assertEquals(
+            "Bo and Cy, and anyone added later, will see Barn's whole history: its messages and files, current and deleted.",
+            historyNote(listOf("Bo", "Cy"), "Barn", new = true),
+        )
+        assertEquals(
+            "Whoever you add will see Choir's whole history: its messages and files, current and deleted.",
+            historyNote(emptyList(), "Choir", new = false),
+        )
+        assertEquals(
+            "Sharing your always-on device helps the people in Barn reach you when your other devices are off. They, " +
+                "and anyone added later, can see its address.",
+            shareWithNewGroup("Barn"),
+        )
+        // People by id where the list knows them; a group of the same name is not a person.
+        val bo = Person("Bo", ConversationId.with(Id(bytes(2, 8))), true, false, 0, "")
+        val boGroup = Person("Bo", ConversationId.of(Id(bytes(3))), true, false, 0, "")
+        assertEquals(listOf(Ref.Id(bytes(2, 8)), Ref.Typed("Zed")), peopleRefs(listOf(boGroup, bo), listOf("Bo", "Zed")))
+    }
 }
