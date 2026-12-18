@@ -657,6 +657,10 @@ data class Member(
     val sameName: String? = null,
     /** Contested, or can no longer be trusted, with what the service says (D276). */
     val untrusted: String? = null,
+    /** Whether [name] is the person's own for them (a contact's), the name they give themselves, and Introduce as. */
+    val own: Boolean? = null,
+    val suggested: String? = null,
+    val publicName: String? = null,
 )
 
 fun memberFrom(m: Records.Member) = Member(
@@ -675,6 +679,9 @@ fun memberFrom(m: Records.Member) = Member(
     reachesYou = m.reachesYou,
     sameName = sameNameLine(m.sameName),
     untrusted = memberUntrusted(m.frozen == true, m.contested == true, m.untrusted),
+    own = m.own,
+    suggested = m.suggested?.ifEmpty { null },
+    publicName = m.publicName?.ifEmpty { null },
 )
 
 /** Beside a member this device knows to be contested or frozen: which, in the list's words (D276), then what the service says. */

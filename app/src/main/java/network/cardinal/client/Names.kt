@@ -188,3 +188,21 @@ fun seenShown(c: Records.Contact, day: (Long) -> String = ::shortDay): SeenShown
     }
     return SeenShown(lead, contact, lines, sameNameLine(c.sameName), c.oldDevices == true)
 }
+
+/**
+ * Which name leads for a member of a group (clients.md "Names"): a contact
+ * with Introduce as, else the person's own name for them, else the name
+ * they give themselves, quoted; anyone else with the name they give
+ * themselves, quoted, else the group's name for them.
+ */
+fun memberLead(m: Member): String {
+    val theirs = m.suggested?.trim()?.ifEmpty { null }
+    val shown = m.shown?.trim()?.ifEmpty { null }
+    return when {
+        m.you -> m.name
+        m.contact -> m.publicName?.trim()?.ifEmpty { null } ?: if (m.own != false) m.name else quoted(theirs ?: m.name)
+        theirs != null -> quoted(theirs)
+        shown != null -> shown
+        else -> m.name
+    }
+}

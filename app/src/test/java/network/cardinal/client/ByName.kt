@@ -745,6 +745,9 @@ fun memberFrom(m: Rec) = Member(
     reachesYou = if (m.has("reaches_you")) m.optBoolean("reaches_you") else null,
     sameName = sameNameByName(m.recs("same_name")),
     untrusted = memberUntrusted(m.optBoolean("frozen"), m.optBoolean("contested"), m.textOrNull("untrusted")),
+    own = if (m.has("own")) m.optBoolean("own") else null,
+    suggested = m.textOrNull("suggested"),
+    publicName = m.textOrNull("public_name"),
 )
 
 /** The same-name warning, read by name, as [sameNameLine] reads it typed (no whose: the members' reading knows none). */

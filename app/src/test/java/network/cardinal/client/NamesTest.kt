@@ -105,4 +105,16 @@ class NamesTest {
         val i = Made.introduction("Carol", "Bo", same = listOf(Made.same("Bo", bytes(1), "petname")))
         assertEquals(listOf("Carol would like you to meet Bo.", "Same name as Bo"), introductionFrom(i).lines)
     }
+
+    @Test
+    fun a_member_leads_as_clients_md_says() {
+        val m = Member(Id(bytes(1)), "Robert", "Robert H.", false, true, false)
+        assertEquals("Robert", memberLead(m.copy(own = true, suggested = "Bob")))
+        assertEquals("Rob", memberLead(m.copy(publicName = "Rob")))
+        assertEquals("\u201cBob\u201d", memberLead(m.copy(own = false, suggested = "Bob")))
+        val stranger = m.copy(contact = false)
+        assertEquals("\u201cBob\u201d", memberLead(stranger.copy(suggested = "Bob")))
+        assertEquals("Robert H.", memberLead(stranger))
+        assertEquals("Robert H. \u00b7 Admin", memberLabel(stranger.copy(role = "admin")))
+    }
 }
