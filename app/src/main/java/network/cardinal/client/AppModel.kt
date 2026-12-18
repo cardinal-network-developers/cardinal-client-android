@@ -707,7 +707,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             } else {
                 emptyList()
             }
-            waiting = lockedOutCards(status.spaces) + notices + succeedWithoutCards(status.spaces) +
+            // A recovery of this person under way, on every device of theirs (D292).
+            val alerts = runCatching { recoveryAlerts(service.ask(Asks.Guardians())) }.getOrDefault(emptyList())
+            waiting = alerts + lockedOutCards(status.spaces) + notices + succeedWithoutCards(status.spaces) +
                 listOfNotNull(stillSees) + groups.groups.mapNotNull(::refusedAddedFrom) +
                 offers.map { handedOnFrom(it) ?: offerFrom(it) } +
                 theirs.mapNotNull(::addedFrom) +

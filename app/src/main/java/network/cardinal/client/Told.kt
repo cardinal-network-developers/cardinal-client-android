@@ -304,3 +304,26 @@ fun shareWithNewGroup(group: String) =
 fun peopleRefs(people: List<Person>, names: List<String>): List<Ref> = names.map { n ->
     people.firstOrNull { !it.isGroup && it.name == n }?.id?.id?.ref ?: Ref.Typed(n)
 }
+
+/** identity.md's words, on every device of the person's, while a recovery of them is under way (D292, D298). */
+const val RECOVERY_ALERT = "A recovery of you is under way. If this isn't you, object."
+
+/** The answer: `guardians-object`. */
+const val OBJECT = "Object"
+
+/**
+ * Each recovery of this person under way that enough guardians endorsed
+ * and that is not in effect (`guardians`' `pending`): a card above the
+ * chats, with Object until the person has objected.
+ */
+fun recoveryAlerts(g: Records.Replies.Guardians): List<Waiting> =
+    g.recoveries.filter { it.pending == true && !it.inEffect }.map { r ->
+        val lines = mutableListOf(
+            RECOVERY_ALERT,
+            "Someone asked your guardians to recover who you are, on a new device that shows “${r.fingerprint}”: " +
+                "${r.endorsed} of them agreed, ${r.confirmed} confirmed.",
+        )
+        if (r.objected) lines += OBJECTED
+        val answers = if (r.objected) emptyList() else listOf(Answer(OBJECT, Asks.GuardiansObject(fingerprint = r.fingerprint)))
+        Waiting(lines, answers)
+    }

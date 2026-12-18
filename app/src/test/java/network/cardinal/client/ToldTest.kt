@@ -253,4 +253,28 @@ class ToldTest {
         val boGroup = Person("Bo", ConversationId.of(Id(bytes(3))), true, false, 0, "")
         assertEquals(listOf(Ref.Id(bytes(2, 8)), Ref.Typed("Zed")), peopleRefs(listOf(boGroup, bo), listOf("Bo", "Zed")))
     }
+
+    @Test
+    fun a_recovery_under_way_is_told_on_every_device_with_object() {
+        val g = Made.guardians(
+            Made.recovery("amber river", 2, 0, inEffect = false, objected = false, pending = true),
+            Made.recovery("blue stone", 1, 0, inEffect = false, objected = false, pending = false),
+            Made.recovery("cold lake", 2, 2, inEffect = true, objected = false, pending = true),
+        )
+        val cards = recoveryAlerts(g)
+        assertEquals(1, cards.size)
+        assertEquals(
+            listOf(
+                "A recovery of you is under way. If this isn't you, object.",
+                "Someone asked your guardians to recover who you are, on a new device that shows \u201camber river\u201d: " +
+                    "2 of them agreed, 0 confirmed.",
+            ),
+            cards[0].lines,
+        )
+        assertEquals(Asks.GuardiansObject(fingerprint = "amber river"), cards[0].answers.single().ask)
+        // Once objected it stays, saying so, with nothing to press.
+        val objected = recoveryAlerts(Made.guardians(Made.recovery("amber river", 2, 0, inEffect = false, objected = true, pending = true)))
+        assertEquals(OBJECTED, objected.single().lines.last())
+        assertTrue(objected.single().answers.isEmpty())
+    }
 }

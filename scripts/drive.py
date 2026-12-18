@@ -1410,9 +1410,11 @@ def phone_groups(sam, lea, root):
         kim.cli("accept", code, "--name", "Lea")
         until(lambda: any(c["name"] == "Kim" for c in lea.ask({"cmd": "contacts"})["contacts"]), "lea knows kim", 30)
         phone = next(c["name"] for c in lea.ask({"cmd": "contacts"})["contacts"] if c["name"] != "Kim")
-        lea.ask({"cmd": "introduce", "who": "Kim", "to": phone})
+        print("lea introduces Kim:", lea.ask({"cmd": "introduce", "who": "Kim", "to": phone}), flush=True)
         adb("shell", "input", "keyevent", "4")
-        until(lambda: says("Lea would like you to meet Kim."), "the introduction on the phone", 30)
+        if not until_true(lambda: says("Lea would like you to meet Kim."), 30):
+            print("the phone's introductions:", phone_ask({"cmd": "introductions"}), flush=True)
+        until(lambda: says("Lea would like you to meet Kim."), "the introduction on the phone", 5)
         check("an introduction waits above the list", True)
         shot("android-22-introduction")
         tap_exact("Meet")
