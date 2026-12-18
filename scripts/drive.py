@@ -2123,7 +2123,10 @@ def open_with_this_app():
     """Where the phone asks which app opens a cardinal: link (the 0.1.x app
     holds the scheme too): this one, just once."""
     if until_true(lambda: says("Open with"), 5):
-        tap_exact("Cardinal 2")
+        # Once chosen, Android offers it first ("Open with Cardinal 2"),
+        # with the other beneath; else it lists both.
+        if not says("Open with Cardinal 2"):
+            tap_exact("Cardinal 2")
         if until_true(lambda: says("Just once"), 5):
             tap_exact("Just once")
 
@@ -2142,9 +2145,7 @@ def phone_invitations(ctx):
     if until_true(lambda: says("Open with"), 5):
         check("beside the 0.1.x app, the phone asks which app opens a cardinal: link", bool(says("Cardinal 2")))
         shot("android-invitations-0-open-with")
-        tap_exact("Cardinal 2")
-        if until_true(lambda: says("Just once"), 5):
-            tap_exact("Just once")
+        open_with_this_app()
     until(lambda: [n for n in screen() if n["text"] == code], "the link in the field", 20)
     check("a link fills in the invitation", True)
     check("a link connects nobody by itself", not lea.ask({"cmd": "conversations"})["conversations"])
