@@ -1464,7 +1464,7 @@ fun MemberMenu(app: AppModel, group: Person, m: Member, out: Boolean, roles: Lis
             confirmButton = {
                 TextButton(onClick = {
                     asking = null
-                    app.changeRole(group.id, group.name, m.name, "admin")
+                    app.changeRole(group.id, group.name, m.name, "admin", m.id)
                 }) { Text(MAKE_ADMIN) }
             },
             dismissButton = { TextButton(onClick = { asking = null }) { Text("Cancel") } },
@@ -1477,7 +1477,7 @@ fun MemberMenu(app: AppModel, group: Person, m: Member, out: Boolean, roles: Lis
                 TextButton(
                     onClick = {
                         asking = null
-                        app.takeOutOfGroup(group.id, group.name, m.name)
+                        app.takeOutOfGroup(group.id, group.name, m.name, m.id)
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 ) { Text(TAKE_OUT) }
@@ -1509,7 +1509,7 @@ fun MemberMenu(app: AppModel, group: Person, m: Member, out: Boolean, roles: Lis
                         enabled = picked != m.role,
                         onClick = {
                             asking = null
-                            app.changeRole(group.id, group.name, m.name, picked)
+                            app.changeRole(group.id, group.name, m.name, picked, m.id)
                         },
                     ) { Text(CHANGE_ROLE) }
                 },

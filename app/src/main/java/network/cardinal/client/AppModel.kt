@@ -1685,14 +1685,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         note = takenOutLine(f.name, group)
     }
 
-    fun takeOutOfGroup(id: ConversationId, group: String, who: String) = act {
-        service.ask(Asks.GroupRemove(group = id.groupRef, who = Ref.Typed(who)))
+    fun takeOutOfGroup(id: ConversationId, group: String, who: String, whoId: Id? = null) = act {
+        // By the member's id, never by a name another may share (D283, D288).
+        service.ask(Asks.GroupRemove(group = id.groupRef, who = whoId?.ref ?: Ref.Typed(who)))
         note = takenOutLine(who, group)
     }
 
     /** Gives someone another role in a group; a lower one moves the group on, as taking someone out does. */
-    fun changeRole(id: ConversationId, group: String, who: String, role: String) = act {
-        service.ask(Asks.GroupRole(group = id.groupRef, who = Ref.Typed(who), role = role))
+    fun changeRole(id: ConversationId, group: String, who: String, role: String, whoId: Id? = null) = act {
+        service.ask(Asks.GroupRole(group = id.groupRef, who = whoId?.ref ?: Ref.Typed(who), role = role))
         note = roleChangedLine(who, role, group)
     }
 
@@ -1790,7 +1791,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun introduce(who: String, to: String) = act {
-        service.ask(Asks.Introduce(who = Ref.Typed(who), to = Ref.Typed(to)))
+        service.ask(Asks.Introduce(who = peopleRefs(people, listOf(who)).single(), to = peopleRefs(people, listOf(to)).single()))
         note = "Asked $to whether to meet $who"
     }
 
@@ -1840,7 +1841,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Asks someone to be a guardian: they accept on their own device. Null, or what went wrong. */
-    suspend fun askGuardian(who: String): String? = tried { service.ask(Asks.GuardiansAsk(who = Ref.Typed(who))) }
+    suspend fun askGuardian(who: String): String? = tried { service.ask(Asks.GuardiansAsk(who = peopleRefs(people, listOf(who)).single())) }
 
     /** Accepts guarding someone who asked. */
     fun acceptGuarding(who: String) = act {
@@ -1856,7 +1857,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun setGuardians(who: List<String>, threshold: Int, delay: Long, words: String?, done: (String?) -> Unit) {
         viewModelScope.launch {
             val req = Asks.GuardiansSet(
-                who = who.map { Ref.Typed(it) }, threshold = threshold.toLong(), delay = delay, words = words?.trim(),
+                who = peopleRefs(people, who), threshold = threshold.toLong(), delay = delay, words = words?.trim(),
             )
             try {
                 val r = service.ask(req)
