@@ -1671,7 +1671,10 @@ def phone_reach(sam, them, root, family, lea):
             else:
                 check("Stop sharing it empties what the group is shown", shared is False)
 
-        # The same choice later, in About the group.
+        # The same choice later, in About the group: once the cards answered
+        # are gone, so that the list stands still under the tap.
+        until(lambda: not says("was added to Choir"), "the cards answered gone", 20)
+        time.sleep(1)
         tap_exact("Choir")
         tap("Details for Choir")
         until(lambda: says("Share my always-on device with this group"), "about the group", 20)
