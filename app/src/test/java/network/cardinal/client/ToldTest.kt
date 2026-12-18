@@ -304,4 +304,29 @@ class ToldTest {
             line(Made.introduction("Carol", "", selfGiven = "Ana", contact = true, contactName = "Ana", contactOwn = false)),
         )
     }
+
+    @Test
+    fun a_group_is_handed_on_started_fresh_and_who_was_not_added_is_said() {
+        val barn = bytes(4)
+        val bo = bytes(2, 8)
+        val asked = groupFrom(Made.group("Barn", barn, role = "owner", askedTakeOn = listOf("Bo" to bo), notAdded = listOf("Dee" to bytes(3, 8))))
+        assertEquals(listOf(Id(bo) to "Bo"), asked.trust.askedTakeOn)
+        assertEquals(listOf("Dee" to Id(bytes(3, 8))), asked.trust.notAdded)
+        assertEquals("Bo hasn't taken it on yet.", notTakenOnYet("Bo"))
+        assertEquals(
+            "You added Dee to Barn just as it moved on, so they aren't in it now. Add them again, or leave them out.",
+            notAddedLine("Dee", "Barn"),
+        )
+        assertEquals("Hand Barn on to Bo?", handOnTitle("Barn", "Bo"))
+        val m = Member(Id(bo), "Bo", null, false, true, false)
+        assertTrue(mayHandOn("owner", m, emptyList()))
+        assertFalse(mayHandOn("admin", m, emptyList()))
+        assertFalse(mayHandOn("owner", m.copy(you = true), emptyList()))
+        assertFalse(mayHandOn("owner", m, listOf(FrozenShown(Id(bo), "Bo", false))))
+        val card = takeOnFrom(Made.group("Barn", barn, takeOn = "Ana"))!!
+        assertEquals(listOf("Ana wants to hand Barn to you. You would look after it. Take it on?"), card.lines)
+        assertEquals(listOf(Asks.GroupTakeOn(group = Ref.Id(barn), yes = true), Asks.GroupTakeOn(group = Ref.Id(barn), yes = false)), card.answers.map { it.ask })
+        assertNull(takeOnFrom(Made.group("Barn", barn)))
+        assertEquals("Started Barn fresh. What was deleted was left behind.", startedFreshLine("Barn"))
+    }
 }

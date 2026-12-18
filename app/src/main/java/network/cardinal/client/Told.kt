@@ -183,6 +183,10 @@ data class GroupTrust(
     val movedByFrozen: Boolean = false,
     val movedBy: String? = null,
     val carriedBy: String? = null,
+    /** Members the owner asked to take the group on, by id, as they are called (D293). */
+    val askedTakeOn: List<Pair<Id, String>> = emptyList(),
+    /** Who added people just as it moved on, whom it left out (D295): each by name and id. */
+    val notAdded: List<Pair<String, Id?>> = emptyList(),
 )
 
 fun groupTrustFrom(g: Records.Group) = GroupTrust(
@@ -191,6 +195,8 @@ fun groupTrustFrom(g: Records.Group) = GroupTrust(
     movedByFrozen = g.movedByFrozen == true,
     movedBy = if (g.movedByFrozen == true) g.moved?.by else null,
     carriedBy = g.carriedBy,
+    askedTakeOn = g.askedTakeOnIds.orEmpty().zip(g.askedTakeOn.orEmpty()).map { (id, n) -> Id(id) to n },
+    notAdded = g.notAdded.orEmpty().mapIndexed { i, n -> n to g.notAddedIds?.getOrNull(i)?.let(::Id) },
 )
 
 /** The group's lines of trust, in order, standing while it is open; frozen members' are drawn with their button. */
@@ -327,3 +333,53 @@ fun recoveryAlerts(g: Records.Replies.Guardians): List<Waiting> =
         val answers = if (r.objected) emptyList() else listOf(Answer(OBJECT, Asks.GuardiansObject(fingerprint = r.fingerprint)))
         Waiting(lines, answers)
     }
+
+/** To the owner, beside a member: handing the group on (D293). */
+const val HAND_ON_ITEM = "Hand the group on…"
+const val WITHDRAW_ASK_ITEM = "Withdraw the ask"
+const val ASK = "Ask"
+const val WITHDRAW = "Withdraw"
+const val TAKE_IT_ON = "Take it on"
+
+fun handOnTitle(group: String, who: String) = "Hand $group on to $who?"
+
+fun handOnSays(group: String, who: String) =
+    "$who is asked whether to take $group on. If they say yes, they own it and look after it, and you stay in it as an " +
+        "admin. Everyone in $group can see that you asked."
+
+/** Beneath the members, while a member has not answered (D293). */
+fun notTakenOnYet(who: String) = "$who hasn't taken it on yet."
+
+/** Whether Hand the group on is offered: by its owner, for a member still in it, not them, not known frozen. */
+fun mayHandOn(myRole: String?, m: Member, frozen: List<FrozenShown>) =
+    myRole == "owner" && !m.you && !m.left && !m.takenOut && frozen.none { it.id == m.id }
+
+/** To the member asked (`take_on`, the owner's name): spaces.md's words, Take it on and No thanks (D293). */
+fun takeOnFrom(g: Records.Group): Waiting? {
+    val owner = saidText(g.takeOn) ?: return null
+    if (g.ended != null) return null
+    val group = Ref.Id(g.group)
+    return Waiting(
+        listOf("$owner wants to hand ${g.name} to you. You would look after it. Take it on?"),
+        listOf(Answer(TAKE_IT_ON, Asks.GroupTakeOn(group = group, yes = true)), Answer("No thanks", Asks.GroupTakeOn(group = group, yes = false))),
+    )
+}
+
+/** About the group, to its owner: a fresh start of it (D294), asked first. */
+const val START_FRESH_ITEM = "Start fresh…"
+const val START_FRESH = "Start fresh"
+
+fun startFreshTitle(group: String) = "Start $group fresh?"
+
+fun startFreshSays(group: String) =
+    "Everyone in $group goes on in a fresh start of it, with the same roles and what is there now. Messages and files " +
+        "that were deleted are left behind, and can't be brought back there. Whoever you add afterwards sees only what " +
+        "is there from then on."
+
+fun startedFreshLine(group: String) = "Started $group fresh. What was deleted was left behind."
+
+/** To whoever added them, beneath the members: people added just as the group moved on (D295). */
+fun notAddedLine(who: String, group: String) =
+    "You added $who to $group just as it moved on, so they aren't in it now. Add them again, or leave them out."
+
+fun addAgain(who: String) = "Add $who again"

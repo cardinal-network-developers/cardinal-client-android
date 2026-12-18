@@ -1409,7 +1409,8 @@ fun Check(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
  * it, or change their role, each asked first, saying what it does.
  */
 @Composable
-fun MemberMenu(app: AppModel, group: Person, m: Member, out: Boolean, roles: List<String>, admin: Boolean = false) {
+fun MemberMenu(app: AppModel, group: Person, m: Member, out: Boolean, roles: List<String>, admin: Boolean = false, handOn: Boolean = false) {
+    val asked = group.trust.askedTakeOn.any { it.first == m.id }
     var open by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf<String?>(null) }
     Box {
@@ -1433,9 +1434,27 @@ fun MemberMenu(app: AppModel, group: Person, m: Member, out: Boolean, roles: Lis
                     asking = "out"
                 })
             }
+            if (handOn) {
+                DropdownMenuItem(text = { Text(if (asked) WITHDRAW_ASK_ITEM else HAND_ON_ITEM) }, onClick = {
+                    open = false
+                    if (asked) app.handOn(group.id, m.id, ask = false) else asking = "hand on"
+                })
+            }
         }
     }
     when (asking) {
+        "hand on" -> AlertDialog(
+            onDismissRequest = { asking = null },
+            title = { Text(handOnTitle(group.name, m.name)) },
+            text = { Text(handOnSays(group.name, m.name)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    asking = null
+                    app.handOn(group.id, m.id, ask = true)
+                }) { Text(ASK) }
+            },
+            dismissButton = { TextButton(onClick = { asking = null }) { Text("Cancel") } },
+        )
         "admin" -> AlertDialog(
             onDismissRequest = { asking = null },
             title = { Text(makeAdminTitle(m.name)) },

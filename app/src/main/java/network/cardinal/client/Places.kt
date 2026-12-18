@@ -847,11 +847,43 @@ fun GroupDetails(app: AppModel, group: Person, notes: SnackbarHostState) {
                         val roles = if (m.you) emptyList() else rolesOffered(mine, m.role)
                         val out = mayTakeOut(mine, m.role, m.you)
                         val admin = mayMakeAdmin(mine, m.role, m.you)
-                        if (out || roles.isNotEmpty() || admin) MemberMenu(app, group, m, out, roles, admin)
+                        val handOn = group.open && mayHandOn(mine, m, group.trust.frozen)
+                        if (out || roles.isNotEmpty() || admin || handOn) MemberMenu(app, group, m, out, roles, admin, handOn)
                     }
                 }
                 // Beneath them, who was taken out when it moved on, and who has left.
                 for (line in listOfNotNull(app.takenOutOfGroup, app.leftTheGroup)) Quiet(line)
+                // Whom the owner asked to take it on, with Withdraw (D293).
+                for ((who, name) in group.trust.askedTakeOn) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Quiet(notTakenOnYet(name), Modifier.weight(1f))
+                        TextButton(onClick = { app.handOn(group.id, who, ask = false) }) { Text(WITHDRAW) }
+                    }
+                }
+                // Whom this person added just as it moved on (D295), each with Add again, asked with the note.
+                for (who in group.trust.notAdded) {
+                    Quiet(notAddedLine(who.first, group.name))
+                    TextButton(onClick = { app.addAgain(group.id, who) }) { Text(addAgain(who.first)) }
+                }
+                // Its owner may start it fresh (D294), asked first.
+                if (mine == "owner" && group.open) {
+                    var fresh by remember(group.id) { mutableStateOf(false) }
+                    if (fresh) {
+                        AlertDialog(
+                            onDismissRequest = { fresh = false },
+                            title = { Text(startFreshTitle(group.name)) },
+                            text = { Text(startFreshSays(group.name)) },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    fresh = false
+                                    app.startFresh(group.id, group.name)
+                                }) { Text(START_FRESH) }
+                            },
+                            dismissButton = { TextButton(onClick = { fresh = false }) { Text("Cancel") } },
+                        )
+                    }
+                    TextButton(onClick = { fresh = true }) { Text(START_FRESH_ITEM) }
+                }
                 if (group.admin && group.open) {
                     OutlinedButton(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) { Text("Add people") }
                 }

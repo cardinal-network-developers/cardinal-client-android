@@ -714,7 +714,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             val alerts = runCatching { recoveryAlerts(service.ask(Asks.Guardians())) }.getOrDefault(emptyList())
             waiting = alerts + lockedOutCards(status.spaces) + notices + succeedWithoutCards(status.spaces) +
                 listOfNotNull(stillSees) + groups.groups.mapNotNull(::refusedAddedFrom) +
-                offers.map { handedOnFrom(it) ?: offerFrom(it) } +
+                offers.map { handedOnFrom(it) ?: offerFrom(it) } + groups.groups.mapNotNull(::takeOnFrom) +
                 theirs.mapNotNull(::addedFrom) +
                 service.ask(Asks.Introductions()).introductions.map(::introductionFrom)
             // A group on show that moved on is on show under its new id,
@@ -1598,6 +1598,22 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** What a removal said, until the person's OK. */
     var removed by mutableStateOf<List<String>?>(null)
+
+    /** Asks a member to take the group on, or withdraws the ask (D293), by their id. */
+    fun handOn(id: ConversationId, who: Id, ask: Boolean) = act {
+        service.ask(Asks.GroupHandOn(group = id.groupRef, who = who.ref, ask = ask))
+    }
+
+    /** Starts the group fresh (D294); the conversation follows it, as any move. */
+    fun startFresh(id: ConversationId, group: String) = act {
+        service.ask(Asks.GroupStartFresh(group = id.groupRef))
+        note = startedFreshLine(group)
+    }
+
+    /** Adds again someone added just as the group moved on (D295), by id. */
+    fun addAgain(id: ConversationId, who: Pair<String, Id?>) = act {
+        service.ask(Asks.GroupAdd(group = id.groupRef, people = listOf(who.second?.ref ?: Ref.Typed(who.first))))
+    }
 
     /** Takes out of a group a member who can no longer be trusted, by their id: never by a name another may share. */
     fun takeOutFrozen(id: ConversationId, group: String, f: FrozenShown) = act {
