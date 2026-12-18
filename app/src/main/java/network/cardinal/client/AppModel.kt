@@ -1676,6 +1676,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         service.ask(Asks.GroupHandOn(group = id.groupRef, who = who.ref, ask = ask))
     }
 
+    /** Whether the person's devices make the introductions people in the group ask for unasked (D167). */
+    fun introduceUnasked(id: ConversationId, on: Boolean) = act {
+        service.ask(Asks.GroupSet(group = id.groupRef, introduceUnasked = on))
+    }
+
     /** Starts the group fresh (D294); the conversation follows it, as any move. */
     fun startFresh(id: ConversationId, group: String) = act {
         service.ask(Asks.GroupStartFresh(group = id.groupRef))

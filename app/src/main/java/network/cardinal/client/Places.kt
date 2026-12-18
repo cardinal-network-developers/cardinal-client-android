@@ -928,6 +928,12 @@ fun GroupDetails(app: AppModel, group: Person, notes: SnackbarHostState) {
                 openNotifications(context, group.id)
             }
             SuiteRows(app, group, group.suite, group.moveTo)
+            // To its owner and admins: introductions people ask for, made unasked or not (D167).
+            if (group.admin && group.open && group.introduceUnasked != null) {
+                SwitchRow(INTRODUCE_UNASKED, if (group.introduceUnasked == false) INTRODUCE_UNASKED_OFF else "", group.introduceUnasked == true) {
+                    app.introduceUnasked(group.id, it)
+                }
+            }
             // The same choice as when joining, later, shown only where there is an
             // always-on device to share. The service says what is shared.
             // Shown too where it is shared or waits, so that it can be stopped.

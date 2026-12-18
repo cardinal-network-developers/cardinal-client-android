@@ -95,6 +95,7 @@ fun groupFrom(g: Rec): Person {
         ),
         suite = g.longOrNull("suite"),
         moveTo = g.longOrNull("move_to"),
+        introduceUnasked = if (g.has("introduce_unasked")) g.optBoolean("introduce_unasked") else null,
     )
 }
 

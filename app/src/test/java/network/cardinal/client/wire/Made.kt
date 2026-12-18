@@ -68,9 +68,10 @@ object Made {
         notAdded: List<Pair<String, ByteArray>>? = null,
         takeOn: String? = null,
         askedTakeOn: List<Pair<String, ByteArray>>? = null,
+        introduceUnasked: Boolean? = null,
     ) = Records.Group(
         false, emptyList(), emptyList(), ended, group, 0, false, null, 3, moved, name, 0, reach(), role, 0, null,
-        null, null, null, null, frozen, refused, movedByFrozen, carriedBy, refusedAdded, null, null, null,
+        null, null, null, null, frozen, refused, movedByFrozen, carriedBy, refusedAdded, introduceUnasked, null, null,
         notAdded?.map { it.first }, notAdded?.map { it.second }, takeOn, askedTakeOn?.map { it.first }, askedTakeOn?.map { it.second },
     )
 

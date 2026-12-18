@@ -366,4 +366,12 @@ class ToldTest {
             rejoinedLine("Choir", true, true),
         )
     }
+
+    @Test
+    fun a_group_says_whether_introductions_asked_for_are_made_unasked() {
+        assertEquals(true, groupFrom(Made.group("Choir", bytes(4), introduceUnasked = true)).introduceUnasked)
+        assertEquals(false, groupFrom(Made.group("Choir", bytes(4), introduceUnasked = false)).introduceUnasked)
+        assertNull(groupFrom(Made.group("Choir", bytes(4))).introduceUnasked)
+        assertEquals("Introduce people who ask to meet", INTRODUCE_UNASKED)
+    }
 }

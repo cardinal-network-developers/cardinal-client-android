@@ -428,3 +428,7 @@ fun rejoinedLine(name: String, shared: Boolean?, waiting: Boolean?): String {
         else -> back
     }
 }
+
+/** In Details of a group, for its owner and admins (D167, `introduce_unasked`). */
+const val INTRODUCE_UNASKED = "Introduce people who ask to meet"
+const val INTRODUCE_UNASKED_OFF = "Off, you decide each time."

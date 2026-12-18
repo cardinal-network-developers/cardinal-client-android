@@ -66,6 +66,8 @@ data class Person(
     /** For a group: the suite it is in (D206), and the one the service says it can move to, by its owner (D290). */
     val suite: Long? = null,
     val moveTo: Long? = null,
+    /** For a group: whether its owner's and admins' devices make the introductions people ask for unasked (D167). */
+    val introduceUnasked: Boolean? = null,
 ) {
     val isGroup: Boolean get() = id.group
 
@@ -708,6 +710,7 @@ fun groupFrom(g: Records.Group): Person {
         trust = groupTrustFrom(g),
         suite = g.suite,
         moveTo = g.moveTo,
+        introduceUnasked = g.introduceUnasked,
     )
 }
 
