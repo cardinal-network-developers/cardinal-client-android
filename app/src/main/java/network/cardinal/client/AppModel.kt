@@ -2141,9 +2141,17 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * off the list it says.
      */
     fun noLongerHave(back: Back, device: PairAgain) = act {
-        val r = service.ask(Asks.RecoverSteps(device = device.key.bytes, had = false))
-        val gone = r.noLongerHad.map(::Id)
-        setup = SetupStep.PairAgain(back.copy(pairAgain = back.pairAgain.filter { p -> gone.none { p.key.startsWith(it) } }))
+        val gone = try {
+            service.ask(Asks.RecoverSteps(device = device.key.bytes, had = false)).noLongerHad.map(::Id)
+        } catch (e: ServiceError) {
+            // Refused (a device the service no longer counts as theirs): the
+            // person's word is kept here alone, as the GTK window keeps it.
+            android.util.Log.i("Cardinal", "recover-steps: ${e.message}")
+            emptyList()
+        }
+        setup = SetupStep.PairAgain(
+            back.copy(pairAgain = back.pairAgain.filter { p -> p != device && gone.none { p.key.startsWith(it) } }),
+        )
     }
 
     /** Step 5 set aside, as the person says (D296): the sequence ends without it. */
