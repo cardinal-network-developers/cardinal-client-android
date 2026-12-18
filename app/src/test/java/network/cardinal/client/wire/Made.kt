@@ -167,7 +167,8 @@ object Made {
         contact: Boolean? = null,
         contactName: String? = null,
         contactOwn: Boolean? = null,
-    ) = Records.Introduction(from, null, ByteArray(16), kind, name, null, selfGiven, null, contact, contactName, contactOwn)
+        same: List<Records.SameName>? = null,
+    ) = Records.Introduction(from, null, ByteArray(16), kind, name, null, selfGiven, same, contact, contactName, contactOwn)
 
     fun request(
         from: String,

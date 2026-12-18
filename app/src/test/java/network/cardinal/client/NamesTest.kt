@@ -99,4 +99,10 @@ class NamesTest {
         assertEquals("Robert H.", someone.lead)
         assertEquals(listOf("In Garden club"), someone.lines)
     }
+
+    @Test
+    fun an_introduction_warns_of_a_name_another_shares() {
+        val i = Made.introduction("Carol", "Bo", same = listOf(Made.same("Bo", bytes(1), "petname")))
+        assertEquals(listOf("Carol would like you to meet Bo.", "Same name as Bo"), introductionFrom(i).lines)
+    }
 }

@@ -721,7 +721,7 @@ fun introductionFrom(i: Rec): Waiting {
     if (note.isNotBlank()) line += " “$note”"
     val id = anId(i.getString("id")).ref
     return Waiting(
-        listOf(line),
+        listOfNotNull(line, sameNameByName(i.recs("same_name"))),
         listOf(
             Answer(if (meet && i.optBoolean("contact")) "Meet again" else if (meet) "Meet" else "Connect", Asks.IntroductionAccept(id = id)),
             Answer("No thanks", Asks.IntroductionDecline(id = id)),

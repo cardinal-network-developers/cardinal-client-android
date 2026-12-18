@@ -621,7 +621,8 @@ fun introductionFrom(i: Records.Introduction): Waiting {
     if (note.isNotBlank()) line += " “$note”"
     val id = Ref.Id(i.id)
     return Waiting(
-        listOf(line),
+        // Whose names match the one given (D141), as a warning beneath.
+        listOfNotNull(line, sameNameLine(i.sameName)),
         listOf(
             Answer(if (meet && i.contact == true) "Meet again" else if (meet) "Meet" else "Connect", Asks.IntroductionAccept(id = id)),
             Answer("No thanks", Asks.IntroductionDecline(id = id)),
