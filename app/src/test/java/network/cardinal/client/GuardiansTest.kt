@@ -293,4 +293,40 @@ class GuardiansTest {
         assertFalse(newWordsMatch(words, listOf(0, 9, 20), listOf("w1", "w10")))
         assertFalse(newWordsMatch(words, listOf(30), listOf("w31")))
     }
+
+    /** A key as a sheet prints it (the node's host::sheet_key), with any three check bytes. */
+    private fun printed(key: ByteArray, check: ByteArray): String {
+        val letters = "0123456789abcdefghjkmnpqrstvwxyz"
+        val out = StringBuilder()
+        var acc = 0
+        var bits = 0
+        for (b in key + check) {
+            acc = (acc shl 8) or (b.toInt() and 0xff)
+            bits += 8
+            while (bits >= 5) {
+                bits -= 5
+                if (out.isNotEmpty() && out.count { it != '-' } % 4 == 0) out.append('-')
+                out.append(letters[(acc shr bits) and 31])
+            }
+            acc = acc and ((1 shl bits) - 1)
+        }
+        return out.toString()
+    }
+
+    @Test
+    fun a_sheet_key_reads_back_however_it_is_typed() {
+        val key = ByteArray(32) { 0x5a }
+        val s = printed(key, byteArrayOf(1, 2, 3))
+        assertEquals(56 + 13, s.length)
+        org.junit.Assert.assertArrayEquals(key, sheetKey(s))
+        org.junit.Assert.assertArrayEquals(key, sheetKey(s.uppercase()))
+        org.junit.Assert.assertArrayEquals(key, sheetKey(s.replace('-', ' ')))
+        val ones = ByteArray(32) { 1 }
+        val k = printed(ones, byteArrayOf(9, 9, 9))
+        org.junit.Assert.assertArrayEquals(ones, sheetKey(k.replace('1', 'l')))
+        org.junit.Assert.assertArrayEquals(ones, sheetKey(k.replace('0', 'O')))
+        assertNull(sheetKey("5a5a"))
+        assertNull(sheetKey(s + "u"))
+        assertEquals("You are back, from your always-on device at 192.168.1.20:7172.", restoredLine("192.168.1.20:7172"))
+    }
 }

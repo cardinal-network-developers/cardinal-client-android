@@ -63,6 +63,8 @@ sealed interface SetupStep {
     data class NameDevice(val offered: String) : SetupStep
     /** Lost every device and the words: a guardian's invitation starts the way back. */
     data object Recover : SetupStep
+    /** Back with the recovery sheet: the words, and a host and its key from the sheet (`restore-from-host`). */
+    data object Sheet : SetupStep
     /** The five words to read out, and how far the recovery has come. */
     data class Reading(val now: Recovering) : SetupStep
     /** Back: the new words, shown once. */
@@ -2121,6 +2123,39 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Back to the welcome page from asking for an invitation. */
     fun recoverBack() {
         setup = SetupStep.Start
+    }
+
+    fun withSheet() {
+        sheetSaid = ""
+        setup = SetupStep.Sheet
+    }
+
+    /** What is said beside the sheet's fields: why it did not take. */
+    var sheetSaid by mutableStateOf("")
+        private set
+
+    /**
+     * The sheet's way back (hosts.md "Restore", D161): the 24 words, the
+     * host's address and its key as the sheet prints them. On the host's
+     * yes this phone is the person's, and goes on as any device does.
+     */
+    fun restoreFromSheet(words: String, at: String, key: String) = viewModelScope.launch {
+        val bytes = sheetKey(key)
+        if (bytes == null) {
+            sheetSaid = SHEET_KEY_SAYS
+            return@launch
+        }
+        sheetSaid = "Restoring…"
+        try {
+            val r = service.ask(Asks.RestoreFromHost(words = words.trim().split(Regex("\\s+")).joinToString(" "), at = at.trim(), key = bytes))
+            sheetSaid = ""
+            note = restoredLine(r.at)
+            backToStart()
+        } catch (e: ServiceError) {
+            sheetSaid = e.message.orEmpty()
+        } catch (_: java.io.IOException) {
+            sheetSaid = "Cardinal is not running"
+        }
     }
 
     fun backToStart() {

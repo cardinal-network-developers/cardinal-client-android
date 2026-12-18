@@ -568,3 +568,47 @@ fun wordsToAsk(n: Int, random: java.util.Random = java.util.Random()): List<Int>
 /** Whether the words typed are the new words at those places, as written: case and spaces aside. */
 fun newWordsMatch(words: List<String>, ask: List<Int>, typed: List<String>): Boolean =
     ask.size == typed.size && ask.zip(typed).all { (i, t) -> words.getOrNull(i)?.equals(t.trim(), ignoreCase = true) == true }
+
+/** The other way back, on the welcome page's way back (clients.md). */
+const val HAVE_SHEET = "I have my recovery sheet"
+
+const val SHEET_HOW = "Type your 24 recovery words, and one of the always-on devices your sheet lists: its address " +
+    "and its key. That device gives this one back who you are."
+
+const val SHEET_KEY_SAYS = "That isn't a key as the sheet prints it. Look at it again: it is groups of four letters and digits."
+
+/** The letters of a key as a recovery sheet prints it: Crockford's base 32, in lower case (the node's host.rs). */
+private const val SHEET_LETTERS = "0123456789abcdefghjkmnpqrstvwxyz"
+
+/**
+ * The key a sheet prints, however it was typed (dashes and spaces aside,
+ * o read as 0, i and l as 1): its 32 bytes; null where it is not one. The
+ * sheet adds three bytes of BLAKE3 as a check, which this app does not
+ * compute: a slip shows as the host not reached, not here.
+ */
+fun sheetKey(text: String): ByteArray? {
+    var acc = 0
+    var bits = 0
+    val bytes = mutableListOf<Byte>()
+    for (raw in text) {
+        if (raw == '-' || raw.isWhitespace()) continue
+        val c = when (val l = raw.lowercaseChar()) {
+            'o' -> '0'
+            'i', 'l' -> '1'
+            else -> l
+        }
+        val v = SHEET_LETTERS.indexOf(c)
+        if (v < 0) return null
+        acc = (acc shl 5) or v
+        bits += 5
+        if (bits >= 8) {
+            bits -= 8
+            bytes += (acc shr bits).toByte()
+            acc = acc and ((1 shl bits) - 1)
+        }
+    }
+    return if (bytes.size == 32 + 3) bytes.take(32).toByteArray() else null
+}
+
+/** Said once the sheet's way back took. */
+fun restoredLine(at: String) = "You are back, from your always-on device at $at."
