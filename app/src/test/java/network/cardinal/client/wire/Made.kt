@@ -192,6 +192,19 @@ object Made {
 
     fun usage(name: String, kind: String?) = Records.SpaceUsage(true, 1, 0, 2, 3, name, "full", ByteArray(32), kind)
 
+    fun names(
+        petname: String?,
+        publicName: String?,
+        selfGiven: String?,
+        past: List<Pair<String, Long>> = emptyList(),
+        introducedAs: List<Pair<String, String>> = emptyList(),
+        groups: List<Pair<String, String?>> = emptyList(),
+    ) = Records.Replies.Names(
+        emptyList(), true, groups.map { (g, n) -> Records.SeenIn(ByteArray(32), g, n) }, ByteArray(8),
+        introducedAs.map { (by, n) -> Records.Claim(by, ByteArray(8), n) }, null, "x", emptyList(),
+        past.map { (n, at) -> Records.PastName(at, "hello", n, null) }, petname, publicName, selfGiven, false, null,
+    )
+
     /** A typed record as its bytes are read back: what was made is what the service's bytes would make. */
     fun <T : Typed> roundTrip(t: T, kinds: Array<out MessageDesc<*>>): Typed? = Wire.read(Wire.encode(t), kinds)
 }

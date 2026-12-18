@@ -93,3 +93,40 @@ fun connectedLine(name: String?, own: Boolean?, suggested: String?, same: List<R
     }
     return listOfNotNull(first, sameNameSaid(same)).joinToString(" ")
 }
+
+/** The names sheet's title, and its answer. */
+const val NAMES = "Names"
+
+/** One line of the names sheet: what it is, what it says, and whether only the person's old devices noted it (D258). */
+data class NameLine(val label: String, val said: String, val oldDevices: Boolean = false)
+
+/**
+ * The names sheet (`names`, clients.md "Names"): what the person calls
+ * them, Introduce as, what they call themselves and called themselves
+ * before, what others called them introducing, passing on or asking, the
+ * groups they were seen in, and how the person met them.
+ */
+fun namesLines(n: Records.Replies.Names, day: (Long) -> String = ::shortDay): List<NameLine> {
+    val out = mutableListOf<NameLine>()
+    n.petname?.trim()?.ifEmpty { null }?.let { out += NameLine("Saved as", it) }
+    n.publicName?.trim()?.ifEmpty { null }?.let { out += NameLine(INTRODUCE_AS, it) }
+    val now = n.selfGiven?.trim()?.ifEmpty { null }
+    now?.let { out += NameLine("Calls themselves", quoted(it)) }
+    // The names they gave themselves before, each until the next came; the one they give now is not said again.
+    n.pastNames.forEachIndexed { i, p ->
+        if (i == n.pastNames.size - 1 && now != null && now.equals(p.name.trim(), ignoreCase = true)) return@forEachIndexed
+        val until = n.pastNames.getOrNull(i + 1)?.let { " until ${day(it.firstSeen)}" }.orEmpty()
+        out += NameLine("Before", "Called themselves ${quoted(p.name)}$until", p.oldDevices == true)
+    }
+    for (c in n.introducedAs) out += NameLine("Introduced as", "${c.by} calls them ${c.name}")
+    for (c in n.passedOn) out += NameLine("Passed on", "${quoted(c.name)}, as ${c.by} passed it on")
+    for (c in n.askedAs) out += NameLine("Asked for as", "${c.by}, asking to meet them, called them ${c.name}")
+    for (g in n.groups) {
+        out += NameLine("Seen in", g.name?.trim()?.ifEmpty { null }?.let { "${g.groupName} calls them $it" } ?: "In ${g.groupName}")
+    }
+    metLine(n.met).takeIf { it.isNotEmpty() }?.let { out += NameLine("How you met", it) }
+    return out
+}
+
+/** A day, shortly: "20 Nov". */
+fun shortDay(ms: Long): String = java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(java.util.Date(ms))

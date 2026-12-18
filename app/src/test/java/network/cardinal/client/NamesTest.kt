@@ -54,4 +54,26 @@ class NamesTest {
         assertNull(callsThemselves(p.copy(own = false)))
         assertNull(callsThemselves(p.copy(suggested = null)))
     }
+
+    @Test
+    fun the_names_sheet_says_whose_each_name_is() {
+        val n = Made.names(
+            "Robert", "Rob", "Bob",
+            past = listOf("Bobby" to 1_700_000_000_000, "Bob" to 1_765_000_000_000),
+            introducedAs = listOf("Carol" to "Robert from accounting"),
+            groups = listOf("Garden club" to "Robert H.", "Choir" to null),
+        )
+        assertEquals(
+            listOf(
+                NameLine("Saved as", "Robert"),
+                NameLine("Introduce as", "Rob"),
+                NameLine("Calls themselves", "\u201cBob\u201d"),
+                NameLine("Before", "Called themselves \u201cBobby\u201d until D1765000000000"),
+                NameLine("Introduced as", "Carol calls them Robert from accounting"),
+                NameLine("Seen in", "Garden club calls them Robert H."),
+                NameLine("Seen in", "In Choir"),
+            ),
+            namesLines(n) { "D$it" },
+        )
+    }
 }

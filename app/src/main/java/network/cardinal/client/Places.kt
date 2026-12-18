@@ -637,7 +637,10 @@ fun DetailsPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
         ) {
             // 1. Who they are.
             Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Avatar(person.initial, 96, person.picture, seed = person.id.id)
+                // Tapping the picture shows the names sheet (clients.md "Names").
+                Box(Modifier.clickable(onClickLabel = NAMES) { app.showNames(person) }) {
+                    Avatar(person.initial, 96, person.picture, seed = person.id.id)
+                }
                 Spacer(Modifier.size(12.dp))
                 Text(person.name, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
                 Text(presenceLine(person), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1551,4 +1554,24 @@ private fun IntroduceAsRow(app: AppModel, person: Person) {
         }
         now?.sameName?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     }
+}
+
+/** The names sheet: what the person, they and others call them. */
+@Composable
+fun NamesSheet(app: AppModel) {
+    val (who, lines) = app.namesShown ?: return
+    AlertDialog(
+        onDismissRequest = { app.namesShown = null },
+        title = { Text("$NAMES of $who") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (l in lines) {
+                    Text(l.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(l.said)
+                    if (l.oldDevices) Quiet("Noted by your old devices")
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { app.namesShown = null }) { Text("Done") } },
+    )
 }

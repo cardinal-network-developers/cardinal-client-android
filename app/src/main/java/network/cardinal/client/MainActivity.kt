@@ -1036,6 +1036,7 @@ fun Pages(app: AppModel) {
         }
     }
     if (app.askSleep) SleepQuestion(app)
+    NamesSheet(app)
     // A program waits on its question, the oldest first.
     app.appQuestions.firstOrNull()?.let { AppQuestionDialog(app, it) }
     app.meantFor?.let { m ->

@@ -142,6 +142,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var names by mutableStateOf(emptyMap<Id, ContactNames>())
         private set
 
+    /** The names sheet on show: whom, and its lines (`names`). */
+    var namesShown by mutableStateOf<Pair<String, List<NameLine>>?>(null)
+
+    fun showNames(p: Person) = act {
+        val n = service.ask(Asks.Names(who = p.id.id.ref))
+        namesShown = p.name to namesLines(n)
+    }
+
     /** Introduce as (`contact` `public_name`, D143): empty clears it. Says what it is now, and any same name. */
     fun introduceAs(id: Id, public: String) = act {
         val r = service.ask(Asks.Contact(who = id.ref, publicName = public.trim()))
