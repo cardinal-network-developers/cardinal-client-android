@@ -462,7 +462,7 @@ private fun ChatRow(app: AppModel, person: Person, chosen: Boolean = false) {
         },
         headlineContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(person.name, Modifier.weight(1f, fill = false), fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listLead(person), Modifier.weight(1f, fill = false), fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // The check mark on the person's own contacts: a glyph, said to a screen reader.
                 if (!person.isGroup) {
                     Text(
@@ -642,7 +642,7 @@ fun DetailsPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
                     Avatar(person.initial, 96, person.picture, seed = person.id.id)
                 }
                 Spacer(Modifier.size(12.dp))
-                Text(person.name, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                Text(listLead(person), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
                 Text(presenceLine(person), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 // What their devices sent that this one cannot read, or their
                 // identity of a kind this version cannot check (D112): the

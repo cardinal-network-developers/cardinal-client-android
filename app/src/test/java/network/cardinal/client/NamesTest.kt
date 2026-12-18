@@ -76,4 +76,13 @@ class NamesTest {
             namesLines(n) { "D$it" },
         )
     }
+
+    @Test
+    fun the_persons_own_name_leads_plain_and_theirs_in_quotation_marks() {
+        val p = Person("Sam", ConversationId.with(Id(bytes(1))), true, false, 0, "", own = false, suggested = "Sam B.")
+        assertEquals("\u201cSam B.\u201d", listLead(p))
+        assertEquals("\u201cSam\u201d", listLead(p.copy(suggested = null)))
+        assertEquals("Samuel", listLead(p.copy(name = "Samuel", own = true)))
+        assertEquals("Choir", listLead(Person("Choir", ConversationId.of(Id(bytes(2, 32))), true, false, 0, "", own = false)))
+    }
 }

@@ -255,7 +255,7 @@ fun ChatPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
                             Avatar(person.initial, 36, person.picture, seed = person.id.id)
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.semantics(mergeDescendants = true) {}) {
-                                Text(person.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(listLead(person), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 // At very large text, the name alone.
                                 if (!narrow) {
                                     Text(

@@ -130,3 +130,12 @@ fun namesLines(n: Records.Replies.Names, day: (Long) -> String = ::shortDay): Li
 
 /** A day, shortly: "20 Nov". */
 fun shortDay(ms: Long): String = java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(java.util.Date(ms))
+
+/**
+ * Which name leads for someone where people are listed (clients.md
+ * "Names"): the person's own name for them, plain; where they have given
+ * none, the name they give themselves, in quotation marks. A group leads
+ * with its name.
+ */
+fun listLead(p: Person): String =
+    if (p.isGroup || p.own) p.name else quoted(p.suggested?.trim()?.ifEmpty { null } ?: p.name)

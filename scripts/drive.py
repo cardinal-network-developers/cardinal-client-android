@@ -209,7 +209,12 @@ def screen():
         m = re.findall(r"\d+", n.get("bounds", ""))
         if len(m) == 4:
             a, b, c, d = map(int, m)
-            nodes.append({"text": n.get("text", ""), "desc": n.get("content-desc", ""),
+            # A name someone gives themselves leads in quotation marks where the
+            # person has none of their own (clients.md "Names"): found by the
+            # name, and "shown" as it is drawn.
+            text = n.get("text", "")
+            plain = text[1:-1] if len(text) > 2 and text[0] == "\u201c" and text[-1] == "\u201d" else text
+            nodes.append({"text": plain, "shown": text, "desc": n.get("content-desc", ""),
                           "at": ((a + c) // 2, (b + d) // 2), "box": (a, b, c, d),
                           "class": n.get("class", "")})
     # An emulator without a graphics card is slow to start its own screens,
@@ -6118,6 +6123,9 @@ def phone_names(sam, them, root, phone_name):
     check("Use as picture sets Sam's picture", True)
     adb("shell", "input", "keyevent", "4")
     row = until(lambda: [n for n in screen() if n["text"] == "Sam" or n["text"].startswith("Sam, ")], "Sam in the list", 10)[0]
+    # The name he gives himself leads, in quotation marks: the phone has none of its own for him.
+    check("the list leads with the name Sam gives himself, in quotation marks",
+          any(n.get("shown") == "\u201cSam\u201d" for n in screen()))
     time.sleep(1.5)
     shot("android-names-4-list")
     x, y = row["at"]
