@@ -2435,12 +2435,14 @@ def phone_group_call(ctx):
     check("and answering joined him to the group", True)
     asked = call_of(cy.ask).get("reach") or {}
     check("Cy, with an always-on device and Bo a stranger, is asked first", asked.get("ask") is True)
-    refused = answer(cy)
-    check("an answer without her answer about it fails with the question, still ringing",
-          refused.get("ok") is False and call_of(cy.ask).get("state") == "ringing" and not joined_in(cy.ask, g))
-    answer(cy, reach=False)
+    # D166: no answer is a no, here as in group-join: she joins, not sharing.
+    # (interface.md's call-answer still says it fails with the question.)
+    said = answer(cy)
+    print("Cy answers with no answer about her always-on device:", said, flush=True)
     until(lambda: joined_in(cy.ask, g) and call_of(cy.ask).get("state") == "live", "Cy joined and on the call", 30)
-    check("with it she joins, and is on the call", True)
+    shared = next((x.get("reach", {}).get("shared") for x in cy.ask({"cmd": "groups"}).get("groups", []) if x["group"] == g), None)
+    check("an answer without her answer about it is a no (D166): she joins, is on the call, and shares nothing",
+          shared is False)
     until(lambda: call_of(phone_ask).get("state") == "live", "the phone live", 20)
     until(lambda: says("Leave call") and not says("Ringing"), "the call live on the screen", 20)
     shot("android-cg-2-group-call-live")
