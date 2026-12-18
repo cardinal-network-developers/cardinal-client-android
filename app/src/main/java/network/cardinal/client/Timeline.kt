@@ -33,8 +33,9 @@ sealed interface Row {
     }
 
     /** Where a moved conversation's parts meet (D225). */
-    data class Part(val d: PartDivider) : Row {
-        override val key get() = "part ${d.before?.hex}${d.title}"
+    data class Part(val d: PartDivider, val n: Int = 0) : Row {
+        // By its place among the dividers: two may say the same and come before the same message.
+        override val key get() = "part $n"
     }
 }
 

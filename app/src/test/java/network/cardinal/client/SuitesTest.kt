@@ -46,5 +46,8 @@ class SuitesTest {
         val m2 = messageFrom(Made.message("new", first))
         val rows = withParts(listOf(Row.Said(m1, true, true), Row.Said(m2, true, true)), d)
         assertEquals(listOf("said", "part", "said", "part"), rows.map { if (it is Row.Part) "part" else "said" })
+        // Two dividers alike, with nothing shown after either, are keyed apart.
+        val alike = withParts(emptyList(), listOf(PartDivider(null, "Moved.", null), PartDivider(null, "Moved.", null)))
+        assertEquals(2, alike.map { it.key }.toSet().size)
     }
 }

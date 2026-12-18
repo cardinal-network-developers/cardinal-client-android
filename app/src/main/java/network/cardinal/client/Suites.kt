@@ -70,11 +70,13 @@ fun partDividers(parts: List<Records.ConversationPart>, now: java.util.Date = ja
 fun withParts(rows: List<Row>, dividers: List<PartDivider>): List<Row> {
     if (dividers.isEmpty()) return rows
     val out = mutableListOf<Row>()
+    val placed = dividers.withIndex()
     for (r in rows) {
-        if (r is Row.Said) dividers.filter { it.before == r.m.id }.forEach { out += Row.Part(it) }
+        if (r is Row.Said) placed.filter { it.value.before == r.m.id }.forEach { out += Row.Part(it.value, it.index) }
         out += r
     }
     // A later part with nothing shown yet: its divider after the last message.
-    dividers.filter { d -> d.before == null || rows.none { it is Row.Said && it.m.id == d.before } }.forEach { out += Row.Part(it) }
+    placed.filter { (_, d) -> d.before == null || rows.none { it is Row.Said && it.m.id == d.before } }
+        .forEach { out += Row.Part(it.value, it.index) }
     return out
 }
