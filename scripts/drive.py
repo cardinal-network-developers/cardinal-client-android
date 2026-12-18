@@ -1681,6 +1681,9 @@ def phone_reach(sam, them, root, family, lea):
         until(lambda: not says("was added to Choir"), "the cards answered gone", 20)
         time.sleep(1)
         tap_exact("Choir")
+        if not until_true(lambda: says("Details for Choir"), 10):
+            print("on screen after tapping Choir:", [n["text"] or n["desc"] for n in screen()][:30], flush=True)
+            print("the phone's Choir:", [g for g in phone_ask({"cmd": "groups"}).get("groups", []) if g["name"] == "Choir"], flush=True)
         tap("Details for Choir")
         until(lambda: says("Share my always-on device with this group"), "about the group", 20)
         shot("android-26-about-group")
