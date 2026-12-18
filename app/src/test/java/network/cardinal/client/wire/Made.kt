@@ -181,6 +181,9 @@ object Made {
 
     fun part(suite: Long?, first: ByteArray?, cut: Long?) = Records.ConversationPart(ByteArray(32), suite, first, cut)
 
+    fun same(name: String, identity: ByteArray, source: String, group: ByteArray? = null, introducer: ByteArray? = null) =
+        Records.SameName(group, identity, introducer, name, source, null)
+
     /** A typed record as its bytes are read back: what was made is what the service's bytes would make. */
     fun <T : Typed> roundTrip(t: T, kinds: Array<out MessageDesc<*>>): Typed? = Wire.read(Wire.encode(t), kinds)
 }

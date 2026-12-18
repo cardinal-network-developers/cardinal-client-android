@@ -122,6 +122,16 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var secrets by mutableStateOf<Pair<String, Boolean>?>(null)
         private set
 
+    /** Of each contact, by identity: the same-name warning and Introduce as. */
+    var names by mutableStateOf(emptyMap<Id, ContactNames>())
+        private set
+
+    /** Introduce as (`contact` `public_name`, D143): empty clears it. Says what it is now, and any same name. */
+    fun introduceAs(id: Id, public: String) = act {
+        val r = service.ask(Asks.Contact(who = id.ref, publicName = public.trim()))
+        note = listOfNotNull(publicNameLine(public), sameNameSaid(r.sameName)).joinToString(" ")
+    }
+
     /** Where the conversation on show's parts meet, where it moved (D225). */
     var parts by mutableStateOf(emptyList<PartDivider>())
         private set
@@ -708,6 +718,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             val shownAs = calls.associate { it.id to callShownName(it) }
             val theirs = made.map { g -> shownAs[g.id]?.let { g.copy(name = it) } ?: g }
             people = (them + theirs).sortedByDescending { it.lastTime ?: 0L }
+            // What contacts add of names: the same-name warning, Introduce as (D141, D143).
+            names = runCatching { contactNames(service.ask(Asks.Contacts()), people) }.getOrDefault(emptyMap())
             // A program waits on its question: it is asked over whatever is shown.
             appQuestions = try {
                 service.ask(Asks.AppQuestions()).questions.map(::appQuestionFrom)
@@ -2237,7 +2249,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun rename(id: Id, name: String) = act {
-        service.ask(Asks.Contact(who = id.ref, name = name))
+        val r = service.ask(Asks.Contact(who = id.ref, name = name))
+        sameNameSaid(r.sameName)?.let { note = it }
     }
 
     fun refuse(id: Id, name: String) = act {
@@ -2563,7 +2576,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 sayOnce(reachedAgain(r.name))
                 show(Screen.People)
             } else {
-                note = "Connected."
+                // Whose the name kept is, the name they give themselves, and any same name (D141).
+                note = connectedLine(r.name, r.own, r.suggested, r.sameName)
                 show(Screen.People)
             }
         } catch (e: ServiceError) {

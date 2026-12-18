@@ -448,7 +448,17 @@ private fun ChatRow(app: AppModel, person: Person, chosen: Boolean = false) {
             Avatar(person.initial, picture = person.picture, seed = person.id.id, group = person.isGroup)
         },
         headlineContent = {
-            Text(person.name, fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(person.name, Modifier.weight(1f, fill = false), fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // The check mark on the person's own contacts: a glyph, said to a screen reader.
+                if (!person.isGroup) {
+                    Text(
+                        " $CONTACT_MARK",
+                        Modifier.semantics { contentDescription = CONTACT_MARK_SAID },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         },
         supportingContent = {
             // A group that ended here says so before what was last written.
@@ -456,6 +466,11 @@ private fun ChatRow(app: AppModel, person: Person, chosen: Boolean = false) {
             Column {
                 // Contested, or can no longer be trusted (D276): beneath the name, as a warning.
                 person.mark?.let { Text(it, maxLines = 1, color = MaterialTheme.colorScheme.error) }
+                // The name they give themselves, where the person's own leads; a name another shares (D141).
+                callsThemselves(person)?.let { Text(it, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                app.names[person.id.id]?.sameName?.takeIf { !person.isGroup }?.let {
+                    Text(it, maxLines = 2, color = MaterialTheme.colorScheme.error)
+                }
                 Text(
                     line,
                     maxLines = 1,
@@ -704,6 +719,8 @@ fun DetailsPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
             GoRow(Icons.Filled.Router, "Connection", connectionSummary(person, app.hostings)) {
                 app.show(Screen.Connection(id))
             }
+            // Introduce as: the name the person gives them to others (D143); empty, theirs.
+            IntroduceAsRow(app, person)
             // The conversation's suite, beneath Connection, and a move only where the service says one is possible.
             SuiteRows(app, person, app.chatSuite, app.chatMoveTo)
             HorizontalDivider()
@@ -1500,5 +1517,25 @@ private fun SuiteRows(app: AppModel, p: Person, suite: Long?, moveTo: Long?) {
                 dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
             )
         }
+    }
+}
+
+/** Introduce as, in Details of a person (D143), with the same-name warning beneath where one stands. */
+@Composable
+private fun IntroduceAsRow(app: AppModel, person: Person) {
+    val now = app.names[person.id.id]
+    var typed by remember(person.id, now?.publicName) { mutableStateOf(now?.publicName.orEmpty()) }
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = typed,
+                onValueChange = { typed = it },
+                modifier = Modifier.weight(1f),
+                label = { Text(INTRODUCE_AS) },
+                singleLine = true,
+            )
+            TextButton(onClick = { app.introduceAs(person.id.id, typed) }, enabled = typed.trim() != now?.publicName.orEmpty()) { Text("Set") }
+        }
+        now?.sameName?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     }
 }
