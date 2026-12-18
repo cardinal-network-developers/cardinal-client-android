@@ -716,7 +716,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 listOfNotNull(stillSees) + groups.groups.mapNotNull(::refusedAddedFrom) +
                 offers.map { handedOnFrom(it) ?: offerFrom(it) } + groups.groups.mapNotNull(::takeOnFrom) +
                 theirs.mapNotNull(::addedFrom) +
-                service.ask(Asks.Introductions()).introductions.map(::introductionFrom)
+                service.ask(Asks.Introductions()).let { i ->
+                    i.introductions.map(::introductionFrom) + i.requests.orEmpty().map(::requestFrom)
+                }
             // A group on show that moved on is on show under its new id,
             // as it was: the same group.
             when (val s = screen) {

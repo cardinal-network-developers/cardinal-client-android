@@ -383,3 +383,37 @@ fun notAddedLine(who: String, group: String) =
     "You added $who to $group just as it moved on, so they aren't in it now. Add them again, or leave them out."
 
 fun addAgain(who: String) = "Add $who again"
+
+/** Whom a request to introduce names, as this person calls them: their own name plain, one the other gives themselves quoted (D141). */
+private fun requestNamed(r: Records.IntroductionRequest) = if (r.own) r.name else "“${r.name}”"
+
+/**
+ * A request waiting for this person to introduce someone (`introductions`'
+ * `requests`, D284, D286): who asks, whom they mean in their own words, and
+ * whom it names by this person's name for them; with no group, to be put
+ * back in touch (D244). How it stands comes from the service: introduced,
+ * it waits for the other's answer; refused, they said no; else Introduce
+ * them (the request's own yes) where it names a contact, and No thanks.
+ */
+fun requestFrom(r: Records.IntroductionRequest): Waiting {
+    val meant = r.askedFor.trim().ifEmpty { "someone" }
+    val lines = mutableListOf(
+        r.group?.let { g -> "${r.from} asks to meet $meant, in $g." } ?: "${r.from} asks you to put them back in touch with $meant.",
+    )
+    val id = Ref.Id(r.id)
+    val no = Answer("No thanks", Asks.IntroductionDecline(id = id))
+    return when {
+        r.refused == true -> Waiting(lines + "${requestNamed(r)} said no.", listOf(no))
+        r.introduced == true -> Waiting(
+            lines + "You asked ${requestNamed(r)} whether to meet ${r.from}. This waits for their answer.",
+            emptyList(),
+        )
+        else -> {
+            lines += if (r.contact) "That is your contact ${requestNamed(r)}."
+            else "That is ${requestNamed(r)}, who is not your contact, so you cannot introduce them."
+            saidText(r.note)?.let { lines += "“$it”" }
+            val yes = if (r.contact) listOf(Answer("Introduce them", Asks.IntroductionAccept(id = id))) else emptyList()
+            Waiting(lines, yes + no)
+        }
+    }
+}

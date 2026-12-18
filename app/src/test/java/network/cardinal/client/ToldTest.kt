@@ -329,4 +329,23 @@ class ToldTest {
         assertNull(takeOnFrom(Made.group("Barn", barn)))
         assertEquals("Started Barn fresh. What was deleted was left behind.", startedFreshLine("Barn"))
     }
+
+    @Test
+    fun a_request_to_introduce_stands_as_the_service_says() {
+        val open = requestFrom(Made.request("Ana", "Mom", "Jane Smith", own = true, contact = true))
+        assertEquals(listOf("Ana asks to meet Mom, in Choir.", "That is your contact Jane Smith."), open.lines)
+        assertEquals(listOf("Introduce them", "No thanks"), open.answers.map { it.words })
+        val notContact = requestFrom(Made.request("Ana", "Bob", "Bob", own = false, contact = false, group = null))
+        assertEquals(
+            listOf("Ana asks you to put them back in touch with Bob.", "That is \u201cBob\u201d, who is not your contact, so you cannot introduce them."),
+            notContact.lines,
+        )
+        assertEquals(listOf("No thanks"), notContact.answers.map { it.words })
+        val asked = requestFrom(Made.request("Ana", "Mom", "Jane", own = true, contact = true, introduced = true))
+        assertEquals("You asked Jane whether to meet Ana. This waits for their answer.", asked.lines.last())
+        assertTrue(asked.answers.isEmpty())
+        val no = requestFrom(Made.request("Ana", "Mom", "Jane", own = true, contact = true, introduced = true, refused = true))
+        assertEquals("Jane said no.", no.lines.last())
+        assertEquals(listOf("No thanks"), no.answers.map { it.words })
+    }
 }
