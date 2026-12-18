@@ -94,7 +94,9 @@ fun writesWaitLine(said: String?): String? = saidText(said)?.let(::sentence)
  */
 fun secretsLine(s: Records.Secrets?): Pair<String, Boolean>? {
     s ?: return null
-    saidText(s.keyIn)?.let { return "This device's secrets are kept safe by $it." to false }
+    // The service says "the app" of a key given on its standard input: this
+    // app's, from the Android Keystore (DeviceKey).
+    saidText(s.keyIn)?.let { return "This device's secrets are kept safe by ${if (it == "the app") APP_KEEPS else it}." to false }
     val why = when {
         saidText(s.whyWords) != null -> ": ${saidText(s.whyWords)}"
         s.why == "chosen" -> ", as you chose"
@@ -109,6 +111,9 @@ fun secretsLine(s: Records.Secrets?): Pair<String, Boolean>? {
     }
     return "$first $disk" to warn
 }
+
+/** What keeps the key this app gives its service (DeviceKey). */
+const val APP_KEEPS = "the Android Keystore"
 
 /** Event 4, `renamed` (clients.md: Saved as). */
 fun renamedLine(name: String) = "Saved as $name."

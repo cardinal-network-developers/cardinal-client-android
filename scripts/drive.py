@@ -1891,6 +1891,11 @@ def phone_setup(root, session):
     phone_name = adb("shell", "settings", "get", "global", "device_name").strip()
     called = [d["name"] for d in phone_ask({"cmd": "devices"}).get("devices", [])]
     check(f"and the phone is named as its settings name it ({phone_name})", called == [phone_name])
+    # D147: the device's key comes from the Android Keystore, given by the app.
+    secrets = phone_ask({"cmd": "status"}).get("secrets") or {}
+    print("the phone's secrets:", secrets, flush=True)
+    check("the service keeps its secrets under the key the app gives from the Keystore",
+          secrets.get("key_in") == "the app")
     shot("android-4-people")
 
     sam = Person(root, "Sam")

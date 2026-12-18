@@ -53,8 +53,13 @@ class ToldTest {
         assertNull(writesWaitLine(" "))
         assertNull(writesWaitLine(null))
         assertEquals(
-            "This device's secrets are kept safe by Android Keystore." to false,
-            secretsLine(Made.secrets(keyIn = "Android Keystore")),
+            "This device's secrets are kept safe by the Secret Service." to false,
+            secretsLine(Made.secrets(keyIn = "the Secret Service")),
+        )
+        // The service's "the app" is this app's key, from the Android Keystore (D147).
+        assertEquals(
+            "This device's secrets are kept safe by the Android Keystore." to false,
+            secretsLine(Made.secrets(keyIn = "the app")),
         )
         assertEquals(
             "Cardinal keeps this device's secrets in files only your account can read: no store answered. " +

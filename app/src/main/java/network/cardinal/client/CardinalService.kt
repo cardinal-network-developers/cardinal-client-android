@@ -486,9 +486,20 @@ class CardinalService : Service() {
         val builder = program(this)
         // Where other apps' programs are handed over (ApplicationBridge.kt).
         builder.environment()["CARDINAL2_APP_BRIDGE"] = appBridgePath(this)
+        // The device's key for its secrets, from the Android Keystore, on
+        // standard input (D147). Where the Keystore gives none, the service
+        // keeps them as files and says so.
+        val key = DeviceKey.line(this)
+        if (key != null) builder.environment()["CARDINAL2_SECRETS"] = "stdin"
         builder.redirectErrorStream(true)
         builder.redirectOutput(ProcessBuilder.Redirect.appendTo(File(filesDir, "service.log")))
-        return builder.start()
+        val started = builder.start()
+        try {
+            started.outputStream.use { if (key != null) it.write(key.toByteArray()) }
+        } catch (_: java.io.IOException) {
+            // It stopped at once; why is in its log, which the window reads.
+        }
+        return started
     }
 
     override fun onDestroy() {
