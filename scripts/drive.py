@@ -94,6 +94,10 @@ call_add_group (Who is in it, Ring, Add people on a group call),
 keep_group, calls_list (the order, the call button, Remove from calls) and
 make_admin.
 
+A part that fails keeps the logs of the phone's service and of the
+session's people in DRIVE_SHOTS/logs-<part>; DRIVE_KEEP_LOGS=1 keeps them
+after every part.
+
 DRIVE_NO_BLUETOOTH=1 keeps the phone off the emulators' shared Bluetooth,
 for a run beside another; EMULATOR_PORT chooses the emulator's port (5554),
 and DRIVE_DISPLAY_OFFSET moves desktop_call's X display (:94) as it moves
@@ -359,6 +363,10 @@ def quiet_phone(adb):
 # Every service started for a person, so that a session's end stops what a
 # part that stopped half-way left running.
 LIVE = []
+# Every person of the session, stopped or not: whose logs a failed part keeps.
+PEOPLE = []
+# DRIVE_KEEP_LOGS=1 keeps them after every part, passed or not.
+KEEP_LOGS = os.environ.get("DRIVE_KEEP_LOGS") == "1"
 
 
 def stop_people():
@@ -392,6 +400,7 @@ class Person:
                     "CARDINAL2_TEST_MDNS_INTERFACE": "127.0.0.1", "ALL_PROXY": "http://127.0.0.1:9"}
         self.start()
         LIVE.append(self)
+        PEOPLE.append(self)
 
     def start(self):
         self.proc = subprocess.Popen(
@@ -2991,12 +3000,15 @@ def phone_ring_declined_elsewhere(ctx):
         phone_id = phone_ask({"cmd": "status"}).get("identity")
         paired = until_true(lambda: second.ask({"cmd": "status"}).get("identity") == phone_id, 60)
         check("a second device of the phone's person, on this computer, pairs", paired or print("  typed:", typed))
+        paired_at = time.monotonic()
+        print(f"paired at {time.strftime('%H:%M:%S')}", flush=True)
         second.ask({"cmd": "conditions", "plugged_in": False, "metered": False})
         phone = phone_is_called(sam)
         made = sam.ask({"cmd": "group-create", "name": f"Sam, {phone}", "people": [phone], "for_call": True})
         g = made["group"]
         until(lambda: offer_in(phone_ask, g), "the phone is offered it", 120)
         until(lambda: offer_in(second.ask, g), "the second device is offered it", 120)
+        print(f"the second device is offered it {time.monotonic() - paired_at:.0f} s after pairing", flush=True)
         to_people()
         sam.ask({"cmd": "call-start", "group": g})
         until(lambda: call_of(phone_ask).get("state") == "ringing", "the phone rings", 40)
@@ -3048,9 +3060,12 @@ def phone_review(ctx):
         phone_id = phone_ask({"cmd": "status"}).get("identity")
         paired = until_true(lambda: second.ask({"cmd": "status"}).get("identity") == phone_id, 60)
         check("a second device of the phone's person, on this computer, pairs", paired or print("  typed:", typed))
+        paired_at = time.monotonic()
+        print(f"paired at {time.strftime('%H:%M:%S')}", flush=True)
         sam_at = sam.ask({"cmd": "status"})["identity"]
         sam_id = until(lambda: next((c["identity"] for c in second.ask({"cmd": "contacts"}).get("contacts", [])
                                      if c["identity"] == sam_at), None), "the laptop knows Sam", 180)
+        print(f"the laptop knows Sam {time.monotonic() - paired_at:.0f} s after pairing", flush=True)
         second.ask({"cmd": "say", "who": bytes.fromhex(sam_id), "text": "from the lost laptop"})
         heard = lambda m: [x for x in sam.ask({"cmd": "messages", "who": phone_is_called(sam)}).get("messages", [])
                            if x["text"] == m]
@@ -3347,8 +3362,26 @@ def run_part(p, ctx):
         why = f"{len(failed)} failed, the first: {failed[0]}"
     if not mine:
         why = "no checks made"
+    if why or KEEP_LOGS:
+        keep_logs(p.name)
     row(p.name, time.monotonic() - t0, len(mine) - len(failed), len(failed),
         "FAIL" if why else "ok", why)
+
+
+def keep_logs(name):
+    """The logs of the phone's service and of every person of the session,
+    in DRIVE_SHOTS/logs-<part>: the session's folder goes when the drive
+    ends, and the phone's with the app at the next session's setup."""
+    to = OUT / f"logs-{name}"
+    try:
+        to.mkdir(parents=True, exist_ok=True)
+        (to / "phone.log").write_text(adb("exec-out", "run-as", PACKAGE, "cat", "files/service.log", timeout=60))
+        for n, person in enumerate(PEOPLE):
+            if (person.home / "log").exists():
+                shutil.copy(person.home / "log", to / f"{n:02}-{person.name}.log")
+        print(f"logs kept in {to}", flush=True)
+    except Exception as e:
+        print(f"the logs of {name} not kept: {e}", flush=True)
 
 
 class NoPhone(Exception):
@@ -3445,6 +3478,7 @@ def main():
             # Each session's screenshots apart: they share names.
             OUT = base / (session[0].name if len(session) == 1 and session[0].own else "shared")
             where = Path(tempfile.mkdtemp(prefix="s", dir=root))
+            PEOPLE.clear()
             t0 = time.monotonic()
             before = len(results)
             try:
@@ -6787,6 +6821,8 @@ def phone_hosting(sam, them, root):
         phone_id = phone_ask({"cmd": "status"}).get("identity")
         paired = until_true(lambda: second.ask({"cmd": "status"}).get("identity") == phone_id, 60)
         check("a second device of the phone's person, on this computer, pairs", paired or print("  typed:", typed))
+        paired_at = time.monotonic()
+        print(f"paired at {time.strftime('%H:%M:%S')}", flush=True)
         # Unplugged, so that the phone alone is the device of Grandma's that can host.
         second.ask({"cmd": "conditions", "plugged_in": False, "metered": False})
 
