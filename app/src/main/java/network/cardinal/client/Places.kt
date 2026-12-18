@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderShared
@@ -1105,6 +1106,7 @@ fun SettingsPage(app: AppModel, notes: SnackbarHostState) {
             }
             item { HorizontalDivider() }
             item { GoRow(Icons.Filled.Devices, "Devices", "Your devices, and adding one") { app.show(Screen.Devices) } }
+            item { GoRow(Icons.Filled.People, PEOPLE_SEEN, "To tell who is who") { app.show(Screen.Seen) } }
             items(SettingsPart.entries.toList(), key = { it.name }) { p ->
                 GoRow(partIcon(p), partTitle(p), partLine(p)) { app.show(Screen.Part(p)) }
             }

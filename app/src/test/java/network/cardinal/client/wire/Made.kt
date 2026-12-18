@@ -206,6 +206,13 @@ object Made {
         past.map { (n, at) -> Records.PastName(at, "hello", n, null) }, petname, publicName, selfGiven, false, null,
     )
 
+    fun seen(name: String, own: Boolean, notContact: Boolean?, seenIn: List<Pair<String, String?>> = emptyList(), heard: List<Pair<String, String>> = emptyList()) =
+        Records.Contact(
+            "", false, ByteArray(8), false, null, name, false, own, null, null, false, false, null, true, null, null, null, null,
+            null, null, null, null, null, notContact, seenIn.map { (g, n) -> Records.SeenIn(ByteArray(32), g, n) }, null,
+            heard.map { (n, how) -> Records.PastName(1, how, n, null) }, null, null, null, null, null, null,
+        )
+
     /** A typed record as its bytes are read back: what was made is what the service's bytes would make. */
     fun <T : Typed> roundTrip(t: T, kinds: Array<out MessageDesc<*>>): Typed? = Wire.read(Wire.encode(t), kinds)
 }

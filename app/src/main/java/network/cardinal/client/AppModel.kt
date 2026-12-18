@@ -42,6 +42,8 @@ sealed interface Screen {
     data object Review : Screen
     /** Reach your people, after a recovery (step 6). */
     data object ReachPeople : Screen
+    /** People you have seen (D148), from Settings. */
+    data object Seen : Screen
     /** Invite someone, or (not [invite]) use an invitation. */
     data class Add(val invite: Boolean = false) : Screen
     /** Settings: the profile, and the list of its parts. */
@@ -137,6 +139,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         service.ask(Asks.GroupConnect(who = r.id.ref, via = via.ref, note = note.trim().ifEmpty { null }))
         this@AppModel.note = askedLine(viaName, r.name)
     }
+
+    /** People you have seen, as `contacts` with `seen` lists them. */
+    var seen by mutableStateOf(emptyList<SeenShown>())
+        private set
 
     /** Of each contact, by identity: the same-name warning and Introduce as. */
     var names by mutableStateOf(emptyMap<Id, ContactNames>())
@@ -682,6 +688,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             Screen.Files -> if (path.isNotEmpty()) up() else show(Screen.People)
             Screen.Devices, is Screen.Part -> show(Screen.Settings)
             Screen.Review, Screen.ReachPeople -> show(Screen.People)
+            Screen.Seen -> show(Screen.Settings)
             Screen.People -> return false
         }
         return true
@@ -815,6 +822,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     place = placeFrom(reply.place)
                 }
                 Screen.ReachPeople -> {}
+                Screen.Seen -> seen = service.ask(Asks.Contacts(seen = true)).contacts.map { seenShown(it) }
                 Screen.Review -> {
                     val journals = status.spaces.filter { it.kind == "journal" }.map { Id(it.id) }
                     review = service.ask(Asks.Review()).spaces.map { r ->

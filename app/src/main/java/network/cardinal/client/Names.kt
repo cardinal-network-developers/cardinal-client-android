@@ -139,3 +139,52 @@ fun shortDay(ms: Long): String = java.text.SimpleDateFormat("d MMM", java.util.L
  */
 fun listLead(p: Person): String =
     if (p.isGroup || p.own) p.name else quoted(p.suggested?.trim()?.ifEmpty { null } ?: p.name)
+
+/** People you have seen (D148): its title, and what it is. */
+const val PEOPLE_SEEN = "People you have seen"
+const val PEOPLE_SEEN_WHY = "Everyone your devices have seen: your contacts, people in your groups, and people " +
+    "introduced to you. Nothing here reaches anyone; it is to tell who is who."
+
+/** One person seen, as the list shows them: who leads, whether a contact, the lines beneath, the same name. */
+data class SeenShown(val lead: String, val contact: Boolean, val lines: List<String>, val sameName: String?, val oldDevices: Boolean)
+
+/**
+ * One person `contacts` with `seen` lists: a contact as Chats leads them;
+ * anyone else by the name `contacts` gives, never as the person's own (a
+ * group's name for them, or the name they gave themselves, quoted); beneath,
+ * where they were seen, who introduced them, the names they called
+ * themselves and how each was heard (D148, D258).
+ */
+fun seenShown(c: Records.Contact, day: (Long) -> String = ::shortDay): SeenShown {
+    val contact = c.notContact != true
+    val seenIn = c.seenIn.orEmpty()
+    val heard = c.heard.orEmpty()
+    val lead = when {
+        contact -> if (c.own) c.name else quoted(c.name)
+        heard.lastOrNull()?.name?.equals(c.name, ignoreCase = true) == true -> quoted(c.name)
+        else -> c.name
+    }
+    val lines = mutableListOf<String>()
+    if (contact) {
+        c.suggested?.trim()?.ifEmpty { null }?.takeIf { c.own && !it.equals(c.name, ignoreCase = true) }?.let {
+            lines += "Calls themselves ${quoted(it)}"
+        }
+    }
+    for (g in seenIn) lines += g.name?.trim()?.ifEmpty { null }?.let { "In ${g.groupName}, as $it" } ?: "In ${g.groupName}"
+    for (m in c.introduced.orEmpty()) {
+        lines += when {
+            m.by != null && m.group != null -> "${m.by} introduced them, in ${m.group}"
+            m.by != null -> "${m.by} introduced them"
+            else -> "Introduced to you"
+        }
+    }
+    for (h in heard) {
+        val how = when (h.heard) {
+            "invitation" -> "in an invitation"
+            "journal" -> "noted by another of your devices"
+            else -> "when you met"
+        }
+        lines += "Called themselves ${quoted(h.name)}, $how, ${day(h.firstSeen)}"
+    }
+    return SeenShown(lead, contact, lines, sameNameLine(c.sameName), c.oldDevices == true)
+}

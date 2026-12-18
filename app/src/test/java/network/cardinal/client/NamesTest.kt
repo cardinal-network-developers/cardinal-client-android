@@ -85,4 +85,18 @@ class NamesTest {
         assertEquals("Samuel", listLead(p.copy(name = "Samuel", own = true)))
         assertEquals("Choir", listLead(Person("Choir", ConversationId.of(Id(bytes(2, 32))), true, false, 0, "", own = false)))
     }
+
+    @Test
+    fun people_seen_are_said_by_where_they_were_seen() {
+        val eve = seenShown(Made.seen("Eve", own = false, notContact = true, seenIn = listOf("Choir" to "Eve R."), heard = listOf("Eve" to "hello"))) { "D$it" }
+        assertEquals("\u201cEve\u201d", eve.lead)
+        assertEquals(false, eve.contact)
+        assertEquals(listOf("In Choir, as Eve R.", "Called themselves \u201cEve\u201d, when you met, D1"), eve.lines)
+        val bo = seenShown(Made.seen("Bo", own = true, notContact = null))
+        assertEquals("Bo", bo.lead)
+        assertEquals(true, bo.contact)
+        val someone = seenShown(Made.seen("Robert H.", own = false, notContact = true, seenIn = listOf("Garden club" to null)))
+        assertEquals("Robert H.", someone.lead)
+        assertEquals(listOf("In Garden club"), someone.lines)
+    }
 }
