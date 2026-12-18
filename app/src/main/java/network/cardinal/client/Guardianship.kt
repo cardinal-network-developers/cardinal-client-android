@@ -612,3 +612,9 @@ fun sheetKey(text: String): ByteArray? {
 
 /** Said once the sheet's way back took. */
 fun restoredLine(at: String) = "You are back, from your always-on device at $at."
+
+/** On a device the person's log removed (D268): what it is, and the way on. */
+const val REMOVED_TITLE = "This device was removed"
+const val REMOVED_SAYS = "It is no longer one of your devices, so it can't read or change anything of yours. Pair it " +
+    "again to use it: it starts again as a new device, and keeps what it holds."
+const val PAIR_IT_AGAIN = "Pair it again"

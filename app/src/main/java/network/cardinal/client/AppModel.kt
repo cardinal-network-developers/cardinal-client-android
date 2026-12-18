@@ -711,6 +711,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             }
             needsSetup = false
             away = null
+            // The person's log removed this device (D268, D287): it can only pair again.
+            removedHere = status.removed
             phoneKeeps(status)
             metered = status.conditions.metered
             retention = status.retention
@@ -2689,6 +2691,22 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Asks what to call this phone before it is added; the person's own name is not asked again. */
     fun nameThisDevice() {
         setup = SetupStep.NameDevice(phoneName())
+    }
+
+    /** This device was removed from the person's devices: shown in place of everything (D268). */
+    var removedHere by mutableStateOf(false)
+        private set
+
+    /**
+     * Pairs this removed device again as a new one (`pair-again`): the
+     * service drops its keys and identity, keeping what it holds, and this
+     * phone is added as any new device is, by a code typed on another.
+     */
+    fun pairAgain() = act {
+        service.ask(Asks.PairAgain())
+        removedHere = false
+        nameThisDevice()
+        needsSetup = true
     }
 
     fun joinDevices(device: String) = act {

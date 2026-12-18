@@ -449,6 +449,7 @@ fun Root(app: AppModel) {
     when {
         refused != null -> RefusedPage(app, refused)
         away != null -> Centered(away)
+        app.removedHere && !app.needsSetup -> RemovedPage(app)
         app.needsSetup -> Setup(app)
         app.callName != null && !app.callAside -> CallPage(app)
         else -> Pages(app)
@@ -2330,3 +2331,17 @@ fun Setup(app: AppModel) {
 }
 
 
+
+/** This device was removed from the person's devices (D268, D287): Pair it again, as a new device. */
+@Composable
+fun RemovedPage(app: AppModel) {
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(REMOVED_TITLE, style = MaterialTheme.typography.headlineSmall)
+        Text(REMOVED_SAYS)
+        Button(onClick = { app.pairAgain() }) { Text(PAIR_IT_AGAIN) }
+    }
+}
