@@ -1779,7 +1779,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Back in a group this person owns or was an admin of and left (`group-rejoin`). */
     fun rejoinGroup(r: Rejoin) = act {
         val back = service.ask(Asks.GroupRejoin(group = r.group.ref))
-        note = "You are back in " + back.name.ifEmpty { r.name }
+        // Whether the always-on device is shared there, as it stood (D278, D280), and any same name.
+        note = listOfNotNull(rejoinedLine(back.name.ifEmpty { r.name }, back.shared, back.waiting), sameNameSaid(back.sameName))
+            .joinToString(" ")
     }
 
     fun askToMeet(id: ConversationId, shown: String) = act {

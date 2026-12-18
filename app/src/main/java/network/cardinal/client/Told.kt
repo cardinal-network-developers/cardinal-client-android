@@ -417,3 +417,14 @@ fun requestFrom(r: Records.IntroductionRequest): Waiting {
         }
     }
 }
+
+/** Said on rejoining a group (D278, D280): whether the always-on device is shared there, as it was left. */
+fun rejoinedLine(name: String, shared: Boolean?, waiting: Boolean?): String {
+    val back = "You are back in $name."
+    return when {
+        waiting == true -> "$back ${waitingLine(name)}"
+        shared == true -> "$back Your always-on device is still shared with $name."
+        shared == false -> "$back Your always-on device is not shared with $name."
+        else -> back
+    }
+}

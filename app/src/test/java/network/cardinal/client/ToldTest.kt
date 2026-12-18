@@ -355,4 +355,15 @@ class ToldTest {
         assertEquals("Choir", usageFrom(Made.usage("Choir", "other")).name)
         assertEquals("A space", usageFrom(Made.usage("", null)).name)
     }
+
+    @Test
+    fun rejoining_says_whether_the_always_on_device_is_shared() {
+        assertEquals("You are back in Choir.", rejoinedLine("Choir", null, null))
+        assertEquals("You are back in Choir. Your always-on device is still shared with Choir.", rejoinedLine("Choir", true, false))
+        assertEquals("You are back in Choir. Your always-on device is not shared with Choir.", rejoinedLine("Choir", false, null))
+        assertEquals(
+            "You are back in Choir. Your always-on device cannot be reached right now. It will be shared with Choir when it can.",
+            rejoinedLine("Choir", true, true),
+        )
+    }
 }
