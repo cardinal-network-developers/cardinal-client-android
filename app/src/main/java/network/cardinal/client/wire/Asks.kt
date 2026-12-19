@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node ca956f3 (cardinal_node v0.2.0 = fresh-start, 0.2.0, cardinal2, interface 5); sha-256 c2a8f4eac8e2dac277f9298e2b8d21cab6481276b0005100be2a55767250b214)
+// Generated from interface/interface.bin (node 75be23c (cardinal_node fresh-start after v0.2.1: D315, pair-stop and addrs; cardinal2 0.2.1, interface 5); sha-256 a2ea86146535a199b6e02230ab30e159c49f0dc8219c440caa93b8011a29977a)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire
@@ -162,6 +162,11 @@ object Asks {
 
     /** `pair-again` (18) */
     class PairAgain : Args<Done>(Descs.Q_PAIR_AGAIN) {
+        override fun wireValues() = arrayOf<Any?>()
+    }
+
+    /** `pair-stop` (19) */
+    class PairStop : Args<Done>(Descs.Q_PAIR_STOP) {
         override fun wireValues() = arrayOf<Any?>()
     }
 

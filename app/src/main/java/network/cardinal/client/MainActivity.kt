@@ -2349,10 +2349,14 @@ fun Setup(app: AppModel) {
                     Button(onClick = { app.joinDevices(device) }, modifier = Modifier.fillMaxWidth()) {
                         Text("Show the code")
                     }
+                    // Nothing asked yet: back to the start, nothing to stop.
+                    BackHandler { app.leaveNaming() }
+                    TextButton(onClick = { app.leaveNaming() }) { Text("Back") }
                 }
                 is SetupStep.Pairing -> {
+                    val shows = step.code.isNotEmpty() && !step.failed
                     Text("Add this device", style = MaterialTheme.typography.headlineMedium)
-                    if (step.code.isNotEmpty()) {
+                    if (shows) {
                         Text("On a device you already use, go to Your devices and type this code.")
                         Text(
                             step.code,
@@ -2360,10 +2364,28 @@ fun Setup(app: AppModel) {
                             style = MaterialTheme.typography.titleLarge,
                         )
                     }
-                    // The power the typing device chose, before this one joins.
+                    // The power the typing device chose, before this one joins; or why it failed.
                     step.said?.let { Text(it, fontWeight = FontWeight.Bold) }
                     // Where this device can be reached, for a device that cannot find it: out of the way, closed.
-                    if (step.code.isNotEmpty()) PairingAddresses(step.addrs)
+                    if (shows) PairingAddresses(step.addrs)
+                    // Why the way back was refused: the device is being added (D315).
+                    step.refused?.let {
+                        Text(
+                            it,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+                        )
+                    }
+                    // A way back, always (D315): Cancel ends the code; after a failure, a new code beside Back.
+                    BackHandler { app.leavePairing() }
+                    if (step.failed) {
+                        Button(onClick = { app.showNewCode() }, modifier = Modifier.fillMaxWidth()) {
+                            Text(SHOW_NEW_CODE)
+                        }
+                        TextButton(onClick = { app.leavePairing() }) { Text("Back") }
+                    } else {
+                        TextButton(onClick = { app.leavePairing() }) { Text(CANCEL_PAIRING) }
+                    }
                 }
             }
         }

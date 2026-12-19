@@ -10,6 +10,10 @@ object Made {
 
     fun appSpace(name: String, space: ByteArray) = Records.AppSpace(name, space)
 
+    /** `status`'s *pairing*: field 6 `addrs` since D315. */
+    fun pairing(state: String, code: String? = null, addrs: List<String>? = null, error: String? = null) =
+        Records.Pairing(null, code, error, state, null, addrs)
+
     fun appQuestion(
         asks: String,
         id: Long,

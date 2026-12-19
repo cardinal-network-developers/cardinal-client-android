@@ -40,16 +40,17 @@ class PairByAddressTest {
 
     @Test
     fun the_refusal_with_no_address_is_said_as_the_service_says_it() {
-        // node 88f7cfc (v0.2.1), pair.rs: no address given, and this device does not look on the local network.
-        val said = "this device does not look for others on the local network. Give the new device's address: " +
-            "`cardinal2 pair <code> --at <address shown on the new device>`"
+        // node 75be23c (6bb0e37), pair.rs: no address given, and this device does not look on the local
+        // network. It names no command since 6bb0e37; the command line adds its own `--at` hint.
+        val said = "this device does not look for others on the local network: give it the address shown " +
+            "with the code on the other device"
         val no = Base.encode(Record().with(0, Api.FAILED).with(1, said))
         val e = org.junit.Assert.assertThrows(ServiceError::class.java) {
             ServiceLink.replyTo(pairTypeAsk("4-amber-harbor-quiet", false, ""), no)
         }
         assertEquals(
-            "This device does not look for others on the local network. Give the new device's address: " +
-                "`cardinal2 pair <code> --at <address shown on the new device>`.",
+            "This device does not look for others on the local network: give it the address shown with the " +
+                "code on the other device.",
             pairingTrouble(e.message),
         )
         // A malformed address is the service's to refuse, in its words too.
@@ -83,8 +84,9 @@ class PairByAddressTest {
     @Test
     fun both_sit_under_a_collapsed_advanced() {
         val window = File("src/main/java/network/cardinal/client/MainActivity.kt").readText()
-        // The code on show: its addresses under Advanced, only once there is a code.
-        assertTrue(window.contains("if (step.code.isNotEmpty()) PairingAddresses(step.addrs)"))
+        // The code on show: its addresses under Advanced, only while there is a code (not once it failed).
+        assertTrue(window.contains("val shows = step.code.isNotEmpty() && !step.failed"))
+        assertTrue(window.contains("if (shows) PairingAddresses(step.addrs)"))
         assertTrue(Regex("""fun PairingAddresses\(addrs: List<String>\?\) \{[^}]*Expander\(ADVANCED\)""").containsMatchIn(window))
         // Add a device: the address field under Advanced, sent with the code.
         assertTrue(Regex("""Expander\(ADVANCED\) \{\s*OutlinedTextField\(\s*value = at,""").containsMatchIn(window))

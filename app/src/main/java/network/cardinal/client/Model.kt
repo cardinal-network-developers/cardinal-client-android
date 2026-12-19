@@ -1333,6 +1333,41 @@ fun pairTypeAsk(code: String, admin: Boolean, at: String) = Asks.PairType(
 fun shownPairing(shown: Records.Replies.PairShow) = SetupStep.Pairing(shown.code, addrs = shown.addrs)
 
 /**
+ * A code already on show when the window opens again, from `status`'s
+ * `pairing`: the code, what is said of it, and its addresses (field 6,
+ * D315), which a service before D315 does not give.
+ */
+fun pairingAgain(p: Records.Pairing) = SetupStep.Pairing(
+    p.code.orEmpty(),
+    pairingLine(p),
+    addrs = p.addrs,
+    failed = p.state == Records.Pairing.STATE_FAILED,
+)
+
+/**
+ * The page with the code, followed (`pair-status` now): the code, what is
+ * said of the pairing, the addresses where the service gives them, and
+ * whether it has failed. A refusal to stop stays said.
+ */
+fun followedPairing(step: SetupStep.Pairing, now: Records.Replies.PairStatus) = step.copy(
+    code = now.code.orEmpty().ifEmpty { step.code },
+    said = pairingLine(now),
+    addrs = now.addrs ?: step.addrs,
+    failed = now.state == Records.Replies.PairStatus.STATE_FAILED,
+)
+
+/**
+ * What the way back from the code on show comes to (`pair-stop`, D315):
+ * null, leave the page; else the service's refusal, said on the page,
+ * which stays (the device is being added). A service that does not know
+ * `pair-stop` answers unknown request, and the page is left all the same:
+ * that code ends by itself. The service away (no answer at all) shows no
+ * code either.
+ */
+fun stopRefused(e: ServiceError?): String? =
+    if (e != null && e.status == Records.STATUS_FAILED) pairingTrouble(e.message) else null
+
+/**
  * What Advanced says under a code on show: a line, then each address on a
  * line of its own. No addresses: it says there are none; none known (the
  * code was made before this window opened): it says so.
@@ -1344,6 +1379,8 @@ fun pairingAddresses(addrs: List<String>?): Pair<String, List<String>> = when {
 }
 
 const val ADVANCED = "Advanced"
+const val CANCEL_PAIRING = "Cancel"
+const val SHOW_NEW_CODE = "Show a new code"
 const val PAIR_ADDRESSES_SAY = "If the other device cannot find this one, give it one of these addresses."
 const val PAIR_NO_ADDRESSES = "This device has no addresses to give."
 const val PAIR_ADDRESSES_UNKNOWN = "This code was made before the app last opened, so its addresses are not known here."

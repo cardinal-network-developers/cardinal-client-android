@@ -5,7 +5,7 @@ once, in the node (`crates/interface`), and generated here. No tree by name
 and no hex between the socket and the record: bytes stay bytes.
 
 - `interface/interface.bin` (repo root) is the node's export of its tables;
-  `interface/FROM` names the node commit it is from (now ca956f3, tag `v0.2.0`, the released node: `cardinal2` 0.2.0, interface 5).
+  `interface/FROM` names the node commit it is from (now 75be23c, `fresh-start` after tag `v0.2.1`: D315's `pair-stop` and `addrs`; interface 5).
   `interface.txt` beside it is its text rendering, for reading and diffs.
 - `./gradlew :generator:generate` writes `Records.java` (every record,
   reply, `call-media` frame, `watch` event and what the program writes)

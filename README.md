@@ -277,6 +277,18 @@ of its own with Copy; under Add, an optional address for the new device,
 sent as `pair-type` `at` (nothing sent where it is empty). The service's
 refusal is shown under the field as it says it.
 
+Every page of adding this device has a way back (D315). The name step's
+Back (the button, or the system Back) returns to the start and asks
+nothing. The page with the code has Cancel, and the system Back: each stops
+following the pairing, asks `pair-stop`, and returns to the start. Where
+the device is already being added the service refuses; the refusal is said
+on the page, which stays. A service without `pair-stop` (unknown request)
+is left all the same, and its code is not brought back. A pairing that
+failed says why, shows the code no more, and offers Show a new code
+(`pair-show` again, with the name given before) beside Back. A window
+opened while a code is on show shows it again and follows it, with its
+addresses under Advanced from `status`'s `pairing` `addrs`.
+
 Guardians are on Your devices, as the service has them (D77-D80). A person
 asks contacts they trust to be guardians (`guardians-ask`); each accepts on
 their own device, under People you guard (`guarding-accept`), and the page

@@ -20,10 +20,11 @@ internal const val REQUEST_ROWS = """
 | 12 | `device-rename` | 1 `device` ref, 2 `name` text | 2 `key` bytes, 3 `name` text |
 | 13 | `remove-device` | 1 `who` ref, 2 `lost` bool, 3 `words` text, 4 `preview` bool | 2 `dropped` uint, 3 `name` text, 4 `keys_added` [text], 5 `members_added` [*members added*], 6 `carried` [*carried work*] |
 | 14 | `pair-show` | 1 `admin` bool (no longer used), 2 `device` text | 2 `addrs` [text], 3 `code` text |
-| 15 | `pair-status` |  | 2 `admin` text, 3 `code` text, 4 `error` text, 5 `files` bool, 6 `state` text, 7 `power` text |
+| 15 | `pair-status` |  | 2 `admin` text, 3 `code` text, 4 `error` text, 5 `files` bool, 6 `state` text, 7 `power` text, 8 `addrs` [text] |
 | 16 | `pair-type` | 1 `code` text, 2 `at` text, 3 `admin` bool, 4 `words` text, 5 `device` text | 2 `name` text |
 | 17 | `starts-at-boot` | 1 `on` bool | 2 `on` bool, 3 `secrets` *secrets* |
 | 18 | `pair-again` |  |  |
+| 19 | `pair-stop` |  |  |
 | 30 | `contacts` | 1 `all` bool, 2 `after` uint, 3 `limit` uint, 4 `seen` bool | 2 `contacts` [*contact*], 3 `more` bool, 4 `next` uint |
 | 31 | `contact` | 1 `who` ref, 2 `setting` text, 3 `name` text, 4 `picture` text, 5 `category` text, 6 `host` text, 7 `public_name` text | 2 `category` text, 3 `name` text, 4 `own` bool, 5 `picture` text, 6 `reach` [*group shown*], 7 `suggested` text, 8 `named` text, 9 `public_name` text, 10 `same_name` [*same name*] |
 | 32 | `contact-status` | 1 `who` ref, 2 `look` bool, 3 `at` text, 4 `after` uint, 5 `limit` uint | 2 `devices` [*contact's device*], 3 `direct_sessions` bool, 4 `identity` bytes, 5 `in_use_for_s` uint, 6 `introductions` bool, 7 `last_look` [*step*], 8 `look_every_s` uint, 9 `looked_for` text, 10 `looked_s_ago` uint, 11 `looking` bool, 12 `looking_since` uint, 13 `looks_without_session` uint, 14 `name` text, 15 `nearby` *nearby*, 16 `nearby_tries` [*step*], 17 `own` bool, 18 `refused` bool, 19 `router` *router*, 20 `sessions` [*step*], 21 `suggested` text, 22 `their_reach` [*reach seen*], 23 `trusted` bool, 24 `your_reach` [*reach seen*], 25 `more` bool, 26 `next` uint |
@@ -258,7 +259,7 @@ internal const val RECORD_ROWS = """
 | *op* | 1 `bytes` uint, 2 `creates` bytes, 3 `index` uint, 4 `kind` kind, 5 `op` *value*, 6 `reach` bool |
 | *other log* | 1 `bytes` uint, 2 `entries` uint, 3 `id` bytes, 4 `name` text |
 | *pair again* | 1 `key` bytes, 2 `name` text, 3 `back` bool |
-| *pairing* | 1 `admin` text, 2 `code` text, 3 `error` text, 4 `state` text, 5 `power` text |
+| *pairing* | 1 `admin` text, 2 `code` text, 3 `error` text, 4 `state` text, 5 `power` text, 6 `addrs` [text] |
 | *past name* | 1 `first_seen` uint, 2 `heard` text, 3 `name` text; 4 retired ([D164](decisions.md#d164-the-people-seen-are-the-persons-in-the-account)); 5 `old_devices` bool |
 | *peer* | 1 `addr` text, 2 `device` text |
 | *place* | 1 `kind` text, 2 `name` text, 3 `who` bytes, 4 `group` bytes |

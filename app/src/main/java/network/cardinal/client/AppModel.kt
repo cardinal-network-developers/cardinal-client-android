@@ -60,10 +60,19 @@ sealed interface SetupStep {
      * service says of the pairing since (`pair-status`): above all, the
      * power the typing device chose, before this one joins. And this
      * device's addresses (`pair-show` `addrs`), for a device that cannot
-     * find it to type with the code: null where the code was made before
-     * this window opened, so none were given here.
+     * find it to type with the code; for a code made before this window
+     * opened, `status`'s `pairing` gives them (D315), and null where a
+     * service before D315 gave none.
      */
-    data class Pairing(val code: String, val said: String? = null, val addrs: List<String>? = null) : SetupStep
+    data class Pairing(
+        val code: String,
+        val said: String? = null,
+        val addrs: List<String>? = null,
+        /** The pairing failed (`failed`): the code is gone, and a new one may be shown. */
+        val failed: Boolean = false,
+        /** Why the way back was refused (the device is being added, D315). */
+        val refused: String? = null,
+    ) : SetupStep
     /** Adding this phone to the person's others: what to call it, offered. */
     data class NameDevice(val offered: String) : SetupStep
     /** Lost every device and the words: a guardian's invitation starts the way back. */
@@ -79,6 +88,9 @@ sealed interface SetupStep {
     /** Then the devices to pair again. */
     data class PairAgain(val back: Back) : SetupStep
 }
+
+/** The name given this phone for its devices when a code was last asked for (`pair-show` `device`). */
+private const val PAIRING_NAME = "pairing-device"
 
 /** The setup steps that stay on show once the phone is the person's again. */
 private val SetupStep.afterRecovery: Boolean
@@ -719,10 +731,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     resumed = true
                     takeUpRecovery()
                 }
-                // A code already on show (the window opened again) is shown again, and followed.
+                // A code already on show (the window opened again) is shown again, with its
+                // addresses, and followed; not one the person left here (a service without
+                // `pair-stop` goes on showing it until it ends by itself, D315).
                 val pairing = status.pairing
-                if (setup == SetupStep.Start && pairing != null && pairing.state in setOf(Records.Pairing.STATE_SHOWING, Records.Pairing.STATE_JOINING)) {
-                    setup = SetupStep.Pairing(pairing.code.orEmpty(), pairingLine(pairing))
+                if (setup == SetupStep.Start && pairing != null &&
+                    pairing.state in setOf(Records.Pairing.STATE_SHOWING, Records.Pairing.STATE_JOINING) &&
+                    (pairingLeft == null || pairing.code != pairingLeft)
+                ) {
+                    setup = pairingAgain(pairing)
                     followPairing()
                 }
                 return
@@ -2811,11 +2828,65 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun joinDevices(device: String) = act {
-        setup = shownPairing(service.ask(Asks.PairShow(device = device.trim().ifEmpty { phoneName() })))
+        val name = device.trim().ifEmpty { phoneName() }
+        // Kept for Show a new code, which may come after the window opened again.
+        getApplication<Application>().getSharedPreferences("cardinal", 0).edit()
+            .putString(PAIRING_NAME, name).apply()
+        pairingLeft = null
+        val shown = shownPairing(service.ask(Asks.PairShow(device = name)))
+        pairingShown++
+        setup = shown
         followPairing()
     }
 
+    /** The pairing failed: a new code, asked for with the name given before (`pair-show` again). */
+    fun showNewCode() = joinDevices(
+        getApplication<Application>().getSharedPreferences("cardinal", 0).getString(PAIRING_NAME, null)
+            ?: phoneName(),
+    )
+
+    /** The way back from the name step: nothing was asked yet, so nothing is stopped. */
+    fun leaveNaming() {
+        if (setup is SetupStep.NameDevice) setup = SetupStep.Start
+    }
+
+    /** The code the person left, which a service without `pair-stop` may still show. */
+    private var pairingLeft: String? = null
+
+    /**
+     * The way back from the code on show (Cancel, and the system Back;
+     * D315): the following stops, `pair-stop` ends the code, and setup
+     * starts again. Where the device is already being added the service
+     * refuses: that is said, and the page stays and is followed. A service
+     * that does not know `pair-stop` is left all the same ([stopRefused]).
+     */
+    fun leavePairing() {
+        val step = setup as? SetupStep.Pairing ?: return
+        pairingFollowed?.cancel()
+        viewModelScope.launch {
+            val refused = try {
+                service.ask(Asks.PairStop())
+                null
+            } catch (e: ServiceError) {
+                stopRefused(e)
+            } catch (_: java.io.IOException) {
+                null
+            }
+            val now = setup as? SetupStep.Pairing ?: return@launch
+            if (refused != null) {
+                setup = now.copy(refused = refused)
+                followPairing()
+            } else {
+                pairingLeft = step.code.ifEmpty { null }
+                setup = SetupStep.Start
+            }
+        }
+    }
+
     private var pairingFollowed: Job? = null
+
+    /** Counts the codes shown here: a `pair-status` asked before the latest was shown is not of it. */
+    private var pairingShown = 0
 
     /**
      * While the code is on show, asks the service each second how the
@@ -2830,7 +2901,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         pairingFollowed = viewModelScope.launch {
             while (setup is SetupStep.Pairing) {
                 try {
+                    val of = pairingShown
                     val now = service.ask(Asks.PairStatus())
+                    if (of != pairingShown) continue
                     if (now.state == Records.Replies.PairStatus.STATE_JOINED) {
                         // Joining takes a moment only: what it joined as is said once it has.
                         joinedLine(now)?.let { note = it }
@@ -2838,9 +2911,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                         if (!needsSetup) break
                     }
                     val step = setup
-                    if (step is SetupStep.Pairing) {
-                        setup = step.copy(code = now.code.orEmpty().ifEmpty { step.code }, said = pairingLine(now))
-                    }
+                    if (step is SetupStep.Pairing) setup = followedPairing(step, now)
                 } catch (_: ServiceError) {
                 } catch (_: java.io.IOException) {
                 }
