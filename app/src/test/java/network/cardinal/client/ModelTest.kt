@@ -615,8 +615,8 @@ class ModelTest {
             pairingLine(fixture("""{"state":"joining","power":"device"}""")),
         )
         assertEquals(
-            "Adding this device did not finish: No device typed the code in time; run `cardinal pair` again.",
-            pairingLine(fixture("""{"state":"failed","error":"no device typed the code in time; run `cardinal pair` again"}""")),
+            "Adding this device did not finish. No device typed the code in time: show a new code.",
+            pairingLine(fixture("""{"state":"failed","error":"no device typed the code in time: show a new code"}""")),
         )
         assertEquals("This device joined. It can manage your other devices.", joinedLine(fixture("""{"state":"joined","power":"admin"}""")))
         assertEquals(null, joinedLine(fixture("""{"state":"joining","power":"admin"}""")))

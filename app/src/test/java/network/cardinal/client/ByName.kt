@@ -672,7 +672,7 @@ fun pairingLine(p: Rec?): String? {
             "device" -> "This device will join as one of your devices. It cannot add or remove others.$by"
             else -> by.trim().ifEmpty { null }
         }
-        "failed" -> text("error")?.let { "Adding this device did not finish: ${sentence(it)}" }
+        "failed" -> text("error")?.let { "Adding this device did not finish. ${sentence(it)}" }
             ?: "Adding this device did not finish."
         else -> null
     }

@@ -1305,7 +1305,8 @@ private fun pairingLine(state: String, power: String?, admin: String?, error: St
             "device" -> "This device will join as one of your devices. It cannot add or remove others.$by"
             else -> by.trim().ifEmpty { null }
         }
-        Records.Replies.PairStatus.STATE_FAILED -> error?.ifBlank { null }?.let { "Adding this device did not finish: ${sentence(it)}" }
+        // The service's reason, a sentence of its own: it may hold a colon ("…: show a new code").
+        Records.Replies.PairStatus.STATE_FAILED -> error?.ifBlank { null }?.let { "Adding this device did not finish. ${sentence(it)}" }
             ?: "Adding this device did not finish."
         else -> null
     }

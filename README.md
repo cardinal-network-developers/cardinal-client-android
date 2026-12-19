@@ -284,7 +284,8 @@ following the pairing, asks `pair-stop`, and returns to the start. Where
 the device is already being added the service refuses; the refusal is said
 on the page, which stays. A service without `pair-stop` (unknown request)
 is left all the same, and its code is not brought back. A pairing that
-failed says why, shows the code no more, and offers Show a new code
+failed says why ("Adding this device did not finish.", then the service's
+reason as a sentence of its own), shows the code no more, and offers Show a new code
 (`pair-show` again, with the name given before) beside Back. A window
 opened while a code is on show shows it again and follows it, with its
 addresses under Advanced from `status`'s `pairing` `addrs`.

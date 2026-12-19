@@ -101,16 +101,15 @@ class PairStopTest {
 
     @Test
     fun a_failed_pairing_says_so_and_offers_a_new_code() {
-        // node 75be23c, pair.rs `shower_ended`: three wrong tries.
-        val why = "the code was typed wrong too often; run `cardinal2 pair` again for a new code"
+        // node 382d8a4 (5b64bbb), pair.rs `shower_ended`: three wrong tries, in words that name no command.
+        val why = "the code was typed wrong too often: show a new code"
         val step = followedPairing(
             SetupStep.Pairing("4-amber-harbor-quiet", addrs = addrs),
             status(4 to why, 6 to "failed"),
         )
         assertTrue(step.failed)
         assertEquals(
-            "Adding this device did not finish: The code was typed wrong too often; run `cardinal2 pair` again " +
-                "for a new code.",
+            "Adding this device did not finish. The code was typed wrong too often: show a new code.",
             step.said,
         )
         // The new code is a page of its own: not failed, nothing refused.
@@ -120,6 +119,25 @@ class PairStopTest {
         assertNull(again.refused)
         assertEquals("7-quiet-amber-harbor", again.code)
         assertEquals("Show a new code", SHOW_NEW_CODE)
+    }
+
+    @Test
+    fun the_reason_is_a_sentence_of_its_own_after_the_line() {
+        // The service's reasons since 5b64bbb hold a colon of their own ("…: show a new code"), so the
+        // app's line ends before the reason begins, rather than a second colon in one sentence.
+        val reasons = mapOf(
+            "no device typed the code in time: show a new code" to
+                "Adding this device did not finish. No device typed the code in time: show a new code.",
+            "the device that typed the code sent a contact message: it may speak something this app doesn't. " +
+                "Show a new code to try again" to
+                "Adding this device did not finish. The device that typed the code sent a contact message: it may " +
+                "speak something this app doesn't. Show a new code to try again.",
+        )
+        for ((why, line) in reasons) {
+            assertEquals(line, pairingLine(status(4 to why, 6 to "failed")))
+            assertEquals(1, line.count { it == ':' })
+        }
+        assertEquals("Adding this device did not finish.", pairingLine(status(6 to "failed")))
     }
 
     @Test

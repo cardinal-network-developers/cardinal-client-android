@@ -8049,6 +8049,14 @@ def phone_pair_stop(ctx):
         print("after the wrong codes:", failed, flush=True)
         check("the code typed wrong three times, the pairing failed", failed.get("state") == "failed")
         check("the page (followed since it opened again) says so", until_true(lambda: says(NOT_FINISHED), 20))
+        # The service's reason since node 5b64bbb names no command ("…: show a new code"); the
+        # page gives it as a sentence of its own after the app's line.
+        why = (failed.get("error") or "").strip()
+        print("the service's reason:", repr(why), flush=True)
+        check("the service's reason names no command", why and "cardinal" not in why and "`" not in why)
+        said = f"{NOT_FINISHED}. {why[:1].upper()}{why[1:]}{'' if why.endswith('.') else '.'}"
+        check("the page gives it as said, a sentence after the line", bool(says(said)) or print("  wanted:", said))
+        check("the page names no command", not says("cardinal2 pair"))
         check("and shows the code no more", not says(code))
         check("it offers Show a new code beside Back", says(SHOW_NEW_CODE) and says("Back"))
         shot("pair-stop-5-failed")
