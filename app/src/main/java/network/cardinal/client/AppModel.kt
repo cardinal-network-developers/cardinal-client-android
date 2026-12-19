@@ -2744,9 +2744,24 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * (`pair-type` `admin`): an admin manages their other devices too. The
      * new device shows which before it joins.
      */
-    fun addDevice(code: String, admin: Boolean = false) = act {
-        val name = service.ask(Asks.PairType(code = code.trim(), admin = if (admin) true else null)).name
-        note = if (admin) "$name is added. It can manage your other devices." else "$name is added."
+    fun addDevice(code: String, admin: Boolean = false) {
+        if (pending != null) return
+        // Finding the new device takes a while: the button says it waits, and
+        // why it was not added stays under the field, in the service's words.
+        pending = ADD_DEVICE
+        failed = failed - ADD_DEVICE
+        viewModelScope.launch {
+            try {
+                val name = service.ask(Asks.PairType(code = code.trim(), admin = if (admin) true else null)).name
+                note = if (admin) "$name is added. It can manage your other devices." else "$name is added."
+            } catch (e: ServiceError) {
+                failed = failed + (ADD_DEVICE to pairingTrouble(e.message))
+            } catch (_: java.io.IOException) {
+                failed = failed + (ADD_DEVICE to "Cardinal Contact isn't running. Open it again, then Add.")
+            }
+            pending = null
+            load()
+        }
     }
 
     fun beginSetup() = act {
@@ -3115,7 +3130,21 @@ fun makeThumb(src: File, pdf: Boolean, to: File, most: Int) {
 
 /** What [AppModel.pending] and [AppModel.failed] call Connect, and Finish in setup. */
 const val CONNECT = "connect"
+const val ADD_DEVICE = "add device"
 const val SETUP = "setup"
+
+/**
+ * Why a device was not added by the code typed, in the service's words, as
+ * it says them, only begun with a capital and ended with a full stop: a
+ * code from Cardinal 0.1 ("That is from Cardinal 0.1. Both devices need
+ * Cardinal Contact.") and one whose device speaks other labels ("the device
+ * showing the code speaks something this app doesn't") among them (D313).
+ */
+fun pairingTrouble(said: String?): String {
+    val s = said.orEmpty().trim()
+    if (s.isEmpty()) return "That code added no device. Check it on the new device, and try again."
+    return s.replaceFirstChar { it.uppercase() }.let { if (it.endsWith('.')) it else "$it." }
+}
 
 /** Why an invitation did not connect, as a sentence that says what to do. */
 fun invitationTrouble(said: String?): String {

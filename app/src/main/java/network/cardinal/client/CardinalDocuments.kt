@@ -51,12 +51,14 @@ class CardinalDocuments : DocumentsProvider() {
 
     private fun id(path: String) = "/$path"
 
+    // The root is named as the folder is on a computer, `~/Cardinal Dev`
+    // (the author, 2026-12-18), not by the app.
     override fun queryRoots(projection: Array<out String>?): Cursor {
         val c = MatrixCursor(projection ?: ROOT_COLUMNS)
         c.newRow()
             .add(Root.COLUMN_ROOT_ID, "cardinal")
             .add(Root.COLUMN_DOCUMENT_ID, "/")
-            .add(Root.COLUMN_TITLE, context!!.getString(R.string.app_name))
+            .add(Root.COLUMN_TITLE, FOLDER)
             .add(Root.COLUMN_SUMMARY, "Your files, and those you share")
             .add(Root.COLUMN_ICON, R.drawable.cardinal)
             .add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD)
@@ -69,7 +71,7 @@ class CardinalDocuments : DocumentsProvider() {
         if (at.isEmpty()) {
             c.newRow()
                 .add(Document.COLUMN_DOCUMENT_ID, "/")
-                .add(Document.COLUMN_DISPLAY_NAME, context!!.getString(R.string.app_name))
+                .add(Document.COLUMN_DISPLAY_NAME, FOLDER)
                 .add(Document.COLUMN_MIME_TYPE, Document.MIME_TYPE_DIR)
                 .add(Document.COLUMN_FLAGS, Document.FLAG_DIR_SUPPORTS_CREATE)
             return c

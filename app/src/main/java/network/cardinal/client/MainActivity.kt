@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.ui.graphics.asImageBitmap
@@ -101,6 +102,7 @@ import androidx.compose.material.icons.filled.Laptop
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.TabletAndroid
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Folder
@@ -2149,11 +2151,17 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text("Add a device", fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
+                    // Why the last code added no device, as the service says it (D313's among them).
+                    val trouble = app.failed[ADD_DEVICE]
+                    val adding = app.pending == ADD_DEVICE
                     OutlinedTextField(
                         value = code,
                         onValueChange = { code = it },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("Code shown on the new device") },
+                        isError = trouble != null,
+                        supportingText = trouble?.let { { Text(it, Modifier.semantics { error(it) }) } },
+                        enabled = !adding,
                     )
                     // The power it joins at is chosen here, by the device that types the code.
                     SwitchRow(ADD_AS_ADMIN, ADD_AS_ADMIN_WHY, admin) { admin = it }
@@ -2165,8 +2173,14 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
                                 admin = false
                             }
                         },
-                        enabled = code.isNotBlank(),
-                    ) { Text("Add") }
+                        enabled = code.isNotBlank() && !adding,
+                    ) {
+                        if (adding) {
+                            CircularProgressIndicator(Modifier.size(18.dp).semantics { contentDescription = "Adding" }, strokeWidth = 2.dp)
+                            Spacer(Modifier.size(8.dp))
+                        }
+                        Text("Add")
+                    }
                 }
             }
         }

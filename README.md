@@ -7,7 +7,8 @@ phone speaks something this app doesn't." (D132). It is its own app beside
 the 0.1.x one on one phone: app id `network.cardinal.client2`, named
 "Cardinal Contact" wherever a person sees its name ("Cardinal" alone is the
 network; the shared folder is "Cardinal Dev", as `~/Cardinal Dev` on a
-computer), its providers' authorities the app id's, its service program
+computer, and so is its root in the phone's Files app), its providers'
+authorities the app id's, its service program
 `libcardinald2.so` (the node's `cardinald2`) run with `CARDINAL2_*`. What it
 says of the phone's power and network (`conditions`) is held on one
 connection while the foreground service runs, since it lapses when the

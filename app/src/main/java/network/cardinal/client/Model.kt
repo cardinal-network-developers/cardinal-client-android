@@ -489,8 +489,9 @@ const val NAME = "Cardinal Contact"
 
 /**
  * The shared folder's name where the window names it ("your Cardinal Dev
- * folder"): the name the service gives it on a computer (`~/Cardinal
- * Dev`), as the GTK window says it where nothing is mounted.
+ * folder") and the root the phone's Files app shows: the name the service
+ * gives it on a computer (`~/Cardinal Dev`), as the GTK window says it
+ * where nothing is mounted.
  */
 const val FOLDER = "Cardinal Dev"
 

@@ -80,7 +80,8 @@ a share; needs the app built with the node's cardinal-calendar among its
 libraries, CARDINAL_TEST_PROGRAMS=1 scripts/build-daemon.sh), reached_again (D109), meant_for (D110, through an adb forward to
 the phone's port), not_carried (D106, airplane mode while Sam moves the
 group on), old_software (D113; needs CARDINAL2_BIN_OLD, a 0.1.29 cardinal: none
-meets the 2 line, D194)
+meets the 2 line, D194), from_0_1 (D313; needs CARDINAL_0_1_BIN, a cardinal of
+0.1.31 or earlier: its code and its invitation refused in the node's words)
 and bridge (a program of another app, the test app program/, which binds
 to Cardinal: needs ./gradlew :program:assembleDebug, and the calendar).
 - desktop_call needs ../client-gtk built and Xvfb.
@@ -127,6 +128,11 @@ BIN = os.environ.get("CARDINAL2_BIN", str(HERE.parent / "node/target/debug/cardi
 # A release before rateless reconciliation (0.1.29), for a device that cannot sync with the phone (D113).
 # On the 2 line there is none to run (D194): no 1 line software meets it.
 BIN_OLD = os.environ.get("CARDINAL2_BIN_OLD")
+# Cardinal 0.1 (0.1.31 or earlier), the line before the fresh start, for a
+# code and an invitation it makes, which the phone's service refuses in
+# these words (D313; the node's `pair::BEFORE_FRESH_START`).
+V0_1_BIN = os.environ.get("CARDINAL_0_1_BIN")
+FROM_0_1 = "That is from Cardinal 0.1. Both devices need Cardinal Contact."
 SHARER = str(Path(__file__).resolve().parent.parent / "sharer/build/outputs/apk/debug/sharer-debug.apk")
 APK = HERE / "app/build/outputs/apk/debug/app-debug.apk"
 # Reads QR codes off a screenshot as a camera would: the GTK client's
@@ -1233,11 +1239,15 @@ def system_files(sam, them):
     """The Cardinal folder in the phone's own Files app: copied out of, copied
     into, and renamed in, as any app would use it."""
     files_app = "com.google.android.documentsui/com.android.documentsui.LauncherActivity"
-    to_sams = lambda: (tap_exact("Show roots"), tap_exact("Cardinal Contact"), tap_exact("People"), tap_exact("Samuel"))
+    to_sams = lambda: (tap_exact("Show roots"), tap_exact("Cardinal Dev"), tap_exact("People"), tap_exact("Samuel"))
     names = lambda: [f["name"] for f in sam.ask({"cmd": "files", "path": f"People/{them}"})["files"]]
 
     adb("shell", "am", "start", "-n", files_app)
-    to_sams()
+    tap_exact("Show roots")
+    # Named as the folder is on a computer, `~/Cardinal Dev`, not by the app.
+    check("the Files app names the root Cardinal Dev", until_true(lambda: says("Cardinal Dev"), 20))
+    for step in ("Cardinal Dev", "People", "Samuel"):
+        tap_exact(step)
     tap_exact("note.txt", hold=True)
     tap_exact("More options")
     tap_exact("Copy to…")
@@ -3263,6 +3273,7 @@ PARTS = [
     Part("not_carried", ("groups",), lambda c: phone_not_carried(c)),
     Part("old_software", ("basics", "settings"), lambda c: phone_old_software(c), needs=("old",)),
     Part("bridge", ("apps",), lambda c: phone_bridge(c), needs=("calendar", "program")),
+    Part("from_0_1", ("contacts", "basics"), lambda c: phone_from_0_1(c), needs=("v0_1",)),
     # Last of its session: it leaves the phone on setup again.
     Part("refused", ("basics",), lambda c: phone_refused()),
     Part("guardians", ("recovery",), own=True, needs=("read_qr",),
@@ -3335,13 +3346,16 @@ def cannot_run(p):
             return f"no {PROGRAM_APK} (./gradlew :program:assembleDebug)"
         if need == "old" and not (BIN_OLD and Path(BIN_OLD).exists()):
             return CROSS_VERSION
+        if need == "v0_1" and not (V0_1_BIN and Path(V0_1_BIN).exists()):
+            return CROSS_VERSION
     return None
 
 
 # Said of a part that needs another version's software to meet: the 2 line
 # never meets 1 line software (D194), and has no earlier release yet, so a
 # release run reports it skipped, with nothing to run against.
-CROSS_VERSION = "cross-version skipped: no software from before D113 meets the 2 line (D194; CARDINAL2_BIN_OLD)"
+CROSS_VERSION = ("cross-version skipped: no software from before D113 meets the 2 line (D194; CARDINAL2_BIN_OLD), "
+                 "or no Cardinal 0.1 to refuse (D313; CARDINAL_0_1_BIN)")
 
 
 def row(name, secs, passed, failed, state, why=""):
@@ -7537,6 +7551,122 @@ def phone_old_software(ctx):
         adb("reverse", "--remove", f"tcp:{old.port}")
         print("the old device's last words:", (old.home / "log").read_text(errors="replace")[-1500:], flush=True)
         old.stop()
+        to_people()
+
+
+class ZeroOne:
+    """A device on Cardinal 0.1 (V0_1_BIN) on this computer, in a home of
+    its own with every one of 0.1's settings named and nothing else of this
+    computer's environment, so that it never runs on a person's own service
+    or keyring; listening on loopback, which the emulator reaches at
+    10.0.2.2."""
+
+    def __init__(self, root, name):
+        self.home = Path(root) / name
+        (self.home / "data").mkdir(parents=True)
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        self.port = s.getsockname()[1]
+        s.close()
+        self.env = {"PATH": "/usr/bin:/bin", "HOME": str(self.home), "CARDINAL_HOME": str(self.home / "data"),
+                    "CARDINAL_SOCKET": str(self.home / "s"), "CARDINAL_TEST_MDNS_INTERFACE": "127.0.0.1",
+                    "CARDINAL_TEST_ROUTER_MAC": "none", "CARDINAL_TEST_GATEWAY": "127.0.0.1:9",
+                    "ALL_PROXY": "http://127.0.0.1:9"}
+        self.procs = [subprocess.Popen(
+            [V0_1_BIN, "daemon", "--no-discovery", "--no-mount", "--listen", f"127.0.0.1:{self.port}"],
+            env=self.env, stdout=open(self.home / "log", "wb"), stderr=subprocess.STDOUT)]
+        until((self.home / "s").exists, f"{name} on Cardinal 0.1 starts")
+
+    def cli(self, *args):
+        r = subprocess.run([V0_1_BIN, *args], env=self.env, capture_output=True, text=True, timeout=60)
+        if r.returncode:
+            raise SystemExit(f"0.1 {args}: {r.stdout}{r.stderr}")
+        return r.stdout
+
+    def show_code(self):
+        """`cardinal pair` on this device, set up nowhere: its code, and the
+        port it waits on (shown as `--at 127.0.0.1:<port>`)."""
+        shower = subprocess.Popen([V0_1_BIN, "pair"], env=self.env, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, text=True)
+        self.procs.append(shower)
+        code = port = None
+        end = time.time() + 30
+        while (code is None or port is None) and time.time() < end:
+            line = shower.stdout.readline()
+            if not line:
+                raise SystemExit("0.1's pair ended early")
+            m = re.fullmatch(r"cardinal pair (\S+)", line.strip())
+            code = code or (m and m.group(1))
+            m = re.search(r"--at 127\.0\.0\.1:(\d+)", line)
+            port = port or (m and m.group(1))
+        return code, port
+
+    def stop(self):
+        for p in reversed(self.procs):
+            p.terminate()
+            try:
+                p.wait(10)
+            except subprocess.TimeoutExpired:
+                p.kill()
+
+
+def phone_from_0_1(ctx):
+    """Cardinal 0.1 meets the phone (D313). A code a device on 0.1 shows,
+    typed on the phone: its service refuses it in the node's words, at once
+    (the code's attempts untouched), and nobody is added. Your devices'
+    Add, which looks for the code on the local network (which the
+    emulator's network cannot reach), shows a refusal under the field as
+    the service says it. An invitation a device on 0.1 made, pasted in Use
+    an invitation: the window says the service's words under the field,
+    and no contact is made."""
+    root = ctx["root"]
+    shower, inviter = ZeroOne(root, "Zed"), ZeroOne(root, "Yan")
+    try:
+        print("Cardinal 0.1:", shower.cli("version").strip(), flush=True)
+        code, port = shower.show_code()
+        devices = len(phone_ask({"cmd": "devices"}).get("devices") or [])
+        t0 = time.monotonic()
+        said = phone_ask({"cmd": "pair-type", "code": code, "at": f"10.0.2.2:{port}"}, wait=60)
+        took = time.monotonic() - t0
+        print(f"pair-type of 0.1's code, in {took:.1f} s:", said, flush=True)
+        check("a code from Cardinal 0.1, typed on the phone, is refused in the node's words (D313)",
+              said.get("ok") is False and said.get("error") == FROM_0_1)
+        check("at once, before any share", took < 20)
+        check("and nobody is added", len(phone_ask({"cmd": "devices"}).get("devices") or []) == devices)
+
+        to_devices()
+        seek("Code shown on the new device")
+        type_in("Code shown on the new device", code)
+        keyboard_away()
+        seek_exact("Add")
+        shot("from-0-1-adding")
+        below = lambda: [n["text"] for n in screen() if n["text"] and (
+            "local network" in n["text"] or n["text"] == FROM_0_1 or "speaks something" in n["text"])]
+        shown = until_true(below, 90)
+        print("under Add:", below() if shown else [n["text"] for n in screen() if n["text"]][:20], flush=True)
+        check("Your devices' Add shows the service's refusal under the field", shown)
+        shot("from-0-1-add-refused")
+        check("and still nobody is added", len(phone_ask({"cmd": "devices"}).get("devices") or []) == devices)
+
+        inviter.cli("init", "--yes", "--name", "Yan", "--device-name", "yan-laptop")
+        invitation = inviter.cli("invite", "--address", f"10.0.2.2:{inviter.port}").strip().splitlines()[-1].strip()
+        check("Cardinal 0.1 made an invitation", invitation.startswith("cardinal:"))
+        contacts = len(phone_ask({"cmd": "contacts"}).get("contacts") or [])
+        to_people()
+        new_chat("Use an invitation")
+        type_in("Paste what they sent you", invitation)
+        keyboard_away()
+        tap("Connect")
+        told = until_true(lambda: says(FROM_0_1), 120)
+        print("on screen:", [n["text"] for n in screen() if n["text"]][:12], flush=True)
+        check("an invitation from Cardinal 0.1 is told in the service's words under the field (D313)", told)
+        shot("from-0-1-invitation-refused")
+        check("and no contact is made", len(phone_ask({"cmd": "contacts"}).get("contacts") or []) == contacts)
+    finally:
+        print("Zed's last words:", (shower.home / "log").read_text(errors="replace")[-800:], flush=True)
+        print("Yan's last words:", (inviter.home / "log").read_text(errors="replace")[-800:], flush=True)
+        shower.stop()
+        inviter.stop()
         to_people()
 
 
