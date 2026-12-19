@@ -3099,7 +3099,22 @@ def phone_review(ctx):
             print(f"at {time.strftime('%H:%M:%S')} the phone dials:", phone_dials(), flush=True)
             raise
         print(f"the laptop knows Sam {time.monotonic() - paired_at:.0f} s after pairing", flush=True)
-        second.ask({"cmd": "say", "who": bytes.fromhex(sam_id), "text": "from the lost laptop"})
+        # Sam is listed once the account space has come, and the space of
+        # the conversation with him comes after it: until it has, the
+        # laptop's service refuses to write there ("that space is not open
+        # yet"). Written once it takes it, not taken as written.
+        refused = []
+
+        def written():
+            said = second.ask({"cmd": "say", "who": bytes.fromhex(sam_id), "text": "from the lost laptop"})
+            if not said.get("ok"):
+                if "not open yet" not in (said.get("error") or ""):
+                    raise SystemExit(f"the laptop's message: {said.get('error')}")
+                refused.append(said["error"])
+            return said.get("ok")
+        until(written, "the laptop writes to Sam", 60)
+        print(f"the laptop writes to Sam {time.monotonic() - paired_at:.1f} s after pairing"
+              + (f", refused {len(refused)} times before: {refused[0]!r}" if refused else ""), flush=True)
         heard = lambda m: [x for x in sam.ask({"cmd": "messages", "who": phone_is_called(sam)}).get("messages", [])
                            if x["text"] == m]
         until(lambda: heard("from the lost laptop"), "Sam has the laptop's message", 60)
