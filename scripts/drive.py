@@ -3279,6 +3279,7 @@ PARTS = [
     # Last but one of its session: it leaves the phone on setup again.
     Part("refused", ("basics",), lambda c: phone_refused()),
     # After refused, on the setup it leaves; alone, the app put on afresh first.
+    Part("pair_stop", ("basics",), lambda c: phone_pair_stop(c)),
     Part("pair_by_address", ("basics",), lambda c: phone_pair_by_address(c)),
     Part("guardians", ("recovery",), own=True, needs=("read_qr",),
          run=lambda c: phone_guardians(c["sam"], c["them"], c["words"], c["sam_words"], c["root"])),
@@ -7872,7 +7873,10 @@ def phone_pair_by_address(ctx):
         as_said = words[:1].upper() + words[1:] + ("" if words.endswith(".") else ".")
         check("with no address the service's refusal shows under the field, as it says it",
               under and under[0] == as_said)
-        check("and it names the command line", under and "cardinal2 pair" in under[0] and "--at" in under[0])
+        # Since node 6bb0e37 it names no command, only the address the other device shows with its code.
+        check("and it names no command, only the address shown with the code",
+              under and "cardinal2" not in under[0] and "--at" not in under[0]
+              and "address shown with the code" in under[0])
         shot("by-address-4-no-address")
         check("nobody added yet", lap.ask({"cmd": "status"}).get("identity") is None)
 
@@ -7899,6 +7903,181 @@ def phone_pair_by_address(ctx):
             adb("reverse", "--remove", f"tcp:{p.port}")
             print(f"{p.name}'s last words:", (p.home / "log").read_text(errors="replace")[-600:], flush=True)
             p.stop()
+
+
+CANCEL_PAIRING = "Cancel"
+SHOW_NEW_CODE = "Show a new code"
+NOT_FINISHED = "Adding this device did not finish"
+ADDRESSES_UNKNOWN = "This code was made before the app last opened, so its addresses are not known here."
+
+
+def code_on_show():
+    """Setup's "I already use Cardinal Contact on another device", then
+    Show the code: the code on show, as the service says it and the
+    screen shows it."""
+    seek_tap("I already use Cardinal Contact on another device")
+    until(lambda: says("Show the code"), "what to call this phone", 15)
+    tap_exact("Show the code")
+    code = until(lambda: phone_ask({"cmd": "pair-status"}).get("code"), "a code on show", 30)
+    until(lambda: says(code), "the code on screen", 15)
+    return code
+
+
+def idle_again(what):
+    """The welcome page back, and the service showing no code."""
+    check(f"{what}: the start page is back", until_true(lambda: says("Welcome to Cardinal Contact"), 20))
+    now = phone_ask({"cmd": "pair-status"})
+    check(f"{what}: pair-status says idle, with no code and no addresses",
+          now.get("state") == "idle" and not now.get("code") and not now.get("addrs") or print("  ", now))
+    check(f"{what}: and status has no pairing", phone_ask({"cmd": "status"}).get("pairing") is None)
+
+
+def main_activity():
+    """The window's activity as Android lists it: changes when it is made again."""
+    out = adb("shell", "dumpsys", "activity", "activities")
+    return sorted(set(re.findall(r"ActivityRecord\{(\w+) [^}]*" + re.escape(f"{CLASSES}.MainActivity"), out)))
+
+
+def desk_types(desk, code, at, admin=False, secs=150):
+    """A device on this computer types a code at an address: its exit code (None where it gave up waiting) and what it said."""
+    try:
+        r = subprocess.run([desk.bin, "pair", code, "--at", at] + (["--admin"] if admin else []),
+                           env=desk.env, capture_output=True, text=True, timeout=secs)
+        return r.returncode, (r.stdout + r.stderr).strip()[-300:]
+    except subprocess.TimeoutExpired:
+        return None, f"still waiting after {secs} s"
+
+
+def phone_pair_stop(ctx):
+    """A clean way out of pairing (D315; the author, 2026-12-19: "The phone
+    needs a clean way to exit pairing"). The name step's Back returns to
+    the start, asking nothing. The page with a code has Cancel, and the
+    system Back: each asks `pair-stop` and returns to the start;
+    `pair-status` is idle, and the old code typed on another device at
+    its shown address fails. A code on show, the window opened again:
+    the code shows again with its addresses under Advanced (`status`'s
+    `pairing` field 6), and is followed on. A failed pairing (the code
+    typed wrong three times) says so and offers Show a new code beside
+    Back; the new code then pairs. Runs after `refused`, on the setup it
+    leaves; alone, the app is put on afresh first."""
+    root = ctx["root"]
+    desk = Person(root, "Pat")
+    relay = forward = None
+    phone_log = lambda: adb("exec-out", "run-as", PACKAGE, "cat", "files/service.log", timeout=60)
+    try:
+        if phone_ask({"cmd": "status"}).get("identity") is not None or not says("Welcome to Cardinal Contact"):
+            phone_afresh()
+        package = adb("shell", "dumpsys", "package", PACKAGE)
+        check("the app says 0.2.2 (versionName, as About shows it)", "versionName=0.2.2" in package)
+        desk.cli("init", "--yes", "--name", "Pat", "--device-name", "pat-desk")
+        desk_id = desk.ask({"cmd": "status"})["identity"]
+        adb("forward", f"tcp:{PHONE_PORT}", f"tcp:{PHONE_PORT}")
+        forward = PHONE_PORT
+        adb("reverse", f"tcp:{desk.port}", f"tcp:{desk.port}")
+
+        # 1. The name step: Back, nothing asked yet.
+        seek_tap("I already use Cardinal Contact on another device")
+        until(lambda: says("Show the code"), "what to call this phone", 15)
+        check("the name step has a way back", says("Back"))
+        offered = [n["text"] for n in screen() if n["text"]]
+        shot("pair-stop-1-name")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        idle_again("the name step's Back")
+        seek_tap("I already use Cardinal Contact on another device")
+        until(lambda: says("Show the code"), "what to call this phone, again", 15)
+        tap_exact("Back")
+        idle_again("the name step's Back button")
+
+        # 2. A code, and Cancel. The old code typed at its address then fails.
+        code = code_on_show()
+        shown = phone_ask({"cmd": "pair-status"})
+        print("on show:", shown, flush=True)
+        check("pair-status gives the code's addresses while it is on show (field 8)", bool(shown.get("addrs")))
+        port = int(next(a for a in shown["addrs"] if a.startswith("127.")).rsplit(":", 1)[1])
+        check("the page with the code has Cancel", says(CANCEL_PAIRING))
+        shot("pair-stop-2-code")
+        tap_exact(CANCEL_PAIRING)
+        idle_again("Cancel")
+        shot("pair-stop-3-cancelled")
+        relay = UdpIn(port)
+        rc, said = desk_types(desk, code, f"127.0.0.1:{relay.port}")
+        print(f"the old code typed at its address: {rc} {said} (datagrams in {relay.carried[0]}, "
+              f"out {relay.carried[1]})", flush=True)
+        relay.close()
+        relay = None
+        check("the old code typed on another device at its address fails", rc != 0)
+        check("and the phone paired with nobody", "paired with" not in phone_log()
+              and phone_ask({"cmd": "status"}).get("identity") is None)
+        check("nor did Pat's device add anyone", not [d for d in desk.ask({"cmd": "devices"}).get("devices") or []
+                                              if d.get("name") != "pat-desk"])
+
+        # The system Back on a code does the same.
+        code = code_on_show()
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        idle_again("the system Back on a code")
+
+        # 3. A code on show, and the window opened again: the code, its addresses, followed.
+        code = code_on_show()
+        before = main_activity()
+        check("Advanced is closed before", not says(GIVE_AN_ADDRESS))
+        adb("shell", "am", "start", "--activity-clear-task", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
+        check("the window is made again", until_true(lambda: main_activity() and main_activity() != before, 20)
+              or print("  activities:", before, main_activity()))
+        check("opened again, the code on show shows again", until_true(lambda: says(code), 30))
+        tap_exact("Advanced")
+        until(lambda: says(GIVE_AN_ADDRESS), "the addresses", 15)
+        listed = sorted(n["text"] for n in screen() if AN_ADDRESS.match(n["text"]))
+        given = sorted(phone_ask({"cmd": "pair-status"}).get("addrs") or [])
+        print("listed:", listed, "given:", given, flush=True)
+        check("and its addresses are listed under Advanced, as the service gives them", listed and listed == given)
+        check("not said to be unknown", not says(ADDRESSES_UNKNOWN))
+        shot("pair-stop-4-opened-again")
+
+        # 4. Failed: the code typed wrong three times. Still followed: the page says so.
+        port = int(next(a for a in given if a.startswith("127.")).rsplit(":", 1)[1])
+        relay = UdpIn(port)
+        words = code.split("-")
+        wrong = "-".join([words[0]] + words[2:] + words[1:2])
+        for n in range(3):
+            rc, said = desk_types(desk, wrong, f"127.0.0.1:{relay.port}", secs=90)
+            print(f"wrong code {n + 1}: {rc} {said}", flush=True)
+            if phone_ask({"cmd": "pair-status"}).get("state") == "failed":
+                break
+        relay.close()
+        relay = None
+        failed = phone_ask({"cmd": "pair-status"})
+        print("after the wrong codes:", failed, flush=True)
+        check("the code typed wrong three times, the pairing failed", failed.get("state") == "failed")
+        check("the page (followed since it opened again) says so", until_true(lambda: says(NOT_FINISHED), 20))
+        check("and shows the code no more", not says(code))
+        check("it offers Show a new code beside Back", says(SHOW_NEW_CODE) and says("Back"))
+        shot("pair-stop-5-failed")
+        tap_exact(SHOW_NEW_CODE)
+        new = until(lambda: (lambda s: s.get("state") == "showing" and s.get("code") != code and s.get("code"))(
+            phone_ask({"cmd": "pair-status"})), "a new code", 30)
+        check("Show a new code shows one", until_true(lambda: says(new), 20) and not says(NOT_FINISHED))
+        shot("pair-stop-6-new-code")
+        addrs = phone_ask({"cmd": "pair-status"}).get("addrs") or []
+        port = int(next(a for a in addrs if a.startswith("127.")).rsplit(":", 1)[1])
+        relay = UdpIn(port)
+        rc, said = desk_types(desk, new, f"127.0.0.1:{relay.port}", admin=True, secs=180)
+        print(f"the new code typed: {rc} {said}", flush=True)
+        check("the new code pairs", rc == 0)
+        check("the phone joins Pat's person",
+              until_true(lambda: phone_ask({"cmd": "status"}).get("identity") == desk_id, 90))
+        # The name the phone gave, as the device that added it says it.
+        check("under the name offered before the failure",
+              any(f'"{n}"' in said for n in offered) or print("  offered:", offered))
+        check("and the phone leaves setup for Chats", until_true(lambda: says("Chats"), 60))
+        shot("pair-stop-7-joined")
+    finally:
+        if relay:
+            relay.close()
+        if forward:
+            adb("forward", "--remove", f"tcp:{forward}")
+        adb("reverse", "--remove", f"tcp:{desk.port}")
+        print(f"{desk.name}'s last words:", (desk.home / "log").read_text(errors="replace")[-600:], flush=True)
+        desk.stop()
 
 
 # ---- A program of another app (ApplicationBridge.kt, applications.md) ----
