@@ -7614,9 +7614,9 @@ def phone_from_0_1(ctx):
     """Cardinal 0.1 meets the phone (D313). A code a device on 0.1 shows,
     typed on the phone: its service refuses it in the node's words, at once
     (the code's attempts untouched), and nobody is added. Your devices'
-    Add, which looks for the code on the local network (which the
-    emulator's network cannot reach), shows a refusal under the field as
-    the service says it. An invitation a device on 0.1 made, pasted in Use
+    Add, which gives no address and so has the code looked for on the
+    local network (off on the drive's phone, and out of the emulator's
+    reach), shows the service's refusal under the field as it says it. An invitation a device on 0.1 made, pasted in Use
     an invitation: the window says the service's words under the field,
     and no contact is made."""
     root = ctx["root"]
