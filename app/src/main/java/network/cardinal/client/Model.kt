@@ -1318,6 +1318,40 @@ fun joinedLine(p: Records.Replies.PairStatus): String? = when (p.power.takeIf { 
     else -> null
 }
 
+/**
+ * What Your devices' Add asks (`pair-type`): the code as typed, the power
+ * chosen, and the address given under Advanced in field 2 `at`, trimmed;
+ * none where it is left empty, so the service looks for the device as before.
+ */
+fun pairTypeAsk(code: String, admin: Boolean, at: String) = Asks.PairType(
+    code = code.trim(),
+    at = at.trim().ifEmpty { null },
+    admin = if (admin) true else null,
+)
+
+/** The code on show, and this device's addresses as the service gave them (`pair-show` field 2). */
+fun shownPairing(shown: Records.Replies.PairShow) = SetupStep.Pairing(shown.code, addrs = shown.addrs)
+
+/**
+ * What Advanced says under a code on show: a line, then each address on a
+ * line of its own. No addresses: it says there are none; none known (the
+ * code was made before this window opened): it says so.
+ */
+fun pairingAddresses(addrs: List<String>?): Pair<String, List<String>> = when {
+    addrs == null -> PAIR_ADDRESSES_UNKNOWN to emptyList()
+    addrs.isEmpty() -> PAIR_NO_ADDRESSES to emptyList()
+    else -> PAIR_ADDRESSES_SAY to addrs
+}
+
+const val ADVANCED = "Advanced"
+const val PAIR_ADDRESSES_SAY = "If the other device cannot find this one, give it one of these addresses."
+const val PAIR_NO_ADDRESSES = "This device has no addresses to give."
+const val PAIR_ADDRESSES_UNKNOWN = "This code was made before the app last opened, so its addresses are not known here."
+const val ADD_AT_LABEL = "The new device's address (optional)"
+const val ADD_AT_EXAMPLE = "192.168.1.20:41641"
+const val ADD_AT_WHY = "Only if this device cannot find the new one: one of the addresses it shows under Advanced, " +
+    "as IP:PORT."
+
 const val ADD_AS_ADMIN = "Let it manage your other devices"
 const val ADD_AS_ADMIN_WHY = "Then it can add and remove your devices, as this one can. Leave it off for a " +
     "device other people use too."

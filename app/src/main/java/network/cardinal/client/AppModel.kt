@@ -58,9 +58,12 @@ sealed interface SetupStep {
     /**
      * The code shown for a device of the person's to type, and what the
      * service says of the pairing since (`pair-status`): above all, the
-     * power the typing device chose, before this one joins.
+     * power the typing device chose, before this one joins. And this
+     * device's addresses (`pair-show` `addrs`), for a device that cannot
+     * find it to type with the code: null where the code was made before
+     * this window opened, so none were given here.
      */
-    data class Pairing(val code: String, val said: String? = null) : SetupStep
+    data class Pairing(val code: String, val said: String? = null, val addrs: List<String>? = null) : SetupStep
     /** Adding this phone to the person's others: what to call it, offered. */
     data class NameDevice(val offered: String) : SetupStep
     /** Lost every device and the words: a guardian's invitation starts the way back. */
@@ -2742,9 +2745,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /**
      * Adds the device showing [code], at the power this person chose for it
      * (`pair-type` `admin`): an admin manages their other devices too. The
-     * new device shows which before it joins.
+     * new device shows which before it joins. [at], under Advanced, is
+     * where the new device said it can be reached, for when this one cannot
+     * find it (`pair-type` `at`); left empty, none is sent.
      */
-    fun addDevice(code: String, admin: Boolean = false) {
+    fun addDevice(code: String, admin: Boolean = false, at: String = "") {
         if (pending != null) return
         // Finding the new device takes a while: the button says it waits, and
         // why it was not added stays under the field, in the service's words.
@@ -2752,7 +2757,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         failed = failed - ADD_DEVICE
         viewModelScope.launch {
             try {
-                val name = service.ask(Asks.PairType(code = code.trim(), admin = if (admin) true else null)).name
+                val name = service.ask(pairTypeAsk(code, admin, at)).name
                 note = if (admin) "$name is added. It can manage your other devices." else "$name is added."
             } catch (e: ServiceError) {
                 failed = failed + (ADD_DEVICE to pairingTrouble(e.message))
@@ -2806,8 +2811,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun joinDevices(device: String) = act {
-        val code = service.ask(Asks.PairShow(device = device.trim().ifEmpty { phoneName() })).code
-        setup = SetupStep.Pairing(code)
+        setup = shownPairing(service.ask(Asks.PairShow(device = device.trim().ifEmpty { phoneName() })))
         followPairing()
     }
 

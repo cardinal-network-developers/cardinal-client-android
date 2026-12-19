@@ -69,6 +69,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -2052,6 +2053,7 @@ fun TitleBar(title: String, actions: @Composable () -> Unit = {}) {
 fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
     var code by remember { mutableStateOf("") }
     var admin by remember { mutableStateOf(false) }
+    var at by remember { mutableStateOf("") }
     var renaming by remember { mutableStateOf<Device?>(null) }
     renaming?.let { d ->
         NameDialog("Rename device", d.name, "Rename", { renaming = null }) {
@@ -2168,9 +2170,11 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
                     Button(
                         onClick = {
                             if (code.isNotBlank()) {
-                                app.addDevice(code, admin)
+                                app.addDevice(code, admin, at)
                                 code = ""
                                 admin = false
+                                // The address goes with that code: a new code listens elsewhere.
+                                at = ""
                             }
                         },
                         enabled = code.isNotBlank() && !adding,
@@ -2180,6 +2184,21 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
                             Spacer(Modifier.size(8.dp))
                         }
                         Text("Add")
+                    }
+                    // Where the new device can be reached, for when this one cannot find it
+                    // (another network, no looking on this one): out of the way, closed.
+                    Expander(ADVANCED) {
+                        OutlinedTextField(
+                            value = at,
+                            onValueChange = { at = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text(ADD_AT_LABEL) },
+                            placeholder = { Text(ADD_AT_EXAMPLE) },
+                            supportingText = { Text(ADD_AT_WHY) },
+                            singleLine = true,
+                            enabled = !adding,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        )
                     }
                 }
             }
@@ -2343,6 +2362,8 @@ fun Setup(app: AppModel) {
                     }
                     // The power the typing device chose, before this one joins.
                     step.said?.let { Text(it, fontWeight = FontWeight.Bold) }
+                    // Where this device can be reached, for a device that cannot find it: out of the way, closed.
+                    if (step.code.isNotEmpty()) PairingAddresses(step.addrs)
                 }
             }
         }
@@ -2350,6 +2371,32 @@ fun Setup(app: AppModel) {
 }
 
 
+
+/**
+ * Under Advanced, beside a code on show: this device's addresses
+ * (`pair-show` `addrs`), each on a line of its own with Copy, and a line
+ * saying to give one to the other device if it cannot find this one.
+ */
+@Composable
+fun PairingAddresses(addrs: List<String>?) {
+    val context = LocalContext.current
+    val (line, shown) = pairingAddresses(addrs)
+    Expander(ADVANCED) {
+        Text(line)
+        for (a in shown) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SelectionContainer(Modifier.weight(1f)) { Text(a, fontFamily = FontFamily.Monospace) }
+                TextButton(
+                    onClick = {
+                        context.getSystemService(ClipboardManager::class.java)
+                            .setPrimaryClip(ClipData.newPlainText("Address", a))
+                    },
+                    modifier = Modifier.semantics { contentDescription = "Copy $a" },
+                ) { Text("Copy") }
+            }
+        }
+    }
+}
 
 /** This device was removed from the person's devices (D268, D287): Pair it again, as a new device. */
 @Composable

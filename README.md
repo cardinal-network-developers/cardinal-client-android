@@ -270,6 +270,13 @@ sends `pair-type` with `admin`. The new device, while its code is on show,
 asks `pair-status` each second and says that power before it joins ("This
 device will join as an admin"), or why the pairing stopped.
 
+Where one device cannot find the other (another network, no looking on the
+local one), each side has a collapsed Advanced, closed at first: beside a
+code on show, this device's addresses (`pair-show` `addrs`), each on a line
+of its own with Copy; under Add, an optional address for the new device,
+sent as `pair-type` `at` (nothing sent where it is empty). The service's
+refusal is shown under the field as it says it.
+
 Guardians are on Your devices, as the service has them (D77-D80). A person
 asks contacts they trust to be guardians (`guardians-ask`); each accepts on
 their own device, under People you guard (`guarding-accept`), and the page

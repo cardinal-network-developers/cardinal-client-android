@@ -82,7 +82,9 @@ the phone's port), not_carried (D106, airplane mode while Sam moves the
 group on), old_software (D113; needs CARDINAL2_BIN_OLD, a 0.1.29 cardinal: none
 meets the 2 line, D194), from_0_1 (D313; needs CARDINAL_0_1_BIN, a cardinal of
 0.1.31 or earlier: its code and its invitation refused in the node's words)
-and bridge (a program of another app, the test app program/, which binds
+pair_by_address (pairing both ways by an address under Advanced, with no
+discovery on the typing side: the phone's shown address reached through a
+relay on the phone, scripts/udprelay.c) and bridge (a program of another app, the test app program/, which binds
 to Cardinal: needs ./gradlew :program:assembleDebug, and the calendar).
 - desktop_call needs ../client-gtk built and Xvfb.
 - groups made for a call (D92-D94), with Bo, Cy (who names an always-on
@@ -3274,8 +3276,10 @@ PARTS = [
     Part("old_software", ("basics", "settings"), lambda c: phone_old_software(c), needs=("old",)),
     Part("bridge", ("apps",), lambda c: phone_bridge(c), needs=("calendar", "program")),
     Part("from_0_1", ("contacts", "basics"), lambda c: phone_from_0_1(c), needs=("v0_1",)),
-    # Last of its session: it leaves the phone on setup again.
+    # Last but one of its session: it leaves the phone on setup again.
     Part("refused", ("basics",), lambda c: phone_refused()),
+    # After refused, on the setup it leaves; alone, the app put on afresh first.
+    Part("pair_by_address", ("basics",), lambda c: phone_pair_by_address(c)),
     Part("guardians", ("recovery",), own=True, needs=("read_qr",),
          run=lambda c: phone_guardians(c["sam"], c["them"], c["words"], c["sam_words"], c["root"])),
     Part("succession", ("groups",), own=True, run=lambda c: phone_succession(c["sam"], c["them"], c["root"])),
@@ -7668,6 +7672,233 @@ def phone_from_0_1(ctx):
         shower.stop()
         inviter.stop()
         to_people()
+
+
+# ---- Pairing by address, under Advanced (the author, 2026-12-19) ----
+
+# What Advanced says beside a code on show (Model.kt), and Add's address field.
+GIVE_AN_ADDRESS = "If the other device cannot find this one, give it one of these addresses."
+ADDRESS_FIELD = "The new device's address (optional)"
+AN_ADDRESS = re.compile(r"^(\d{1,3}(\.\d{1,3}){3}|\[[0-9A-Fa-f:.%a-z]+\]):\d+$")
+
+
+def phone_afresh():
+    """The app put on afresh, on the welcome page, as a new phone would be."""
+    adb("uninstall", PACKAGE, timeout=30)
+    adb("install", "-g", "-r", APK, timeout=120)
+    no_bluetooth()
+    quiet_phone(adb)
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
+    until(lambda: says("Welcome to Cardinal Contact"), "the welcome page", 60)
+
+
+RELAY_ON_PHONE = "/data/local/tmp/cardinal-udprelay"
+
+
+class UdpIn:
+    """Datagrams from this computer to a UDP port inside the emulator. Its
+    console's `redir` reached nothing the phone listens on (run t1 of
+    android2-4: the code's port redirected, and nothing answered), and adb
+    forwards only streams; so `udprelay.c` runs on the phone, taking one
+    stream through an adb forward, and this end takes datagrams on a
+    loopback port of this computer ([port]) and carries them, each with
+    its length, both ways."""
+
+    def __init__(self, guest_port):
+        here = Path(__file__).resolve().parent
+        out = Path(TMP) / "cardinal-udprelay"
+        if not out.exists():
+            ndk = Path(os.environ.get("ANDROID_NDK", here.parent.parent / ".tools/android-ndk-r27c"))
+            clang = ndk / "toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android29-clang"
+            subprocess.run([str(clang), "-O2", "-o", str(out), str(here / "udprelay.c")], check=True, timeout=120)
+        adb("push", str(out), RELAY_ON_PHONE, timeout=60)
+        adb("shell", "chmod", "755", RELAY_ON_PHONE)
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        self.tcp_port = s.getsockname()[1]
+        s.close()
+        self.proc = subprocess.Popen(["adb", "-s", SERIAL, "shell", RELAY_ON_PHONE, str(self.tcp_port), str(guest_port)],
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        said = []
+        import threading
+        t = threading.Thread(target=lambda: said.append(self.proc.stdout.readline()), daemon=True)
+        t.start()
+        t.join(15)
+        if not said or "listening" not in said[0]:
+            raise RuntimeError(f"the relay on the phone did not start: {said}")
+        adb("forward", f"tcp:{self.tcp_port}", f"tcp:{self.tcp_port}")
+        self.stream = socket.create_connection(("127.0.0.1", self.tcp_port), timeout=10)
+        self.stream.settimeout(None)
+        self.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.udp.bind(("127.0.0.1", 0))
+        self.port = self.udp.getsockname()[1]
+        self.carried = [0, 0]
+        self.done = False
+        threading.Thread(target=self.carry, daemon=True).start()
+
+    def carry(self):
+        import select
+        peer, got = None, b""
+        while not self.done:
+            ready, _, _ = select.select([self.udp, self.stream], [], [], 0.5)
+            try:
+                if self.udp in ready:
+                    data, peer = self.udp.recvfrom(65535)
+                    self.stream.sendall(len(data).to_bytes(2, "big") + data)
+                    self.carried[0] += 1
+                if self.stream in ready:
+                    more = self.stream.recv(65536)
+                    if not more:
+                        return
+                    got += more
+                    while len(got) >= 2 and len(got) >= 2 + int.from_bytes(got[:2], "big"):
+                        n = int.from_bytes(got[:2], "big")
+                        if peer:
+                            self.udp.sendto(got[2:2 + n], peer)
+                        self.carried[1] += 1
+                        got = got[2 + n:]
+            except OSError:
+                return
+
+    def close(self):
+        self.done = True
+        for s in (self.stream, self.udp):
+            try:
+                s.close()
+            except OSError:
+                pass
+        adb("forward", "--remove", f"tcp:{self.tcp_port}")
+        self.proc.terminate()
+        try:
+            self.proc.wait(10)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+
+
+def phone_pair_by_address(ctx):
+    """Pairing by address, where a device cannot find the other (another
+    subnet, no local discovery): both ways, each under a collapsed
+    Advanced.
+
+    The phone shows a code (setup's "I already use Cardinal Contact on
+    another device"): Advanced, closed at first, lists the addresses its
+    service gave (`pair-show` `addrs`), each on a line of its own with
+    Copy. A device on this computer, its discovery off (`--no-discovery`),
+    types the code with one of them (`cardinal2 pair <code> --at`). The
+    emulator's network is behind NAT, so the address is reached through it:
+    the shown address's port, carried to this computer's loopback by
+    [UdpIn] (UDP, the pairing socket), with an adb forward to the phone's
+    service (TCP, where the link follows).
+
+    Then the phone, its discovery off (its settings), types a code another
+    device on this computer shows, in Your devices' Add: with no address the
+    service's refusal is shown under the field as it says it (naming the
+    command line); with the address under Advanced (field 2 `at`), the
+    device is added. Runs after `refused`, which leaves the phone on setup;
+    alone, the app is put on afresh first."""
+    root = ctx["root"]
+    desk, lap = Person(root, "Desk"), Person(root, "Lap")
+    relay = forward = None
+    try:
+        if phone_ask({"cmd": "status"}).get("identity") is not None or not says("Welcome to Cardinal Contact"):
+            phone_afresh()
+        told = adb("exec-out", "run-as", PACKAGE, "cat", "files/cardinal/config.toml")
+        check("the phone's service does not look on the local network", "discovery = false" in told.split("\n"))
+        desk.cli("init", "--yes", "--name", "Dana", "--device-name", "dana-desk")
+        desk_id = desk.ask({"cmd": "status"})["identity"]
+
+        # 1. The phone shows a code; its addresses are under Advanced.
+        seek_tap("I already use Cardinal Contact on another device")
+        until(lambda: says("Show the code"), "what to call this phone", 15)
+        tap_exact("Show the code")
+        code = until(lambda: phone_ask({"cmd": "pair-status"}).get("code"), "a code on show", 30)
+        until(lambda: says(code), "the code on screen", 15)
+        check("a code shows, with Advanced closed: no address in sight",
+              says("Advanced") and not says(GIVE_AN_ADDRESS)
+              and not any(AN_ADDRESS.match(n["text"]) for n in screen()))
+        shot("by-address-1-code")
+        tap_exact("Advanced")
+        until(lambda: says(GIVE_AN_ADDRESS), "the addresses", 15)
+        nodes = screen()
+        addrs = [n["text"] for n in nodes if AN_ADDRESS.match(n["text"])]
+        print("the phone's addresses:", addrs, flush=True)
+        copies = [n for n in nodes if n["text"] == "Copy" or n["desc"].startswith("Copy ")]
+        check("Advanced lists this device's addresses, each on its own line, with one line saying what they are for",
+              addrs and len({n["text"] for n in nodes if n["text"] in addrs}) == len(addrs)
+              and says(GIVE_AN_ADDRESS))
+        check("each with Copy", all(says(f"Copy {a}") for a in addrs) and len(copies) >= len(addrs))
+        ports = {a.rsplit(":", 1)[1] for a in addrs}
+        check("all at the pairing socket's one port", len(ports) == 1)
+        shown = next((a for a in addrs if not a.startswith(("127.", "["))), addrs[0])
+        shot("by-address-2-addresses")
+
+        # The shown address, through the emulator's NAT: its port carried here.
+        port = int(shown.rsplit(":", 1)[1])
+        relay = UdpIn(port)
+        host_port = relay.port
+        print(f"shown {shown}; carried from 127.0.0.1:{host_port}", flush=True)
+        adb("forward", f"tcp:{PHONE_PORT}", f"tcp:{PHONE_PORT}")
+        forward = PHONE_PORT
+        adb("reverse", f"tcp:{desk.port}", f"tcp:{desk.port}")
+        t0 = time.monotonic()
+        r = subprocess.run([desk.bin, "pair", code, "--at", f"127.0.0.1:{host_port}", "--admin"],
+                           env=desk.env, capture_output=True, text=True, timeout=180)
+        print(f"Desk's pair --at, in {time.monotonic() - t0:.1f} s:", r.returncode, (r.stdout + r.stderr).strip()[-400:],
+              f"(datagrams in {relay.carried[0]}, out {relay.carried[1]})", flush=True)
+        check("a device with no discovery types the code with the shown address, and adds the phone",
+              r.returncode == 0)
+        check("the phone joins Desk's person",
+              until_true(lambda: phone_ask({"cmd": "status"}).get("identity") == desk_id, 90))
+        check("and the phone leaves setup for Chats", until_true(lambda: says("Chats"), 60))
+        shot("by-address-3-joined")
+
+        # 2. The phone types a code: with no address, refused in the service's words; with it, added.
+        lap_shows = lap.ask({"cmd": "pair-show", "device": "lap-top"})
+        lap_port = next(a for a in lap_shows["addrs"] if a.startswith("127.0.0.1:")).rsplit(":", 1)[1]
+        adb("reverse", f"tcp:{lap.port}", f"tcp:{lap.port}")
+        print("Lap shows", lap_shows, flush=True)
+        to_devices()
+        seek("Code shown on the new device")
+        check("Your devices' Add has Advanced, closed", says("Advanced") and not says(ADDRESS_FIELD))
+        type_in("Code shown on the new device", lap_shows["code"])
+        keyboard_away()
+        seek_exact("Add")
+        refusal = lambda: [n["text"] for n in screen() if "local network" in n["text"]]
+        under = until_true(refusal, 90) and refusal()
+        print("under Add, with no address:", under, flush=True)
+        asked = phone_ask({"cmd": "pair-type", "code": lap_shows["code"]}, wait=60)
+        print("the service, asked the same:", asked, flush=True)
+        words = (asked.get("error") or "").strip()
+        as_said = words[:1].upper() + words[1:] + ("" if words.endswith(".") else ".")
+        check("with no address the service's refusal shows under the field, as it says it",
+              under and under[0] == as_said)
+        check("and it names the command line", under and "cardinal2 pair" in under[0] and "--at" in under[0])
+        shot("by-address-4-no-address")
+        check("nobody added yet", lap.ask({"cmd": "status"}).get("identity") is None)
+
+        seek("Code shown on the new device")
+        type_in("Code shown on the new device", lap_shows["code"])
+        keyboard_away()
+        seek_exact("Advanced")
+        seek(ADDRESS_FIELD)
+        type_in(ADDRESS_FIELD, f"10.0.2.2:{lap_port}")
+        keyboard_away()
+        shot("by-address-5-address")
+        seek_exact("Add")
+        check("with the address under Advanced, the phone adds the device",
+              until_true(lambda: lap.ask({"cmd": "status"}).get("identity") == desk_id, 120))
+        check("and lists it", until_true(lambda: any(
+            d["name"] == "lap-top" for d in phone_ask({"cmd": "devices"}).get("devices") or []), 60))
+        shot("by-address-6-added")
+    finally:
+        if relay:
+            relay.close()
+        if forward:
+            adb("forward", "--remove", f"tcp:{forward}")
+        for p in (desk, lap):
+            adb("reverse", "--remove", f"tcp:{p.port}")
+            print(f"{p.name}'s last words:", (p.home / "log").read_text(errors="replace")[-600:], flush=True)
+            p.stop()
 
 
 # ---- A program of another app (ApplicationBridge.kt, applications.md) ----
