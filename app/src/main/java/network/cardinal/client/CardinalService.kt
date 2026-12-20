@@ -21,6 +21,7 @@ import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
@@ -58,6 +59,9 @@ class CardinalService : Service() {
     @Volatile private var rangShown: String? = null
     private var onCall = false
     private var networks: ConnectivityManager.NetworkCallback? = null
+
+    /** Hears every network, VPNs too, for [sayInterfaceKinds]. */
+    private var kinds: ConnectivityManager.NetworkCallback? = null
     private var power: BroadcastReceiver? = null
     @Volatile private var plugged = false
     @Volatile private var metered = true
@@ -96,6 +100,8 @@ class CardinalService : Service() {
         }
         foreground(onCall)
         if (process?.isAlive != true) {
+            // Said before it starts, so the service never offers a carrier's address it took for a local network's.
+            sayInterfaceKinds()
             process = launch()
         }
         if (!watching) {
@@ -105,6 +111,7 @@ class CardinalService : Service() {
             scope.launch { tell() }
             TestPrograms.watch(this)
             watchNetwork()
+            watchKinds()
             watchPower()
             watchWaking()
             bluetooth = BluetoothBridge(this, bridgePath(this), scope).also { it.start() }
@@ -145,6 +152,57 @@ class CardinalService : Service() {
         metered = connectivity.isActiveNetworkMetered
         connectivity.registerDefaultNetworkCallback(callback)
         networks = callback
+    }
+
+    /**
+     * Tells the service which of the phone's interfaces are a mobile
+     * carrier's and which a VPN's ([InterfaceKinds]), which it cannot tell
+     * by their names alone: so it offers neither a carrier's address
+     * (`eth0` on the emulator) nor a VPN's before a local network's (D316).
+     * The file is written whole, from every network Android lists, VPN
+     * tested first: a VPN over mobile data carries both transports. An
+     * interface Android lists no more keeps what it last said of it
+     * ([InterfaceKinds.next]).
+     */
+    private fun sayInterfaceKinds() {
+        val connectivity = getSystemService(ConnectivityManager::class.java) ?: return
+        synchronized(InterfaceKinds) {
+            runCatching {
+                // Deprecated since API 31 for the callbacks, which this does not replace: what is listed now, whole.
+                @Suppress("DEPRECATION")
+                val all = connectivity.allNetworks
+                val seen = all.mapNotNull { n ->
+                    val caps = connectivity.getNetworkCapabilities(n) ?: return@mapNotNull null
+                    InterfaceKinds.Seen(
+                        connectivity.getLinkProperties(n)?.interfaceName,
+                        vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
+                        cellular = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
+                    )
+                }
+                val file = File(filesDir, InterfaceKinds.FILE)
+                val previous = if (file.isFile) file.readText() else ""
+                InterfaceKinds.write(filesDir, InterfaceKinds.next(previous, seen))
+            }
+        }
+    }
+
+    /**
+     * Writes [sayInterfaceKinds] again whenever any network comes, goes or
+     * changes: not the default network's callback, which never hears of
+     * mobile data while Wi-Fi is on, and a request that takes VPNs too.
+     */
+    private fun watchKinds() {
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = sayInterfaceKinds()
+            override fun onLost(network: Network) = sayInterfaceKinds()
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = sayInterfaceKinds()
+            override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) = sayInterfaceKinds()
+        }
+        val request = NetworkRequest.Builder()
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            .build()
+        runCatching { getSystemService(ConnectivityManager::class.java).registerNetworkCallback(request, callback) }
+            .onSuccess { kinds = callback }
     }
 
     /** Takes the multicast lock on Wi-Fi, and lets it go off it. */
@@ -504,6 +562,7 @@ class CardinalService : Service() {
 
     override fun onDestroy() {
         networks?.let { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) }
+        kinds?.let { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) }
         power?.let { unregisterReceiver(it) }
         screen?.let { unregisterReceiver(it) }
         if (awake.isHeld) awake.release()
@@ -564,6 +623,8 @@ class CardinalService : Service() {
             builder.environment()["CARDINAL2_BLE_BRIDGE"] = bridgePath(context)
             builder.environment()["HOME"] = context.filesDir.path
             builder.environment()["CARDINAL2_LOG"] = "info,cardinald=debug"
+            // Which interfaces are a carrier's or a VPN's, as Android says (sayInterfaceKinds, D316).
+            builder.environment()[InterfaceKinds.VARIABLE] = File(context.filesDir, InterfaceKinds.FILE).path
             // For tests: a `test-router` file names the router the service
             // is to see (a hardware address), and a router asked is on
             // loopback, where nothing answers, so no real one is asked.

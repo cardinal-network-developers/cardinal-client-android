@@ -22,3 +22,5 @@ include(":generator")
 include(":sharer")
 // Another app, for the tests of a program of another app (applications.md).
 include(":program")
+// Another app, for the test of a VPN named to the service (D316).
+include(":vpn")

@@ -1346,6 +1346,18 @@ fun pairingAgain(p: Records.Pairing) = SetupStep.Pairing(
 )
 
 /**
+ * Whether a pairing `status` gives as the window opens is shown again: a
+ * code on show or being added, and not the code the person left here (a
+ * service without `pair-stop` goes on showing it until it ends by itself,
+ * D315). Never a failure: one the person left was cleared by `pair-stop`
+ * (D317), and a service before D317, which keeps it, does not bring it
+ * back.
+ */
+fun pairingShownAgain(p: Records.Pairing?, left: String?): Boolean =
+    p != null && p.state in setOf(Records.Pairing.STATE_SHOWING, Records.Pairing.STATE_JOINING) &&
+        (left == null || p.code != left)
+
+/**
  * The page with the code, followed (`pair-status` now): the code, what is
  * said of the pairing, the addresses where the service gives them, and
  * whether it has failed. A refusal to stop stays said.

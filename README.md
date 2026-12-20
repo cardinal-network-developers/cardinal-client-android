@@ -199,7 +199,16 @@ Android leaves its idle for a while, and when the window opens;
 `conditions` (plugged in, metered) when either changes, so that the phone
 helps others only while charging on a network that is not metered. A burst
 of these is said once it settles, nothing more often than every 10 s, and a
-wake not again within 30 s (`Nudges`). After the first call, once, and at
+wake not again within 30 s (`Nudges`). The service sees the phone's
+interfaces by name alone, and the emulator's carrier network is `eth0`; so
+the app names its mobile carrier's and VPNs' interfaces from
+ConnectivityManager (a VPN tested first), in `files/interface-kinds`, named
+by `CARDINAL2_INTERFACE_KINDS` (node 747c45f, D316): written whole before
+the service starts and whenever any network changes, mobile data under
+Wi-Fi included (`InterfaceKinds`). The service then offers neither a
+carrier's address nor a VPN's before a local network's. The drive's
+`interface_kinds` checks it on the emulator, with the test app `vpn/`
+(`./gradlew :vpn:assembleDebug`), a VPN that carries nothing. After the first call, once, and at
 the end of Settings under Calls, the window asks "Let Cardinal ring you while
 the phone sleeps" (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), and Calls says
 whether Android allows it, and, where Android 14 or later does not let a

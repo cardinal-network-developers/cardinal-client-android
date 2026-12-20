@@ -735,14 +735,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     takeUpRecovery()
                 }
                 // A code already on show (the window opened again) is shown again, with its
-                // addresses, and followed; not one the person left here (a service without
-                // `pair-stop` goes on showing it until it ends by itself, D315).
+                // addresses, and followed; not one the person left here, nor a failure (D315, D317).
                 val pairing = status.pairing
-                if (setup == SetupStep.Start && pairing != null &&
-                    pairing.state in setOf(Records.Pairing.STATE_SHOWING, Records.Pairing.STATE_JOINING) &&
-                    (pairingLeft == null || pairing.code != pairingLeft)
-                ) {
-                    setup = pairingAgain(pairing)
+                if (setup == SetupStep.Start && pairingShownAgain(pairing, pairingLeft)) {
+                    setup = pairingAgain(pairing!!)
                     followPairing()
                 }
                 return
@@ -2852,11 +2848,33 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         followPairing()
     }
 
-    /** The pairing failed: a new code, asked for with the name given before (`pair-show` again). */
-    fun showNewCode() = joinDevices(
-        getApplication<Application>().getSharedPreferences("cardinal", 0).getString(PAIRING_NAME, null)
-            ?: phoneName(),
-    )
+    /**
+     * The pairing failed: a new code, asked for with the name given before
+     * (`pair-show` again). The failure is left, so it is cleared first
+     * (`pair-stop`, D317), as the way back clears it, the following ended
+     * before so that the page never takes the `idle` between for the old
+     * code on show. A service before D317 keeps the failure until the new
+     * code replaces it; one before D315 does not know `pair-stop`: either
+     * way the new code is asked for. Refused (the device is being added
+     * after all), that is said, and the page stays and is followed.
+     */
+    fun showNewCode() {
+        if (setup !is SetupStep.Pairing) return
+        pairingFollowed?.cancel()
+        viewModelScope.launch {
+            val refused = stopPairing()
+            val now = setup as? SetupStep.Pairing ?: return@launch
+            if (refused != null) {
+                setup = now.copy(refused = refused)
+                followPairing()
+                return@launch
+            }
+            joinDevices(
+                getApplication<Application>().getSharedPreferences("cardinal", 0).getString(PAIRING_NAME, null)
+                    ?: phoneName(),
+            )
+        }
+    }
 
     /** The way back from the name step: nothing was asked yet, so nothing is stopped. */
     fun leaveNaming() {
@@ -2868,7 +2886,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * The way back from the code on show (Cancel, and the system Back;
-     * D315): the following stops, `pair-stop` ends the code, and setup
+     * D315), or from a failed pairing (Back): the following stops,
+     * `pair-stop` ends the code or clears the failure (D317), and setup
      * starts again. Where the device is already being added the service
      * refuses: that is said, and the page stays and is followed. A service
      * that does not know `pair-stop` is left all the same ([stopRefused]).
@@ -2877,14 +2896,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val step = setup as? SetupStep.Pairing ?: return
         pairingFollowed?.cancel()
         viewModelScope.launch {
-            val refused = try {
-                service.ask(Asks.PairStop())
-                null
-            } catch (e: ServiceError) {
-                stopRefused(e)
-            } catch (_: java.io.IOException) {
-                null
-            }
+            val refused = stopPairing()
             val now = setup as? SetupStep.Pairing ?: return@launch
             if (refused != null) {
                 setup = now.copy(refused = refused)
@@ -2894,6 +2906,20 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 setup = SetupStep.Start
             }
         }
+    }
+
+    /**
+     * Asks `pair-stop`: null where the page may be left (the code ended,
+     * the failure cleared, a service without `pair-stop`, or none
+     * answering), else the service's refusal, in [stopRefused]'s words.
+     */
+    private suspend fun stopPairing(): String? = try {
+        service.ask(Asks.PairStop())
+        null
+    } catch (e: ServiceError) {
+        stopRefused(e)
+    } catch (_: java.io.IOException) {
+        null
     }
 
     private var pairingFollowed: Job? = null

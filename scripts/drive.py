@@ -3301,6 +3301,7 @@ PARTS = [
     # Last but one of its session: it leaves the phone on setup again.
     Part("refused", ("basics",), lambda c: phone_refused()),
     # After refused, on the setup it leaves; alone, the app put on afresh first.
+    Part("interface_kinds", ("basics", "reach"), lambda c: phone_interface_kinds(c), needs=("vpn",)),
     Part("pair_stop", ("basics",), lambda c: phone_pair_stop(c)),
     Part("pair_by_address", ("basics",), lambda c: phone_pair_by_address(c)),
     Part("guardians", ("recovery",), own=True, needs=("read_qr",),
@@ -3371,6 +3372,8 @@ def cannot_run(p):
             return "the app was built without the calendar (CARDINAL_TEST_PROGRAMS=1 scripts/build-daemon.sh)"
         if need == "program" and not PROGRAM_APK.exists():
             return f"no {PROGRAM_APK} (./gradlew :program:assembleDebug)"
+        if need == "vpn" and not VPN_APK.exists():
+            return f"no {VPN_APK} (./gradlew :vpn:assembleDebug)"
         if need == "old" and not (BIN_OLD and Path(BIN_OLD).exists()):
             return CROSS_VERSION
         if need == "v0_1" and not (V0_1_BIN and Path(V0_1_BIN).exists()):
@@ -7824,6 +7827,203 @@ def no_loopback(addrs):
     return bool(addrs) and not any(a.startswith(("127.", "[::1]")) for a in addrs)
 
 
+# ---- What the app says of its interfaces (D316, node 747c45f) ----
+
+VPN_APK = HERE / "vpn/build/outputs/apk/debug/vpn-debug.apk"
+VPN_PACKAGE = "network.cardinal.vpn"
+# The Test VPN's own address (vpn/, Tunnel.kt): a /24 that carries nothing.
+VPN_ADDRESS = "10.111.0.2"
+NO_ADDRESS = "This device is on no local network or VPN, so it has no address to give."
+
+
+def kinds_said():
+    """What the app says of its interfaces (`files/interface-kinds`, named to
+    the service by CARDINAL2_INTERFACE_KINDS): `{name: kind}` in its order;
+    None where there is no file, or it is not what the service takes."""
+    out = subprocess.run(["adb", "-s", SERIAL, "exec-out", "run-as", PACKAGE, "cat", "files/interface-kinds"],
+                         capture_output=True, text=True, timeout=30)
+    if out.returncode != 0:
+        return None
+    body = out.stdout[:-1] if out.stdout.endswith("\n") else out.stdout
+    said = {}
+    for line in body.split("\n") if body else []:
+        m = re.fullmatch(r"(cellular|vpn) (\S{1,15})", line)
+        if not m or m.group(2) in said:
+            print("  not what the service takes:", repr(out.stdout[:300]), flush=True)
+            return None
+        said[m.group(2)] = m.group(1)
+    return said
+
+
+def networks_android_lists():
+    """The networks Android lists (`dumpsys connectivity`, its network
+    agents): `[(interface, transports)]`, transports as it names them
+    (CELLULAR, WIFI, VPN)."""
+    out = adb("shell", "dumpsys", "connectivity", timeout=60)
+    found = []
+    for line in out.splitlines():
+        if "NetworkAgentInfo{" not in line:
+            continue
+        name = re.search(r"InterfaceName: (\S+?)[ ,}]", line)
+        transports = re.search(r"Transports: ([A-Z_|]+)", line)
+        if name and transports and (name.group(1), transports.group(1)) not in found:
+            found.append((name.group(1), transports.group(1)))
+    return found
+
+
+def interface_address(name):
+    """The emulator's IPv4 address on interface `name`, or None."""
+    for line in phone_interfaces():
+        n, a = line.split(" ", 1)
+        if n == name:
+            return a.split("/")[0]
+    return None
+
+
+def vpn(up):
+    """The Test VPN (vpn/) turned up or down; on its way up, allowed
+    without a dialog (`appops`), as android2-8 did."""
+    if up:
+        adb("install", "-r", str(VPN_APK), timeout=120)
+        adb("shell", "appops", "set", VPN_PACKAGE, "ACTIVATE_VPN", "allow")
+    adb("shell", "am", "start", "-W", "-n", f"{VPN_PACKAGE}/.Turn", "-a", "up" if up else "down", timeout=60)
+
+
+def phone_interface_kinds(ctx):
+    """The app names its cellular and VPN interfaces to its service (node
+    747c45f; D316): the file CARDINAL2_INTERFACE_KINDS names, written
+    before the service starts and again as networks change, from what
+    ConnectivityManager says, a VPN tested first. On the emulator the
+    carrier's interface is `eth0` (android2-8), which the service took
+    for a local network by its name: said cellular, it is offered no
+    more, in a code's addresses, while Wi-Fi's `wlan0` is. Mobile data
+    off, Android lists the carrier's network no more but eth0 keeps its
+    address: the app keeps its word, and eth0 stays out. Started again
+    with mobile data off, the app says nothing of eth0 until mobile data
+    comes on while Wi-Fi stays the default network: heard (not only the
+    default network's callback). A VPN (the Test VPN, vpn/) is said a
+    VPN, and its address offered after Wi-Fi's. Wi-Fi off, mobile data
+    on: no address at all, where eth0's was offered before. Runs on setup (after
+    `refused`); alone, the app is put on afresh first. Leaves it on
+    setup, the radios on and the VPN down."""
+    try:
+        if phone_ask({"cmd": "status"}).get("identity") is not None or not says("Welcome to Cardinal Contact"):
+            phone_afresh()
+        listed = networks_android_lists()
+        print("Android lists:", listed, flush=True)
+        print("the emulator's interfaces:", phone_interfaces(), flush=True)
+        carrier = [n for n, t in listed if "CELLULAR" in t.split("|") and "VPN" not in t.split("|")]
+        wifi = [n for n, t in listed if "WIFI" in t.split("|") and "VPN" not in t.split("|")]
+        check("Android lists a carrier's network and a Wi-Fi network, on interfaces of their own",
+              len(carrier) == 1 and len(wifi) == 1 and carrier != wifi)
+        carrier, wifi = carrier[0], wifi[0]
+        carrier_ip, wifi_ip = interface_address(carrier), interface_address(wifi)
+        print(f"carrier {carrier} {carrier_ip}; Wi-Fi {wifi} {wifi_ip}", flush=True)
+        said = kinds_said()
+        print("the app says:", said, flush=True)
+        check(f"the app says the carrier's interface ({carrier}) is cellular, and nothing of Wi-Fi's",
+              said == {carrier: "cellular"})
+
+        # 1. A code's addresses: Wi-Fi's, not the carrier's.
+        code = code_on_show()
+        addrs = phone_ask({"cmd": "pair-status"}).get("addrs") or []
+        print("the code's addresses:", addrs, flush=True)
+        ips = [a.rsplit(":", 1)[0] for a in addrs]
+        check(f"the code offers Wi-Fi's address ({wifi_ip})", wifi_ip in ips)
+        check(f"and not the carrier's ({carrier_ip}), nor loopback", carrier_ip not in ips and no_loopback(addrs))
+        tap_exact("Advanced")
+        until(lambda: says(GIVE_AN_ADDRESS), "the addresses", 15)
+        listed_here = sorted(n["text"] for n in screen() if AN_ADDRESS.match(n["text"]))
+        check("Advanced lists the same", listed_here == sorted(addrs) or print("  listed:", listed_here))
+        shot("kinds-1-code")
+
+        # 2. Mobile data off, Wi-Fi on: Android lists the carrier's network no more, but eth0 keeps its
+        # address, so the app keeps its word, and a new code still leaves it out.
+        tap_exact(CANCEL_PAIRING)
+        until(lambda: says("Welcome to Cardinal Contact"), "the start page", 20)
+        adb("shell", "svc", "data", "disable")
+        until(lambda: not [n for n, t in networks_android_lists() if "CELLULAR" in t.split("|")
+                           and "VPN" not in t.split("|")], "the carrier's network gone", 30)
+        print("mobile data off; Android lists:", networks_android_lists(), "; interfaces:", phone_interfaces(),
+              flush=True)
+        time.sleep(3)
+        check("mobile data off: the carrier's interface is still said cellular, Android listing it no more",
+              kinds_said() == {carrier: "cellular"} or print("  said:", kinds_said()))
+        code_on_show()
+        addrs = phone_ask({"cmd": "pair-status"}).get("addrs") or []
+        print("the code's addresses, mobile data off:", addrs, f"({carrier} {interface_address(carrier)})",
+              flush=True)
+        ips = [a.rsplit(":", 1)[0] for a in addrs]
+        check("and a code made then offers Wi-Fi's address, not the carrier's",
+              ips == [wifi_ip] and carrier_ip not in ips)
+        tap_exact(CANCEL_PAIRING)
+        until(lambda: says("Welcome to Cardinal Contact"), "the start page", 20)
+
+        # Mobile data on while Wi-Fi stays the default network: heard (not only the default network's
+        # callback). The app started afresh with no word of eth0 first, mobile data still off.
+        adb("shell", "am", "force-stop", PACKAGE)
+        adb("exec-out", "run-as", PACKAGE, "rm", "-f", "files/interface-kinds")
+        adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
+        until(lambda: says("Welcome to Cardinal Contact"), "the start page, the app started again", 30)
+        check("started again with mobile data off and no word of eth0, the app says nothing of it",
+              until_true(lambda: kinds_said() == {}, 30) or print("  said:", kinds_said()))
+        adb("shell", "svc", "data", "enable")
+        check("mobile data on, Wi-Fi still the default: the carrier's interface is said cellular",
+              until_true(lambda: kinds_said() == {carrier: "cellular"}, 60) or print("  said:", kinds_said()))
+        print("Android lists:", networks_android_lists(), flush=True)
+
+        # 3. A VPN: said a VPN, and offered after Wi-Fi.
+        vpn(True)
+        tun = until(lambda: next((n for n, t in networks_android_lists() if "VPN" in t.split("|")), None),
+                    "the Test VPN up", 30)
+        print("the VPN's interface:", tun, interface_address(tun), "; Android lists:", networks_android_lists(),
+              flush=True)
+        check(f"the app says the VPN's interface ({tun}) is a VPN, beside the carrier's",
+              until_true(lambda: kinds_said() == {carrier: "cellular", tun: "vpn"}, 30) or print("  said:", kinds_said()))
+        adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
+        until(lambda: says("Welcome to Cardinal Contact"), "the start page again", 20)
+        code_on_show()
+        addrs = phone_ask({"cmd": "pair-status"}).get("addrs") or []
+        print("the code's addresses, the VPN up:", addrs, flush=True)
+        ips = [a.rsplit(":", 1)[0] for a in addrs]
+        check(f"the code offers Wi-Fi's address first and the VPN's ({VPN_ADDRESS}) after it, not the carrier's",
+              ips[:1] == [wifi_ip] and ips[-1:] == [VPN_ADDRESS] and carrier_ip not in ips)
+        tap_exact("Advanced")
+        until(lambda: says(GIVE_AN_ADDRESS), "the addresses", 15)
+        shot("kinds-2-vpn")
+        tap_exact(CANCEL_PAIRING)
+        until(lambda: says("Welcome to Cardinal Contact"), "the start page", 20)
+        vpn(False)
+        until(lambda: not [n for n, t in networks_android_lists() if "VPN" in t.split("|")], "the Test VPN down", 30)
+        time.sleep(3)
+        check(f"the VPN down, its interface gone: {tun} keeps its word, harmless",
+              kinds_said() == {carrier: "cellular", tun: "vpn"} or print("  said:", kinds_said()))
+
+        # 4. Wi-Fi off, mobile data on: no address to give, where the carrier's was offered before.
+        adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
+        adb("shell", "svc", "wifi", "disable")
+        until(lambda: not interface_address(wifi), "Wi-Fi off", 30)
+        print("Wi-Fi off; Android lists:", networks_android_lists(), "; interfaces:", phone_interfaces(), flush=True)
+        check("Wi-Fi off: the carrier's interface is still said cellular",
+              until_true(lambda: (kinds_said() or {}).get(carrier) == "cellular", 30) or print("  said:", kinds_said()))
+        until(lambda: says("Welcome to Cardinal Contact"), "the start page", 20)
+        code_on_show()
+        addrs = phone_ask({"cmd": "pair-status"}).get("addrs")
+        print("the code's addresses, on mobile data alone:", addrs, flush=True)
+        check("on mobile data alone a code has no address (the carrier's is never offered)", addrs == [] or not addrs)
+        tap_exact("Advanced")
+        check("and Advanced says why", until_true(lambda: says(NO_ADDRESS), 15))
+        shot("kinds-3-mobile-only")
+        tap_exact(CANCEL_PAIRING)
+        until(lambda: says("Welcome to Cardinal Contact"), "the start page", 20)
+    finally:
+        vpn(False)
+        adb("shell", "svc", "wifi", "enable")
+        adb("shell", "svc", "data", "enable")
+        until_true(lambda: "connected to" in adb("shell", "cmd", "wifi", "status"), 60)
+        phone_ask({"cmd": "pair-stop"})
+
+
 def phone_pair_by_address(ctx):
     """Pairing by address, where a device cannot find the other (another
     subnet, no local discovery): both ways, each under a collapsed
@@ -8009,7 +8209,10 @@ def phone_pair_stop(ctx):
     the code shows again with its addresses under Advanced (`status`'s
     `pairing` field 6), and is followed on. A failed pairing (the code
     typed wrong three times) says so and offers Show a new code beside
-    Back; the new code then pairs. Runs after `refused`, on the setup it
+    Back. Back clears it (`pair-stop`, D317): `pair-status` idle, no
+    `pairing` in `status`, and the window opened again shows the start,
+    not the failure. Failed again, Show a new code clears it first too,
+    and the new code then pairs. Runs after `refused`, on the setup it
     leaves; alone, the app is put on afresh first."""
     root = ctx["root"]
     desk = Person(root, "Pat")
@@ -8019,7 +8222,7 @@ def phone_pair_stop(ctx):
         if phone_ask({"cmd": "status"}).get("identity") is not None or not says("Welcome to Cardinal Contact"):
             phone_afresh()
         package = adb("shell", "dumpsys", "package", PACKAGE)
-        check("the app says 0.2.2 (versionName, as About shows it)", "versionName=0.2.2" in package)
+        check("the app says 0.2.3 (versionName, as About shows it)", "versionName=0.2.3" in package)
         desk.cli("init", "--yes", "--name", "Pat", "--device-name", "pat-desk")
         desk_id = desk.ask({"cmd": "status"})["identity"]
         adb("forward", f"tcp:{PHONE_PORT}", f"tcp:{PHONE_PORT}")
@@ -8087,19 +8290,24 @@ def phone_pair_stop(ctx):
         shot("pair-stop-4-opened-again")
 
         # 4. Failed: the code typed wrong three times. Still followed: the page says so.
+        def typed_wrong(code, port):
+            relay = UdpIn(port)
+            try:
+                words = code.split("-")
+                wrong = "-".join([words[0]] + words[2:] + words[1:2])
+                for n in range(3):
+                    rc, said = desk_types(desk, wrong, f"127.0.0.1:{relay.port}", secs=90)
+                    print(f"wrong code {n + 1}: {rc} {said}", flush=True)
+                    if phone_ask({"cmd": "pair-status"}).get("state") == "failed":
+                        break
+            finally:
+                relay.close()
+            failed = phone_ask({"cmd": "pair-status"})
+            print("after the wrong codes:", failed, flush=True)
+            return failed
+
         port = int(given[0].rsplit(":", 1)[1])
-        relay = UdpIn(port)
-        words = code.split("-")
-        wrong = "-".join([words[0]] + words[2:] + words[1:2])
-        for n in range(3):
-            rc, said = desk_types(desk, wrong, f"127.0.0.1:{relay.port}", secs=90)
-            print(f"wrong code {n + 1}: {rc} {said}", flush=True)
-            if phone_ask({"cmd": "pair-status"}).get("state") == "failed":
-                break
-        relay.close()
-        relay = None
-        failed = phone_ask({"cmd": "pair-status"})
-        print("after the wrong codes:", failed, flush=True)
+        failed = typed_wrong(code, port)
         check("the code typed wrong three times, the pairing failed", failed.get("state") == "failed")
         check("the page (followed since it opened again) says so", until_true(lambda: says(NOT_FINISHED), 20))
         # The service's reason since node 5b64bbb names no command ("…: show a new code"); the
@@ -8113,11 +8321,33 @@ def phone_pair_stop(ctx):
         check("and shows the code no more", not says(code))
         check("it offers Show a new code beside Back", says(SHOW_NEW_CODE) and says("Back"))
         shot("pair-stop-5-failed")
+
+        # 5. Back clears the failure (D317): idle, no pairing in status, and not brought back.
+        cleared = lambda: phone_log().count("the pairing that failed was cleared")
+        before_back = cleared()
+        tap_exact("Back")
+        idle_again("Back on a failed pairing")
+        check("the service cleared the failure (pair-stop, D317)", cleared() == before_back + 1)
+        before = main_activity()
+        adb("shell", "am", "start", "--activity-clear-task", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
+        check("the window is made again", until_true(lambda: main_activity() and main_activity() != before, 20))
+        check("opened again, the start page shows, not the failure",
+              until_true(lambda: says("Welcome to Cardinal Contact"), 30) and not says(NOT_FINISHED)
+              and not says(SHOW_NEW_CODE))
+        shot("pair-stop-6-failure-cleared")
+
+        # 6. Failed again, on a code followed from the start: Show a new code clears it first.
+        code = code_on_show()
+        port = int((phone_ask({"cmd": "pair-status"}).get("addrs") or [""])[0].rsplit(":", 1)[1])
+        failed = typed_wrong(code, port)
+        check("failed again", failed.get("state") == "failed" and until_true(lambda: says(NOT_FINISHED), 20))
+        before_new = cleared()
         tap_exact(SHOW_NEW_CODE)
         new = until(lambda: (lambda s: s.get("state") == "showing" and s.get("code") != code and s.get("code"))(
             phone_ask({"cmd": "pair-status"})), "a new code", 30)
         check("Show a new code shows one", until_true(lambda: says(new), 20) and not says(NOT_FINISHED))
-        shot("pair-stop-6-new-code")
+        check("having cleared the failure first (pair-stop, D317)", cleared() == before_new + 1)
+        shot("pair-stop-7-new-code")
         addrs = phone_ask({"cmd": "pair-status"}).get("addrs") or []
         port = int(addrs[0].rsplit(":", 1)[1])
         relay = UdpIn(port)
@@ -8130,7 +8360,7 @@ def phone_pair_stop(ctx):
         check("under the name offered before the failure",
               any(f'"{n}"' in said for n in offered) or print("  offered:", offered))
         check("and the phone leaves setup for Chats", until_true(lambda: says("Chats"), 60))
-        shot("pair-stop-7-joined")
+        shot("pair-stop-8-joined")
     finally:
         if relay:
             relay.close()

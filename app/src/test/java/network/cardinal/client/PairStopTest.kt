@@ -156,12 +156,55 @@ class PairStopTest {
         // The way back stops the code: `pair-stop`, the following ended first.
         val model = File("src/main/java/network/cardinal/client/AppModel.kt").readText()
         val leave = model.substringAfter("fun leavePairing()").substringBefore("private var pairingFollowed")
-        assertTrue(leave.indexOf("pairingFollowed?.cancel()") in 0 until leave.indexOf("service.ask(Asks.PairStop())"))
+        assertTrue(leave.indexOf("pairingFollowed?.cancel()") in 0 until leave.indexOf("stopPairing()"))
+        val stop = model.substringAfter("private suspend fun stopPairing()").substringBefore("\n\n")
+        assertTrue(stop.contains("service.ask(Asks.PairStop())"))
     }
 
     @Test
-    fun about_says_0_2_2() {
+    fun show_a_new_code_clears_the_failure_first() {
+        // D317 (node 728dd44): the failed pairing left by Show a new code is cleared by `pair-stop` before
+        // `pair-show`, as the way back clears it; the following ended first, so that the page never reads
+        // `idle` between the two and shows the old code again.
+        val model = File("src/main/java/network/cardinal/client/AppModel.kt").readText()
+        val again = model.substringAfter("fun showNewCode()").substringBefore("\n    /**")
+        val follow = again.indexOf("pairingFollowed?.cancel()")
+        val stop = again.indexOf("stopPairing()")
+        val show = again.indexOf("joinDevices(")
+        assertTrue(again, follow in 0 until stop && stop < show)
+        // Refused (the device is being added after all), the page stays, and says so.
+        assertTrue(again.contains("refused = refused"))
+    }
+
+    @Test
+    fun opened_again_a_failure_is_never_brought_back() {
+        // D317: a failed pairing left by Back was cleared (`pair-stop`); a service before D317 keeps it, and
+        // `status` still gives it, but the window opened again shows the start page, not the failure.
+        val failed = Made.pairing(Records.Pairing.STATE_FAILED, "4-amber-harbor-quiet", error = "no device typed the code in time")
+        assertFalse(pairingShownAgain(failed, null))
+        assertFalse(pairingShownAgain(failed, "4-amber-harbor-quiet"))
+        assertFalse(pairingShownAgain(null, null))
+        // A code on show comes back, unless it is the one the person left (a service without `pair-stop`).
+        val showing = Made.pairing(Records.Pairing.STATE_SHOWING, "4-amber-harbor-quiet", addrs)
+        assertTrue(pairingShownAgain(showing, null))
+        assertTrue(pairingShownAgain(showing, "7-quiet-amber-harbor"))
+        assertFalse(pairingShownAgain(showing, "4-amber-harbor-quiet"))
+        assertTrue(pairingShownAgain(Made.pairing(Records.Pairing.STATE_JOINING, "4-amber-harbor-quiet"), null))
+        val model = File("src/main/java/network/cardinal/client/AppModel.kt").readText()
+        assertTrue(model.contains("if (setup == SetupStep.Start && pairingShownAgain(pairing, pairingLeft))"))
+    }
+
+    @Test
+    fun clearing_the_failure_on_a_service_that_keeps_it_leaves_all_the_same() {
+        // A service before D317 answers `pair-stop` ok and keeps the failure; one before D315 does not know it.
+        // Either way the page is left (Back) or a new code shown (Show a new code): nothing refused.
+        assertNull(stopped(Record().with(0, Api.OK)))
+        assertNull(stopped(Record().with(0, Api.UNKNOWN).with(1, "unknown request 19")))
+    }
+
+    @Test
+    fun about_says_0_2_3() {
         val gradle = File("build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionName = \"0.2.2\""))
+        assertTrue(gradle.contains("versionName = \"0.2.3\""))
     }
 }
