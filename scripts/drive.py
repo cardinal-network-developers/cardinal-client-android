@@ -7968,9 +7968,16 @@ def phone_interface_kinds(ctx):
         check("started again with mobile data off and no word of eth0, the app says nothing of it",
               until_true(lambda: kinds_said() == {}, 30) or print("  said:", kinds_said()))
         adb("shell", "svc", "data", "enable")
+        # The emulator's radio may take a while under load: the app is judged from when Android lists it.
+        t0 = time.monotonic()
+        until(lambda: carrier in [n for n, t in networks_android_lists() if "CELLULAR" in t.split("|")
+                                  and "VPN" not in t.split("|")], "the carrier's network back", 180)
+        print(f"Android lists the carrier's network again {time.monotonic() - t0:.0f} s after mobile data on:",
+              networks_android_lists(), flush=True)
+        t0 = time.monotonic()
         check("mobile data on, Wi-Fi still the default: the carrier's interface is said cellular",
-              until_true(lambda: kinds_said() == {carrier: "cellular"}, 60) or print("  said:", kinds_said()))
-        print("Android lists:", networks_android_lists(), flush=True)
+              until_true(lambda: kinds_said() == {carrier: "cellular"}, 30) or print("  said:", kinds_said()))
+        print(f"  said {time.monotonic() - t0:.0f} s after Android listed it", flush=True)
 
         # 3. A VPN: said a VPN, and offered after Wi-Fi.
         vpn(True)
