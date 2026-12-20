@@ -1389,6 +1389,32 @@ const val MEANT_FOR_SET = "Use"
 /** Under it, once the invitation on show is for someone. */
 fun meantForMade(name: String) = "This invitation is for $name. Only you see this."
 
+/**
+ * Why no invitation was made, in the service's words, begun with a capital
+ * and ended with a full stop. Since D316 (node ab9dc8b) a device with no host
+ * and on no local network or VPN names no address, so `invite` is refused,
+ * and the words say what to do: invite from another device, make one an
+ * always-on device, or give the address under Advanced.
+ */
+fun invitationRefused(said: String?): String {
+    val s = said.orEmpty().trim()
+    if (s.isEmpty()) return NO_INVITATION
+    return s.replaceFirstChar { it.uppercase() }.let { if (it.endsWith('.')) it else "$it." }
+}
+
+const val NO_INVITATION = "No invitation was made."
+
+/** The address field's label, under Advanced: where an invitation says to reach this device. */
+const val INVITE_AT_LABEL = "Where they can reach this device"
+
+/**
+ * Under it: what an invitation names when it is left empty (D316): the
+ * always-on device, else this one at its address on a local network or
+ * VPN, never one only a mobile carrier gives it.
+ */
+const val INVITE_AT_WHY = "Left empty, your always-on device answers, or, if you have none, this one on its " +
+    "local network or VPN."
+
 /** What goes with an invitation in the share sheet. */
 fun invitationMessage(name: String, code: String) =
     "$name invites you to talk on Cardinal. Open this on your phone, or paste it into Cardinal Contact's Use an invitation:\n\n$code"
@@ -1448,10 +1474,23 @@ fun InvitePage(app: AppModel, notes: SnackbarHostState) {
             LaunchedEffect(Unit) {
                 if (app.invitation == null) app.makeInvitation(hostsOnly, address, forWhom)
             }
+            // Refused: the service's words in place of waiting, since none is coming (D316).
+            val refused = app.inviteRefused
+            if (refused != null) {
+                Text(
+                    refused,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+                )
+            }
             if (made == null) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                    Text("Making your invitation…", Modifier.weight(1f))
+                    if (refused == null) {
+                        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                        Text("Making your invitation…", Modifier.weight(1f))
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
                     TextButton(onClick = { app.makeInvitation(hostsOnly, address, forWhom) }) { Text("Try again") }
                 }
             } else {
@@ -1481,9 +1520,9 @@ fun InvitePage(app: AppModel, notes: SnackbarHostState) {
                     value = address,
                     onValueChange = { address = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Where they can reach this device") },
+                    label = { Text(INVITE_AT_LABEL) },
                     placeholder = { Text("203.0.113.9:7171") },
-                    supportingText = { Text("Left empty, your always-on device answers, or this one on this network if you have none.") },
+                    supportingText = { Text(INVITE_AT_WHY) },
                 )
                 if (made != null) {
                     OutlinedButton(onClick = { app.makeInvitation(hostsOnly, address, forWhom) }) { Text("Replace with a new invitation") }

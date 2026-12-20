@@ -59,7 +59,8 @@ class PairByAddressTest {
 
     @Test
     fun the_addresses_shown_with_a_code_are_the_services() {
-        val addrs = listOf("192.168.1.20:41641", "100.64.0.7:41641", "127.0.0.1:41641")
+        // Since D316 a local network's and a VPN's; never loopback or a carrier's (100.64/10).
+        val addrs = listOf("192.168.1.20:41641", "10.8.0.3:41641")
         val reply = Base.encode(Record().with(0, Api.OK).with(2, addrs).with(3, "4-amber-harbor-quiet"))
         val step = shownPairing(ServiceLink.replyTo(Asks.PairShow(device = "Pixel"), reply))
         assertEquals("4-amber-harbor-quiet", step.code)
@@ -76,7 +77,7 @@ class PairByAddressTest {
         val reply = Base.encode(Record().with(0, Api.OK).with(2, emptyList<String>()).with(3, "4-amber-harbor-quiet"))
         val step = shownPairing(ServiceLink.replyTo(Asks.PairShow(), reply))
         assertEquals(PAIR_NO_ADDRESSES to emptyList<String>(), pairingAddresses(step.addrs))
-        assertEquals("This device has no addresses to give.", PAIR_NO_ADDRESSES)
+        assertEquals("This device is on no local network or VPN, so it has no address to give.", PAIR_NO_ADDRESSES)
         // A code made before this window opened (shown again from `status`): none were given here.
         assertEquals(PAIR_ADDRESSES_UNKNOWN to emptyList<String>(), pairingAddresses(SetupStep.Pairing("4-a-b-c").addrs))
     }

@@ -1370,8 +1370,10 @@ fun stopRefused(e: ServiceError?): String? =
 
 /**
  * What Advanced says under a code on show: a line, then each address on a
- * line of its own. No addresses: it says there are none; none known (the
- * code was made before this window opened): it says so.
+ * line of its own, all of them, in the service's order (local networks
+ * first, then VPNs: D316). No addresses (since D316, a device on no local
+ * network or VPN; never loopback or a carrier's): it says why there are
+ * none; none known (the code was made before this window opened): it says so.
  */
 fun pairingAddresses(addrs: List<String>?): Pair<String, List<String>> = when {
     addrs == null -> PAIR_ADDRESSES_UNKNOWN to emptyList()
@@ -1383,7 +1385,7 @@ const val ADVANCED = "Advanced"
 const val CANCEL_PAIRING = "Cancel"
 const val SHOW_NEW_CODE = "Show a new code"
 const val PAIR_ADDRESSES_SAY = "If the other device cannot find this one, give it one of these addresses."
-const val PAIR_NO_ADDRESSES = "This device has no addresses to give."
+const val PAIR_NO_ADDRESSES = "This device is on no local network or VPN, so it has no address to give."
 const val PAIR_ADDRESSES_UNKNOWN = "This code was made before the app last opened, so its addresses are not known here."
 const val ADD_AT_LABEL = "The new device's address (optional)"
 const val ADD_AT_EXAMPLE = "192.168.1.20:41641"

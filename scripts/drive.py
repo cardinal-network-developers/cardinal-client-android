@@ -2196,6 +2196,13 @@ def phone_invitations(ctx):
           says("Share invitation") and not says("Get an invitation") and not [n for n in screen() if n["text"].startswith("cardinal:")])
     tap_exact("Show code")
     made = until(lambda: [n["text"] for n in screen() if n["text"].startswith("cardinal:")], "an invitation", 15)
+    # With no host and no address given, the invitation names this phone on its local network or VPN (D316).
+    at = invitation_endpoint(made[0])
+    interfaces = phone_interfaces()
+    print("the phone's invitation names", at, "; the emulator's interfaces:", interfaces, flush=True)
+    check("the invitation names the phone at an address of its own network, at its service's port, not loopback",
+          no_loopback([at]) and at.endswith(f":{PHONE_PORT}")
+          and any(i.split()[1].split("/")[0] == at.rsplit(":", 1)[0] for i in interfaces))
     tap("Show QR code")
     until(lambda: says("Hide QR code"), "the QR code", 10)
     shot("android-13-qr")
@@ -7791,6 +7798,32 @@ class UdpIn:
             self.proc.kill()
 
 
+def invitation_endpoint(code):
+    """Where an invitation says to reach its device (field 3, `{1: carrier,
+    2: address, 3: port}`), as `ip:port`; the code is `cardinal:` and the
+    unpadded base32 of the record."""
+    import base64
+    body = code.strip()[len("cardinal:"):].upper()
+    r = cardinal_api.decode(base64.b32decode(body + "=" * (-len(body) % 8)))
+    at = r[3]
+    ip = at[2]
+    shown = ".".join(str(b) for b in ip) if isinstance(ip, bytes) and len(ip) == 4 else repr(ip)
+    return f"{shown}:{at[3]}"
+
+
+def phone_interfaces():
+    """The emulator's IPv4 interface addresses, as `ip` lists them to the
+    shell: `name address/prefix` each, for the record beside what the
+    service offers (D316)."""
+    out = adb("shell", "ip", "-4", "-o", "addr", "show")
+    return [f"{m.group(1)} {m.group(2)}" for m in re.finditer(r"^\d+:\s+(\S+)\s+inet\s+(\S+)", out, re.M)]
+
+
+def no_loopback(addrs):
+    """None of `addrs` is loopback (D316: a code's addresses and an invitation's never are)."""
+    return bool(addrs) and not any(a.startswith(("127.", "[::1]")) for a in addrs)
+
+
 def phone_pair_by_address(ctx):
     """Pairing by address, where a device cannot find the other (another
     subnet, no local discovery): both ways, each under a collapsed
@@ -7838,6 +7871,8 @@ def phone_pair_by_address(ctx):
         nodes = screen()
         addrs = [n["text"] for n in nodes if AN_ADDRESS.match(n["text"])]
         print("the phone's addresses:", addrs, flush=True)
+        print("the emulator's interfaces:", phone_interfaces(), flush=True)
+        check("none of them loopback (D316): a local network's or a VPN's", no_loopback(addrs))
         copies = [n for n in nodes if n["text"] == "Copy" or n["desc"].startswith("Copy ")]
         check("Advanced lists this device's addresses, each on its own line, with one line saying what they are for",
               addrs and len({n["text"] for n in nodes if n["text"] in addrs}) == len(addrs)
@@ -7845,7 +7880,8 @@ def phone_pair_by_address(ctx):
         check("each with Copy", all(says(f"Copy {a}") for a in addrs) and len(copies) >= len(addrs))
         ports = {a.rsplit(":", 1)[1] for a in addrs}
         check("all at the pairing socket's one port", len(ports) == 1)
-        shown = next((a for a in addrs if not a.startswith(("127.", "["))), addrs[0])
+        # The first the service gives: a local network's before a VPN's (D316).
+        shown = next(a for a in addrs if not a.startswith("["))
         shot("by-address-2-addresses")
 
         # The shown address, through the emulator's NAT: its port carried here.
@@ -8008,7 +8044,9 @@ def phone_pair_stop(ctx):
         shown = phone_ask({"cmd": "pair-status"})
         print("on show:", shown, flush=True)
         check("pair-status gives the code's addresses while it is on show (field 8)", bool(shown.get("addrs")))
-        port = int(next(a for a in shown["addrs"] if a.startswith("127.")).rsplit(":", 1)[1])
+        # Since D316 no loopback: the emulator's own network; all at the code's one port.
+        check("none of them loopback (D316)", no_loopback(shown["addrs"]))
+        port = int(shown["addrs"][0].rsplit(":", 1)[1])
         check("the page with the code has Cancel", says(CANCEL_PAIRING))
         shot("pair-stop-2-code")
         tap_exact(CANCEL_PAIRING)
@@ -8049,7 +8087,7 @@ def phone_pair_stop(ctx):
         shot("pair-stop-4-opened-again")
 
         # 4. Failed: the code typed wrong three times. Still followed: the page says so.
-        port = int(next(a for a in given if a.startswith("127.")).rsplit(":", 1)[1])
+        port = int(given[0].rsplit(":", 1)[1])
         relay = UdpIn(port)
         words = code.split("-")
         wrong = "-".join([words[0]] + words[2:] + words[1:2])
@@ -8081,7 +8119,7 @@ def phone_pair_stop(ctx):
         check("Show a new code shows one", until_true(lambda: says(new), 20) and not says(NOT_FINISHED))
         shot("pair-stop-6-new-code")
         addrs = phone_ask({"cmd": "pair-status"}).get("addrs") or []
-        port = int(next(a for a in addrs if a.startswith("127.")).rsplit(":", 1)[1])
+        port = int(addrs[0].rsplit(":", 1)[1])
         relay = UdpIn(port)
         rc, said = desk_types(desk, new, f"127.0.0.1:{relay.port}", admin=True, secs=180)
         print(f"the new code typed: {rc} {said}", flush=True)

@@ -370,6 +370,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Whom the invitation on show was meant for, where the person said (D110). */
     var invitationFor by mutableStateOf<String?>(null)
         private set
+    /** Why the service made no invitation, as a sentence ([invitationRefused]); null once one is made. */
+    var inviteRefused by mutableStateOf<String?>(null)
+        private set
 
     /** What programs on this phone ask of the person, waiting for their answer (`app-questions`). */
     var appQuestions by mutableStateOf(emptyList<AppQuestion>())
@@ -2637,14 +2640,24 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      */
     fun makeInvitation(hostsOnly: Boolean, address: String, meantFor: String = "") = act {
         val forWhom = meantFor.trim().ifEmpty { null }
-        invitation = service.ask(
-            Asks.Invite(
-                hostsOnly = hostsOnly,
-                address = if (address.isNotBlank()) address.trim() else null,
-                meantFor = forWhom,
-            ),
-        ).code
+        val made = try {
+            service.ask(
+                Asks.Invite(
+                    hostsOnly = hostsOnly,
+                    address = if (address.isNotBlank()) address.trim() else null,
+                    meantFor = forWhom,
+                ),
+            ).code
+        } catch (e: ServiceError) {
+            // Refused (since D316, a device on no local network or VPN, with no host): said on the page, which
+            // waits for no invitation then. An invitation made before stays as it was.
+            if (e.status != Records.STATUS_FAILED) throw e
+            inviteRefused = invitationRefused(e.message)
+            return@act
+        }
+        invitation = made
         invitationFor = forWhom
+        inviteRefused = null
     }
 
     /** Answers a program's question ([AppQuestionDialog]); it goes from the screen at once. */
