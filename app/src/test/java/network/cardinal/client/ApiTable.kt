@@ -156,7 +156,7 @@ internal const val REQUEST_ROWS = """
 | 192 | `store-offer` | 1 `who` ref, 2 `devices` [text], 3 `bytes` uint, 4 `serve_mb` uint, 5 `days` uint | 2 `on` [*storing device*], 3 `sees` text, 4 `keeps` text, 5 `bytes` uint, 6 `days` uint |
 | 193 | `store-accept` | 1 `who` ref | 2 `sees` text |
 | 194 | `store-end` | 1 `who` ref, 2 `mine` bool, 3 `delete` bool | 2 `ended` bool, 3 `deleted` uint |
-| 195 | `storing` |  | 2 `storing` [*storing*], 3 `can` [text], 4 `why_not` text |
+| 195 | `storing` |  | 2 `storing` [*storing*], 3 `can` [text], 4 `why_not` text, 5 `sees` text, 6 `keeps` text |
 | 196 | `store-sheet` | 1 `who` ref | 2 `devices` [*host*] |
 | 200 | `inspect-on` † | 1 `minutes` uint | 2 `token` bytes, 3 `until` uint |
 | 201 | `inspect-off` † |  | 2 `was_on` bool |
@@ -237,7 +237,7 @@ internal const val RECORD_ROWS = """
 | *frames* | 1 `in` uint, 2 `new` uint |
 | *frozen member* | 1 `added` [text], 2 `id` bytes, 3 `name` text, 4 `owner` bool |
 | *group* | 1 `admin` bool, 2 `did_not_stand` [bytes], 3 `did_not_stand_changes` [*group change*], 4 `ended` text, 5 `group` bytes, 6 `held_back` uint, 7 `introductions` bool, 8 `last` *last message*, 9 `members` uint, 10 `moved` *group change*, 11 `name` text, 12 `not_posted` uint, 13 `public` bool (no longer used), 14 `reach` *group reach*, 15 `role` text, 16 `unread` uint, 17 `was` bytes, 18 `confirm` [bytes], 19 `to_confirm` [*group change*], 20 `for_call` bool, 21 `last_call` *call ended*, 22 `frozen` [*frozen member*], 23 `refused` uint, 24 `moved_by_frozen` bool, 25 `carried_by` text, 26 `refused_added` uint, 27 `introduce_unasked` bool, 28 `suite` uint, 29 `move_to` uint, 30 `not_added` [text], 31 `not_added_ids` [bytes], 32 `take_on` text, 33 `asked_take_on` [text], 34 `asked_take_on_ids` [bytes] |
-| *group change* | 1 `at` uint, 2 `by` text, 3 `group` bytes, 4 `roles` [*role change*], 5 `seen` uint, 6 `taken_out` [text], 7 `device` text, 8 `to` bytes, 9 `lost` bool, 10 `fresh` bool, 11 `id` bytes, 12 `waits` bool, 13 `handed_to` text |
+| *group change* | 1 `at` uint, 2 `by` text, 3 `group` bytes, 4 `roles` [*role change*], 5 `seen` uint, 6 `taken_out` [text], 7 `device` text, 8 `to` bytes, 9 `lost` bool, 10 `fresh` bool, 11 `id` bytes, 12 `waits` bool, 13 `handed_to` text, 14 `name` text |
 | *group reach* | 1 `added` [text], 2 `ask` bool, 3 `public` bool (no longer used), 4 `said_no` bool, 5 `set` bool, 6 `shared` bool, 7 `waiting` bool, 8 `what` [text], 9 `who` [text], 10 `named` [text] (no longer used) |
 | *group shown* | 1 `group` bytes, 2 `name` text, 3 `what` [text] |
 | *guarded* | 1 `account_copy` bool, 2 `changes` [*guardian change*], 3 `delay` uint, 4 `delay_text` text, 5 `guardians` uint, 6 `helpers` uint, 7 `id` bytes, 8 `name` text, 9 `never` [text], 10 `persona` bytes, 11 `persona_at` text, 12 `recoveries` [*recovery*], 13 `threshold` uint, 14 `waiting` uint, 15 `warning` text, 16 `persona_devices` uint |
@@ -319,7 +319,7 @@ internal const val RECORD_ROWS = """
 | *storing device* | 1 `name` text, 2 `outside` bool, 3 `held` uint |
 | *stuck item* | 1 `dirty` text, 2 `kind` text, 3 `opens` uint, 4 `path` text, 5 `staged` bool |
 | *succession* | 1 `id` text, 2 `space` text |
-| *tally* | 1 `files` uint, 2 `bytes` uint, 3 `fewer` uint, 4 `missing_bytes` uint, 5 `one` uint, 6 `one_bytes` uint, 7 `none` uint, 8 `fewer_away` uint, 9 `room` uint |
+| *tally* | 1 `files` uint, 2 `bytes` uint, 3 `fewer` uint, 4 `missing_bytes` uint, 5 `one` uint, 6 `one_bytes` uint, 7 `none` uint, 8 `fewer_away` uint, 9 `room` uint, 10 `young` uint |
 | *this device* | 1 `key` bytes, 2 `link_x25519` bytes, 3 `name` text |
 | *tree item* | 1 `dirty` bool, 2 `ino` uint, 3 `kind` text, 4 `local` bool, 5 `node` bytes, 6 `path` text, 7 `size` uint |
 | *unreadable* | 1 `reason` text, 2 `retry_in_s` uint, 3 `says` text, 4 `since` uint, 5 `theirs` bool, 6 `version` text |

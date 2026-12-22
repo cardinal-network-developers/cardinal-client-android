@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node 817edc3 (cardinal_node windows: D334, D335, D338, D341 to D344, D348; cardinal2, interface 5); sha-256 87b401b4a260cdb9b9048dec84aa1051064e10b0e52e129fd121f2cb6893e6c0)
+// Generated from interface/interface.bin (node aa315ee9 (cardinal_node windows: D329 to D335, D338, D341 to D344, D348, D352, D353; cardinal2, interface 5); sha-256 3298278048bce4dab446d81f4c6dce6d012299b305083b1ef7ae86368dc41987)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire;
@@ -1523,8 +1523,10 @@ public final class Records {
         @Nullable public final Boolean waits;
         /** 13 `handed_to` text, optional */
         @Nullable public final String handedTo;
+        /** 14 `name` text, optional */
+        @Nullable public final String name;
 
-        GroupChange(@Nullable Long at, @Nullable String by, @Nullable byte[] group, @NotNull List<Records.RoleChange> roles, @Nullable Long seen, @NotNull List<String> takenOut, @Nullable String device, @Nullable byte[] to, @Nullable Boolean lost, @Nullable Boolean fresh, @Nullable byte[] id, @Nullable Boolean waits, @Nullable String handedTo) {
+        GroupChange(@Nullable Long at, @Nullable String by, @Nullable byte[] group, @NotNull List<Records.RoleChange> roles, @Nullable Long seen, @NotNull List<String> takenOut, @Nullable String device, @Nullable byte[] to, @Nullable Boolean lost, @Nullable Boolean fresh, @Nullable byte[] id, @Nullable Boolean waits, @Nullable String handedTo, @Nullable String name) {
             super(Descs.R_GROUP_CHANGE);
             this.at = at;
             this.by = by;
@@ -1539,11 +1541,12 @@ public final class Records {
             this.id = id;
             this.waits = waits;
             this.handedTo = handedTo;
+            this.name = name;
         }
 
         @Override
         public @NotNull Object[] wireValues() {
-            return new Object[] {at, by, group, roles, seen, takenOut, device, to, lost, fresh, id, waits, handedTo};
+            return new Object[] {at, by, group, roles, seen, takenOut, device, to, lost, fresh, id, waits, handedTo, name};
         }
     }
 
@@ -4297,8 +4300,10 @@ public final class Records {
         public final long fewerAway;
         /** 9 `room` uint */
         public final long room;
+        /** 10 `young` uint, optional */
+        @Nullable public final Long young;
 
-        Tally(long files, long bytes, long fewer, long missingBytes, long one, long oneBytes, long none, long fewerAway, long room) {
+        Tally(long files, long bytes, long fewer, long missingBytes, long one, long oneBytes, long none, long fewerAway, long room, @Nullable Long young) {
             super(Descs.R_TALLY);
             this.files = files;
             this.bytes = bytes;
@@ -4309,11 +4314,12 @@ public final class Records {
             this.none = none;
             this.fewerAway = fewerAway;
             this.room = room;
+            this.young = young;
         }
 
         @Override
         public @NotNull Object[] wireValues() {
-            return new Object[] {files, bytes, fewer, missingBytes, one, oneBytes, none, fewerAway, room};
+            return new Object[] {files, bytes, fewer, missingBytes, one, oneBytes, none, fewerAway, room, young};
         }
     }
 
@@ -7637,17 +7643,23 @@ public final class Records {
             @NotNull public final List<String> can;
             /** 4 `why_not` text, optional */
             @Nullable public final String whyNot;
+            /** 5 `sees` text, optional */
+            @Nullable public final String sees;
+            /** 6 `keeps` text, optional */
+            @Nullable public final String keeps;
 
-            Storing(@NotNull List<Records.Storing> storing, @NotNull List<String> can, @Nullable String whyNot) {
+            Storing(@NotNull List<Records.Storing> storing, @NotNull List<String> can, @Nullable String whyNot, @Nullable String sees, @Nullable String keeps) {
                 super(Descs.Q_STORING_REPLY);
                 this.storing = storing;
                 this.can = can;
                 this.whyNot = whyNot;
+                this.sees = sees;
+                this.keeps = keeps;
             }
 
             @Override
             public @NotNull Object[] wireValues() {
-                return new Object[] {storing, can, whyNot};
+                return new Object[] {storing, can, whyNot, sees, keeps};
             }
         }
 
@@ -9203,7 +9215,7 @@ final class Descs {
     static final Desc<Records.Frames> R_FRAMES = new Desc<>("frames", "1:in:U|2:new:U", RecordMaker.ONE, 31);
     static final Desc<Records.FrozenMember> R_FROZEN_MEMBER = new Desc<>("frozen member", "1:added:LT|2:id:B8|3:name:T|4:owner:O", RecordMaker.ONE, 32);
     static final Desc<Records.Group> R_GROUP = new Desc<>("group", "1:admin:O|2:did_not_stand:LB32|3:did_not_stand_changes:L@group change|4:ended:?T|5:group:B32|6:held_back:U|7:introductions:O|8:last:?@last message|9:members:U|10:moved:?@group change|11:name:T|12:not_posted:U|14:reach:@group reach|15:role:?T|16:unread:U|17:was:?B32|18:confirm:?LB32|19:to_confirm:?L@group change|20:for_call:?O|21:last_call:?@call ended|22:frozen:?L@frozen member|23:refused:?U|24:moved_by_frozen:?O|25:carried_by:?T|26:refused_added:?U|27:introduce_unasked:?O|28:suite:?U|29:move_to:?U|30:not_added:?LT|31:not_added_ids:?LB8|32:take_on:?T|33:asked_take_on:?LT|34:asked_take_on_ids:?LB8", RecordMaker.ONE, 33);
-    static final Desc<Records.GroupChange> R_GROUP_CHANGE = new Desc<>("group change", "1:at:?U|2:by:?T|3:group:?B32|4:roles:L@role change|5:seen:?U|6:taken_out:LT|7:device:?T|8:to:?B32|9:lost:?O|10:fresh:?O|11:id:?B32|12:waits:?O|13:handed_to:?T", RecordMaker.ONE, 34);
+    static final Desc<Records.GroupChange> R_GROUP_CHANGE = new Desc<>("group change", "1:at:?U|2:by:?T|3:group:?B32|4:roles:L@role change|5:seen:?U|6:taken_out:LT|7:device:?T|8:to:?B32|9:lost:?O|10:fresh:?O|11:id:?B32|12:waits:?O|13:handed_to:?T|14:name:?T", RecordMaker.ONE, 34);
     static final Desc<Records.GroupReach> R_GROUP_REACH = new Desc<>("group reach", "1:added:LT|2:ask:O|4:said_no:O|5:set:O|6:shared:O|7:waiting:O|8:what:LT|9:who:LT", RecordMaker.ONE, 35);
     static final Desc<Records.GroupShown> R_GROUP_SHOWN = new Desc<>("group shown", "1:group:B32|2:name:T|3:what:LT", RecordMaker.ONE, 36);
     static final Desc<Records.Guarded> R_GUARDED = new Desc<>("guarded", "1:account_copy:O|2:changes:L@guardian change|3:delay:U|4:delay_text:T|5:guardians:U|6:helpers:U|7:id:B32|8:name:T|9:never:LT|10:persona:B32|11:persona_at:?T|12:recoveries:L@recovery|13:threshold:U|14:waiting:U|15:warning:?T|16:persona_devices:?U", RecordMaker.ONE, 37);
@@ -9285,7 +9297,7 @@ final class Descs {
     static final Desc<Records.StoringDevice> R_STORING_DEVICE = new Desc<>("storing device", "1:name:T|2:outside:O|3:held:?U", RecordMaker.ONE, 113);
     static final Desc<Records.StuckItem> R_STUCK_ITEM = new Desc<>("stuck item", "1:dirty:T|2:kind:T|3:opens:U|4:path:T|5:staged:O", RecordMaker.ONE, 114);
     static final Desc<Records.Succession> R_SUCCESSION = new Desc<>("succession", "1:id:T|2:space:T", RecordMaker.ONE, 115);
-    static final Desc<Records.Tally> R_TALLY = new Desc<>("tally", "1:files:U|2:bytes:U|3:fewer:U|4:missing_bytes:U|5:one:U|6:one_bytes:U|7:none:U|8:fewer_away:U|9:room:U", RecordMaker.ONE, 116);
+    static final Desc<Records.Tally> R_TALLY = new Desc<>("tally", "1:files:U|2:bytes:U|3:fewer:U|4:missing_bytes:U|5:one:U|6:one_bytes:U|7:none:U|8:fewer_away:U|9:room:U|10:young:?U", RecordMaker.ONE, 116);
     static final Desc<Records.ThisDevice> R_THIS_DEVICE = new Desc<>("this device", "1:key:B32|2:link_x25519:B32|3:name:?T", RecordMaker.ONE, 117);
     static final Desc<Records.TreeItem> R_TREE_ITEM = new Desc<>("tree item", "1:dirty:O|2:ino:U|3:kind:T|4:local:O|5:node:?B6|6:path:T|7:size:U", RecordMaker.ONE, 118);
     static final Desc<Records.Unreadable> R_UNREADABLE = new Desc<>("unreadable", "1:reason:T|2:retry_in_s:U|3:says:T|4:since:U|5:theirs:O|6:version:?T", RecordMaker.ONE, 119);
@@ -9560,7 +9572,7 @@ final class Descs {
     static final Request<Records.Replies.StoreAccept> Q_STORE_ACCEPT = new Request<>(193L, "store-accept", Page.Whole, "", "", Q_STORE_ACCEPT_REPLY, false, "1:who:?R", ArgsMaker.ONE, 145);
     static final Desc<Records.Replies.StoreEnd> Q_STORE_END_REPLY = new Desc<>("store-end reply", "2:ended:O|3:deleted:?U", ReplyMaker.ONE, 116);
     static final Request<Records.Replies.StoreEnd> Q_STORE_END = new Request<>(194L, "store-end", Page.Whole, "", "", Q_STORE_END_REPLY, false, "1:who:?R|2:mine:?O|3:delete:?O", ArgsMaker.ONE, 146);
-    static final Desc<Records.Replies.Storing> Q_STORING_REPLY = new Desc<>("storing reply", "2:storing:L@storing|3:can:LT|4:why_not:?T", ReplyMaker.ONE, 117);
+    static final Desc<Records.Replies.Storing> Q_STORING_REPLY = new Desc<>("storing reply", "2:storing:L@storing|3:can:LT|4:why_not:?T|5:sees:?T|6:keeps:?T", ReplyMaker.ONE, 117);
     static final Request<Records.Replies.Storing> Q_STORING = new Request<>(195L, "storing", Page.Whole, "", "", Q_STORING_REPLY, false, "", ArgsMaker.ONE, 147);
     static final Desc<Records.Replies.StoreSheet> Q_STORE_SHEET_REPLY = new Desc<>("store-sheet reply", "2:devices:L@host", ReplyMaker.ONE, 118);
     static final Request<Records.Replies.StoreSheet> Q_STORE_SHEET = new Request<>(196L, "store-sheet", Page.Whole, "", "", Q_STORE_SHEET_REPLY, false, "1:who:?R", ArgsMaker.ONE, 148);
@@ -9836,7 +9848,7 @@ final class RecordMaker extends Maker {
             case 31: return new Records.Frames((Long) v[0], (Long) v[1]);
             case 32: return new Records.FrozenMember((List<String>) v[0], (byte[]) v[1], (String) v[2], (Boolean) v[3]);
             case 33: return new Records.Group((Boolean) v[0], (List<byte[]>) v[1], (List<Records.GroupChange>) v[2], (String) v[3], (byte[]) v[4], (Long) v[5], (Boolean) v[6], (Records.LastMessage) v[7], (Long) v[8], (Records.GroupChange) v[9], (String) v[10], (Long) v[11], (Records.GroupReach) v[12], (String) v[13], (Long) v[14], (byte[]) v[15], (List<byte[]>) v[16], (List<Records.GroupChange>) v[17], (Boolean) v[18], (Records.CallEnded) v[19], (List<Records.FrozenMember>) v[20], (Long) v[21], (Boolean) v[22], (String) v[23], (Long) v[24], (Boolean) v[25], (Long) v[26], (Long) v[27], (List<String>) v[28], (List<byte[]>) v[29], (String) v[30], (List<String>) v[31], (List<byte[]>) v[32]);
-            case 34: return new Records.GroupChange((Long) v[0], (String) v[1], (byte[]) v[2], (List<Records.RoleChange>) v[3], (Long) v[4], (List<String>) v[5], (String) v[6], (byte[]) v[7], (Boolean) v[8], (Boolean) v[9], (byte[]) v[10], (Boolean) v[11], (String) v[12]);
+            case 34: return new Records.GroupChange((Long) v[0], (String) v[1], (byte[]) v[2], (List<Records.RoleChange>) v[3], (Long) v[4], (List<String>) v[5], (String) v[6], (byte[]) v[7], (Boolean) v[8], (Boolean) v[9], (byte[]) v[10], (Boolean) v[11], (String) v[12], (String) v[13]);
             case 35: return new Records.GroupReach((List<String>) v[0], (Boolean) v[1], (Boolean) v[2], (Boolean) v[3], (Boolean) v[4], (Boolean) v[5], (List<String>) v[6], (List<String>) v[7]);
             case 36: return new Records.GroupShown((byte[]) v[0], (String) v[1], (List<String>) v[2]);
             case 37: return new Records.Guarded((Boolean) v[0], (List<Records.GuardianChange>) v[1], (Long) v[2], (String) v[3], (Long) v[4], (Long) v[5], (byte[]) v[6], (String) v[7], (List<String>) v[8], (byte[]) v[9], (String) v[10], (List<Records.Recovery>) v[11], (Long) v[12], (Long) v[13], (String) v[14], (Long) v[15]);
@@ -9918,7 +9930,7 @@ final class RecordMaker extends Maker {
             case 113: return new Records.StoringDevice((String) v[0], (Boolean) v[1], (Long) v[2]);
             case 114: return new Records.StuckItem((String) v[0], (String) v[1], (Long) v[2], (String) v[3], (Boolean) v[4]);
             case 115: return new Records.Succession((String) v[0], (String) v[1]);
-            case 116: return new Records.Tally((Long) v[0], (Long) v[1], (Long) v[2], (Long) v[3], (Long) v[4], (Long) v[5], (Long) v[6], (Long) v[7], (Long) v[8]);
+            case 116: return new Records.Tally((Long) v[0], (Long) v[1], (Long) v[2], (Long) v[3], (Long) v[4], (Long) v[5], (Long) v[6], (Long) v[7], (Long) v[8], (Long) v[9]);
             case 117: return new Records.ThisDevice((byte[]) v[0], (byte[]) v[1], (String) v[2]);
             case 118: return new Records.TreeItem((Boolean) v[0], (Long) v[1], (String) v[2], (Boolean) v[3], (byte[]) v[4], (String) v[5], (Long) v[6]);
             case 119: return new Records.Unreadable((String) v[0], (Long) v[1], (String) v[2], (Long) v[3], (Boolean) v[4], (String) v[5]);
@@ -10249,7 +10261,7 @@ final class ReplyMaker extends Maker {
             case 114: return new Records.Replies.StoreOffer((List<Records.StoringDevice>) v[0], (String) v[1], (String) v[2], (Long) v[3], (Long) v[4]);
             case 115: return new Records.Replies.StoreAccept((String) v[0]);
             case 116: return new Records.Replies.StoreEnd((Boolean) v[0], (Long) v[1]);
-            case 117: return new Records.Replies.Storing((List<Records.Storing>) v[0], (List<String>) v[1], (String) v[2]);
+            case 117: return new Records.Replies.Storing((List<Records.Storing>) v[0], (List<String>) v[1], (String) v[2], (String) v[3], (String) v[4]);
             case 118: return new Records.Replies.StoreSheet((List<Records.Host>) v[0]);
             case 119: return new Records.Replies.InspectOn((byte[]) v[0], (Long) v[1]);
             case 120: return new Records.Replies.InspectOff((Boolean) v[0]);

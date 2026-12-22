@@ -64,7 +64,7 @@ object Made {
     fun offer(name: String, group: ByteArray, handedOn: String? = null, was: ByteArray? = null) =
         Records.Offer("Ana", group, 3, name, reach(), null, null, handedOn, was)
 
-    fun moved(by: String?) = Records.GroupChange(null, by, null, emptyList(), null, emptyList(), null, null, null, null, null, null, null)
+    fun moved(by: String?) = Records.GroupChange(null, by, null, emptyList(), null, emptyList(), null, null, null, null, null, null, null, null)
 
     /** A group as `groups` lists it, with what piece 2 reads of it. */
     fun group(
@@ -160,9 +160,9 @@ object Made {
     fun change(
         takenOut: List<String>, device: String?, lost: Boolean?, roles: List<Triple<String, String, String>> = emptyList(),
         waits: Boolean? = null, handedTo: String? = null, to: ByteArray? = null, id: ByteArray? = null, group: ByteArray = ByteArray(32),
-        at: Long? = null,
+        at: Long? = null, name: String? = null,
     ) = Records.GroupChange(
-        at, "You", group, roles.map { (n, from, t) -> Records.RoleChange(from, n, t) }, null, takenOut, device, to, lost, null, id, waits, handedTo,
+        at, "You", group, roles.map { (n, from, t) -> Records.RoleChange(from, n, t) }, null, takenOut, device, to, lost, null, id, waits, handedTo, name,
     )
 
     fun keptChange(name: String, takenOut: List<String>, device: String? = null, canUndo: Boolean = true) =
@@ -251,7 +251,7 @@ object Made {
 
     /** A group change by position, with D305's `fresh`. */
     fun freshChange(by: String, device: String?, lost: Boolean?, fresh: Boolean?) =
-        Records.GroupChange(null, by, ByteArray(32), emptyList(), null, emptyList(), device, null, lost, fresh, null, null, null)
+        Records.GroupChange(null, by, ByteArray(32), emptyList(), null, emptyList(), device, null, lost, fresh, null, null, null, null)
 
     fun removal(name: String, keys: List<String>?, members: List<Pair<String, List<String>>>?, carried: List<Triple<String, Int, Long>>?,
         keptChanges: List<Records.KeptChange>? = null, waiting: List<Records.GroupChange>? = null, keptMembers: List<Records.KeptMember>? = null) =
@@ -275,4 +275,29 @@ object Made {
         false, fell.map { ByteArray(32) }, fell, null, ByteArray(32), 0, false, null, 3, moved, name, 0, reach(), "member", 0,
         null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
     )
+
+    /** One keeping of copies in `storing`: 100 GB for 30 days. */
+    fun storing(
+        who: ByteArray, name: String, mine: Boolean, accepted: Boolean, held: Long?, ended: Boolean, declined: Boolean,
+        devices: List<String>, offeredAt: Long, acceptedAt: Long?, endedBy: ByteArray?,
+    ) = Records.Storing(
+        who, name, mine, accepted, ended, declined, 100_000_000_000, 30, null, devices.map { Records.StoringDevice(it, true, held) },
+        "it sees", "it keeps", offeredAt, acceptedAt, null, endedBy, null,
+    )
+
+    fun storings(all: List<Records.Storing>) = Records.Replies.Storing(all, listOf("Den"), null, "sees", "keeps")
+
+    fun holder(name: String, thisDevice: Boolean, lastPass: Long?) =
+        Records.Holder(false, true, ByteArray(8), null, null, lastPass, 0, name, false, null, "passed", thisDevice)
+
+    fun keeper(name: String, files: Long, contact: ByteArray?, lastFail: Long?) =
+        Records.Keeper(ByteArray(8), name, false, true, files, 60_000, null, lastFail, null, contact)
+
+    fun tally(files: Long, fewer: Long, one: Long, none: Long, away: Long, young: Long?) =
+        Records.Tally(files, 9_000_000, fewer, 2_000_000, one, 0, none, away, 5_000_000_000, young)
+
+    fun copies(t: Records.Tally?, holders: List<Records.Holder>, partly: List<Records.Keeper>, wanted: Long, away: Long) =
+        Records.Copies(3, 1, 0, holders, 0, 7_260_000, 0, wanted, away, t, partly)
+
+    fun old(files: Long, bytes: Long, unchecked: Boolean) = Records.OldVersions(null, null, "30 days", Records.OnlyHere(bytes, files), unchecked)
 }

@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node 817edc3 (cardinal_node windows: D334, D335, D338, D341 to D344, D348; cardinal2, interface 5); sha-256 87b401b4a260cdb9b9048dec84aa1051064e10b0e52e129fd121f2cb6893e6c0)
+// Generated from interface/interface.bin (node aa315ee9 (cardinal_node windows: D329 to D335, D338, D341 to D344, D348, D352, D353; cardinal2, interface 5); sha-256 3298278048bce4dab446d81f4c6dce6d012299b305083b1ef7ae86368dc41987)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire
