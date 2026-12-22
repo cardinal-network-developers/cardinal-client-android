@@ -13,6 +13,10 @@ object Made {
 
     fun helpBack(code: String, id: ByteArray, name: String, through: String? = null) = Records.Replies.HelpBack(code, id, name, through)
 
+    fun restoredWithHelp(
+        account: Boolean = false, others: Long = 0, started: Boolean = false, name: String? = null, reached: Boolean = false, why: String? = null,
+    ) = Records.Replies.RestoreWithHelp(account, null, others, started, name, reached, why)
+
     fun appSpace(name: String, space: ByteArray) = Records.AppSpace(name, space, null)
 
     /** `status`'s *pairing*: field 6 `addrs` since D315. */

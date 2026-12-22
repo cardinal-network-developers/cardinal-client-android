@@ -79,6 +79,12 @@ sealed interface SetupStep {
     ) : SetupStep
     /** Adding this phone to the person's others: what to call it, offered. */
     data class NameDevice(val offered: String) : SetupStep
+    /** Lost every device: with the 24 words, or with guardians. */
+    data object Lost : SetupStep
+    /** Back with the words: a contact's code (`restore-with-help`, D341), or on to the sheet. */
+    data object WithWords : SetupStep
+    /** Nobody who answered the contact's code has the account: what is left to do. */
+    data class NobodyHas(val at: CameBack.NobodyHas) : SetupStep
     /** Lost every device and the words: a guardian's invitation starts the way back. */
     data object Recover : SetupStep
     /** Back with the recovery sheet: the words, and a host and its key from the sheet (`restore-from-host`). */
@@ -100,6 +106,10 @@ private const val PAIRING_NAME = "pairing-device"
 private val SetupStep.afterRecovery: Boolean
     get() = this is SetupStep.Reading || this is SetupStep.NewWords || this is SetupStep.ProveNewWords ||
         this is SetupStep.PairAgain
+
+/** The setup steps the 24 words typed are for: on any other they are dropped. */
+private val SetupStep.asksWords: Boolean
+    get() = this == SetupStep.WithWords || this == SetupStep.Sheet || this is SetupStep.NobodyHas
 
 /** An invitation to pass on, as text and a QR code. */
 data class ShownInvitation(val heading: String, val says: String, val code: String)
@@ -365,7 +375,20 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private var awayFor = 0
     var needsSetup by mutableStateOf(false)
         private set
-    var setup by mutableStateOf<SetupStep>(SetupStep.Start)
+    private var shownSetup by mutableStateOf<SetupStep>(SetupStep.Start)
+    var setup: SetupStep
+        get() = shownSetup
+        private set(next) {
+            shownSetup = next
+            if (!next.asksWords) dropWords()
+        }
+
+    /** The 24 words as typed, for the pages that ask for them, and gone with them ([dropWords]). */
+    var backWords by mutableStateOf("")
+        private set
+
+    /** The code of the contact who helps, as typed or scanned. */
+    var backCode by mutableStateOf("")
         private set
     var note by mutableStateOf<String?>(null)
         private set
@@ -737,7 +760,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             val status = service.ask(Asks.Status())
             // Back with guardians' help, the person is shown their new
             // words before anything else, though the phone is theirs again.
-            if (status.identity == null || setup.afterRecovery) {
+            // So is one coming back with a contact's help: until its answer is here, that page stays.
+            if (status.identity == null || setup.afterRecovery || pending == COME_BACK) {
                 needsSetup = true
                 away = null
                 // A recovery under way on this phone goes on where it was.
@@ -2070,10 +2094,76 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         emptied = emptiedLine(r.bytes, r.objects)
     }
 
+    fun typeWords(words: String) {
+        backWords = words
+        failed = failed - COME_BACK
+        sheetSaid = ""
+    }
+
+    fun typeHelpCode(code: String) {
+        backCode = code
+        failed = failed - COME_BACK
+    }
+
+    /** The page that asked for the words is left: they, and what was asked with them, are gone from here. */
+    private fun dropWords() {
+        backWords = ""
+        backCode = ""
+        failed = failed - COME_BACK
+    }
+
+    fun withWords() {
+        stopLooking()
+        setup = SetupStep.WithWords
+    }
+
+    fun withGuardians() {
+        setup = SetupStep.Recover
+    }
+
+    /**
+     * Comes back with the words and a contact's code (`restore-with-help`).
+     * [allGone], the name the person gives themselves, only once they said
+     * that every other device of theirs is gone: it starts a new account.
+     */
+    fun comeBack(allGone: String? = null) = look(COME_BACK) {
+        val req = helpAsk(backWords, backCode, allGone)
+        try {
+            when (val r = cameBack(untilSomeoneIsOn({ nobodyOn = true }) { service.ask(req) })) {
+                is CameBack.NobodyHas -> setup = SetupStep.NobodyHas(r)
+                is CameBack.Yes -> {
+                    nameThisPhone()
+                    r.card?.let { told = told + toldCard(it) }
+                    note = r.note
+                    setup = SetupStep.Start
+                }
+            }
+        } catch (e: ServiceError) {
+            failed = failed + (COME_BACK to sentence(e.message.orEmpty().ifEmpty { "That did not work. Try again." }))
+        } catch (_: java.io.IOException) {
+            failed = failed + (COME_BACK to "Cardinal Contact is not running.")
+        }
+    }
+
+    /**
+     * Back with the words, this phone has no name but the service's own for
+     * a machine it cannot name, "this device": it takes the phone's. Where
+     * that is refused, as another device's, the person may name it later.
+     */
+    private suspend fun nameThisPhone() {
+        try {
+            val here = service.ask(Asks.Status()).devices.firstOrNull { it.this_ } ?: return
+            service.ask(Asks.DeviceRename(device = Id(here.key).ref, name = phoneName()))
+        } catch (_: ServiceError) {
+        } catch (_: java.io.IOException) {
+        }
+    }
+
     /** "I lost my devices": one already under way on this phone goes on from where it was. */
     fun lostDevices() {
+        stopLooking()
         recoverSaid = ""
-        setup = SetupStep.Recover
+        setup = SetupStep.Lost
         viewModelScope.launch { takeUpRecovery() }
     }
 
@@ -2237,8 +2327,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Back to the welcome page from asking for an invitation. */
+    /** Back to the welcome page. */
     fun recoverBack() {
+        stopLooking()
         setup = SetupStep.Start
     }
 
@@ -2263,6 +2354,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         try {
             val r = service.ask(restoreAsk(words, at, key))
             sheetSaid = ""
+            nameThisPhone()
             note = restoredLine(r.at)
             backToStart()
         } catch (e: ServiceError) {
@@ -2875,6 +2967,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         closed = true
+        dropWords()
         endHelp()
         super.onCleared()
     }
@@ -3357,6 +3450,7 @@ fun makeThumb(src: File, pdf: Boolean, to: File, most: Int) {
 const val CONNECT = "connect"
 const val ADD_DEVICE = "add device"
 const val HELP_BACK = "help back"
+const val COME_BACK = "come back"
 const val SETUP = "setup"
 
 /**

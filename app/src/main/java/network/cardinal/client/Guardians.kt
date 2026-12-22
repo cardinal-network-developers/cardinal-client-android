@@ -3,6 +3,7 @@ package network.cardinal.client
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -463,10 +464,9 @@ fun RecoverySteps(app: AppModel, step: SetupStep) {
                 ) { Text("Scan a QR code") }
             }
             TextButton(onClick = { app.startRecovery(null) }) { Text("A guardian is here with me…") }
-            // The other way back: the recovery sheet (clients.md: "I have my recovery sheet").
-            TextButton(onClick = { app.withSheet() }) { Text(HAVE_SHEET) }
             if (app.recoverSaid.isNotEmpty()) Dim(app.recoverSaid)
-            TextButton(onClick = { app.recoverBack() }) { Text("Back") }
+            BackHandler { app.lostDevices() }
+            TextButton(onClick = { app.lostDevices() }) { Text("Back") }
         }
         is SetupStep.Reading -> {
             val now = step.now
@@ -557,21 +557,21 @@ fun RecoverySteps(app: AppModel, step: SetupStep) {
             }
         }
         SetupStep.Sheet -> {
-            var words by remember { mutableStateOf("") }
             var at by remember { mutableStateOf("") }
             var key by remember { mutableStateOf("") }
             Text(HAVE_SHEET, style = MaterialTheme.typography.headlineMedium)
             Text(SHEET_HOW)
-            OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth(), label = { Text("Your 24 recovery words") })
+            WordsField(app)
             OutlinedTextField(at, { at = it }, Modifier.fillMaxWidth(), label = { Text("An always-on device's address") }, singleLine = true)
             OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text("Its key, as the sheet prints it") })
             if (app.sheetSaid.isNotEmpty()) Text(app.sheetSaid, color = MaterialTheme.colorScheme.error)
             Button(
-                onClick = { app.restoreFromSheet(words, at, key) },
-                enabled = words.isNotBlank() && at.isNotBlank() && key.isNotBlank(),
+                onClick = { app.restoreFromSheet(app.backWords, at, key) },
+                enabled = app.backWords.isNotBlank() && at.isNotBlank() && key.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Restore") }
-            TextButton(onClick = { app.lostDevices() }) { Text("Back") }
+            BackHandler { app.withWords() }
+            TextButton(onClick = { app.withWords() }) { Text("Back") }
         }
         is SetupStep.ProveNewWords -> {
             var typed by remember(step) { mutableStateOf(step.ask.map { "" }) }

@@ -357,7 +357,7 @@ fun neverWhy(name: String, print: String) = "Do this when $name tells you this o
     "undone. Its five words: “$print”."
 
 fun recoveryInvitationSays(name: String) = "Send $name this invitation, or show it to them. On their new " +
-    "device they choose “I lost my devices, and my guardians can help” and paste it. Their device then " +
+    "device they choose “$LOST_DEVICES”, then “$GUARDIANS_HELP”, and paste it. Their device then " +
     "shows five words, which they read to you themselves before you agree."
 
 const val ASK_GUARDIAN_WHY = "Someone you trust, who would know it is really you. They are asked on their " +
@@ -385,8 +385,6 @@ fun asksWhom(error: String?, status: Long? = null) =
     status == Records.STATUS_NEEDS_FOR || error?.contains("say whom", ignoreCase = true) == true
 
 // The new device's side: the welcome page's way back.
-
-const val LOST = "I lost my devices, and my guardians can help"
 
 const val ASK_FOR_INVITATION = "Ask one of your guardians for a recovery invitation. They make it in " +
     "Cardinal Contact, under People you guard, and send it to you or show it to you. Paste or type it here."
@@ -571,7 +569,7 @@ fun wordsToAsk(n: Int, random: java.util.Random = java.util.Random()): List<Int>
 fun newWordsMatch(words: List<String>, ask: List<Int>, typed: List<String>): Boolean =
     ask.size == typed.size && ask.zip(typed).all { (i, t) -> words.getOrNull(i)?.equals(t.trim(), ignoreCase = true) == true }
 
-/** The other way back, on the welcome page's way back (clients.md). */
+/** The way back with the words where no contact can help: the sheet's (clients.md). */
 const val HAVE_SHEET = "I have my recovery sheet"
 
 const val SHEET_HOW = "Type your 24 recovery words, and one of the always-on devices your sheet lists: its address " +
@@ -584,7 +582,10 @@ const val SHEET_HOW = "Type your 24 recovery words, and one of the always-on dev
  * a slip is its refusal ("that key has a slip in it"), said as it gives it.
  */
 fun restoreAsk(words: String, at: String, key: String) =
-    Asks.RestoreFromHost(words = words.trim().split(Regex("\\s+")).joinToString(" "), at = at.trim(), key = key)
+    Asks.RestoreFromHost(words = plainWords(words), at = at.trim(), key = key)
+
+/** The words as typed, one space between each. */
+fun plainWords(typed: String) = typed.trim().split(Regex("\\s+")).joinToString(" ")
 
 /** Said once the sheet's way back took. */
 fun restoredLine(at: String) = "You are back, from your always-on device at $at."

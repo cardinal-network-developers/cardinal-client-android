@@ -2283,9 +2283,10 @@ fun Setup(app: AppModel) {
                         Text("I already use $NAME on another device")
                     }
                     TextButton(onClick = { app.lostDevices() }, modifier = Modifier.fillMaxWidth()) {
-                        Text(LOST)
+                        Text(LOST_DEVICES)
                     }
                 }
+                SetupStep.Lost, SetupStep.WithWords, is SetupStep.NobodyHas -> WordsSteps(app, step)
                 SetupStep.Recover, SetupStep.Sheet, is SetupStep.Reading, is SetupStep.NewWords, is SetupStep.ProveNewWords, is SetupStep.PairAgain ->
                     RecoverySteps(app, step)
                 is SetupStep.Words -> {
