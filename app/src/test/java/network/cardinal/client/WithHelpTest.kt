@@ -36,7 +36,7 @@ class WithHelpTest {
         assertEquals(CameBack.Yes(note = "You are back."), cameBack(Made.restoredWithHelp(account = true, name = "Bo")))
         assertEquals(CameBack.NobodyHas("Bo", 2), cameBack(Made.restoredWithHelp(others = 2, name = "Bo")))
         assertEquals(
-            CameBack.Yes(note = "You are back, and in touch with Bo."),
+            CameBack.Yes(card = "You are back, and in touch with Bo."),
             cameBack(Made.restoredWithHelp(started = true, others = 2, name = "Bo", reached = true)),
         )
         assertEquals(

@@ -115,12 +115,14 @@ class ReviewTest {
     @Test
     fun a_group_change_is_asked_of_once_and_not_me_goes_with_the_keep() {
         val id = bytes(3)
-        val r = reviewShown(
-            Made.reviewChanged("Choir", bytes(1), listOf(Made.message("Moved it", id)), listOf(Made.change(listOf("Bo"), "Ana's phone", lost = true, waits = true, id = id))),
-        )
+        val change = Made.change(listOf("Bo"), "Ana's phone", lost = true, waits = true, id = id, at = 7)
+        // Among what was written the service gives it another id, and the same time.
+        val r = reviewShown(Made.reviewChanged("Choir", bytes(1), listOf(Made.message("Moved it", bytes(4), time = 7)), listOf(change)))
         assertEquals(listOf(Id(id) to "Your lost phone removed Bo from Choir, and the group waits for you to say so."), r.changes)
         assertEquals(emptyList<Pair<Id, String>>(), r.latest)
         assertNull(r.note)
+        val wrote = reviewShown(Made.reviewChanged("Choir", bytes(1), listOf(Made.message("Moved it", bytes(5), time = 9)), listOf(change)))
+        assertEquals(listOf(Id(bytes(5))), wrote.latest.map { it.first })
         assertEquals(listOf(Id(id)), reviewKeep(r.space, listOf(r.changes[0].first)).notMe!!.map(::Id))
         assertEquals("Done", keepWords(1, nothingElse = true))
         assertEquals("Keep the rest", keepWords(1))

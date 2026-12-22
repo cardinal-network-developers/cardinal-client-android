@@ -99,8 +99,8 @@ object Made {
         emptyList(), false, from, id, mine, null, emptyList(), null, null, null, "", 5L, null, null, null, null, true,
     )
 
-    fun message(text: String, id: ByteArray, carried: Boolean? = null) = Records.Message(
-        emptyList(), false, "Hal", id, false, null, emptyList(), null, null, null, text, null, carried, null, null, null, null,
+    fun message(text: String, id: ByteArray, carried: Boolean? = null, time: Long? = null) = Records.Message(
+        emptyList(), false, "Hal", id, false, null, emptyList(), null, null, null, text, time, carried, null, null, null, null,
     )
 
     fun contactMet(name: String, identity: ByteArray, metDeviceRemoved: Boolean?) = Records.Contact(
@@ -160,8 +160,9 @@ object Made {
     fun change(
         takenOut: List<String>, device: String?, lost: Boolean?, roles: List<Triple<String, String, String>> = emptyList(),
         waits: Boolean? = null, handedTo: String? = null, to: ByteArray? = null, id: ByteArray? = null, group: ByteArray = ByteArray(32),
+        at: Long? = null,
     ) = Records.GroupChange(
-        null, "You", group, roles.map { (n, from, t) -> Records.RoleChange(from, n, t) }, null, takenOut, device, to, lost, null, id, waits, handedTo,
+        at, "You", group, roles.map { (n, from, t) -> Records.RoleChange(from, n, t) }, null, takenOut, device, to, lost, null, id, waits, handedTo,
     )
 
     fun keptChange(name: String, takenOut: List<String>, device: String? = null, canUndo: Boolean = true) =

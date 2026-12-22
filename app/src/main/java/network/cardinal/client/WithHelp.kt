@@ -76,7 +76,7 @@ fun helpAsk(words: String, code: String, allGone: String? = null) = Asks.Restore
 
 /** How coming back with a contact's code went. */
 sealed interface CameBack {
-    /** The person is back: [note] in passing, or [card] until seen. */
+    /** The person is back: [note] in passing, or, where they started again, [card] until seen. */
     data class Yes(val note: String? = null, val card: String? = null) : CameBack
 
     /** Nobody who answered has the account; the person has [others] other devices. Nothing was changed. */
@@ -88,7 +88,7 @@ fun cameBack(r: Records.Replies.RestoreWithHelp): CameBack {
     return when {
         r.account -> CameBack.Yes(note = YOU_ARE_BACK)
         !r.started -> CameBack.NobodyHas(who, r.others)
-        r.reached -> CameBack.Yes(note = if (who == null) YOU_ARE_BACK else "You are back, and in touch with $who.")
+        r.reached -> CameBack.Yes(card = if (who == null) YOU_ARE_BACK else "You are back, and in touch with $who.")
         else -> CameBack.Yes(card = notReachedAgain(who, r.why))
     }
 }

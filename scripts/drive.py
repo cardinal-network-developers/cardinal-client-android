@@ -8891,7 +8891,7 @@ def phone_words_help(ctx):
               phone_ask({"cmd": "contacts"}).get("contacts", [])), 40))
         called = lambda ask: sorted(d["name"] for d in ask({"cmd": "devices"}).get("devices", []))
         check("and the phone goes by its own name among her devices",
-              until_true(lambda: ctx["phone_name"] in called(phone_ask), 20) or print("  devices:", called(phone_ask)))
+              until_true(lambda: ctx["phone_name"] in called(phone_ask), 70) or print("  devices:", called(phone_ask)))
         kept = words_kept(phrase(cy_words))
         check("her words are in no file and no log on the phone", not kept or print("  found in", kept))
 
@@ -8950,7 +8950,7 @@ def phone_words_help(ctx):
         check("on her word she is back, in touch with Ben", seen
               or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
         check("and the phone is Ana's", until_true(lambda: phone_id() == ana_id, 30))
-        check("the phone goes by its own name", until_true(lambda: called(phone_ask) == [ctx["phone_name"]], 20)
+        check("the phone goes by its own name", until_true(lambda: called(phone_ask) == [ctx["phone_name"]], 70)
               or print("  devices:", called(phone_ask)))
         person_row("Ben")
         check("what she and Ben said is back", until_true(lambda: says("I wrote the recipe down"), 60))
@@ -9155,13 +9155,14 @@ def phone_lost_groups(ctx):
         until(lambda: any(c.get("waits") for c in group_of(phone_ask, "Walks").get("did_not_stand_changes") or []),
               "the phone hears of what waits", 90)
         to_people()
-        tap_exact("Walks")
+        seek_tap("Walks", exact=True)
         waits = "Your lost laptop removed Lea from Walks, and the group waits for you to say so."
         check("Walks says what waits for them, with Review", until_true(lambda: says(waits), 20) and says("Review"))
         shot("lost-8-waits")
         tap_exact("Review")
         until(lambda: says("Review your spaces"), "the review", 15)
         check("the review asks: Keep or Not me", seek(waits, 20) and seek("Not me", 10) and says("Keep"))
+        check("and says it once", not says("Moved it"))
         shot("lost-9-review")
         # Its own card's button, below its line.
         def keep():
@@ -9178,7 +9179,7 @@ def phone_lost_groups(ctx):
 
         # Book club: the hand-on fell with the laptop, and is theirs to say again.
         to_people()
-        tap_exact("Book club")
+        seek_tap("Book club", exact=True)
         fell = f"Your lost laptop handed Book club to {called}. That was undone. Was it you?"
         check("Book club says that the hand-on was undone, and asks", until_true(lambda: says(fell), 30) and says("Yes")
               or print("  phone:", group_of(phone_ask, "Book club")))

@@ -66,6 +66,9 @@ const val REVIEW_WHY = "A device of yours was removed. Here is each place it wro
 const val JOURNAL_NOTE = "The people your old devices noted, and how far you had read. Until you keep them, " +
     "the people only they noted are marked so."
 
+/** What the service says of a group's change among what a device wrote (`review`'s `latest`). */
+private const val MOVED_IT = "Moved it"
+
 /** Said where nothing waits. */
 const val NOTHING_WAITS = "Nothing waits for your review."
 
@@ -98,8 +101,10 @@ fun reviewShown(r: Records.Review, journal: Boolean = false, now: java.util.Date
     val changes = r.changes.orEmpty().mapNotNull { c ->
         c.id?.let { Id(it) to "${lostDevice(c.device)} ${didTo(r.name, changeFrom(c))}$WAITS_FOR_YOU" }
     }
-    // A change is said once, as what it did, and not again among what was written.
-    val latest = if (isJournal) emptyList() else r.latest.filter { m -> changes.none { it.first == Id(m.id) } }.map { m ->
+    // A change is said once, as what it did, and not again among what was
+    // written, where the service lists it as [MOVED_IT] by another id.
+    val said = r.changes.orEmpty().mapNotNull { it.at }
+    val latest = if (isJournal) emptyList() else r.latest.filterNot { it.text == MOVED_IT && it.time in said }.map { m ->
         val text = m.text.trim().ifEmpty { "A file" }
         Id(m.id) to (m.time?.let { "${whenSaid(it, now)}: $text" } ?: text)
     }

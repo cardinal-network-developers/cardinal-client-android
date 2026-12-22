@@ -2190,15 +2190,23 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * Back with the words, this phone has no name but the service's own for
-     * a machine it cannot name, "this device": it takes the phone's. Where
-     * that is refused, as another device's, the person may name it later.
+     * a machine it cannot name, "this device": it takes the phone's. Refused
+     * while the account is still arriving, it is asked again for a while;
+     * where the name is another device's, the person may name it later.
      */
-    private suspend fun nameThisPhone() {
-        try {
-            val here = service.ask(Asks.Status()).devices.firstOrNull { it.this_ } ?: return
-            service.ask(Asks.DeviceRename(device = Id(here.key).ref, name = phoneName()))
-        } catch (_: ServiceError) {
-        } catch (_: java.io.IOException) {
+    private fun nameThisPhone() {
+        afterwards.launch {
+            repeat(NAME_TRIES) {
+                try {
+                    service.ask(Asks.Status()).devices.firstOrNull { it.this_ }?.let { here ->
+                        service.ask(Asks.DeviceRename(device = Id(here.key).ref, name = phoneName()))
+                        return@launch
+                    }
+                } catch (_: ServiceError) {
+                } catch (_: java.io.IOException) {
+                }
+                delay(NAME_AGAIN_MS)
+            }
         }
     }
 
@@ -3498,6 +3506,10 @@ fun makeThumb(src: File, pdf: Boolean, to: File, most: Int) {
 const val CONNECT = "connect"
 const val ADD_DEVICE = "add device"
 const val HELP_BACK = "help back"
+
+/** How often, and how many times, a phone that came back asks for its own name ([AppModel]). */
+private const val NAME_AGAIN_MS = 3_000L
+private const val NAME_TRIES = 20
 const val COME_BACK = "come back"
 const val SETUP = "setup"
 
