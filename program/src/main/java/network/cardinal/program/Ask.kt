@@ -6,13 +6,19 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.system.Os
 import android.system.OsConstants
+import android.system.StructCmsghdr
+import android.system.StructMsghdr
 import android.system.StructPollfd
 import java.io.Closeable
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import network.cardinal.apps.IApplicationInterface
@@ -28,11 +34,15 @@ import network.cardinal.apps.IApplicationInterface
  *     am instrument -w -e ask approve network.cardinal.program/.Ask
  *
  * `ask`: `hello` (the default), `approve` (one calendar, to see and change
- * it, which waits on the person), or `new-space` (one named `space`). It
- * then lists the spaces it may see. What it learnt is its result, each
- * key on a line: `program` and `isolated` from `hello`, `approved` the
- * space approved (its handle in hex), `spaces` each space's name and
- * whether it may change it, and `error` where something said no.
+ * it, which waits on the person), `new-space` (one named `space`), or
+ * `files` (a file of this app's put into the first space it may change,
+ * and got back, each handed over open; and `path` asked for by its path,
+ * which is refused). It then lists the spaces it may see. What it learnt
+ * is its result, each key on a line: `program` and `isolated` from
+ * `hello`, `approved` the space approved (its handle in hex), `spaces`
+ * each space's name and whether it may change it, `put` the bytes stored
+ * and `got` whether the same came back, `by_path` and `to_path` what a
+ * path was answered, and `error` where something said no.
  */
 class Ask : Instrumentation() {
     private var args = Bundle()
@@ -75,6 +85,7 @@ class Ask : Instrumentation() {
                     val r = c.ask(Records.record(0L to 4L, 1L to application, 2L to space), waitMs)
                     out.putString("approved", (r[2L] as ByteArray).hex())
                 }
+                "files" -> files(c, waitMs, out)
                 else -> throw IllegalArgumentException("no ask $what")
             }
             val spaces = c.ask(Records.record(0L to 5L), waitMs)[2L] as? List<*> ?: emptyList<Any>()
@@ -86,6 +97,39 @@ class Ask : Instrumentation() {
                 },
             )
         }
+    }
+
+    /**
+     * `file-put` and `file-get` (`apps.md`, "Files where programs are
+     * isolated"): this app opens its own files and hands them over, and
+     * names none. A path is refused, whatever it leads to.
+     */
+    private fun files(c: Connection, waitMs: Long, out: Bundle) {
+        val spaces = c.ask(Records.record(0L to 5L), waitMs)[2L] as? List<*> ?: emptyList<Any>()
+        val space = spaces.map { it as Map<*, *> }.first { it[5L] == 1L }[1L] as ByteArray
+        val photo = File(context.filesDir, "photo").apply { writeBytes(ByteArray(300_000) { (it * 7 % 251).toByte() }) }
+        val back = File(context.filesDir, "back").apply { writeBytes(ByteArray(400_000)) }
+
+        val put = ParcelFileDescriptor.open(photo, ParcelFileDescriptor.MODE_READ_ONLY).use {
+            c.ask(Records.record(0L to 9L, 1L to space), waitMs, listOf(it))
+        }
+        out.putString("put", put[3L].toString())
+        val file = put[2L] as ByteArray
+        ParcelFileDescriptor.open(back, ParcelFileDescriptor.MODE_READ_WRITE).use {
+            c.ask(Records.record(0L to 10L, 1L to space, 2L to file), waitMs, listOf(it))
+        }
+        out.putString("got", if (back.readBytes().contentEquals(photo.readBytes())) "the same" else "something else")
+
+        val path = args.getString("path") ?: photo.path
+        out.putString("by_path", refusal { c.ask(Records.record(0L to 9L, 1L to space, 2L to path), waitMs) })
+        out.putString("to_path", refusal { c.ask(Records.record(0L to 10L, 1L to space, 2L to file, 3L to path), waitMs) })
+    }
+
+    private fun refusal(ask: () -> Unit): String = try {
+        ask()
+        "taken"
+    } catch (e: IllegalStateException) {
+        e.message.orEmpty()
     }
 
     /** Binds to Cardinal, and takes a connection to the application interface. */
@@ -116,10 +160,13 @@ class Ask : Instrumentation() {
 class Connection(private val pfd: ParcelFileDescriptor) : Closeable {
     private val fd = pfd.fileDescriptor
 
-    /** Sends [request], waits up to [waitMs] for its reply, and answers it, or throws the service's no. */
-    fun ask(request: Map<Long, Any>, waitMs: Long): Map<*, *> {
+    /**
+     * Sends [request], with the open [files] beside it, waits up to
+     * [waitMs] for its reply, and answers it, or throws the service's no.
+     */
+    fun ask(request: Map<Long, Any>, waitMs: Long, files: List<ParcelFileDescriptor> = emptyList()): Map<*, *> {
         val bytes = Records.encode(request)
-        Os.write(fd, bytes, 0, bytes.size)
+        if (files.isEmpty()) Os.write(fd, bytes, 0, bytes.size) else sendWith(bytes, files)
         val poll = StructPollfd().apply {
             this.fd = this@Connection.fd
             events = OsConstants.POLLIN.toShort()
@@ -134,11 +181,23 @@ class Connection(private val pfd: ParcelFileDescriptor) : Closeable {
         return reply
     }
 
+    /** One message with open files beside it (`SCM_RIGHTS`): their numbers here, which the kernel makes the service's own. */
+    private fun sendWith(bytes: ByteArray, files: List<ParcelFileDescriptor>) {
+        check(Build.VERSION.SDK_INT >= 33) { "Android gives an app sendmsg from 13 on" }
+        val rights = ByteBuffer.allocate(4 * files.size).order(ByteOrder.nativeOrder())
+        files.forEach { rights.putInt(it.fd) }
+        val beside = StructCmsghdr(OsConstants.SOL_SOCKET, SCM_RIGHTS, rights.array())
+        Os.sendmsg(fd, StructMsghdr(null, arrayOf(ByteBuffer.wrap(bytes)), arrayOf(beside), 0), 0)
+    }
+
     override fun close() = pfd.close()
 
     companion object {
         /** The most bytes of a message (`apps.md`, 256 KiB). */
         const val MOST = 256 * 1024
+
+        /** Open files beside a message: the kernel's number for it, which Android has no name for. */
+        const val SCM_RIGHTS = 1
     }
 }
 

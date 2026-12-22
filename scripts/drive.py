@@ -8421,8 +8421,9 @@ def phone_bridge(ctx):
     sentence that any program could read it all; the other app's asks
     without it. Its question comes over the window, naming the app; the
     person picks a calendar and allows; the program lists it, and the
-    approval is kept under its name. A question left waiting is answered
-    no at the end."""
+    approval is kept under its name. It puts a file there and gets it back,
+    each handed over open, and is refused where it names a path (D352). A
+    question left waiting is answered no at the end."""
     try:
         bridge_driven(ctx)
     finally:
@@ -8478,6 +8479,15 @@ def bridge_driven(ctx):
     again = program_asks("hello")
     check("a later connection of the same app is the same program, approved",
           again.get("program") == name and not again.get("error"))
+    # D352: it hands over its own files open, and a path is refused, though it is one Cardinal could open.
+    secret = f"/data/user/0/{PACKAGE}/files/cardinal/config.toml"
+    kept = adb("exec-out", "run-as", PACKAGE, "cat", secret)
+    said = program_asks("files", path=secret)
+    check("it puts a file of its own, handed over open, and gets the same back",
+          said.get("put") == "300000" and said.get("got") == "the same" or print("  ", said))
+    check("a file named by its path is refused, to read and to write",
+          all("(error 2)" in said.get(k, "") for k in ("by_path", "to_path")) or print("  ", said))
+    check("and Cardinal's own file is as it was", kept and adb("exec-out", "run-as", PACKAGE, "cat", secret) == kept)
     to_settings("Applications")
     check("Settings › Applications lists it by the calendar it covers",
           until_true(lambda: says("Test calendar") and says("Bridge club"), 20))

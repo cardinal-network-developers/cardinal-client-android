@@ -17,7 +17,7 @@ asks the person before your app sees anything.
 2. Let your app see Cardinal (Android 11 and later), in your manifest:
 
        <queries>
-           <package android:name="network.cardinal.client" />
+           <package android:name="network.cardinal.client2" />
        </queries>
 
 ## Getting a connection
@@ -27,7 +27,7 @@ Cardinal, and if Cardinal is not running it tries to start it and waits up
 to about ten seconds.
 
     val intent = Intent("network.cardinal.apps.APPLICATION_INTERFACE")
-        .setPackage("network.cardinal.client")
+        .setPackage("network.cardinal.client2")
     context.bindService(intent, object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             thread {
@@ -67,6 +67,39 @@ the application documents you implement. Then ask what you need, one
 request at a time; the requests and their numbers are in `apps.md`. A
 request such as `approve` waits until the person has answered in Cardinal,
 so wait on its reply as long as a person may take.
+
+## Files
+
+`file-put`, `file-get` and `propose` give and take files. Your app hands
+Cardinal the open file, never its path: Cardinal could not open your app's
+files, and answers a path with error 2. The file goes beside the message, as
+a descriptor of the socket (the spec's `apps.md`, "Files where programs are
+isolated"), and the field for the path is left out:
+
+- `file-put`: one file, open for reading.
+- `file-get`: one file, open for writing. Cardinal empties it first, and
+  writes from its start.
+- `propose`: one for each of `files`, in the same order, at most 16; each of
+  `files` is then only the name to send it by.
+
+Each must be an ordinary file. What the system's file picker gives you is
+one when it comes from the phone's own storage; one from elsewhere may be a
+pipe, and is copied to a file of your own first.
+
+From Android 13 (API 33), `Os.sendmsg` sends both together:
+
+    ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use {
+        val rights = ByteBuffer.allocate(4).order(ByteOrder.nativeOrder()).putInt(it.fd)
+        val beside = StructCmsghdr(OsConstants.SOL_SOCKET, 1, rights.array())  // SCM_RIGHTS
+        Os.sendmsg(fd, StructMsghdr(null, arrayOf(ByteBuffer.wrap(message)), arrayOf(beside), 0), 0)
+    }
+
+Yours can be closed once it is sent: Cardinal has its own. For several
+files, put each one's number in the same `rights`, in order. On Android 10
+to 12 an app has no such call in Kotlin or Java, and
+`LocalSocket.setFileDescriptorsForSend` works only on a socket your app
+connected itself, not on the one Cardinal gives you: there, call `sendmsg`
+from a few lines of C.
 
 ## Your app's name
 

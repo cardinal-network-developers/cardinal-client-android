@@ -593,6 +593,8 @@ while Sam takes Kit out; `old_software` pairs a 0.1.29 device to the phone, whic
 pairing on, and after its service starts again; `bridge` installs the test
 app `program/` (`./gradlew :program:assembleDebug`), whose program binds to
 Cardinal, is named by its package and certificate and isolated, asks for a
-calendar, and lists the one the person picked.
+calendar, and lists the one the person picked; then it puts a file of its
+own there and gets it back, handing each over open, and is refused where it
+names a path (D352; `applications.md`, "Files").
 A contact or a group of an unknown base cannot be brought about from
 outside the node, and is held by SimplifyTest instead.
