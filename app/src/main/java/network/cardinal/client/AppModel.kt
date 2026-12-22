@@ -1002,7 +1002,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 Screen.Devices -> {
                     myName = service.ask(Asks.Me()).name
                     devices = status.devices.map(::deviceFrom)
-                    copies = (listOf(enoughOf(status.copies).says) + holderLines(status)).joinToString("\n")
+                    // Under no heading here, it is said only once there is something counted.
+                    val counted = enoughOf(status.copies).says.takeIf { (status.copies?.tally?.files ?: 0L) > 0 }
+                    copies = (listOfNotNull(counted) + holderLines(status)).joinToString("\n")
                     loadGuardians()
                 }
                 Screen.Settings, is Screen.Part -> {

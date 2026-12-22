@@ -2367,16 +2367,9 @@ def call_people(ctx):
 
 def seek_exact(words, secs=40):
     """Scrolls until something says exactly this, and taps it."""
-    end, n = time.time() + secs, 0
-    while time.time() < end:
-        if any(words in (x["text"], x["desc"]) for x in screen()):
-            tap_exact(words)
-            return
-        a, b = ("1700", "900") if (n // 8) % 2 == 0 else ("900", "1700")
-        adb("shell", "input", "swipe", "540", a, "540", b, "300")
-        n += 1
-        time.sleep(0.6)
-    raise TimeoutError(f"to see exactly {words!r}")
+    if not seek(words, secs, exact=True):
+        raise TimeoutError(f"to see exactly {words!r}")
+    tap_exact(words)
 
 
 def call_of(ask):
@@ -5172,21 +5165,33 @@ def phrase(w):
     return " ".join(w[i] for i in range(1, 25))
 
 
-def seek(words, secs=40):
-    """Scrolls the page until something says this: down first, then back up."""
-    end, n = time.time() + secs, 0
-    while time.time() < end:
-        if says(words):
+def seek(words, secs=40, exact=False):
+    """Scrolls the page until something says this: down first, and back the
+    other way each time it moves no further. A page not yet seen to both its
+    ends when the time is up is looked through a little longer. A long
+    field takes a swipe within it as its own: then one beside it."""
+    end, down, before, turns, x = time.time() + secs, True, None, 0, "540"
+    while True:
+        nodes = screen()
+        if any(words in (n["text"], n["desc"]) if exact else words in n["text"] or words in n["desc"] for n in nodes):
             return True
-        a, b = ("1700", "900") if (n // 8) % 2 == 0 else ("900", "1700")
-        adb("shell", "input", "swipe", "540", a, "540", b, "300")
-        n += 1
+        if time.time() >= end + (30 if turns < 2 else 0):
+            return False
+        now = [(n["text"], n["desc"], n["box"]) for n in nodes]
+        if now != before:
+            x = "540"
+        elif x == "540":
+            x = "30"
+        else:
+            down, turns, x = not down, turns + 1, "540"
+        before = now
+        a, b = ("1700", "900") if down else ("900", "1700")
+        adb("shell", "input", "swipe", x, a, x, b, "300")
         time.sleep(0.6)
-    return False
 
 
 def seek_tap(words, exact=False, secs=40):
-    if not seek(words, secs):
+    if not seek(words, secs, exact):
         raise TimeoutError(f"to see {words!r}")
     tap_exact(words) if exact else tap(words)
 
@@ -8549,7 +8554,7 @@ WORKS_NEARBY = "This works while you are near each other, or on the same network
 def person_row(name):
     """Taps someone on Chats, and waits for their conversation."""
     to_people()
-    tap_exact(name)
+    seek_exact(name)
     until(lambda: says(f"Message {name}"), f"the conversation with {name}", 15)
 
 
@@ -8625,7 +8630,7 @@ def phone_far_away(ctx):
         shot("far-2-could-pass-on")
         seek_tap(MAKE_IT_FAR, exact=True)
         through = "This works from anywhere, through Sam's always-on device."
-        check("Make it work from anywhere makes one that does", until_true(lambda: seek(through, 6), 20))
+        check("Make it work from anywhere makes one that does", until_true(lambda: seek(through, 15), 20))
         check("and there is nothing more to press", not says(MAKE_IT_FAR) and not says(WORKS_NEARBY))
         shot("far-3-from-anywhere")
         code = code_shown()
@@ -8654,7 +8659,7 @@ def phone_far_away(ctx):
         knows = lambda: [c["name"] for c in phone_ask({"cmd": "contacts"})["contacts"] if c["name"].lower() == "dee"]
         use(made["code"])
         check("with nobody at the other end on, the phone says so and goes on trying",
-              until_true(lambda: seek(NOBODY_ON, 6), 40))
+              until_true(lambda: seek(NOBODY_ON, 15), 40))
         check("with Stop in place of Connect", seek("Stop", 10) and not says("Connect"))
         shot("far-4-nobody-on")
         seek_tap("Stop", exact=True)
@@ -8666,7 +8671,7 @@ def phone_far_away(ctx):
         dee.stop()
         time.sleep(3)
         seek_tap("Connect", exact=True)
-        until(lambda: seek(NOBODY_ON, 6), "it waits again", 40)
+        until(lambda: seek(NOBODY_ON, 15), "it waits again", 40)
         dee.again(BIN)
         check("once Dee is on, they connect with nothing pressed", until_true(knows, 75))
         check("and the phone shows the conversation, or the list", until_true(lambda: says("Dee"), 15))
@@ -8688,11 +8693,11 @@ def phone_far_away(ctx):
             person_row(on_phone)
             details(on_phone)
             seek_tap(f"Help {on_phone} come back…", exact=True)
-            until(lambda: seek("Do this only if you are sure it is", 6), "the warning", 15)
+            until(lambda: seek("Do this only if you are sure it is", 15), "the warning", 15)
 
         def help_code():
             seek_tap("Show the code", exact=True)
-            until(lambda: seek("On their new device they choose", 6), "the code", 20)
+            until(lambda: seek("On their new device they choose", 15), "the code", 20)
             time.sleep(1)
             shot("far-7-help-code")
             text = until(lambda: seek("cardinal:", 15) and
@@ -8942,7 +8947,7 @@ def phone_words_help(ctx):
         try:
             words_page(phrase(ana_words), code)
             seek_tap("Come back", exact=True)
-            said = until_true(lambda: seek(NOT_REACHED, 6), 90)
+            said = until_true(lambda: seek(NOT_REACHED, 15), 90)
             shot("words-4-not-reached")
             shown = [n["text"] for n in screen() if n["text"]]
             check("with Ben's device not answering, it says what to do, and nothing technical",
@@ -8955,7 +8960,7 @@ def phone_words_help(ctx):
         time.sleep(3)
         seek_tap("Come back", exact=True)
         check("once he answers, Come back goes on: her files and people were not found",
-              until_true(lambda: seek("Your files and people were not found", 6), 90)
+              until_true(lambda: seek("Your files and people were not found", 15), 90)
               or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
         check("nothing was changed", not phone_id())
         check("it says what Ben's device can bring back, and asks after her other device",
@@ -8983,7 +8988,7 @@ def phone_words_help(ctx):
         tap_exact("Back")
         words_page(phrase(ana_words), code)
         seek_tap("Come back", exact=True)
-        until(lambda: seek("It is gone", 6), "the question again", 60)
+        until(lambda: seek("It is gone", 15), "the question again", 60)
         seek_tap("It is gone", exact=True)
         type_in("What should people call you?", "Ana")
         keyboard_away()
@@ -9008,18 +9013,18 @@ def phone_words_help(ctx):
 
         # Nobody had her list of people: those in the groups that come back stand in for it.
         to_people()
-        check("Chats says there are people to reach again", until_true(lambda: seek("Getting back: Reach your people", 6), 30))
+        check("Chats says there are people to reach again", until_true(lambda: seek("Getting back: Reach your people", 15), 30))
         if until_true(lambda: phone_ask({"cmd": "groups"}).get("offers"), 90) and seek("Stay in it", 10):
             tap_exact("Stay in it")
         elif seek("Join", 10):
             tap_exact("Join")
         until(lambda: group_of(phone_ask, "Choir"), "Choir is back", 60)
         to_people()
-        check("and then how many", until_true(lambda: seek("Getting back: Reach your people (1 person left).", 6), 60)
+        check("and then how many", until_true(lambda: seek("Getting back: Reach your people (1 person left).", 15), 60)
               or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
         tap("Getting back: Reach your people")
         check("Reach your people lists Sam, from Choir, and nobody she has reached",
-              until_true(lambda: seek("In Choir", 6), 20) and bool(says("Sam")) and not [n for n in screen() if n["text"] == "Ben"])
+              until_true(lambda: seek("In Choir", 15), 20) and bool(says("Sam")) and not [n for n in screen() if n["text"] == "Ben"])
         check("with an invitation, a way to ask, and room for anyone else",
               says("Invite…") and says("Ask to meet") and seek("Invite someone else", 10))
         shot("words-10-reach-your-people")
@@ -9185,7 +9190,7 @@ def phone_lost_groups(ctx):
             type_in("Your recovery words", phrase(ctx["words"]))
             keyboard_away()
             seek_tap("Remove", exact=True)
-        until(lambda: seek("Removed laptop.", 6), "the removal said", 40)
+        until(lambda: seek("Removed laptop.", 15), "the removal said", 40)
         shot("lost-4-removed")
         for name, line in lines.items():
             check(f"and after it, of {name}", seek(line, 25)
@@ -9196,7 +9201,7 @@ def phone_lost_groups(ctx):
         # At the top of Chats: what stands, and whom it added.
         to_people()
         heading = "What a device you lost changed in your groups. Undo any of it that wasn't you."
-        check("above the chats, what stands, to undo", until_true(lambda: seek(heading, 6), 30)
+        check("above the chats, what stands, to undo", until_true(lambda: seek(heading, 15), 30)
               and seek("Your lost laptop removed Lea from Garden club.", 15))
         shot("lost-5-top-of-chats")
         before = group_of(phone_ask, "Garden club")["group"]
@@ -9341,10 +9346,10 @@ def phone_copies(ctx):
     # Whether there are enough.
     to_settings("Storage")
     check("Storage says in one sentence that her files have one copy",
-          until_true(lambda: says("3 files have only one copy, on this device."), 20))
+          seek("3 files have only one copy, on this device.", 30))
     check("and that the words would not bring them back",
-          says("your 24 words would not bring them back by themselves"))
-    check("with the two ways to more", says("Add a device") and says("Ask someone to keep a copy…"))
+          seek("your 24 words would not bring them back by themselves", 10))
+    check("with the two ways to more", seek("Add a device", 10) and seek("Ask someone to keep a copy…", 10))
     shot("storage-1-one-copy")
     check("Cardinal chose how many", seek("On all your devices together. Cardinal chose this"))
     seek("Copies of what you write: one more")
@@ -9366,7 +9371,7 @@ def phone_copies(ctx):
     seek_tap("Add a device")
     check("Add a device opens Your devices", until_true(lambda: says("Your devices"), 10))
     adb("shell", "input", "keyevent", "4")
-    check("and Back comes back to Storage", until_true(lambda: says("Copies of what you write"), 10))
+    check("and Back comes back to Storage", until_true(lambda: says("Storage") and not says("Devices"), 10) and seek("Copies of what you write", 20))
     seek_tap("Ask someone to keep a copy…")
     until(lambda: says(called), "whom to ask", 10)
     tap_exact(called)
@@ -9388,23 +9393,24 @@ def phone_copies(ctx):
           until_true(lambda: any("offers to keep a copy of your things" in n["body"] for n in notices()), 40))
     to_sam()
     card = f"{called} offers to keep a copy of your things on one of their devices, up to 50.0 MB."
-    check("her conversation shows the offer as a card", until_true(lambda: says(card), 20)
+    check("her conversation shows the offer as a card", seek(card, 20)
           or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
-    check("with what his devices see", says(storing_of(phone_ask, False)["sees"]))
-    check("and its two answers", says("Yes, thank you") and says("No thanks"))
     shot("storage-5-the-card")
-    tap("Yes, thank you")
+    check("with what his devices see", seek(storing_of(phone_ask, False)["sees"], 15))
+    check("and its two answers", seek("Yes, thank you", 15) and seek("No thanks", 10))
+    seek_tap("Yes, thank you", exact=True)
     check("she says yes", until_true(lambda: storing_of(sam.ask, True).get("accepted"), 20))
     check("the card becomes a line", until_true(lambda: not says("No thanks"), 15))
     check("Sam's device comes to hold her things", until_true(lambda: held_by(storing_of(sam.ask, True)) > 1_200_000, 90))
     shot("storage-6-accepted")
     to_settings("Storage")
     check("Storage says everything has two copies",
-          until_true(lambda: says("Everything you wrote has 2 copies or more."), 90)
+          until_true(lambda: seek("Everything you wrote has 2 copies or more.", 8), 90)
           or print("  copies:", phone_ask({"cmd": "status"}).get("copies")))
     check("with nothing more to do", not says("Add a device"))
-    check("and that Sam's device keeps them", bool(says(f"{called}'s device")))
+    check("and that Sam's device keeps them", seek(f"{called}'s device", 15))
     shot("storage-7-two-copies")
+    to_top()
     phone_writes("Recipe.odt", 200_000)
     check("a new file is said to be new, not to have all its copies",
           until_true(lambda: says("1 file is new, and still being copied.")
@@ -9417,8 +9423,8 @@ def phone_copies(ctx):
     shot("storage-9-who-keeps")
     tap(line)
     until(lambda: says("Keeping copies"), "the page of what stands", 10)
-    check("where it is said again what his devices see", bool(says(storing_of(phone_ask, False)["sees"])))
-    tap("Stop…")
+    check("where it is said again what his devices see", seek(storing_of(phone_ask, False)["sees"], 15))
+    seek_tap("Stop…")
     left = f"{called} will stop keeping a copy of your things. 4 files would then have only one copy."
     check("Stop says what it leaves with one copy", until_true(lambda: says(left), 10)
           or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
@@ -9426,7 +9432,7 @@ def phone_copies(ctx):
     tap("Cancel")
     check("Cancel stops nothing", not storing_of(phone_ask, False)["ended"])
     adb("shell", "input", "keyevent", "4")
-    check("Back is Storage again", until_true(lambda: says("Keeping copies for each other") or says("Copies of what you write"), 10))
+    check("Back is Storage again", until_true(lambda: says("Storage") and not says("Stop…"), 10) and seek("Copies of what you write", 20))
     sam.ask({"cmd": "store-end", "who": them, "mine": True, "delete": True})
     to_top()
     check("Sam stops: her files have one copy again", until_true(lambda: says("4 files have only one copy"), 60))
@@ -9435,8 +9441,8 @@ def phone_copies(ctx):
           until_true(lambda: says(f"{called} no longer keeps a copy of your things"), 20))
     time.sleep(2)
     sam.ask({"cmd": "store-offer", "who": them, "bytes": 20_000_000})
-    until(lambda: says("No thanks"), "a card of its own for the new offer", 30)
-    tap("No thanks")
+    until(lambda: seek("No thanks", 15), "a card of its own for the new offer", 30)
+    seek_tap("No thanks", exact=True)
     check("No thanks ends it", until_true(lambda: storing_of(sam.ask, True)["declined"], 20))
     check("and the card reads that she declined", until_true(lambda: says(f"You declined {called}'s offer"), 15))
     shot("storage-11-declined")
@@ -9451,7 +9457,8 @@ def phone_copies(ctx):
     shot("storage-12-details")
     seek_tap(offer, exact=True)
     says_now = phone_ask({"cmd": "storing"})
-    check("the offer says what the phone keeps, in the service's words", until_true(lambda: says(says_now["keeps"]), 10))
+    check("the offer says what the phone keeps, in the service's words", seek(says_now["keeps"], 15))
+    to_top()
     check("and no more at first than the phone has room for",
           any(n["text"].replace(".", "").isdigit() and float(n["text"]) < 100 for n in screen()))
     check("and what Sam is told", seek(f"{called} is told: {says_now['sees']}", 10))
@@ -9459,35 +9466,41 @@ def phone_copies(ctx):
     to_top()
     clear_field("Keep up to")
     keyboard_away()
-    check("no size: the form says what to give", says("Give a size, such as 100."))
+    check("no size: the form says what to give", seek("Give a size, such as 100.", 10))
     type_in("Keep up to", "0.05")
     keyboard_away()
     seek_tap("Offer", exact=True)
     check("she offers 50 MB", until_true(lambda: storing_of(sam.ask, False).get("bytes") == 50_000_000, 30))
     waits = f"You offered to keep a copy of {called}'s things on "
-    check("Details says it waits", until_true(lambda: seek(waits, 6), 20))
+    check("Details says it waits", until_true(lambda: seek(waits, 15), 20))
     sam.ask({"cmd": "store-accept", "who": them})
     keeps = f"You keep a copy of {called}'s things"
     check("Sam says yes, and the phone comes to hold his things",
           until_true(lambda: held_by(storing_of(phone_ask, True)) > 600_000, 90))
-    check("Details says how much, of the room given", until_true(lambda: seek(keeps + ", 6", 6) and says(" kB of 50.0 MB."), 30))
+    check("Details says how much, of the room given", until_true(lambda: seek(keeps + ", 6", 15) and says(" kB of 50.0 MB."), 30))
     shot("storage-14-keeping")
-    tap(keeps)
-    until(lambda: says("Change…"), "what can be done", 10)
+    seek_tap(keeps)
+    until(lambda: seek("Change…", 15), "what can be done", 20)
     shot("storage-15-what-stands")
     tap("Change…")
     clear_field("Keep up to")
+    keyboard_away()
     type_in("Keep up to", "0.06")
     keyboard_away()
     shot("storage-16-change")
     seek_tap("Save", exact=True)
     check("60 MB, with no new yes", until_true(lambda: storing_of(sam.ask, False).get("bytes") == 60_000_000
                                                and storing_of(sam.ask, False)["accepted"], 20))
-    tap("Show how to restore…")
+    seek_tap("Show how to restore…")
     until(lambda: says(f"Bring {called} back"), "how he comes back", 15)
     sheet = phone_ask({"cmd": "store-sheet", "who": called})["devices"]
     print("the sheet:", sheet, flush=True)
+    # At large text the key is further down than the words.
     lines = [n["text"] for n in screen() if n["text"]]
+    seek("Key", 10)
+    adb("shell", "input", "swipe", "540", "1300", "540", "900", "300")
+    time.sleep(0.6)
+    lines += [n["text"] for n in screen() if n["text"]]
     key = next((l.replace("\n", "") for l in lines if re.fullmatch(r"([0-9a-z]{4}-\s*)+[0-9a-z]{1,4}", l)), "")
     alphabet = "0123456789abcdefghjkmnpqrstvwxyz"
     bits = "".join(f"{alphabet.index(ch):05b}" for ch in key.replace("-", ""))
@@ -9496,20 +9509,20 @@ def phone_copies(ctx):
     check("with an address", any(re.fullmatch(r"\S+:\d+", l) for l in lines))
     check("and that the words are his alone", "The words are theirs alone: do not ask for them." in lines)
     shot("storage-17-restore")
-    tap("Done")
-    tap("Stop…")
+    seek_tap("Done", exact=True)
+    seek_tap("Stop…")
     check("Stop says that he is told, and when it goes",
           until_true(lambda: says(f"You will stop keeping a copy of {called}'s things. {called} is told, and what is here goes after"), 10))
     shot("storage-18-stop-keeping")
-    tap("Stop")
+    seek_tap("Stop", exact=True)
     check("it ends, for both", until_true(lambda: storing_of(sam.ask, False)["ended"], 30))
     check("what the phone kept is still there, and said to be",
           until_true(lambda: says(f"What you kept of {called}'s things is still here, "), 20))
     shot("storage-19-still-here")
-    tap("Delete it now")
+    seek_tap("Delete it now", exact=True)
     check("Delete it now deletes it", until_true(lambda: held_by(storing_of(phone_ask, True)) == 0, 20))
     check("and the line goes, with a new offer only for the asking",
-          until_true(lambda: not says("is still here"), 20) and bool(says(offer)) and not says("Keep up to"))
+          until_true(lambda: not says("is still here"), 20) and seek(offer, 10) and not says("Keep up to"))
     to_people()
 
 

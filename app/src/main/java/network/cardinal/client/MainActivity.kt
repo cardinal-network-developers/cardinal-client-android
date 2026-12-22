@@ -2171,7 +2171,7 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
         snackbarHost = { SnackbarHost(notes) },
     ) { inner ->
         LazyColumn(contentPadding = inner) {
-            item {
+            if (app.copies.isNotEmpty()) item {
                 Text(
                     app.copies,
                     Modifier.padding(horizontal = 18.dp),

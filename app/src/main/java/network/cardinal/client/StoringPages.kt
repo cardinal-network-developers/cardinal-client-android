@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -104,7 +105,7 @@ fun KeepingPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
         snackbarHost = { SnackbarHost(notes) },
     ) { inner ->
         Column(
-            Modifier.padding(inner).padding(horizontal = 18.dp).verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 24.dp),
+            Modifier.padding(inner).imePadding().padding(horizontal = 18.dp).verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val list = app.storing ?: return@Column
@@ -154,7 +155,7 @@ private fun Agreement(app: AppModel, person: Person, s: Records.Storing, change:
     Text(storingLine(s), style = MaterialTheme.typography.titleMedium)
     if (s.accepted) storingDays(s)?.let { Dim(it) }
     Dim(if (s.mine) s.keeps else s.sees)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (!s.mine && !s.accepted) {
             CopyAnswer(app, who, s.name)
         } else {
@@ -238,7 +239,7 @@ private fun OfferForm(app: AppModel, person: Person, list: Records.Replies.Stori
     }
     list.sees?.let { Dim(isTold(person.name, it)) }
     Trouble(app, "store-offer $who")
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Button(
             onClick = { gbTyped(much)?.let { app.storeOffer(who, person.name, chosen, it, stands != null, close) } },
             enabled = app.pending == null && gbTyped(much) != null && (stands != null || chosen.isNotEmpty()),
@@ -303,7 +304,7 @@ fun FullCard(app: AppModel, full: Full) {
 @Composable
 private fun MoreCopies(app: AppModel) {
     var asking by remember { mutableStateOf(false) }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         OutlinedButton(onClick = { app.showDevices(from = Screen.Part(SettingsPart.STORAGE)) }) { Text(ADD_A_DEVICE) }
         OutlinedButton(onClick = { asking = true }) { Text("$ASK_TO_KEEP…") }
     }
