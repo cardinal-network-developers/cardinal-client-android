@@ -18,6 +18,9 @@ data class Said(
     val from: String? = null,
 )
 
+/** The messages a notification may tell of: not one the group's owner took down (D335), of which nothing is left to say. */
+fun saidOf(messages: List<Records.Message>): List<Said> = messages.filter { it.takenDown != true }.map(::saidFrom)
+
 /** A message told of, typed: as [saidFrom] reads it by name. */
 fun saidFrom(m: Records.Message): Said {
     var text = m.text

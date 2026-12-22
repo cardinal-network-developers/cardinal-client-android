@@ -869,10 +869,13 @@ private fun MessageRow(
     onSave: (Attached) -> Unit,
 ) {
     val m = row.m
+    if (m.takenDown) return TakenDownRow(app, id, m)
     val colors = MaterialTheme.colorScheme
     val (bg, fg) = bubbleColors(m.mine)
     var acting by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var takingDown by remember { mutableStateOf(false) }
+    val mayTakeDown = mayTakeDown(m, person.isGroup, app.myRole)
     val clipboard = LocalClipboardManager.current
     val name = person.name
     val original = m.replyTo?.let { to -> app.messages.firstOrNull { it.id == to } }
@@ -887,6 +890,7 @@ private fun MessageRow(
             add(CustomAccessibilityAction("Edit") { onEdit(); true })
             add(CustomAccessibilityAction("Delete for everyone") { deleting = true; true })
         }
+        if (mayTakeDown) add(CustomAccessibilityAction(TAKE_DOWN) { takingDown = true; true })
     }
     Column(
         Modifier.fillMaxWidth().padding(top = if (row.first) 8.dp else 2.dp, bottom = if (m.reactions.isEmpty()) 0.dp else 14.dp),
@@ -951,7 +955,7 @@ private fun MessageRow(
             }
             DropdownMenu(expanded = acting, onDismissRequest = { acting = false }) {
                 MessageActions(m, close = { acting = false }, onReact = { app.react(id, m.id, it) },
-                    onReply, onEdit, onDelete = { deleting = true }, onSave)
+                    onReply, onEdit, onDelete = { deleting = true }, onSave, onTakeDown = if (mayTakeDown) ({ takingDown = true }) else null)
             }
             if (m.reactions.isNotEmpty()) {
                 Row(
@@ -985,6 +989,38 @@ private fun MessageRow(
             },
             dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } },
         )
+    }
+    if (takingDown) {
+        AlertDialog(
+            onDismissRequest = { takingDown = false },
+            title = { Text("$TAKE_DOWN?") },
+            text = { Text(takeDownSays(writerName(m, app.members) ?: "whoever wrote it", person.name)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        takingDown = false
+                        app.takeBack(id, m.id)
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
+                ) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { takingDown = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** Where a message the group's owner took down stood (D335): a quiet line, and Put back for the owner. */
+@Composable
+private fun TakenDownRow(app: AppModel, id: ConversationId, m: Message) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            takenDownLine(m, app.members),
+            Modifier.padding(horizontal = 12.dp),
+            style = chat(MaterialTheme.typography.bodyMedium),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+        if (app.myRole == "owner") TextButton(onClick = { app.putBack(id, m.id) }) { Text(PUT_BACK) }
     }
 }
 
@@ -1156,6 +1192,7 @@ fun MessageActions(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onSave: (Attached) -> Unit,
+    onTakeDown: (() -> Unit)? = null,
 ) {
     val clipboard = LocalClipboardManager.current
     Row {
@@ -1192,6 +1229,15 @@ fun MessageActions(
             onClick = {
                 close()
                 onDelete()
+            },
+        )
+    }
+    if (onTakeDown != null) {
+        DropdownMenuItem(
+            text = { Text("$TAKE_DOWN…", color = MaterialTheme.colorScheme.error) },
+            onClick = {
+                close()
+                onTakeDown()
             },
         )
     }

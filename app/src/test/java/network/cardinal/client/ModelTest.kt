@@ -349,6 +349,15 @@ class ModelTest {
             notSavedLine(fixture(JSONObject().put("not_saved", 1))),
         )
 
+        // Files a sudden stop cut short.
+        assertEquals(null, recoveredFilesLine(null))
+        assertEquals(null, recoveredFilesLine(0))
+        assertEquals(
+            "2 files were being saved when Cardinal Contact stopped. What it had of them is in your Cardinal Dev " +
+                "folder, with “(recovered)” in the name.",
+            recoveredFilesLine(2),
+        )
+
         val said = asks.lines + told.lines + asks.answers.map { it.words } + told.answers.map { it.words } +
             still.lines + still.answers.map { it.words } +
             held + listOf(waitingWords, newDeviceQuestion("nuc"), NEW_DEVICE_SEEN, SHARE, NOT_NOW, UNREADABLE_DATA,
@@ -386,6 +395,12 @@ class ModelTest {
             "This removes Cardinal Contact's data from this device: who you are on it, the people you know and your " +
                 "conversations, and the files Cardinal Contact keeps here (2.4 MB). It cannot be undone.",
             startAgainRemoves(earlier),
+        )
+        // What it keeps for others goes too, and is said.
+        assertEquals(
+            "This removes Cardinal Contact's data from this device: who you are on it, and what this device keeps for " +
+                "2 people (1.2 GB). It cannot be undone.",
+            startAgainRemoves(Store("other", "earlier", identity = true, storedFor = 2, storedBytes = 1_200_000_000)),
         )
         // What is not there is not said.
         assertEquals(

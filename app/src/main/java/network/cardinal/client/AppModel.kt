@@ -362,6 +362,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var keptChanges by mutableStateOf(emptyList<KeptChange>())
         private set
 
+    /** Files a sudden stop cut short ([recoveredFilesLine]), until seen. */
+    var recoveredFiles by mutableStateOf<String?>(null)
+        private set
+
+    /** The new recovery words kept here cannot be read, in the service's words (`words_unreadable`). */
+    var wordsUnreadable by mutableStateOf<String?>(null)
+        private set
+
     /** Whom a device the person lost added to their groups, who stay (D338): listed until seen. */
     var keptMembers by mutableStateOf(emptyList<KeptMember>())
         private set
@@ -699,7 +707,23 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun recoveredFilesSeen() {
+        recoveredSeen = true
+        recoveredFiles = null
+    }
+
+    /** The new recovery words, which this device can no longer read, are written down (`recover-words-written`). */
+    fun unreadableWordsWritten() = act { service.ask(Asks.RecoverWordsWritten()) }
+
     private companion object {
+        /**
+         * The person saw how many files a sudden stop cut short, since the
+         * service last started; and how long that has been up, in seconds.
+         * Kept beside the service, for as long, so by no window.
+         */
+        var recoveredSeen = false
+        var upFor = 0L
+
         /** How often the program is asked again, counted in looks for the service, a second apart. */
         const val ASK_WHY_EVERY = 15
     }
@@ -791,6 +815,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             retention = status.retention
             sync = syncLine(status)
             notSaved = notSavedLine(status)
+            // Counted at the service's last start: said until seen, and again only after another.
+            if (status.uptimeS < upFor) recoveredSeen = false
+            upFor = status.uptimeS
+            recoveredFiles = if (recoveredSeen) null else recoveredFilesLine(status.recoveredFiles)
             network = networkFrom(status.network)
             writesWait = writesWaitLine(status.writesWait)
             reviewsWaiting = reviewsWaitingLine(status.reviewsWaiting)
@@ -2076,6 +2104,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
         keptChanges = keptChangesFrom(now.keptChanges)
         keptMembers = keptMembersFrom(now.keptMembers)
+        wordsUnreadable = saidText(now.wordsUnreadable)?.let(::sentence)
     }
 
     /** Undoes a kept change, as the group's owner (`recover-undo`): it stays listed, undone, until dismissed. */
@@ -2469,6 +2498,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     fun takeBack(id: ConversationId, message: Id) = act {
         service.ask(Asks.DeleteMessage(who = id.whoRef, group = id.groupRef, id = message.ref))
+    }
+
+    /** Puts back a message this person took down in a group they own (`delete-message` `back`, D335). */
+    fun putBack(id: ConversationId, message: Id) = act {
+        service.ask(Asks.DeleteMessage(who = id.whoRef, group = id.groupRef, id = message.ref, back = true))
     }
 
     /**

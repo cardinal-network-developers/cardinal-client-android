@@ -117,6 +117,8 @@ data class Message(
     val notTheirs: Boolean = false,
     /** In a group, the start of its writer's identity (D283), so that two members of one name are told apart. */
     val author: Id? = null,
+    /** The group's owner took it down (D335): nothing of it is left but that it was there. */
+    val takenDown: Boolean = false,
 )
 
 /** Above the oldest message shown, where there are earlier ones. */
@@ -308,6 +310,15 @@ fun notSavedLine(status: Records.Replies.Status): String? {
     return listOfNotNull(kept, gone).takeIf { it.isNotEmpty() }?.joinToString(" ")
 }
 
+/** What is said of files a sudden stop cut short, which the last start set aside in the folder, or nothing. */
+fun recoveredFilesLine(n: Long?): String? = when {
+    n == null || n <= 0 -> null
+    n == 1L -> "1 file was being saved when Cardinal Contact stopped. What it had of it is in your $FOLDER folder, " +
+        "with “(recovered)” in the name."
+    else -> "$n files were being saved when Cardinal Contact stopped. What it had of them is in your $FOLDER folder, " +
+        "with “(recovered)” in the name."
+}
+
 /**
  * What is said of each device meant to keep a copy of everything that does
  * not count as one now: one that has never passed a check is still copying,
@@ -457,6 +468,9 @@ data class Store(
     val spaces: Long = 0,
     val bytes: Long = 0,
     val local: Long = 0,
+    /** For how many people this device keeps things, and how much. */
+    val storedFor: Long = 0,
+    val storedBytes: Long = 0,
 ) {
     /** Another version wrote it, or it cannot be read at all, and this one will not start on it. */
     val refused: Boolean get() = kind == "other" || kind == "unreadable"
@@ -478,6 +492,8 @@ fun storeFrom(s: Records.Program.Store): Store = Store(
     spaces = s.holds.spaces,
     bytes = s.holds.bytes + s.holds.unsavedBytes,
     local = s.holds.local,
+    storedFor = s.holds.storedFor ?: 0,
+    storedBytes = s.holds.storedBytes ?: 0,
 )
 
 /**
@@ -620,6 +636,7 @@ fun startAgainRemoves(store: Store): String {
         "who you are on it".takeIf { store.identity },
         "the people you know and your conversations".takeIf { store.spaces > 0 },
         "the files Cardinal Contact keeps here (${sizeWord(store.bytes)})".takeIf { store.bytes > 0 },
+        "what this device keeps for ${peopleWord(store.storedFor.toInt())} (${sizeWord(store.storedBytes)})".takeIf { store.storedFor > 0 },
     )
     // The last of several is joined with "and".
     val listed = gone.mapIndexed { i, part -> if (gone.size > 1 && i == gone.lastIndex) "and $part" else part }
@@ -776,6 +793,7 @@ val REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
 /** What a reply says of the message it answers. */
 fun replyingTo(original: Message?, name: String): String {
     if (original == null) return "Replying to a message that was deleted"
+    if (original.takenDown) return "Replying to a message that was removed"
     val who = if (original.mine) "you" else name
     val text = if (original.text.length > 60) original.text.take(60) + "…" else original.text
     return "Replying to $who: $text"
@@ -928,7 +946,25 @@ fun messageFrom(m: Records.Message): Message {
         unconfirmed = m.unconfirmed == true,
         notTheirs = m.notTheirs == true,
         author = m.author?.let(::Id),
+        takenDown = m.takenDown == true,
     )
+}
+
+/** On someone else's message, in a group this person owns: takes it down for everyone (D335). */
+const val TAKE_DOWN = "Remove for everyone"
+const val PUT_BACK = "Put back"
+
+/** Whether this person may take a message down: the group's owner, someone else's, not taken down already. */
+fun mayTakeDown(m: Message, group: Boolean, myRole: String) = group && myRole == "owner" && !m.mine && !m.takenDown
+
+fun takeDownSays(who: String, group: String) = "Nobody will see this in $group any more, and $who will see that you " +
+    "removed it. Anyone who has already seen it may have kept it."
+
+/** Where a message taken down stood, for everyone: who took it down, the group's [owner], and whose it was. */
+fun takenDownLine(m: Message, members: List<Member>): String {
+    val whose = if (m.mine) "you" else writerName(m, members) ?: "someone"
+    val owner = members.firstOrNull { it.role == "owner" } ?: return "A message from $whose was removed"
+    return "${if (owner.you) "You" else owner.name} removed a message from $whose"
 }
 
 /**

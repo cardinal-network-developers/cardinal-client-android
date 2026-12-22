@@ -164,6 +164,17 @@ private fun Quiet(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+/** Something said above the chats, with its one answer. */
+@Composable
+private fun SaidCard(said: String, answer: String, onAnswer: () -> Unit) {
+    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(said)
+            TextButton(onClick = onAnswer) { Text(answer) }
+        }
+    }
+}
+
 /** A row that goes somewhere: an icon, its words and a line under them, and a chevron. */
 @Composable
 fun GoRow(icon: androidx.compose.ui.graphics.vector.ImageVector?, title: String, line: String? = null, onClick: () -> Unit) {
@@ -267,7 +278,7 @@ fun ChatsPage(app: AppModel, notes: SnackbarHostState, chosen: ConversationId? =
     ) { inner ->
         val n = app.network
         val asking = n.ask && app.networkPutAside != n.line + (n.router ?: "")
-        if (app.people.isEmpty() && app.calls.isEmpty() && app.waiting.isEmpty() && app.rejoin.isEmpty() && app.notSaved == null && !asking) {
+        if (app.people.isEmpty() && app.calls.isEmpty() && app.waiting.isEmpty() && app.rejoin.isEmpty() && app.notSaved == null && app.recoveredFiles == null && app.wordsUnreadable == null && app.told.isEmpty() && !asking) {
             Column(
                 Modifier.padding(inner).fillMaxSize().padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -325,6 +336,12 @@ fun ChatsPage(app: AppModel, notes: SnackbarHostState, chosen: ConversationId? =
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
+            }
+            app.wordsUnreadable?.let { said ->
+                item(key = "words unreadable") { SaidCard(said, WROTE_THEM_DOWN) { app.unreadableWordsWritten() } }
+            }
+            app.recoveredFiles?.let { said ->
+                item(key = "recovered files") { SaidCard(said, SEEN) { app.recoveredFilesSeen() } }
             }
             if (app.keptChanges.isNotEmpty()) item(key = "kept changes") { KeptChangesCard(app, app.keptChanges) }
             if (app.keptMembers.isNotEmpty()) item(key = "kept members") { KeptMembersCard(app, app.keptMembers) }

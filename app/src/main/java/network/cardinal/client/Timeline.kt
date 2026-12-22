@@ -41,7 +41,8 @@ sealed interface Row {
 
 /** Whether [b] carries on [a]'s run. */
 fun sameRun(a: Message, b: Message): Boolean =
-    a.mine == b.mine && a.from == b.from && a.author == b.author &&
+    // One taken down is a line of its own, and no part of a run.
+    !a.takenDown && !b.takenDown && a.mine == b.mine && a.from == b.from && a.author == b.author &&
         (a.time == null || b.time == null || b.time - a.time in 0..RUN_GAP_MS)
 
 private fun dayOf(ms: Long): Long {

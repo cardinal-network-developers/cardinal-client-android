@@ -94,6 +94,11 @@ object Made {
             false, null, true, 0, untrusted, contested, frozen,
         )
 
+    /** One the group's owner took down: nothing of it but whose it was. */
+    fun takenDown(from: String, id: ByteArray, mine: Boolean = false) = Records.Message(
+        emptyList(), false, from, id, mine, null, emptyList(), null, null, null, "", 5L, null, null, null, null, true,
+    )
+
     fun message(text: String, id: ByteArray, carried: Boolean? = null) = Records.Message(
         emptyList(), false, "Hal", id, false, null, emptyList(), null, null, null, text, null, carried, null, null, null, null,
     )

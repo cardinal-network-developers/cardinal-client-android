@@ -569,6 +569,9 @@ fun wordsToAsk(n: Int, random: java.util.Random = java.util.Random()): List<Int>
 fun newWordsMatch(words: List<String>, ask: List<Int>, typed: List<String>): Boolean =
     ask.size == typed.size && ask.zip(typed).all { (i, t) -> words.getOrNull(i)?.equals(t.trim(), ignoreCase = true) == true }
 
+/** The answer to new words this device kept and can no longer read. */
+const val WROTE_THEM_DOWN = "I wrote them down"
+
 /** The way back with the words where no contact can help: the sheet's (clients.md). */
 const val HAVE_SHEET = "I have my recovery sheet"
 
