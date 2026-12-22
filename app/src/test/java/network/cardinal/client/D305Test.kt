@@ -117,14 +117,12 @@ class D305Test {
 
     @Test
     fun a_removal_says_what_becomes_of_the_group_changes_the_device_made() {
-        val group = Made.groupFell("Garden club", ByteArray(32) { 4 }, emptyList())
-        val names = waitingIn(listOf(groupFrom(group)))
         val r = Made.removal(
             "Ana's phone", null, listOf("Family" to listOf("Cy", "Dee")), null,
             keptChanges = listOf(Made.keptChange("Choir", listOf("Bo"))),
             waiting = listOf(
-                Made.change(listOf("Eve"), "Ana's phone", lost = true, waits = true, group = ByteArray(32) { 4 }),
-                Made.change(emptyList(), "Ana's phone", lost = true, handedTo = "Fay", group = ByteArray(32) { 9 }),
+                Made.change(listOf("Eve"), "Ana's phone", lost = true, waits = true, name = "Garden club"),
+                Made.change(emptyList(), "Ana's phone", lost = true, handedTo = "Fay"),
             ),
         )
         val changes = listOf(
@@ -139,10 +137,13 @@ class D305Test {
                 "Ana's phone added Cy and Dee to Family; they stay until its owner takes them out.",
                 IF_LOST,
             ) + changes + undone,
-            removeDeviceBody("Ana's phone", r, names),
+            removeDeviceBody("Ana's phone", r),
         )
+        // In a group of their own, the person takes them out themselves.
+        assertEquals("Ana's phone added Cy and Dee to Family; you can take them out afterwards.", removeDeviceBody("Ana's phone", r) { true }[1])
+        assertEquals("Ana's phone added Cy and Dee to Family; you can take them out.", removedLines(r, lost = true) { true }[1])
         // After: and where each is answered.
-        assertEquals(changes + CHANGES_ANSWERED + undone, removedLines(r, lost = true, groupOf = names).takeLast(4))
+        assertEquals(changes + CHANGES_ANSWERED + undone, removedLines(r, lost = true).takeLast(4))
         // Whom only the removal keeps is said once, with what to do.
         val kept = Made.removal(
             "Ana's phone", null, listOf("Family" to listOf("Cy", "Dee")), null,

@@ -16,11 +16,12 @@ class TakenDownTest {
     @Test
     fun where_it_stood_everyone_reads_who_removed_whose() {
         assertTrue(gone.takenDown)
-        assertEquals("Ana removed a message from Bo", takenDownLine(gone, listOf(ana, me)))
-        assertEquals("You removed a message from Bo", takenDownLine(gone, listOf(ana.copy(you = true))))
-        assertEquals("Ana removed a message from you", takenDownLine(messageFrom(Made.takenDown("Me", id(1), mine = true)), listOf(ana, me)))
-        // Nobody owns the group any more.
-        assertEquals("A message from Bo was removed", takenDownLine(gone, listOf(me)))
+        val mine = messageFrom(Made.takenDown("Me", id(1), mine = true))
+        assertEquals("The group's owner removed a message from Bo", takenDownLine(gone, listOf(ana, me), "member", false))
+        assertEquals("The group's owner removed a message from you", takenDownLine(mine, listOf(ana, me), "member", false))
+        assertEquals("You removed a message from Bo", takenDownLine(gone, listOf(ana.copy(you = true)), "owner", false))
+        // Handed to them: who took it down is not known.
+        assertEquals("The group's owner removed a message from Bo", takenDownLine(gone, listOf(ana.copy(you = true)), "owner", true))
         assertEquals("Replying to a message that was removed", replyingTo(gone, "Bo"))
     }
 

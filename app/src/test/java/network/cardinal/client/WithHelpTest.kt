@@ -88,4 +88,16 @@ class WithHelpTest {
         val field = pages[0].substringAfter("fun WordsField(").substringBefore("\n}\n")
         assertTrue(field.contains("KeyboardType.Password") && field.contains("NotInRecents()"))
     }
+
+    @Test
+    fun a_refusal_says_what_to_do_and_never_how_a_connection_failed() {
+        for (why in listOf(
+            "could not reach them at 127.0.0.1:39965 (i/o: Connection refused (os error 111)), nor through the host the code names (the device that shows the code is not there)",
+            "Could not reach them. Ask them to keep the code open on their screen, then try again.",
+            "timed out",
+        )) assertEquals(HELPER_NOT_REACHED, comeBackRefused(why))
+        assertEquals(WORDS_WRONG, comeBackRefused("bad phrase: invalid checksum"))
+        assertEquals("That is not a code a contact shows.", comeBackRefused("that is not a code a contact shows"))
+        assertEquals(notReachedAgain("Bo", null), notReachedAgain("Bo", "no route to 10.0.2.2:4000 (os error 113)"))
+    }
 }

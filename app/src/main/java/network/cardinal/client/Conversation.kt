@@ -1014,7 +1014,7 @@ private fun MessageRow(
 private fun TakenDownRow(app: AppModel, id: ConversationId, m: Message) {
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
-            takenDownLine(m, app.members),
+            takenDownLine(m, app.members, app.myRole, app.people.firstOrNull { it.id == id }?.moves?.moved?.change?.handedTo != null),
             Modifier.padding(horizontal = 12.dp),
             style = chat(MaterialTheme.typography.bodyMedium),
             color = MaterialTheme.colorScheme.onSurfaceVariant,

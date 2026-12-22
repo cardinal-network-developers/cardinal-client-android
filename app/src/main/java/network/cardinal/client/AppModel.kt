@@ -1763,7 +1763,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         try {
             val r = service.ask(Asks.RemoveDevice(who = d.key.ref, lost = lost, words = words?.trim()?.ifEmpty { null }))
             removing = null
-            removed = removedLines(r, lost, waitingIn(people))
+            removed = removedLines(r, lost) { roleIn(it) == "owner" }
             runCatching { lostHeldLine(service.ask(Asks.Guarding())) }.getOrNull()?.let { line ->
                 if (told.none { it.line == line }) told = told + toldCard(line)
             }
@@ -1784,7 +1784,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         removalAsked = try {
             // As lost: only then does the service say what becomes of the group changes it made (D334), and nothing else differs.
             val said = service.ask(Asks.RemoveDevice(who = d.key.ref, lost = true, preview = true))
-            RemovalAsked(d, removeDeviceBody(d.name, said, waitingIn(people)))
+            RemovalAsked(d, removeDeviceBody(d.name, said) { roleIn(it) == "owner" })
         } catch (e: ServiceError) {
             previewTaken(e)?.let { note = it; null } ?: RemovalAsked(d, removeDeviceBody(d.name, null))
         } catch (_: java.io.IOException) {
@@ -2191,7 +2191,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         } catch (e: ServiceError) {
-            failed = failed + (COME_BACK to sentence(e.message.orEmpty().ifEmpty { "That did not work. Try again." }))
+            // How it failed is for a report; what is shown says what to do.
+            android.util.Log.i("Cardinal", "coming back: ${e.message}")
+            failed = failed + (COME_BACK to comeBackRefused(e.message.orEmpty()))
         } catch (_: java.io.IOException) {
             failed = failed + (COME_BACK to "Cardinal Contact is not running.")
         }

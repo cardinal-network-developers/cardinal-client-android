@@ -960,11 +960,16 @@ fun mayTakeDown(m: Message, group: Boolean, myRole: String) = group && myRole ==
 fun takeDownSays(who: String, group: String) = "Nobody will see this in $group any more, and $who will see that you " +
     "removed it. Anyone who has already seen it may have kept it."
 
-/** Where a message taken down stood, for everyone: who took it down, the group's [owner], and whose it was. */
-fun takenDownLine(m: Message, members: List<Member>): String {
+/**
+ * Where a message taken down stood, for everyone, and whose it was. The
+ * service does not say who took it down, and a group may have changed hands
+ * since: only its owner is told "You", and not where it was handed to them
+ * ([handedOn]).
+ */
+fun takenDownLine(m: Message, members: List<Member>, myRole: String, handedOn: Boolean): String {
     val whose = if (m.mine) "you" else writerName(m, members) ?: "someone"
-    val owner = members.firstOrNull { it.role == "owner" } ?: return "A message from $whose was removed"
-    return "${if (owner.you) "You" else owner.name} removed a message from $whose"
+    val by = if (myRole == "owner" && !handedOn) "You" else "The group's owner"
+    return "$by removed a message from $whose"
 }
 
 /**

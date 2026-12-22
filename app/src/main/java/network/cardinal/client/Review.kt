@@ -220,28 +220,30 @@ fun removeWordsSays(why: String) = "${sentence(why)} Type your 24 recovery words
  * what it wrote, and what it added that stays, which software MUST show
  * (`identity.md`), and what of it a successor carried (D295).
  */
-fun removedLines(r: Records.Replies.RemoveDevice, lost: Boolean, groupOf: (Records.GroupChange) -> String = { A_GROUP }): List<String> {
+fun removedLines(
+    r: Records.Replies.RemoveDevice,
+    lost: Boolean,
+    owns: (Id) -> Boolean = { false },
+): List<String> {
     val name = r.name
     return listOf(
         if (lost) "Removed $name. What it wrote that your other devices had not seen waits for your review."
         else "Removed $name. What it wrote that reached your other devices is kept.",
-    ) + removalShown(name, r) + changesLeft(r, groupOf, done = true)
+    ) + removalShown(name, r, done = true, owns) + changesLeft(r, done = true)
 }
 
 private const val A_GROUP = "a group"
 
-/** The name of the group a change that waits was made in, which the service gives by id alone, from the groups listed. */
-fun waitingIn(list: List<Person>): (Records.GroupChange) -> String = { c ->
-    val ids = listOfNotNull(c.group, c.to).map(::Id)
-    list.firstOrNull { p -> p.isGroup && ids.any { it == p.id.id || it == p.moves.was } }?.name ?: A_GROUP
-}
+/** The group a change was made in, as the service names it. */
+fun groupNamed(c: Records.GroupChange): String = c.name?.trim()?.ifEmpty { null } ?: A_GROUP
 
 /**
  * What a removal of the device [name] leaves, as `remove-device` says it,
  * done or previewed (D305): the devices and members it added, which stay,
- * and what of its work a successor carried, which stays there.
+ * and what of its work a successor carried, which stays there. Of a group
+ * the person [owns], they may take those out themselves.
  */
-fun removalShown(name: String, r: Records.Replies.RemoveDevice): List<String> {
+fun removalShown(name: String, r: Records.Replies.RemoveDevice, done: Boolean, owns: (Id) -> Boolean = { false }): List<String> {
     val out = mutableListOf<String>()
     r.keysAdded?.takeIf { it.isNotEmpty() }?.let { out += "$name added ${andList(it)}, which stay your devices until you remove them too." }
     // Whom only this removal keeps (D338) is said with what to do about it, and not twice.
@@ -249,7 +251,12 @@ fun removalShown(name: String, r: Records.Replies.RemoveDevice): List<String> {
     out += kept.map(::keptMemberLine)
     for (m in r.membersAdded.orEmpty()) {
         val rest = m.members.filter { who -> kept.none { it.space == Id(m.space) && it.member == who } }
-        if (rest.isNotEmpty()) out += "$name added ${andList(rest)} to ${m.name}; they stay until its owner takes them out."
+        val until = when {
+            !owns(Id(m.space)) -> "they stay until its owner takes them out"
+            done -> "you can take them out"
+            else -> "you can take them out afterwards"
+        }
+        if (rest.isNotEmpty()) out += "$name added ${andList(rest)} to ${m.name}; $until."
     }
     out += carriedLines(name, r.carried.orEmpty())
     return out
@@ -260,15 +267,15 @@ fun removalShown(name: String, r: Records.Replies.RemoveDevice): List<String> {
  * removal or once it is [done]: those that stand, to undo, and those that
  * wait for the person's word; and where each is answered.
  */
-fun changesLeft(r: Records.Replies.RemoveDevice, groupOf: (Records.GroupChange) -> String, done: Boolean): List<String> {
+fun changesLeft(r: Records.Replies.RemoveDevice, done: Boolean): List<String> {
     val stand = keptChangesFrom(r.keptChanges).map { k ->
         "${lostDevice(r.name)} ${didTo(k.group, k.moved.change)}. " +
             if (k.canUndo) "That stands. Undo it, if it wasn't you." else sentence(k.undo.ifEmpty { "That stands" })
     }
     val (handed, waiting) = r.waitingChanges.orEmpty().partition { !it.handedTo.isNullOrBlank() }
-    val wait = waiting.map { "${lostDevice(r.name)} ${didTo(groupOf(it), changeFrom(it))}$WAITS_FOR_YOU" }
+    val wait = waiting.map { "${lostDevice(r.name)} ${didTo(groupNamed(it), changeFrom(it))}$WAITS_FOR_YOU" }
     val undone = handed.map {
-        val group = groupOf(it)
+        val group = groupNamed(it)
         "${lostDevice(r.name)} ${didTo(group, changeFrom(it))}. That is undone, unless you say in $group that it was you."
     }
     val answered = stand + wait
@@ -293,10 +300,10 @@ fun carriedLines(device: String, carried: List<Records.CarriedWork>): List<Strin
  * below it what the service's preview (`remove-device` `preview`, D305)
  * says the removal leaves, where it gave one.
  */
-fun removeDeviceBody(name: String, preview: Records.Replies.RemoveDevice?, groupOf: (Records.GroupChange) -> String = { A_GROUP }): List<String> {
+fun removeDeviceBody(name: String, preview: Records.Replies.RemoveDevice?, owns: (Id) -> Boolean = { false }): List<String> {
     if (preview == null) return listOf(removeDeviceSays(name))
-    val changes = changesLeft(preview, groupOf, done = false)
-    return listOf(removeDeviceSays(name)) + removalShown(name, preview) + listOfNotNull(IF_LOST.takeIf { changes.isNotEmpty() }) + changes
+    val changes = changesLeft(preview, done = false)
+    return listOf(removeDeviceSays(name)) + removalShown(name, preview, done = false, owns) + listOfNotNull(IF_LOST.takeIf { changes.isNotEmpty() }) + changes
 }
 
 /** Above what becomes of a device's group changes, before its removal: so only where it was lost. */

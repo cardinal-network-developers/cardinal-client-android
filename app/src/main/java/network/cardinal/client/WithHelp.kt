@@ -96,8 +96,25 @@ fun cameBack(r: Records.Replies.RestoreWithHelp): CameBack {
 const val YOU_ARE_BACK = "You are back."
 
 fun notReachedAgain(who: String?, why: String?): String {
-    val because = why?.trim()?.trimEnd('.')?.ifEmpty { null }?.let { ": $it" }.orEmpty()
+    val because = why?.takeUnless { TECHNICAL.containsMatchIn(it) }?.trim()?.trimEnd('.')?.ifEmpty { null }?.let { ": $it" }.orEmpty()
     return "You are back, but this device could not reach ${who ?: "them"} again$because. " +
+const val HELPER_NOT_REACHED = "Could not reach them. Ask them to keep the code open on their screen, then try again."
+const val WORDS_WRONG = "One of the words is not right. Check each one against your sheet."
+
+/** What only a report has use for: an address, a system's error, how a connection failed. */
+private val TECHNICAL = Regex(
+    """could not (reach|connect)|os error|i/o|timed out|refused \(|\d+\.\d+\.\d+\.\d+|\]:\d+|the \w+ the code names""",
+    RegexOption.IGNORE_CASE,
+)
+
+/** Why coming back did not go: words mistyped, the helper not reached, or what the service says of the code, which is plain. */
+fun comeBackRefused(why: String): String = when {
+    why.isBlank() -> "That did not work. Try again."
+    listOf("checksum", "bip-39", "mistyped").any { it in why.lowercase() } -> WORDS_WRONG
+    TECHNICAL.containsMatchIn(why) -> HELPER_NOT_REACHED
+    else -> sentence(why)
+}
+
         "Ask them for an ordinary invitation."
 }
 
