@@ -15,8 +15,10 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -35,6 +37,8 @@ sealed interface Screen {
     data class About(val id: ConversationId) : Screen
     /** Details › Connection: how this person's devices reach theirs, for the few who want to know. */
     data class Connection(val id: ConversationId) : Screen
+    /** Details › Help *name* come back: a code for a contact who lost every device (`help-back`). */
+    data class HelpBack(val id: ConversationId) : Screen
     data object Files : Screen
     /** Settings › Devices: this person's devices, and adding one. */
     data object Devices : Screen
@@ -370,6 +374,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Whom the invitation on show was meant for, where the person said (D110). */
     var invitationFor by mutableStateOf<String?>(null)
         private set
+    /** Where the invitation on show works, and whether a friend's device could take it further (D348). */
+    var invitationReach by mutableStateOf(InvitationReach())
+        private set
     /** Why the service made no invitation, as a sentence ([invitationRefused]); null once one is made. */
     var inviteRefused by mutableStateOf<String?>(null)
         private set
@@ -675,6 +682,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun show(next: Screen) {
+        // Leaving the page ends what it alone kept going: waiting for someone, and a code to come back with.
+        stopLooking()
+        if (next != screen) endHelp()
         val whose = { at: Screen -> (at as? Screen.About)?.id ?: (at as? Screen.Connection)?.id }
         if (whose(screen) != whose(next)) {
             reachNow = null
@@ -702,6 +712,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         when (val s = screen) {
             is Screen.About -> show(Screen.Chat(s.id))
             is Screen.Connection -> show(Screen.About(s.id))
+            is Screen.HelpBack -> show(Screen.About(s.id))
             is Screen.Chat, is Screen.Add, Screen.Settings -> show(Screen.People)
             Screen.Files -> if (path.isNotEmpty()) up() else show(Screen.People)
             Screen.Devices, is Screen.Part -> show(Screen.Settings)
@@ -819,6 +830,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             when (val s = screen) {
                 is Screen.Chat -> movedTo(people, s.id)?.let { screen = Screen.Chat(it) }
                 is Screen.About -> movedTo(people, s.id)?.let { screen = Screen.About(it) }
+                is Screen.HelpBack -> movedTo(people, s.id)?.let { screen = Screen.HelpBack(it) }
                 else -> {}
             }
             when (val s = screen) {
@@ -840,7 +852,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     loadKept()
                     loadHostings()
                 }
-                is Screen.Add -> {}
+                is Screen.Add, is Screen.HelpBack -> {}
                 Screen.Files -> {
                     val reply = service.ask(Asks.Files(path = path))
                     files = reply.files.map(::fileFrom)
@@ -2632,9 +2644,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /**
      * Makes an invitation; [meantFor], where given, is whom it is for (D110):
      * only this person sees it, and whoever uses it is their contact by
-     * that name.
+     * that name. [fromAfar] is this person's yes to a friend's device passing
+     * on whoever uses it (D348): for this invitation, and never carried to
+     * another.
      */
-    fun makeInvitation(hostsOnly: Boolean, address: String, meantFor: String = "") = act {
+    fun makeInvitation(hostsOnly: Boolean, address: String, meantFor: String = "", fromAfar: Boolean = false) = act {
         val forWhom = meantFor.trim().ifEmpty { null }
         val made = try {
             service.ask(
@@ -2642,8 +2656,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     hostsOnly = hostsOnly,
                     address = if (address.isNotBlank()) address.trim() else null,
                     meantFor = forWhom,
+                    fromAfar = if (fromAfar) true else null,
                 ),
-            ).code
+            )
         } catch (e: ServiceError) {
             // Refused (since D316, a device on no local network or VPN, with no host): said on the page, which
             // waits for no invitation then. An invitation made before stays as it was.
@@ -2651,7 +2666,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             inviteRefused = invitationRefused(e.message)
             return@act
         }
-        invitation = made
+        invitation = made.code
+        invitationReach = invitationReach(made, fromAfar)
         invitationFor = forWhom
         inviteRefused = null
     }
@@ -2727,13 +2743,58 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      */
     var askingWhom by mutableStateOf<Pair<String, List<String>>?>(null)
 
-    fun useInvitation(code: String, whom: String? = null) = viewModelScope.launch {
+    /** Nobody at the other end is on, and the page that asked waits for someone to be ([untilSomeoneIsOn]). */
+    var nobodyOn by mutableStateOf(false)
+        private set
+
+    /** The asking that may come to wait, which Stop and leaving the page end. */
+    private var patient: Job? = null
+
+    /** What [patient] is for, as [pending] calls it. */
+    private var patientFor: String? = null
+
+    /** Runs [work], which may wait for someone to be on: [pending] is [what] until it ends or [stopLooking]. */
+    private fun look(what: String, work: suspend () -> Unit) {
+        stopLooking()
+        pending = what
+        failed = failed - what
+        patientFor = what
+        patient = viewModelScope.launch {
+            try {
+                work()
+            } finally {
+                // Stopped, another may be under way by now: only its own is cleared.
+                if (patient == coroutineContext[Job]) endLooking()
+            }
+            load()
+        }
+    }
+
+    private fun endLooking() {
+        patient = null
+        nobodyOn = false
+        if (pending == patientFor) pending = null
+        patientFor = null
+    }
+
+    /** Stop, or the page is left. */
+    fun stopLooking() {
+        val job = patient ?: return
+        endLooking()
+        job.cancel()
+    }
+
+    /**
+     * Uses an invitation. Where nobody at the other end is on (error 7) it
+     * waits and asks again, while the page is open.
+     */
+    fun useInvitation(code: String, whom: String? = null) = look(CONNECT) {
         val req = Asks.Accept(code = code.trim(), for_ = whom?.let { Ref.Typed(it) })
         // Connect waits on the service: its button says so, and why it failed stays by the field.
-        pending = CONNECT
-        failed = failed - CONNECT
         try {
-            val r = service.ask(req)
+            val r = untilSomeoneIsOn({ nobodyOn = true }) { service.ask(req) }
+            // Done: going on to Chats is not leaving it.
+            endLooking()
             if (whom != null) {
                 note = whomTakenUp(whom)
             } else if (r.recoveryOf != null) {
@@ -2764,8 +2825,58 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         } catch (_: java.io.IOException) {
             failed = failed + (CONNECT to "Cardinal Contact isn't running. Open it again, then Connect.")
         }
-        pending = null
-        load()
+    }
+
+    /** The code on show for a contact coming back, while its page is open. */
+    var helpCode by mutableStateOf<HelpCode?>(null)
+        private set
+
+    /** Outlives the window, so that a code is ended though the window closes with it on show. */
+    private val afterwards = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    /** The window is gone for good. */
+    private var closed = false
+
+    /** Makes the code [who] comes back with (`help-back`); one made before for them ends as this one is made. */
+    fun showHelpCode(who: ConversationId) {
+        if (pending != null) return
+        pending = HELP_BACK
+        failed = failed - HELP_BACK
+        afterwards.launch {
+            try {
+                val made = helpCode(service.ask(Asks.HelpBack(who = who.id.ref)))
+                // The page was left before the code came: nobody will see it, so it ends.
+                if (!closed && screen is Screen.HelpBack) helpCode = made else cancelInvitation(made.id)
+            } catch (e: ServiceError) {
+                failed = failed + (HELP_BACK to sentence(e.message.orEmpty().ifEmpty { "No code was made. Try again." }))
+            } catch (_: java.io.IOException) {
+                failed = failed + (HELP_BACK to "Cardinal Contact isn't running.")
+            }
+            if (pending == HELP_BACK) pending = null
+        }
+    }
+
+    private suspend fun cancelInvitation(id: Id) {
+        // Used, or ended by itself, it is gone already; and it ends after an hour where this cannot be said.
+        try {
+            service.ask(Asks.CancelInvitation(id = id.ref))
+        } catch (_: ServiceError) {
+        } catch (_: java.io.IOException) {
+        }
+    }
+
+    /** The page with the code is closed, however it is: the code ends. */
+    private fun endHelp() {
+        failed = failed - HELP_BACK
+        val shown = helpCode ?: return
+        helpCode = null
+        afterwards.launch { cancelInvitation(shown.id) }
+    }
+
+    override fun onCleared() {
+        closed = true
+        endHelp()
+        super.onCleared()
     }
 
     /**
@@ -3245,6 +3356,7 @@ fun makeThumb(src: File, pdf: Boolean, to: File, most: Int) {
 /** What [AppModel.pending] and [AppModel.failed] call Connect, and Finish in setup. */
 const val CONNECT = "connect"
 const val ADD_DEVICE = "add device"
+const val HELP_BACK = "help back"
 const val SETUP = "setup"
 
 /**

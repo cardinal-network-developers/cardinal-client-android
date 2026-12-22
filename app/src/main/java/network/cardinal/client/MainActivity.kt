@@ -1030,6 +1030,7 @@ fun Pages(app: AppModel) {
                 is Screen.Connection -> ConnectionPage(app, s.id, notes)
                 Screen.Files -> Tabs(app) { FilesPage(app, notes) }
                 Screen.Devices -> DevicesPage(app, notes)
+                is Screen.HelpBack -> HelpBackPage(app, s.id, notes)
                 is Screen.Add -> if (s.invite) InvitePage(app, notes) else UseInvitationPage(app, notes)
                 Screen.Settings -> SettingsPage(app, notes)
                 is Screen.Part -> SettingsPartPage(app, s.part, notes)
@@ -2230,8 +2231,8 @@ fun deviceKind(name: String): String {
 
 /** A QR code, dark on light whatever the theme, with the border scanners need. */
 @Composable
-fun QrCode(qr: Qr, modifier: Modifier = Modifier) {
-    Canvas(modifier.size(260.dp).semantics { contentDescription = "The invitation as a QR code" }) {
+fun QrCode(qr: Qr, modifier: Modifier = Modifier, says: String = "The invitation as a QR code") {
+    Canvas(modifier.size(260.dp).semantics { contentDescription = says }) {
         // Whole pixels a square, so that no edge blurs.
         val square = floor(size.minDimension / qr.side)
         drawRect(Color.White, size = Size(square * qr.side, square * qr.side))

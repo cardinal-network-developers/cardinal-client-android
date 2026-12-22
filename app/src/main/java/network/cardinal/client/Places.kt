@@ -732,6 +732,8 @@ fun DetailsPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
                     onDone = { _, to -> to.firstOrNull()?.let { app.introduce(person.name, it) } },
                     onCancel = { introducing = false })
             }
+            // They lost every device, and ask this person's help to come back (D341).
+            GoRow(null, helpBackTitle(person.name) + "…") { app.show(Screen.HelpBack(id)) }
             HorizontalDivider()
             // 5. Connection, one level down.
             GoRow(Icons.Filled.Router, "Connection", connectionSummary(person, app.hostings)) {
@@ -1326,7 +1328,11 @@ fun UseInvitationPage(app: AppModel, notes: SnackbarHostState) {
         }
     }
     val scan = rememberLauncherForActivityResult(ScanContract()) { read ->
-        read.contents?.let { app.useInvitation(it) }
+        read.contents?.let {
+            // Kept in the field, so that after Stop it can be tried again without scanning.
+            code = it
+            app.useInvitation(it)
+        }
     }
     app.askingWhom?.let { (invitation, guarded) -> WhomDialog(app, invitation, guarded) { app.askingWhom = null } }
     val trouble = app.failed[CONNECT]
@@ -1352,6 +1358,7 @@ fun UseInvitationPage(app: AppModel, notes: SnackbarHostState) {
                 supportingText = trouble?.let { { Text(it, Modifier.semantics { error(it) }) } },
                 enabled = !connecting,
             )
+            if (app.nobodyOn) return@Column NobodyOn { app.stopLooking() }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { if (code.isNotBlank()) app.useInvitation(code) }, enabled = code.isNotBlank() && !connecting) {
                     if (connecting) {
@@ -1510,6 +1517,10 @@ fun InvitePage(app: AppModel, notes: SnackbarHostState) {
                     }) { Text("Copy") }
                     OutlinedButton(onClick = { showingQr = !showingQr }) { Text(qrButton(showingQr)) }
                     TextButton(onClick = { showingCode = !showingCode }) { Text(if (showingCode) "Hide code" else "Show code") }
+                }
+                // Remade so, it is for the one the invitation on show is for.
+                InvitationReachLines(app.invitationReach) {
+                    app.makeInvitation(hostsOnly, address, app.invitationFor.orEmpty(), fromAfar = true)
                 }
                 if (showingCode) Text(made, fontFamily = FontFamily.Monospace)
                 if (showingQr) QrCode(remember(made) { Qr.of(made) }, Modifier.bringIntoViewRequester(qrPlace))

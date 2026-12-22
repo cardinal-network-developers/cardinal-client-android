@@ -8,6 +8,11 @@ package network.cardinal.client.wire
 object Made {
     fun hello(api: Long, version: String) = Records.Replies.Hello(api, version)
 
+    fun invited(code: String, through: String? = null, couldPassOn: String? = null, nearby: Boolean? = null) =
+        Records.Replies.Invite(code, null, through, couldPassOn, nearby)
+
+    fun helpBack(code: String, id: ByteArray, name: String, through: String? = null) = Records.Replies.HelpBack(code, id, name, through)
+
     fun appSpace(name: String, space: ByteArray) = Records.AppSpace(name, space, null)
 
     /** `status`'s *pairing*: field 6 `addrs` since D315. */
