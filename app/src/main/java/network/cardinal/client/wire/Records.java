@@ -323,7 +323,7 @@ public final class Records {
         /** 2 `value` bytes */
         @NotNull public final byte[] value;
 
-        BasicField(long key, @NotNull byte[] value) {
+        public BasicField(long key, @NotNull byte[] value) {
             super(Descs.R_BASIC_FIELD);
             this.key = key;
             this.value = value;
@@ -2297,7 +2297,7 @@ public final class Records {
         /** 2 `who` bytes (32) */
         @NotNull public final byte[] who;
 
-        KeptMemberSeen(@NotNull byte[] space, @NotNull byte[] who) {
+        public KeptMemberSeen(@NotNull byte[] space, @NotNull byte[] who) {
             super(Descs.R_KEPT_MEMBER_SEEN);
             this.space = space;
             this.who = who;

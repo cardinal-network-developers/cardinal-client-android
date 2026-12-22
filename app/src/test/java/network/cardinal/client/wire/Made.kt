@@ -152,10 +152,23 @@ object Made {
             0, name, keys, members.map { (g, who) -> Records.MembersAdded(who, g, ByteArray(32)) }.ifEmpty { null }, null, null, null, null,
         )
 
-    fun change(takenOut: List<String>, device: String?, lost: Boolean?, roles: List<Triple<String, String, String>> = emptyList()) =
-        Records.GroupChange(
-            null, "You", ByteArray(32), roles.map { (n, from, to) -> Records.RoleChange(from, n, to) }, null, takenOut, device, null, lost, null, null, null, null,
-        )
+    fun change(
+        takenOut: List<String>, device: String?, lost: Boolean?, roles: List<Triple<String, String, String>> = emptyList(),
+        waits: Boolean? = null, handedTo: String? = null, to: ByteArray? = null, id: ByteArray? = null, group: ByteArray = ByteArray(32),
+    ) = Records.GroupChange(
+        null, "You", group, roles.map { (n, from, t) -> Records.RoleChange(from, n, t) }, null, takenOut, device, to, lost, null, id, waits, handedTo,
+    )
+
+    fun keptChange(name: String, takenOut: List<String>, device: String? = null, canUndo: Boolean = true) =
+        Records.KeptChange(null, "You", canUndo, device, ByteArray(32), null, name, emptyList(), takenOut, ByteArray(32), "", null)
+
+    fun keptMember(
+        group: String, member: String, role: String = "member", mine: Boolean = false, owner: String? = null, device: String? = null,
+        space: ByteArray = ByteArray(32) { 1 },
+    ) = Records.KeptMember(space, group, ByteArray(32) { 2 }, member, role, mine, owner, device)
+
+    fun reviewChanged(name: String, space: ByteArray, latest: List<Records.Message>, changes: List<Records.GroupChange>) =
+        Records.Review(space, name, true, latest, true, null, changes)
 
     fun groupFell(name: String, group: ByteArray, changes: List<Records.GroupChange>) = Records.Group(
         false, changes.map { ByteArray(32) }, changes, null, group, 0, false, null, 3, null, name, 0, reach(), "owner", 0,

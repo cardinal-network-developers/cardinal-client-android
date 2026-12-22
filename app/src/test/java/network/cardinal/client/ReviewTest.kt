@@ -111,4 +111,19 @@ class ReviewTest {
         assertEquals("1 more marked Not me from here in the conversation.", markedThereLine(1))
         assertEquals("2 more marked Not me from here in the conversation.", markedThereLine(2))
     }
+
+    @Test
+    fun a_group_change_is_asked_of_once_and_not_me_goes_with_the_keep() {
+        val id = bytes(3)
+        val r = reviewShown(
+            Made.reviewChanged("Choir", bytes(1), listOf(Made.message("Moved it", id)), listOf(Made.change(listOf("Bo"), "Ana's phone", lost = true, waits = true, id = id))),
+        )
+        assertEquals(listOf(Id(id) to "Your lost phone removed Bo from Choir, and the group waits for you to say so."), r.changes)
+        assertEquals(emptyList<Pair<Id, String>>(), r.latest)
+        assertNull(r.note)
+        assertEquals(listOf(Id(id)), reviewKeep(r.space, listOf(r.changes[0].first)).notMe!!.map(::Id))
+        assertEquals("Done", keepWords(1, nothingElse = true))
+        assertEquals("Keep the rest", keepWords(1))
+        assertEquals("Keep all", keepWords(0, nothingElse = true))
+    }
 }

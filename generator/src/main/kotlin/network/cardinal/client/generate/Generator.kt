@@ -271,7 +271,8 @@ class Generator(private val bin: ByteArray, private val from: String) {
 
     /**
      * A Java class of fields: its constructor (package-private for what
-     * only the reader makes, public for the frames the app writes), its
+     * only the reader makes, public for the frames and the records in a
+     * request, which the app writes), its
      * values in order; its list of fields in [descs] (`desc` for its
      * declaration) and how it is made in [maker].
      */
@@ -449,13 +450,15 @@ class Generator(private val bin: ByteArray, private val from: String) {
         for ((n, name) in statuses) jline("        if (status == ${n}L) return ${quoted(name).replace("\\$", "$")};")
         jline("        return null;")
         jline("    }")
+        // Records a request holds: the app makes these, and only reads the rest.
+        val sent = requests.flatMap { it.args }.filter { !it.gone }.mapNotNull { it.type.record ?: it.type.item?.record }.toSet()
         for (r in records) {
             jline()
             val c = recordClass[r.name]!!
             val d = "R_" + descName(r.name)
             jclass("    ", "*${r.name}*", c, "Records.$c", r.fields, makers[0], d, { l, id ->
                 "static final Desc<Records.$c> $d = new Desc<>(${quoted(r.name)}, $l, RecordMaker.ONE, $id);"
-            }, public = false)
+            }, public = r.name in sent)
         }
         jline()
         jline("    /** What each request answers, from key 2, by the request's name. */")

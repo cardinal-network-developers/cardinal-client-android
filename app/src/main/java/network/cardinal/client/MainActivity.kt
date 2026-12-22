@@ -1134,9 +1134,9 @@ fun SwitchRow(words: String, why: String, on: Boolean, enabled: Boolean = true, 
 
 
 /**
- * After a recovery, the group changes the person's old devices confirmed
- * before they lost them, which stand (D84): each with what undo does, and an
- * Undo where it can; Dismiss clears exactly those shown.
+ * The group changes a device the person lost made, which stand (D84, D334):
+ * each with what undo does, and an Undo where it can; OK clears exactly
+ * those shown.
  */
 @Composable
 fun KeptChangesCard(app: AppModel, kept: List<KeptChange>) {
@@ -1164,7 +1164,40 @@ fun KeptChangesCard(app: AppModel, kept: List<KeptChange>) {
                     }
                 }
             }
-            TextButton(onClick = { app.keptSeen(kept) }) { Text(KEPT_DISMISS) }
+            TextButton(onClick = { app.keptSeen(kept) }) { Text(KEPT_SEEN) }
+        }
+    }
+}
+
+/**
+ * Whom a device the person lost added to their groups, who stay (D338):
+ * each with Take them out, asked first, where this person may; OK clears
+ * exactly those shown.
+ */
+@Composable
+fun KeptMembersCard(app: AppModel, kept: List<KeptMember>) {
+    var asking by remember { mutableStateOf<KeptMember?>(null) }
+    asking?.let { m ->
+        AlertDialog(
+            onDismissRequest = { asking = null },
+            title = { Text(takeOutTitle(m.member, m.group)) },
+            text = { Text(takeOutSays(m.member, m.group)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    asking = null
+                    app.takeOutOfGroup(ConversationId.of(m.space), m.group, m.member, m.who)
+                }) { Text(TAKE_OUT) }
+            },
+            dismissButton = { TextButton(onClick = { asking = null }) { Text("Cancel") } },
+        )
+    }
+    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (m in kept) {
+                Text(keptMemberLine(m))
+                if (m.mine) OutlinedButton(onClick = { asking = m }) { Text(TAKE_THEM_OUT) }
+            }
+            TextButton(onClick = { app.keptMembersSeen(kept) }) { Text(KEPT_SEEN) }
         }
     }
 }
@@ -1338,17 +1371,41 @@ fun GroupMoves(app: AppModel, group: Person) {
     val quiet = MaterialTheme.typography.bodySmall
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     val moved = movedLine(group.name, group.moves)
+    // A hand-on another of the person's devices made is kept by their Yes; any other move is only seen.
+    // The Yes names the moves drawn here, and only those.
+    val asked = movesShown(group.moves)
+    var notYou by remember(group.id) { mutableStateOf(false) }
+    if (notYou) {
+        AlertDialog(
+            onDismissRequest = { notYou = false },
+            title = { Text(notYouTitle(group.moves.moved?.device)) },
+            text = { Text(NOT_YOU_SAYS) },
+            confirmButton = {
+                TextButton(onClick = {
+                    notYou = false
+                    app.show(Screen.Devices)
+                }) { Text(TO_YOUR_DEVICES) }
+            },
+            dismissButton = { TextButton(onClick = { notYou = false }) { Text("Cancel") } },
+        )
+    }
     for (line in quietLines(group.name, group.moves)) {
+        val fell = group.moves.fell.firstOrNull { it.line == line }
+        val answers: @Composable () -> Unit = {
+            when {
+                line == moved && asked.isNotEmpty() -> {
+                    TextButton(onClick = { app.confirmMove(group.id, asked) }) { Text(YES) }
+                    TextButton(onClick = { notYou = true }) { Text(NO) }
+                }
+                line == moved -> TextButton(onClick = { app.movedSeen(group.id) }) { Text(MOVED_SEEN) }
+                fell?.waits == true -> TextButton(onClick = { app.show(Screen.Review) }) { Text(TO_THE_REVIEW) }
+                fell?.handedTo != null ->
+                    TextButton(onClick = { app.confirmMove(group.id, listOf(group.id.id to fell.handedTo)) }) { Text(YES) }
+            }
+        }
         Row(Modifier.padding(horizontal = 18.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(line, Modifier.weight(1f), style = quiet, color = dim)
-            if (line == moved) {
-                // A move another of the person's devices made is kept by their OK; any other is only seen.
-                // The OK names the moves drawn here, and only those.
-                val shown = movesShown(group.moves)
-                TextButton(onClick = {
-                    if (shown.isNotEmpty()) app.confirmMove(group.id, shown) else app.movedSeen(group.id)
-                }) { Text(MOVED_SEEN) }
-            }
+            answers()
         }
     }
     heldBackLine(group.name, group.moves)?.let { line ->
@@ -2062,13 +2119,13 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
             if (it.trim() != d.name) app.renameDevice(d.key, it)
         }
     }
-    app.removalAsked?.let { (d, preview) ->
+    app.removalAsked?.let { (d, says) ->
         AlertDialog(
             onDismissRequest = { app.removalAsked = null },
             title = { Text(removeDeviceTitle(d.name)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (l in removeDeviceBody(d.name, preview)) Text(l)
+                    for (l in says) Text(l)
                 }
             },
             confirmButton = {
@@ -2100,7 +2157,11 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
     app.removed?.let { lines ->
         AlertDialog(
             onDismissRequest = { app.removed = null },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { for (l in lines) Text(l) } },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (l in lines) Text(l)
+                }
+            },
             confirmButton = { TextButton(onClick = { app.removed = null }) { Text(SEEN) } },
         )
     }

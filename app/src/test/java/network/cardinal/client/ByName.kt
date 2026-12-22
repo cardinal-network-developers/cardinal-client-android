@@ -216,7 +216,15 @@ fun movesFrom(g: Rec) = Moves(
         c.textOrNull("group")?.let { MoveToConfirm(anId(it), c.textOrNull("to")?.let(::anId), movedFrom(c)) }
     },
     fell = objects(g.optList("did_not_stand_changes")).filter { it.optBoolean("lost") && it.textOrNull("device") != null }
-        .map { fellLine(it.optString("device").trim(), changeFrom(it), g.getString("name")) },
+        .map {
+            val c = changeFrom(it)
+            val waits = it.optBoolean("waits")
+            Fallen(
+                fellLine(it.optString("device").trim(), c, g.getString("name"), waits),
+                waits,
+                if (!waits && c.handedTo != null) it.textOrNull("to")?.let(::anId) else null,
+            )
+        },
 )
 
 // Notify.kt
@@ -1184,4 +1192,5 @@ fun changeFrom(c: Rec) = GroupChange(
     },
     lost = c.optBoolean("lost") && c.textOrNull("device") != null,
     fresh = c.optBoolean("fresh"),
+    handedTo = c.textOrNull("handed_to"),
 )

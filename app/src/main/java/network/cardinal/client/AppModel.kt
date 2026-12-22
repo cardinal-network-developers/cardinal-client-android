@@ -356,10 +356,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var emptied by mutableStateOf<String?>(null)
         private set
     /**
-     * Group changes the person's old devices confirmed before they lost
-     * them, which stand after the recovery (D84): listed until dismissed.
+     * Group changes a device the person lost made, which stand (D84,
+     * D334): listed until seen.
      */
     var keptChanges by mutableStateOf(emptyList<KeptChange>())
+        private set
+
+    /** Whom a device the person lost added to their groups, who stay (D338): listed until seen. */
+    var keptMembers by mutableStateOf(emptyList<KeptMember>())
         private set
 
     /**
@@ -1722,7 +1726,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         try {
             val r = service.ask(Asks.RemoveDevice(who = d.key.ref, lost = lost, words = words?.trim()?.ifEmpty { null }))
             removing = null
-            removed = removedLines(r, lost)
+            removed = removedLines(r, lost, waitingIn(people))
             runCatching { lostHeldLine(service.ask(Asks.Guarding())) }.getOrNull()?.let { line ->
                 if (told.none { it.line == line }) told = told + toldCard(line)
             }
@@ -1741,9 +1745,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      */
     fun askRemoval(d: Device) = viewModelScope.launch {
         removalAsked = try {
-            RemovalAsked(d, service.ask(Asks.RemoveDevice(who = d.key.ref, preview = true)))
+            // As lost: only then does the service say what becomes of the group changes it made (D334), and nothing else differs.
+            val said = service.ask(Asks.RemoveDevice(who = d.key.ref, lost = true, preview = true))
+            RemovalAsked(d, removeDeviceBody(d.name, said, waitingIn(people)))
         } catch (e: ServiceError) {
-            previewTaken(e)?.let { note = it; null } ?: RemovalAsked(d, null)
+            previewTaken(e)?.let { note = it; null } ?: RemovalAsked(d, removeDeviceBody(d.name, null))
         } catch (_: java.io.IOException) {
             note = "Cardinal Contact is not running"
             null
@@ -1751,7 +1757,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** The dialog that asks before a removal: the device, and what the service's preview said it leaves. */
-    data class RemovalAsked(val device: Device, val preview: Records.Replies.RemoveDevice?)
+    data class RemovalAsked(val device: Device, val says: List<String>)
 
     var removalAsked by mutableStateOf<RemovalAsked?>(null)
 
@@ -1824,8 +1830,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * only the moves they were shown ([movesShown]): one that came after is
      * not kept by it.
      */
-    fun confirmMove(id: ConversationId, moves: List<Id>) = act {
-        service.ask(Asks.GroupConfirmMove(group = id.groupRef, moves = moves.map { it.bytes }))
+    fun confirmMove(id: ConversationId, moves: List<Pair<Id, Id?>>) = act {
+        service.ask(confirmAsk(id, moves))
     }
 
     /**
@@ -2060,6 +2066,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             service.ask(Asks.Recover())
         } catch (_: ServiceError) {
             keptChanges = emptyList()
+            keptMembers = emptyList()
             return
         }
         if (now.finished == true) {
@@ -2068,6 +2075,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             return
         }
         keptChanges = keptChangesFrom(now.keptChanges)
+        keptMembers = keptMembersFrom(now.keptMembers)
     }
 
     /** Undoes a kept change, as the group's owner (`recover-undo`): it stays listed, undone, until dismissed. */
@@ -2081,6 +2089,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun keptSeen(shown: List<KeptChange>) = act {
         val r = service.ask(Asks.RecoverKeptSeen(to = shown.map { it.to.bytes }))
         keptChanges = keptChangesFrom(r.keptChanges)
+    }
+
+    /** Whom a lost device added, seen: exactly those shown are listed no longer (`recover-kept-seen` `members`). */
+    fun keptMembersSeen(shown: List<KeptMember>) = act {
+        val r = service.ask(keptMembersAsk(shown))
+        keptMembers = keptMembersFrom(r.keptMembers)
     }
 
     /** Keeps history on this phone for so many days, or forever (`keep-old`). */

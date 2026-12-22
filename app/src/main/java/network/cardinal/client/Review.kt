@@ -58,7 +58,8 @@ fun reviewsWaitingLine(n: Long?): String? = when {
 /** What the review is, above it. */
 const val REVIEW_WHY = "A device of yours was removed. Here is each place it wrote in that your other devices " +
     "had not seen: until you review it, the others there see what it wrote marked as not confirmed. Keep all " +
-    "keeps it. Not me from here leaves out that message and what the device wrote after it. Nothing is kept " +
+    "keeps it. Not me from here leaves out that message and what the device wrote after it. Where it changed a " +
+    "group, the group waits for your answer. Nothing is kept " +
     "until you say so, and what you keep cannot be taken back."
 
 /** What a person's old devices noted, in the journal, and how far they had read (D258). */
@@ -80,6 +81,8 @@ data class ReviewShown(
     val latest: List<Pair<Id, String>>,
     val held: Boolean,
     val note: String?,
+    /** What the removed keys changed in the group, which waits for the answer: each by its id, for `not_me`, and in words (D334). */
+    val changes: List<Pair<Id, String>> = emptyList(),
     /** Its conversation: a group's by its id, a person's by `who` (D300); none where the service does not say. */
     val chat: ConversationId? = null,
 )
@@ -89,10 +92,14 @@ fun reviewShown(r: Records.Review, journal: Boolean = false, now: java.util.Date
     val note = when {
         !r.held -> "Not on this device yet: it is reviewed here when it arrives."
         isJournal -> JOURNAL_NOTE
-        r.latest.isEmpty() -> "Keep all keeps what the device wrote here."
+        r.latest.isEmpty() && r.changes.isNullOrEmpty() -> "Keep all keeps what the device wrote here."
         else -> null
     }
-    val latest = if (isJournal) emptyList() else r.latest.map { m ->
+    val changes = r.changes.orEmpty().mapNotNull { c ->
+        c.id?.let { Id(it) to "${lostDevice(c.device)} ${didTo(r.name, changeFrom(c))}$WAITS_FOR_YOU" }
+    }
+    // A change is said once, as what it did, and not again among what was written.
+    val latest = if (isJournal) emptyList() else r.latest.filter { m -> changes.none { it.first == Id(m.id) } }.map { m ->
         val text = m.text.trim().ifEmpty { "A file" }
         Id(m.id) to (m.time?.let { "${whenSaid(it, now)}: $text" } ?: text)
     }
@@ -101,7 +108,7 @@ fun reviewShown(r: Records.Review, journal: Boolean = false, now: java.util.Date
         r.who != null -> ConversationId.with(Id(r.who!!))
         else -> null
     }
-    return ReviewShown(Id(r.space), r.name, latest, r.held, note, chat)
+    return ReviewShown(Id(r.space), r.name, latest, r.held, note, changes, chat)
 }
 
 /**
@@ -127,8 +134,28 @@ fun notMeMarked(chat: ConversationId?, marked: Map<Id, ConversationId>, ticked: 
 fun markedThereLine(n: Int) =
     if (n == 1) "1 more marked Not me from here in the conversation." else "$n more marked Not me from here in the conversation."
 
-/** The keep button's words: Keep all, or, with some marked, the rest. */
-fun keepWords(marked: Int) = if (marked == 0) REVIEW_KEEP_ALL else KEEP_THE_REST
+/** A group change of a removed device's, in the review: the person's, or not. */
+const val KEEP_CHANGE = "Keep"
+const val NOT_ME_CHANGE = "Not me"
+
+/** The keep button's words: Keep all, or, with some marked, the rest; with [nothingElse] than those, only that it is said. */
+fun keepWords(marked: Int, nothingElse: Boolean = false) = when {
+    marked == 0 -> REVIEW_KEEP_ALL
+    nothingElse -> "Done"
+    else -> KEEP_THE_REST
+}
+
+/** `group-confirm-move`: exactly the moves shown, each with the group it moved to where the service says it. */
+fun confirmAsk(group: ConversationId, moves: List<Pair<Id, Id?>>) = Asks.GroupConfirmMove(
+    group = group.groupRef,
+    moves = moves.map { it.first.bytes },
+    to = moves.mapNotNull { it.second?.bytes }.takeIf { it.isNotEmpty() && it.size == moves.size },
+)
+
+/** `recover-kept-seen` for whom a lost device added: exactly those shown. */
+fun keptMembersAsk(shown: List<KeptMember>) = Asks.RecoverKeptSeen(
+    members = shown.map { Records.KeptMemberSeen(it.space.bytes, it.who.bytes) },
+)
 
 /** `review-keep` of a space, leaving out each message marked. */
 fun reviewKeep(space: Id, notMe: List<Id>) = Asks.ReviewKeep(space = Ref.Id(space.bytes), notMe = notMe.map { it.bytes })
@@ -188,12 +215,20 @@ fun removeWordsSays(why: String) = "${sentence(why)} Type your 24 recovery words
  * what it wrote, and what it added that stays, which software MUST show
  * (`identity.md`), and what of it a successor carried (D295).
  */
-fun removedLines(r: Records.Replies.RemoveDevice, lost: Boolean): List<String> {
+fun removedLines(r: Records.Replies.RemoveDevice, lost: Boolean, groupOf: (Records.GroupChange) -> String = { A_GROUP }): List<String> {
     val name = r.name
     return listOf(
         if (lost) "Removed $name. What it wrote that your other devices had not seen waits for your review."
         else "Removed $name. What it wrote that reached your other devices is kept.",
-    ) + removalShown(name, r)
+    ) + removalShown(name, r) + changesLeft(r, groupOf, done = true)
+}
+
+private const val A_GROUP = "a group"
+
+/** The name of the group a change that waits was made in, which the service gives by id alone, from the groups listed. */
+fun waitingIn(list: List<Person>): (Records.GroupChange) -> String = { c ->
+    val ids = listOfNotNull(c.group, c.to).map(::Id)
+    list.firstOrNull { p -> p.isGroup && ids.any { it == p.id.id || it == p.moves.was } }?.name ?: A_GROUP
 }
 
 /**
@@ -204,12 +239,39 @@ fun removedLines(r: Records.Replies.RemoveDevice, lost: Boolean): List<String> {
 fun removalShown(name: String, r: Records.Replies.RemoveDevice): List<String> {
     val out = mutableListOf<String>()
     r.keysAdded?.takeIf { it.isNotEmpty() }?.let { out += "$name added ${andList(it)}, which stay your devices until you remove them too." }
+    // Whom only this removal keeps (D338) is said with what to do about it, and not twice.
+    val kept = keptMembersFrom(r.keptMembers)
+    out += kept.map(::keptMemberLine)
     for (m in r.membersAdded.orEmpty()) {
-        out += "$name added ${andList(m.members)} to ${m.name}; they stay until its owner takes them out."
+        val rest = m.members.filter { who -> kept.none { it.space == Id(m.space) && it.member == who } }
+        if (rest.isNotEmpty()) out += "$name added ${andList(rest)} to ${m.name}; they stay until its owner takes them out."
     }
     out += carriedLines(name, r.carried.orEmpty())
     return out
 }
+
+/**
+ * What becomes of the group changes a lost device made (D334), before its
+ * removal or once it is [done]: those that stand, to undo, and those that
+ * wait for the person's word; and where each is answered.
+ */
+fun changesLeft(r: Records.Replies.RemoveDevice, groupOf: (Records.GroupChange) -> String, done: Boolean): List<String> {
+    val stand = keptChangesFrom(r.keptChanges).map { k ->
+        "${lostDevice(r.name)} ${didTo(k.group, k.moved.change)}. " +
+            if (k.canUndo) "That stands. Undo it, if it wasn't you." else sentence(k.undo.ifEmpty { "That stands" })
+    }
+    val (handed, waiting) = r.waitingChanges.orEmpty().partition { !it.handedTo.isNullOrBlank() }
+    val wait = waiting.map { "${lostDevice(r.name)} ${didTo(groupOf(it), changeFrom(it))}$WAITS_FOR_YOU" }
+    val undone = handed.map {
+        val group = groupOf(it)
+        "${lostDevice(r.name)} ${didTo(group, changeFrom(it))}. That is undone, unless you say in $group that it was you."
+    }
+    val answered = stand + wait
+    return answered + listOfNotNull(CHANGES_ANSWERED.takeIf { done && (answered.isNotEmpty() || !r.keptMembers.isNullOrEmpty()) }) + undone
+}
+
+/** Where what a lost device did is answered: the cards and the review there. */
+const val CHANGES_ANSWERED = "You can answer this at the top of Chats."
 
 /** Per group a successor carried work of the device [device] into: what stays there (D295). */
 fun carriedLines(device: String, carried: List<Records.CarriedWork>): List<String> =
@@ -226,8 +288,14 @@ fun carriedLines(device: String, carried: List<Records.CarriedWork>): List<Strin
  * below it what the service's preview (`remove-device` `preview`, D305)
  * says the removal leaves, where it gave one.
  */
-fun removeDeviceBody(name: String, preview: Records.Replies.RemoveDevice?): List<String> =
-    listOf(removeDeviceSays(name)) + (preview?.let { removalShown(name, it) } ?: emptyList())
+fun removeDeviceBody(name: String, preview: Records.Replies.RemoveDevice?, groupOf: (Records.GroupChange) -> String = { A_GROUP }): List<String> {
+    if (preview == null) return listOf(removeDeviceSays(name))
+    val changes = changesLeft(preview, groupOf, done = false)
+    return listOf(removeDeviceSays(name)) + removalShown(name, preview) + listOfNotNull(IF_LOST.takeIf { changes.isNotEmpty() }) + changes
+}
+
+/** Above what becomes of a device's group changes, before its removal: so only where it was lost. */
+const val IF_LOST = "If it was lost or stolen:"
 
 /**
  * How a preview's answer is taken: a refusal as the removal would be
@@ -257,11 +325,16 @@ fun ReviewPage(app: AppModel, notes: SnackbarHostState) {
 
 @Composable
 private fun ReviewCard(app: AppModel, r: ReviewShown) {
-    var marked by remember(r.space, r.latest) { mutableStateOf(emptySet<Id>()) }
+    var marked by remember(r.space, r.latest, r.changes) { mutableStateOf(emptySet<Id>()) }
     Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(r.name, fontWeight = FontWeight.Bold)
             r.note?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            for ((id, line) in r.changes) {
+                Text(line)
+                Choice(KEEP_CHANGE, id !in marked) { marked = marked - id }
+                Choice(NOT_ME_CHANGE, id in marked) { marked = marked + id }
+            }
             for ((id, line) in r.latest) {
                 Text(line)
                 Check(NOT_ME, id in marked) { on -> marked = if (on) marked + id else marked - id }
@@ -270,8 +343,9 @@ private fun ReviewCard(app: AppModel, r: ReviewShown) {
             if (there.isNotEmpty()) Text(markedThereLine(there.size))
             r.chat?.let { chat -> androidx.compose.material3.TextButton(onClick = { app.show(Screen.Chat(chat)) }) { Text(REVIEW_SEE_ALL) } }
             if (r.held) {
-                val leftOut = notMeMarked(r.chat, app.notMe, r.latest.map { it.first }.filter { it in marked })
-                Button(onClick = { app.keepReviewed(r, leftOut) }) { Text(keepWords(leftOut.size)) }
+                val leftOut = notMeMarked(r.chat, app.notMe, (r.changes + r.latest).map { it.first }.filter { it in marked })
+                val nothingElse = r.latest.isEmpty() && r.changes.all { it.first in marked }
+                Button(onClick = { app.keepReviewed(r, leftOut) }) { Text(keepWords(leftOut.size, nothingElse)) }
             }
         }
     }

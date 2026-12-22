@@ -106,12 +106,55 @@ class D305Test {
             movedLine("Barn", group(moved = Made.freshChange("Ana", null, null, false))),
         )
         assertEquals(
-            "Your phone started Barn fresh, leaving behind what was deleted. OK?",
+            "Your phone started Barn fresh. Was this you?",
             movedLine("Barn", group(moved = Made.freshChange("You", "phone", null, true), confirm = true)),
         )
         assertEquals(
-            listOf("Your lost phone started Barn fresh. That was undone."),
+            listOf(Fallen("Your lost phone started Barn fresh. That was undone.")),
             group(fell = listOf(Made.freshChange("You", "phone", true, true))).fell,
+        )
+    }
+
+    @Test
+    fun a_removal_says_what_becomes_of_the_group_changes_the_device_made() {
+        val group = Made.groupFell("Garden club", ByteArray(32) { 4 }, emptyList())
+        val names = waitingIn(listOf(groupFrom(group)))
+        val r = Made.removal(
+            "Ana's phone", null, listOf("Family" to listOf("Cy", "Dee")), null,
+            keptChanges = listOf(Made.keptChange("Choir", listOf("Bo"))),
+            waiting = listOf(
+                Made.change(listOf("Eve"), "Ana's phone", lost = true, waits = true, group = ByteArray(32) { 4 }),
+                Made.change(emptyList(), "Ana's phone", lost = true, handedTo = "Fay", group = ByteArray(32) { 9 }),
+            ),
+        )
+        val changes = listOf(
+            "Your lost phone removed Bo from Choir. That stands. Undo it, if it wasn't you.",
+            "Your lost phone removed Eve from Garden club, and the group waits for you to say so.",
+        )
+        val undone = "Your lost phone handed a group to Fay. That is undone, unless you say in a group that it was you."
+        // Before: under what is only so where the device was lost.
+        assertEquals(
+            listOf(
+                removeDeviceSays("Ana's phone"),
+                "Ana's phone added Cy and Dee to Family; they stay until its owner takes them out.",
+                IF_LOST,
+            ) + changes + undone,
+            removeDeviceBody("Ana's phone", r, names),
+        )
+        // After: and where each is answered.
+        assertEquals(changes + CHANGES_ANSWERED + undone, removedLines(r, lost = true, groupOf = names).takeLast(4))
+        // Whom only the removal keeps is said once, with what to do.
+        val kept = Made.removal(
+            "Ana's phone", null, listOf("Family" to listOf("Cy", "Dee")), null,
+            keptMembers = listOf(Made.keptMember("Family", "Cy", mine = true, device = "Ana's phone", space = ByteArray(32))),
+        )
+        assertEquals(
+            listOf(
+                "Your lost phone added Cy to Family. Take them out, if this wasn't you.",
+                "Ana's phone added Dee to Family; they stay until its owner takes them out.",
+                CHANGES_ANSWERED,
+            ),
+            removedLines(kept, lost = true).drop(1),
         )
     }
 }

@@ -327,6 +327,7 @@ fun ChatsPage(app: AppModel, notes: SnackbarHostState, chosen: ConversationId? =
                 }
             }
             if (app.keptChanges.isNotEmpty()) item(key = "kept changes") { KeptChangesCard(app, app.keptChanges) }
+            if (app.keptMembers.isNotEmpty()) item(key = "kept members") { KeptMembersCard(app, app.keptMembers) }
             items(app.newDevices, key = { "new " + it.key }) { d -> NewDeviceCard(app, d) }
             // While what this person writes waits (D146): the service's words, a warning, while it says so.
             app.writesWait?.let { said ->

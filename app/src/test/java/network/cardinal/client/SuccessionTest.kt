@@ -1,6 +1,7 @@
 package network.cardinal.client
 
 import org.json.JSONObject
+import network.cardinal.client.wire.Made
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -84,44 +85,38 @@ class SuccessionTest {
         // Whoever moved it needs no note of that.
         val mine = group("""{"group":"bb","name":"Choir","was":"aa","moved":{"by":"You","taken_out":["Bo"],"roles":[]}}""")
         assertNull(movedLine(mine.name, mine.moves))
-        // Unless another of their devices moved it, and nothing of theirs keeps it yet: their OK keeps it.
+        // Unless another of their devices handed it on, and nothing of theirs keeps it yet: their Yes keeps it.
         val other = group(
             """{"group":"bb","name":"Garden club","was":"aa","confirm":["aa"],
-            "moved":{"by":"You","device":"phone","taken_out":["Cy"],"roles":[]}}""",
+            "moved":{"by":"You","device":"phone","taken_out":[],"roles":[],"handed_to":"Bo"}}""",
         )
         assertEquals(listOf(anId("aa")), other.moves.confirm)
-        assertEquals("Your phone removed Cy from Garden club. OK?", movedLine(other.name, other.moves))
-        val roleOnly = group(
-            """{"group":"bb","name":"Garden club","confirm":["aa"],
-            "moved":{"by":"You","device":"Ana's laptop","taken_out":[],"roles":[{"name":"Cy","from":"member","to":"reader"}]}}""",
-        )
-        assertEquals("Your laptop made Cy a reader in Garden club. OK?", movedLine(roleOnly.name, roleOnly.moves))
-        val both = group(
-            """{"group":"bb","name":"Garden club","confirm":["aa","cc"],
-            "moved":{"by":"You","taken_out":["Cy","Di"],"roles":[{"name":"Bo","from":"member","to":"admin"}]}}""",
-        )
-        assertEquals(
-            "Another of your devices removed Cy and Di from Garden club and made Bo an admin. OK?",
-            movedLine(both.name, both.moves),
-        )
-        // Every move awaiting the person's word is shown, oldest first, and the OK names exactly those.
+        assertEquals("Your phone handed Garden club to Bo. Was this you?", movedLine(other.name, other.moves))
+        // Every hand-on awaiting the person's word is shown, oldest first, and the Yes names exactly those.
         val pending = group(
             """{"group":"dd","name":"Garden club","confirm":["cc","aa"],
-            "moved":{"by":"You","device":"Ana's laptop","taken_out":[],"roles":[{"name":"Cy","from":"member","to":"reader"}]},
+            "moved":{"by":"You","taken_out":[],"roles":[],"handed_to":"Cy"},
             "to_confirm":[
-              {"group":"cc","to":"dd","by":"You","device":"Ana's laptop","taken_out":[],"roles":[{"name":"Cy","from":"member","to":"reader"}]},
-              {"group":"aa","to":"cc","by":"You","device":"Ana's phone","taken_out":["Bo"],"roles":[]}]}""",
+              {"group":"cc","to":"dd","by":"You","taken_out":[],"roles":[],"handed_to":"Cy"},
+              {"group":"aa","to":"cc","by":"You","device":"Ana's phone","taken_out":[],"roles":[],"handed_to":"Bo"}]}""",
         )
         assertEquals(listOf(anId("cc"), anId("aa")), pending.moves.toConfirm.map { it.left })
         assertEquals(anId("dd"), pending.moves.toConfirm[0].to)
         assertEquals(
-            "Your phone removed Bo from Garden club. Your laptop made Cy a reader in Garden club. OK?",
+            "Your phone handed Garden club to Bo. Another of your devices handed Garden club to Cy. Was this you?",
             movedLine(pending.name, pending.moves),
         )
-        assertEquals(listOf(anId("cc"), anId("aa")), movesShown(pending.moves))
+        assertEquals(listOf(anId("cc") to anId("dd"), anId("aa") to anId("cc")), movesShown(pending.moves))
+        val yes = confirmAsk(pending.id, movesShown(pending.moves))
+        assertEquals(listOf(anId("cc"), anId("aa")), yes.moves!!.map(::Id))
+        assertEquals(listOf(anId("dd"), anId("cc")), yes.to!!.map(::Id))
         // A service that lists no moves to confirm: the earlier groups it lists.
-        assertEquals(listOf(anId("aa")), movesShown(other.moves))
-        assertEquals(emptyList<String>(), movesShown(group("""{"group":"bb","name":"Choir"}""").moves))
+        assertEquals(listOf(anId("aa") to null), movesShown(other.moves))
+        assertNull(confirmAsk(other.id, movesShown(other.moves)).to)
+        assertEquals(emptyList<Pair<Id, Id?>>(), movesShown(group("""{"group":"bb","name":"Choir"}""").moves))
+        // A hand-on someone else made, once followed.
+        val handed = group("""{"group":"bb","name":"Choir","was":"aa","moved":{"by":"Ana","taken_out":[],"roles":[],"handed_to":"Bo"}}""")
+        assertEquals("Ana handed Choir to Bo. It carries on here with what it had.", movedLine(handed.name, handed.moves))
         // A record that says nothing of what changed says what moving on is.
         val bare = group("""{"group":"bb","name":"Choir","was":"aa","moved":{"by":"Ana","taken_out":[],"roles":[]}}""")
         assertEquals(
@@ -220,16 +215,16 @@ class SuccessionTest {
             )),
         )
         assertEquals(listOf(anId("bb"), anId("dd"), anId("ff")), kept.map { it.to })
-        assertEquals("Your laptop removed Bo from Choir.", keptChangeLine(kept[0]))
+        assertEquals("Your lost laptop removed Bo from Choir.", keptChangeLine(kept[0]))
         assertTrue(kept[0].canUndo)
         assertEquals("Undo moves Choir on again: it adds back Bo.", kept[0].undo)
-        assertEquals("Another of your devices made Cy the owner in Club.", keptChangeLine(kept[1]))
+        assertEquals("A device you lost handed Club to Cy.", keptChangeLine(kept[1]))
         assertFalse(kept[1].canUndo)
         // One undone is not offered again.
         assertTrue(kept[2].undone)
         assertFalse(kept[2].canUndo)
         assertEquals(
-            "These changes were confirmed by your old devices before you lost them. Undo any you don't recognise.",
+            "What a device you lost changed in your groups. Undo any of it that wasn't you.",
             KEPT_CHANGES_HEADING,
         )
         assertEquals(emptyList<KeptChange>(), keptChangesFrom(fixture("""{"under_way":false}""")))
@@ -238,12 +233,12 @@ class SuccessionTest {
     @Test
     fun a_lost_devices_change_that_fell_is_said_by_the_device() {
         val g = groupFrom(
-            network.cardinal.client.wire.Made.groupFell(
+            Made.groupFell(
                 "Garden club", ByteArray(32) { 4 },
                 listOf(
-                    network.cardinal.client.wire.Made.change(listOf("Cy"), "Phone", lost = true),
-                    network.cardinal.client.wire.Made.change(emptyList(), "Phone", lost = true, roles = listOf(Triple("Bo", "member", "admin"))),
-                    network.cardinal.client.wire.Made.change(listOf("Dee"), "Laptop", lost = null),
+                    Made.change(listOf("Cy"), "Phone", lost = true),
+                    Made.change(emptyList(), "Phone", lost = true, roles = listOf(Triple("Bo", "member", "admin"))),
+                    Made.change(listOf("Dee"), "Laptop", lost = null),
                 ),
             ),
         )
@@ -252,8 +247,9 @@ class SuccessionTest {
                 "Your lost Phone removed Cy from Garden club. That was undone.",
                 "Your lost Phone made Bo an admin in Garden club. That was undone.",
             ),
-            g.moves.fell,
+            g.moves.fell.map { it.line },
         )
+        assertTrue(g.moves.fell.none { it.waits || it.handedTo != null })
         // The one change not of a lost device is said as before, alone.
         val lines = quietLines(g.name, g.moves)
         assertEquals(3, lines.size)
@@ -262,5 +258,47 @@ class SuccessionTest {
                 "the same time, and that one stands. Look at who is in it now, and make it again if you still want to.",
             lines[0],
         )
+    }
+
+    @Test
+    fun a_lost_devices_change_waits_for_the_review_and_its_hand_on_for_a_yes() {
+        val to = ByteArray(32) { 5 }
+        val g = groupFrom(
+            Made.groupFell(
+                "Garden club", ByteArray(32) { 4 },
+                listOf(
+                    Made.change(listOf("Cy"), "Ana's phone", lost = true, waits = true),
+                    Made.change(emptyList(), "Ana's phone", lost = true, handedTo = "Bo", to = to),
+                ),
+            ),
+        )
+        assertEquals(
+            listOf(
+                Fallen("Your lost phone removed Cy from Garden club, and the group waits for you to say so.", waits = true),
+                Fallen("Your lost phone handed Garden club to Bo. That was undone. Was it you?", handedTo = Id(to)),
+            ),
+            g.moves.fell,
+        )
+    }
+
+    @Test
+    fun whom_a_lost_device_added_is_said_with_what_can_be_done() {
+        val kept = keptMembersFrom(
+            listOf(
+                Made.keptMember("Family", "Cy", mine = true, device = "Ana's phone"),
+                Made.keptMember("Choir", "Dee", role = "admin", owner = "Bo", device = "Ana's phone"),
+                Made.keptMember("Club", "Eve"),
+            ),
+        )
+        assertEquals("Your lost phone added Cy to Family. Take them out, if this wasn't you.", keptMemberLine(kept[0]))
+        assertEquals(
+            "Your lost phone added Dee to Choir, as an admin. If this wasn't you, ask Bo to take them out.",
+            keptMemberLine(kept[1]),
+        )
+        assertEquals("A device you lost added Eve to Club. Nobody can take them out.", keptMemberLine(kept[2]))
+        // OK names exactly those shown, and no change.
+        val seen = keptMembersAsk(kept.take(1))
+        assertNull(seen.to)
+        assertEquals(listOf(kept[0].space to kept[0].who), seen.members!!.map { Id(it.space) to Id(it.who) })
     }
 }
