@@ -11,6 +11,10 @@ details" only, and `GlossaryTest` fails where an everyday string uses one.
 | Start something | New chat: Invite someone · Use an invitation · New group · New group call |
 | A group made for a call | listed under Calls by its members' names · Remove from calls · Keep this group |
 | Make an invitation | Invite someone (it makes one as it opens) · Share invitation · Copy · Show QR code · Show code |
+| An invitation for someone far away | Make it work from anywhere · This works from anywhere, through Sam's always-on device. |
+| Nobody at the other end | Nobody at the other end is on right now. Keep this open, and it goes on trying. · Stop |
+| Coming back on a new phone | I lost my devices · I have my 24 words · My guardians can help |
+| Helping someone back | Help Ana come back · Show the code |
 | A bad invitation | This isn't a Cardinal invitation. Ask them to send it again. |
 | How a device is in touch (Connection only) | Connected nearby, on this network · Connected directly · Connected through an always-on device · Not connected right now |
 | A device that manages the others | Let it manage your other devices (never "admin") |
@@ -24,6 +28,10 @@ details" only, and `GlossaryTest` fails where an everyday string uses one.
 | A device | its name, never an id outside Technical details |
 | Calls | Answer · Decline · End call |
 | Delete a message | Delete for everyone |
+| The owner takes down someone else's | Remove for everyone · Put back |
+| What a lost device did in a group | Your lost laptop removed Bo from Family. · Undo · Take them out · OK |
+| A move only the person can vouch for | Was this you? Yes · No |
+| In the review, of a group change | Keep · Not me |
 | Times | 10:42 · Yesterday · Tue · 12 Nov |
 
 ## Never

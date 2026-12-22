@@ -64,6 +64,12 @@ or recovering starts at the second or third part.
 - succession: groups that move on: Sam takes Bo out of Choir and the phone
 follows, says who moved it and keeps talking; the phone lowered to a reader; the phone taken out
 sees Choir ended; then Take out of the group… and Change role… by taps in the phone's own group.
+- far_away, words_help, lost_groups and taken_down: people far apart (an
+invitation from anywhere through Sam's device, waiting for someone not on,
+help for Ana to come back), the phone back with the 24 words and a contact's
+code, what a lost laptop did to groups, and a message the group's owner
+takes down. A host here is reached at the phone's own loopback, through
+`adb reverse`, which counts as an address of the whole internet in a test.
 - settings: "Is this your network?" and Settings: the
 phone's service is told its router is one hardware address (a `test-router`
 file), and a router asked is on loopback, so no real router is asked; the
@@ -113,6 +119,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -3290,6 +3297,7 @@ PARTS = [
     Part("who_over_video", ("calls", "groups"), phone_who_over_video, needs=("gst",)),
     Part("row_over_picture", ("calls",), phone_row_over_picture, needs=("gst",)),
     Part("ring_missed", ("calls", "groups"), phone_ring_missed),
+    Part("taken_down", ("groups", "basics"), lambda c: phone_taken_down(c)),
     # The simplified specification (node simplify, interface 4).
     Part("apps", ("apps",), lambda c: phone_apps(c), needs=("calendar",)),
     Part("reached_again", ("contacts",), lambda c: phone_reached_again(c)),
@@ -3319,6 +3327,10 @@ PARTS = [
     Part("busy", ("calls",), own=True, run=lambda c: phone_busy(c["sam"], c["root"])),
     Part("ring_declined_elsewhere", ("calls", "groups"), own=True, run=phone_ring_declined_elsewhere),
     Part("review", ("recovery",), own=True, run=phone_review),
+    # The same words everywhere: people far apart, back with the 24 words, a loss in groups.
+    Part("far_away", ("contacts", "recovery", "reach"), own=True, needs=("read_qr",), run=lambda c: phone_far_away(c)),
+    Part("words_help", ("recovery", "contacts"), own=True, run=lambda c: phone_words_help(c)),
+    Part("lost_groups", ("recovery", "groups"), own=True, run=lambda c: phone_lost_groups(c)),
     Part("asleep", ("calls",), own=True, run=lambda c: asleep_timing(c["sam"], c["them"])),
 ]
 AREAS = ("basics", "files", "groups", "recovery", "contacts", "reach", "calls", "settings", "apps")
@@ -5123,9 +5135,6 @@ def name_for_phone(name):
     return next(c["name"] for c in phone_ask({"cmd": "contacts"}).get("contacts", []) if c["name"].lower() == name.lower())
 
 
-LOST = "I lost my devices, and my guardians can help"
-
-
 def phrase(w):
     """The 24 words, as numbered on a page or by `init`."""
     return " ".join(w[i] for i in range(1, 25))
@@ -5615,7 +5624,8 @@ def recovering_on_phone(root):
         quiet_phone(adb)
         adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
         until(lambda: says("Welcome to Cardinal Contact"), "the welcome page", 60)
-        tap(LOST)
+        tap(LOST_DEVICES)
+        tap_exact("My guardians can help")
         until(lambda: says("Back with your guardians' help"), "the way back", 15)
         shot("android-recovering-1-asking")
         code = bo.ask({"cmd": "guarding-invite", "who": "Ana", "at": f"10.0.2.2:{persona_port(bo, 'Ana')}"})["code"]
@@ -8493,6 +8503,693 @@ def bridge_driven(ctx):
           until_true(lambda: says("Test calendar") and says("Bridge club"), 20))
     shot("bridge-2-settings")
     to_people()
+
+
+# People far apart, coming back with the 24 words, what a lost device did to
+# groups, and a message taken down (clients.md, "The same words everywhere").
+
+NOBODY_ON = "Nobody at the other end is on right now. Keep this open, and it goes on trying."
+MAKE_IT_FAR = "Make it work from anywhere"
+WORKS_NEARBY = "This works while you are near each other, or on the same network."
+
+
+def person_row(name):
+    """Taps someone on Chats, and waits for their conversation."""
+    to_people()
+    tap_exact(name)
+    until(lambda: says(f"Message {name}"), f"the conversation with {name}", 15)
+
+
+def hosted_by(host, ask, them):
+    """`host` is reachable from anywhere and hosts whoever `ask` asks for,
+    called `them` there. Its address is this computer's loopback, which counts
+    as an address of the whole internet in a test; the phone reaches it at its
+    own loopback, through the same port put there."""
+    adb("reverse", f"tcp:{host.port}", f"tcp:{host.port}")
+    host.ask({"cmd": "conditions", "plugged_in": True, "metered": False})
+    if f"127.0.0.1:{host.port}" not in str(host.ask({"cmd": "status"}).get("host")):
+        host.cli("host", "--address", f"127.0.0.1:{host.port}")
+    host.cli("hosting", "offer", them)
+    offered = until(lambda: [h for h in ask({"cmd": "hosting"}).get("hosting", [])
+                             if not h.get("mine") and not h.get("ended")], "the offer to host is heard of", 60)[0]
+    said = ask({"cmd": "host-accept", "who": offered["name"]})
+    if said.get("ok") is False:
+        raise SystemExit(f"to accept {host.name}'s offer: {said}")
+    until(lambda: any(h.get("accepted") for h in host.ask({"cmd": "hosting"})["hosting"] if h.get("mine")),
+          f"{host.name} hosts them", 40)
+
+
+def restores(new, words, code, *more):
+    """`recovery restore --code` on a new device here: whether it came back, and what it said."""
+    r = subprocess.run([new.bin, "recovery", "restore", "--code", code, *more], env=new.env, input=words,
+                       capture_output=True, text=True, timeout=120)
+    return r.returncode == 0, r.stdout + r.stderr
+
+
+def phone_far_away(ctx):
+    """People far apart (D338, D343, D348). Invite someone says that it works
+    near each other; with Sam hosting the phone it offers Make it work from
+    anywhere, which is for the one invitation, and Bo, whom nothing but Sam
+    joins to the phone, takes it up. Then the phone takes up an invitation of
+    Dee's, who is not on: it says so and waits, Stop ends it, and again it
+    waits until Dee is on. Then Ana has lost her device: the phone shows her
+    code, a new device of hers comes back with it through Sam, and leaving the
+    page or closing the window ends it."""
+    sam, them, root = ctx["sam"], ctx["them"], ctx["root"]
+    people = []
+
+    def invite_page():
+        to_people()
+        new_chat("Invite someone")
+        until(lambda: says("Share invitation"), "the invitation made", 20)
+
+    def code_shown():
+        seek_tap("Show code", exact=True)
+        got = until(lambda: [n["text"] for n in screen() if n["text"].startswith("cardinal:")], "the code", 15)[0]
+        return got
+
+    def use(code):
+        to_people()
+        new_chat("Use an invitation")
+        type_in("Paste what they sent you", code)
+        keyboard_away()
+        tap_exact("Connect")
+
+    try:
+        invite_page()
+        check("Invite someone says the invitation works near each other", until_true(lambda: says(WORKS_NEARBY), 15))
+        check("and offers nothing more, with nobody who could bring people from afar", not says(MAKE_IT_FAR))
+        shot("far-1-nearby")
+
+        hosted_by(sam, phone_ask, them)
+        until(lambda: phone_ask({"cmd": "invite"}).get("could_pass_on"), "Sam's device could bring people", 60)
+        invite_page()
+        tap_exact("Advanced")
+        seek_tap("Replace with a new invitation", exact=True)
+        time.sleep(1)
+        offers = "Sam's always-on device can bring them to you from anywhere. Whoever you send this to can see its address."
+        check("with Sam hosting the phone, it says who could, and what that shows", seek(offers, 20) and says(MAKE_IT_FAR))
+        shot("far-2-could-pass-on")
+        tap_exact(MAKE_IT_FAR)
+        through = "This works from anywhere, through Sam's always-on device."
+        check("Make it work from anywhere makes one that does", until_true(lambda: says(through), 20))
+        check("and there is nothing more to press", not says(MAKE_IT_FAR) and not says(WORKS_NEARBY))
+        shot("far-3-from-anywhere")
+        code = code_shown()
+        bo, _ = fresh(root, "Bo")
+        people.append(bo)
+        said = bo.ask({"cmd": "accept", "code": code, "name": "Maria"})
+        check("Bo, whom only Sam joins to the phone, connects by it",
+              said.get("ok") is not False and until_true(lambda: any(c["name"].lower() == "bo" for c in
+                  phone_ask({"cmd": "contacts"})["contacts"]), 30) or print("  bo:", said))
+        check("Sam knows nobody of that name", not any(c["name"] == "Bo" for c in sam.ask({"cmd": "contacts"})["contacts"]))
+        invite_page()
+        tap_exact("Advanced")
+        seek_tap("Replace with a new invitation", exact=True)
+        time.sleep(1)
+        check("the next invitation is not from anywhere by itself", seek(MAKE_IT_FAR, 20) and not says(through))
+
+        # Dee, hosted by Sam, invites the phone and is not on.
+        dee, _ = fresh(root, "Dee")
+        people.append(dee)
+        meet(sam, dee)
+        hosted_by(sam, dee.ask, "Dee")
+        made = until(lambda: (lambda r: r if r.get("through") else None)(
+            dee.ask({"cmd": "invite", "address": f"127.0.0.1:{free_port()}", "from_afar": True})),
+            "an invitation of Dee's from afar", 60)
+        dee.stop()
+        knows = lambda: [c["name"] for c in phone_ask({"cmd": "contacts"})["contacts"] if c["name"].lower() == "dee"]
+        use(made["code"])
+        check("with nobody at the other end on, the phone says so and goes on trying",
+              until_true(lambda: says(NOBODY_ON), 40))
+        check("with Stop in place of Connect", says("Stop") and not says("Connect"))
+        shot("far-4-nobody-on")
+        tap_exact("Stop")
+        check("Stop gives the page back, with the invitation still in it",
+              until_true(lambda: says("Connect") and not says(NOBODY_ON), 10) and bool(says(made["code"][:30])))
+        dee.again(BIN)
+        time.sleep(25)
+        check("and nothing goes on behind it", not knows())
+        dee.stop()
+        time.sleep(3)
+        tap_exact("Connect")
+        until(lambda: says(NOBODY_ON), "it waits again", 40)
+        dee.again(BIN)
+        check("once Dee is on, they connect with nothing pressed", until_true(knows, 75))
+        check("and the phone shows the conversation, or the list", until_true(lambda: says("Dee"), 15))
+        shot("far-5-connected")
+
+        # Ana has lost her device.
+        ana, ana_words = fresh(root, "Ana")
+        people.append(ana)
+        on_phone, _ = meet_phone(ana)
+        ana_id = ana.ask({"cmd": "status"})["identity"]
+        until(lambda: ana.ask({"cmd": "conversations"})["conversations"], "Ana's conversation", 30)
+        ana.ask({"cmd": "say", "who": ana.ask({"cmd": "contacts"})["contacts"][0]["name"], "text": "keep this for me"})
+        until(lambda: any(c["name"] == on_phone and c.get("connected") for c in
+                          phone_ask({"cmd": "contacts"})["contacts"]), "Ana reaches the phone", 40)
+        time.sleep(2)
+        ana.stop()
+
+        def help_page():
+            person_row(on_phone)
+            details(on_phone)
+            seek_tap(f"Help {on_phone} come back…", exact=True)
+            until(lambda: says("Do this only if you are sure it is"), "the warning", 15)
+
+        def help_code():
+            tap_exact("Show the code")
+            until(lambda: says("On their new device they choose"), "the code", 20)
+            time.sleep(1)
+            shot("far-7-help-code")
+            text = until(lambda: seek("cardinal:", 15) and
+                         [n["text"] for n in screen() if n["text"].startswith("cardinal:")], "the code in words", 20)[0]
+            return text
+
+        help_page()
+        check("Help Ana come back… warns first, by her name",
+              bool(says(f"becomes {on_phone} here")) and not says("cardinal:"))
+        shot("far-6-help-warning")
+        code = help_code()
+        seen = read_qr(OUT / "far-7-help-code.png")
+        check("the QR code holds the same code", seen == [code] or print("  read:", seen))
+        check("it works from anywhere, through Sam", seek("This works from anywhere, through Sam.", 10))
+        check("and says that it ends when it is closed", seek("It ends when you close this.", 10))
+        shot("far-8-help-code-end")
+        adb("shell", "input", "keyevent", "4")
+        until(lambda: says(f"Help {on_phone} come back…") or says("Name you see"), "Details again", 15)
+        time.sleep(2)
+        new, _ = Person(root, "Ana2"), None
+        people.append(new)
+        ok, said = restores(new, phrase(ana_words), code, "--all-gone", "--name", "Ana")
+        check("Back ends the code", not ok and "could not reach" in said or print("  said:", said))
+
+        help_page()
+        code = help_code()
+        adb("shell", "am", "start", "--activity-clear-task", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
+        until(lambda: says("New chat"), "a new window", 20)
+        time.sleep(2)
+        ok, said = restores(new, phrase(ana_words), code, "--all-gone", "--name", "Ana")
+        check("closing the window ends it too", not ok and "could not reach" in said or print("  said:", said))
+
+        help_page()
+        code = help_code()
+        ok, said = restores(new, phrase(ana_words), code, "--all-gone", "--name", "Ana")
+        check("Ana comes back with her words and the code, through Sam",
+              ok and "You are back" in said and new.ask({"cmd": "status"})["identity"] == ana_id or print("  said:", said))
+        until(lambda: new.ask({"cmd": "contacts"}).get("contacts"), "Ana's contacts", 30)
+        new.ask({"cmd": "say", "who": new.ask({"cmd": "contacts"})["contacts"][0]["name"], "text": "I am back"})
+        person_row(on_phone)
+        check("and they go on in the same conversation",
+              until_true(lambda: says("I am back"), 60) and bool(says("keep this for me")))
+        shot("far-9-ana-is-back")
+    finally:
+        adb("reverse", "--remove", f"tcp:{sam.port}")
+        for p in people:
+            p.stop()
+
+
+def free_port():
+    """A port of this computer's nothing listens on."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def phone_taken_down(ctx):
+    """A message the group's owner takes down (D335). In the phone's own
+    group it takes down one of Sam's, asked first: for everyone the message
+    gives way to a line that says so, and Put back brings it back. In Sam's
+    group, Sam takes down one of the phone's, and one that the phone was told
+    of and had not read, whose notification goes."""
+    sam, them = ctx["sam"], ctx["them"]
+    lea = with_lea(ctx)
+    called = sam_called()
+    lea_on_phone = name_for_phone("Lea")
+    all_in = lambda ask, g: ask({"cmd": "messages", "group": g}).get("messages", [])
+    of = lambda ask, g, text: next((m for m in all_in(ask, g) if m["text"] == text), None)
+
+    def down(ask, g, id):
+        m = next((m for m in all_in(ask, g) if m["id"] == id), {})
+        return m.get("taken_down") is True and not m["text"]
+
+    def a_group(owner, name, people, joins):
+        g = owner({"cmd": "group-create", "name": name, "people": people})["group"]
+        for ask in joins:
+            until(lambda: any(o["group"] == g for o in ask({"cmd": "groups"}).get("offers", [])), f"{name} is offered", 60)
+            join_group(ask, g)
+        until(lambda: len(owner({"cmd": "group-members", "group": g}).get("members", [])) == 1 + len(joins),
+              f"everyone is in {name}", 40)
+        return g
+
+    mine = a_group(phone_ask, "Allotment", [called, lea_on_phone], [sam.ask, lea.ask])
+    sam.ask({"cmd": "say", "group": mine, "text": "come to the back gate"})
+    to_people()
+    tap_exact("Allotment")
+    until(lambda: says("come to the back gate"), "Sam's message on the phone", 40)
+    until(lambda: of(lea.ask, mine, "come to the back gate"), "Lea has it too", 40)
+    first = of(sam.ask, mine, "come to the back gate")["id"]
+    tap_exact("come to the back gate", hold=True)
+    check("the owner's menu on someone else's message has Remove for everyone…",
+          until_true(lambda: says("Remove for everyone…"), 10) and not says("Delete for everyone…"))
+    shot("taken-down-1-menu")
+    tap_exact("Remove for everyone…")
+    check("it asks first, and says what comes of it", until_true(lambda: says("Remove for everyone?"), 10)
+          and bool(says(f"Nobody will see this in Allotment any more, and {called} will see that you removed it.")))
+    shot("taken-down-2-asks")
+    tap_exact("Remove")
+    line = f"You removed a message from {called}"
+    check("the message gives way to a line that says so", until_true(lambda: says(line), 15)
+          and not says("come to the back gate"))
+    check("for Sam and for Lea as well", until_true(lambda: down(sam.ask, mine, first) and down(lea.ask, mine, first), 40))
+    shot("taken-down-3-line")
+    tap_exact("Put back")
+    check("Put back brings it back, for everyone",
+          until_true(lambda: says("come to the back gate") and not says(line), 15)
+          and until_true(lambda: of(sam.ask, mine, "come to the back gate") and of(lea.ask, mine, "come to the back gate"), 40))
+
+    theirs = a_group(sam.ask, "Choir", [them, "Lea"] if any(c["name"] == "Lea" for c in sam.ask({"cmd": "contacts"})["contacts"])
+                     else [them], [phone_ask])
+    to_people()
+    tap_exact("Choir")
+    until(lambda: says("Message Choir"), "Choir", 15)
+    type_in("Message Choir", "I will not sing")
+    keyboard_away()
+    tap("Send")
+    until(lambda: of(sam.ask, theirs, "I will not sing"), "Sam has it", 40)
+    tap_exact("I will not sing", hold=True)
+    check("a member who is not the owner has no such choice", until_true(lambda: says("Reply"), 10)
+          and not says("Remove for everyone"))
+    adb("shell", "input", "keyevent", "4")
+    said = sam.ask({"cmd": "delete-message", "group": theirs, "id": of(sam.ask, theirs, "I will not sing")["id"]})
+    check("Sam takes down the phone's message", said.get("ok") is not False or print("  sam:", said))
+    check("whose writer reads who removed it, with nothing to press",
+          until_true(lambda: says(f"{called} removed a message from you"), 40) and not says("Put back"))
+    shot("taken-down-4-mine")
+    to_people()
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    time.sleep(1)
+    sam.ask({"cmd": "say", "group": theirs, "text": "wrong day, sorry"})
+    told = lambda: any("wrong day, sorry" in n["body"] for n in notices())
+    until(told, "the phone tells of it", 40)
+    sam.ask({"cmd": "delete-message", "group": theirs, "id": of(sam.ask, theirs, "wrong day, sorry")["id"]})
+    check("one taken down before it was read is no longer told of", until_true(lambda: not told(), 40))
+    to_people()
+    check("and the list does not show what it said", until_true(lambda: says("Choir") and not says("wrong day, sorry"), 15))
+    shot("taken-down-5-list")
+
+
+LOST_DEVICES = "I lost my devices"
+HAVE_WORDS = "I have my 24 words"
+YOUR_WORDS = "Your 24 recovery words"
+
+
+def phone_put_on_afresh():
+    """The phone as new: Cardinal taken off it and put on again, on its welcome page."""
+    adb("uninstall", PACKAGE, timeout=30)
+    adb("install", "-g", "-r", APK, timeout=120)
+    no_bluetooth()
+    quiet_phone(adb)
+    adb("logcat", "-c")
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
+    until(lambda: says("Welcome to Cardinal Contact"), "the welcome page", 60)
+
+
+def words_page(words, code):
+    """From the welcome page to the page that asks for the words and the code, with both typed."""
+    seek_tap(LOST_DEVICES, exact=True)
+    tap_exact(HAVE_WORDS)
+    type_in(YOUR_WORDS, words)
+    keyboard_away()
+    if code:
+        seek("Their code")
+        type_in("Their code", code)
+        keyboard_away()
+
+
+def words_kept(words):
+    """Where the phone holds the 24 words after they were used: its files (not the sockets among them), its log."""
+    three = " ".join(words.split()[:3])
+
+    def files_with(what):
+        out = adb("exec-out", f"run-as {PACKAGE} grep -rlaF '{what}' . 2>/dev/null", timeout=60)
+        return out.split()
+    if "./files/cardinal/config.toml" not in files_with("discovery = false"):
+        return ["nowhere it could look"]
+    return files_with(three) + (["its log"] if three in adb("logcat", "-d", timeout=60) else [])
+
+
+def phone_words_help(ctx):
+    """Back with the 24 words and a contact's code, in first setup (D341).
+    Cy's own device is on, and Ben's code leads there: the phone is hers,
+    with everything. Then the phone, new again, comes back as Ana, whose only
+    device is gone: Ben's device does not answer at first; then nobody has her
+    files and people, which the page says before it does anything; a device
+    that still works is to add this one; Cancel and Try again later change
+    nothing and leave no words behind; and on her word it starts again, with
+    Ben reached. The 24 words are in no file and no log."""
+    sam, root = ctx["sam"], ctx["root"]
+    people = []
+    phone_id = lambda: phone_ask({"cmd": "status"}).get("identity")
+    try:
+        cy, cy_words = fresh(root, "Cy")
+        ben, _ = fresh(root, "Ben")
+        ana, ana_words = fresh(root, "Ana")
+        people += [cy, ben, ana]
+        adb("reverse", f"tcp:{cy.port}", f"tcp:{cy.port}")
+        cy.ask({"cmd": "conditions", "plugged_in": True, "metered": False})
+        cy.cli("host", "--address", f"127.0.0.1:{cy.port}")
+        meet(cy, ben)
+        meet(ana, ben)
+        meet(sam, ben)
+        hosted_by(sam, ben.ask, "Ben")
+        ana.cli("say", "Ben", "I wrote the recipe down")
+        until(lambda: ben.ask({"cmd": "messages", "who": "Ana"}).get("messages"), "Ben has it", 40)
+        until(lambda: any(r.get("host") for r in ben.ask({"cmd": "contact-status", "who": "Cy"}).get("their_reach", [])),
+              "Ben knows where Cy's device is", 90)
+        cy_id, ana_id = (p.ask({"cmd": "status"})["identity"] for p in (cy, ana))
+        ana.stop()
+        # What Ben's device says of itself leads nowhere from the phone: Sam's passes the phone on.
+        helping = lambda who: until(lambda: (lambda r: r if r.get("through") else None)(
+            ben.ask({"cmd": "help-back", "who": who, "at": f"127.0.0.1:{free_port()}"})), "a code through Sam", 60)["code"]
+
+        phone_put_on_afresh()
+        tap(LOST_DEVICES)
+        check("the welcome page's I lost my devices has two ways back",
+              until_true(lambda: says(HAVE_WORDS) and says("My guardians can help"), 10))
+        shot("words-1-two-ways")
+        tap_exact("Back")
+        words_page(phrase(cy_words), helping("Cy"))
+        check("it counts the words typed", until_true(lambda: seek("24 words of 24", 5), 15))
+        shot("words-2-words-and-code")
+        seek_tap("Come back", exact=True)
+        check("Ben's code finds Cy's own device, and the phone is one of hers",
+              until_true(lambda: phone_id() == cy_id, 90) or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
+        check("with nothing more to answer, on Chats", until_true(lambda: says("New chat"), 30))
+        shot("words-3-back-with-everything")
+        check("her people are there", until_true(lambda: any(c["name"] == "Ben" for c in
+              phone_ask({"cmd": "contacts"}).get("contacts", [])), 40))
+        called = lambda ask: sorted(d["name"] for d in ask({"cmd": "devices"}).get("devices", []))
+        check("and the phone goes by its own name among her devices",
+              until_true(lambda: ctx["phone_name"] in called(phone_ask), 20) or print("  devices:", called(phone_ask)))
+        kept = words_kept(phrase(cy_words))
+        check("her words are in no file and no log on the phone", not kept or print("  found in", kept))
+
+        # Ana, and Ben is not on.
+        phone_put_on_afresh()
+        code = helping("Ana")
+        os.kill(ben.proc.pid, signal.SIGSTOP)
+        try:
+            words_page(phrase(ana_words), code)
+            seek_tap("Come back", exact=True)
+            said = until_true(lambda: says("Could not reach them"), 90)
+            check("with Ben's device not answering, it says so, with the words and the code still there",
+                  said and bool(says("24 words of 24")) and bool(says(code[:30])) and not phone_id()
+                  or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
+            shot("words-4-not-reached")
+        finally:
+            os.kill(ben.proc.pid, signal.SIGCONT)
+        time.sleep(3)
+        seek_tap("Come back", exact=True)
+        check("once he answers, Come back goes on: her files and people were not found",
+              until_true(lambda: says("Your files and people were not found"), 90)
+              or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
+        check("nothing was changed", not phone_id())
+        check("it says what Ben's device can bring back, and asks after her other device",
+              says("what you and Ben share") and says("You had 1 other device. Does it still work?"))
+        shot("words-5-not-found")
+        tap_exact("It still works")
+        check("if it still works, this one is added from it",
+              until_true(lambda: says("Add this device from that one, and everything comes with it."), 10)
+              and says("Add this device"))
+        shot("words-6-add-from-it")
+        tap_exact("Back")
+        tap_exact("It is gone")
+        check("if it is gone, it asks once more, with her name",
+              until_true(lambda: says("Start again without it?"), 10) and says("What should people call you?"))
+        shot("words-7-start-again")
+        tap_exact("Cancel")
+        check("Cancel changes nothing", not phone_id() and says("It is gone"))
+        seek_tap("Try again later", exact=True)
+        until(lambda: says("Welcome to Cardinal Contact"), "the welcome page", 10)
+        tap(LOST_DEVICES)
+        tap_exact(HAVE_WORDS)
+        until(lambda: says(YOUR_WORDS), "the words page", 10)
+        check("Try again later leaves no words behind", not says(ana_words[1] + " " + ana_words[2]) and not says("words of 24"))
+        tap_exact("Back")
+        tap_exact("Back")
+        words_page(phrase(ana_words), code)
+        seek_tap("Come back", exact=True)
+        until(lambda: says("It is gone"), "the question again", 60)
+        tap_exact("It is gone")
+        type_in("What should people call you?", "Ana")
+        keyboard_away()
+        tap_exact("Start again")
+        seen = until_true(lambda: says("You are back, and in touch with Ben."), 60)
+        shot("words-8-back")
+        check("on her word she is back, in touch with Ben", seen
+              or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
+        check("and the phone is Ana's", until_true(lambda: phone_id() == ana_id, 30))
+        check("the phone goes by its own name", until_true(lambda: called(phone_ask) == [ctx["phone_name"]], 20)
+              or print("  devices:", called(phone_ask)))
+        person_row("Ben")
+        check("what she and Ben said is back", until_true(lambda: says("I wrote the recipe down"), 60))
+        type_in("Message Ben", "I am back")
+        keyboard_away()
+        tap("Send")
+        check("and they go on in it", until_true(lambda: any(m["text"] == "I am back" for m in
+              ben.ask({"cmd": "messages", "who": "Ana"})["messages"]), 60))
+        shot("words-9-ben")
+        kept = words_kept(phrase(ana_words))
+        check("her words are in no file and no log on the phone", not kept or print("  found in", kept))
+    finally:
+        for p in people + [sam]:
+            adb("reverse", "--remove", f"tcp:{p.port}")
+        for p in people:
+            p.stop()
+
+
+def phone_lost_groups(ctx):
+    """What a lost device did to groups (D334, D338). The phone's person has a
+    laptop, which takes Lea out of Garden club, starts Allotment and adds Lea
+    to it and to Sam's Chess, hands Book club on to Sam, and, with the phone
+    off, takes Lea out of Walks. The phone asks of the hand-on; No leads to
+    Your devices, where the laptop is removed as lost, and what stands, what
+    waits and what fell is said before and after. Then Undo brings Lea back to
+    Garden club, she is taken out of Allotment, Walks is answered in the
+    review, and Yes hands Book club on after all."""
+    sam, them, root = ctx["sam"], ctx["them"], ctx["root"]
+    lea = with_lea(ctx)
+    called = sam_called()
+    laptop = Person(root, "Laptop")
+    meet(sam, lea)
+
+    def looks(p, *others):
+        """`p` finds each of these people, whose addresses here only this computer reaches."""
+        for o in others:
+            subprocess.run([p.bin, "contacts", o.name, "--look", "--at", f"127.0.0.1:{o.port}"], env=p.env,
+                           capture_output=True, timeout=30)
+
+    def joins(p, name, owner):
+        def offered():
+            looks(owner, p)
+            return next((o["group"] for o in p.ask({"cmd": "groups"}).get("offers", []) if o["name"] == name), None)
+        join_group(p.ask, until(offered, f"{p.name} is offered {name}", 90))
+
+    members = lambda ask, name: [m["name"] for m in ask({"cmd": "group-members", "group": group_of(ask, name)["group"]})
+                                 .get("members", []) if not m.get("taken_out")]
+    stands = lambda ask, name: bool(group_of(ask, name)) and not group_of(ask, name).get("ended")
+
+    def does(req, what):
+        """The laptop asks until it is taken: a group moves on once its people are not in the middle of something."""
+        def asked():
+            looks(laptop, sam, lea)
+            said = laptop.ask(req)
+            if said.get("ok") is False:
+                print(f"  the laptop, {what}:", said.get("error"), flush=True)
+                return None
+            return said
+        return until(asked, what, 90)
+
+    try:
+        # The laptop is the phone's person's, and knows Sam and Lea.
+        adb("reverse", f"tcp:{laptop.port}", f"tcp:{laptop.port}")
+        shown = laptop.ask({"cmd": "pair-show", "device": "laptop"})
+        showing = next(a for a in shown["addrs"] if a.startswith("127.0.0.1:")).rsplit(":", 1)[1]
+        phone_ask({"cmd": "pair-type", "code": shown["code"], "at": f"10.0.2.2:{showing}"}, wait=120)
+        phone_id = phone_ask({"cmd": "status"}).get("identity")
+        until(lambda: laptop.ask({"cmd": "status"}).get("identity") == phone_id, "the laptop is paired", 60)
+        until(lambda: {c["name"] for c in laptop.ask({"cmd": "contacts"}).get("contacts", [])} >= {called, "Lea"},
+              "the laptop knows Sam and Lea", 180)
+
+        for name, people in (("Garden club", [sam, lea]), ("Walks", [sam, lea]), ("Book club", [sam])):
+            phone_ask({"cmd": "group-create", "name": name, "people": [called if p is sam else "Lea" for p in people]})
+            for p in people:
+                g = until(lambda: next((o["group"] for o in p.ask({"cmd": "groups"}).get("offers", [])
+                                        if o["name"] == name), None), f"{p.name} is offered {name}", 60)
+                join_group(p.ask, g)
+        chess = sam.ask({"cmd": "group-create", "name": "Chess", "people": [them]})["group"]
+        join_group(phone_ask, until(lambda: next((o["group"] for o in phone_ask({"cmd": "groups"}).get("offers", [])
+                                                  if o["name"] == "Chess"), None), "the phone is offered Chess", 60))
+        until(lambda: them in members(sam.ask, "Chess"), "the phone is in Chess", 40)
+        sam.ask({"cmd": "group-role", "group": chess, "who": them, "role": "admin"})
+        for name in ("Garden club", "Walks", "Book club", "Chess"):
+            until(lambda: stands(laptop.ask, name), f"the laptop has {name}", 90)
+        until(lambda: role_in(laptop.ask, group_of(laptop.ask, "Chess")["group"], "You") == "admin", "an admin of Chess", 60)
+        for name in ("Garden club", "Walks"):
+            until(lambda: len(members(laptop.ask, name)) == 3, f"everyone is in {name} on the laptop", 60)
+
+        # What the laptop does while the phone sees it.
+        out = does({"cmd": "group-remove", "group": group_of(laptop.ask, "Garden club")["group"], "who": "Lea"},
+                   "to take Lea out of Garden club")
+        until(lambda: group_of(phone_ask, "Garden club").get("group") == out["group"], "the phone follows", 90)
+        does({"cmd": "group-create", "name": "Allotment", "people": [called]}, "to start Allotment")
+        joins(sam, "Allotment", laptop)
+        does({"cmd": "group-add", "group": group_of(laptop.ask, "Allotment")["group"], "people": ["Lea"]}, "to add Lea")
+        joins(lea, "Allotment", laptop)
+        does({"cmd": "group-add", "group": group_of(laptop.ask, "Chess")["group"], "people": ["Lea"]}, "to add Lea to Chess")
+        joins(lea, "Chess", laptop)
+        until(lambda: "Lea" in members(phone_ask, "Allotment") and "Lea" in members(phone_ask, "Chess"),
+              "the phone sees Lea in both", 90)
+        book = group_of(laptop.ask, "Book club")["group"]
+        does({"cmd": "group-hand-on", "group": book, "who": called}, "to hand Book club on")
+        until(lambda: (looks(laptop, sam), group_of(sam.ask, "Book club").get("take_on"))[1], "Sam is asked to take it on", 60)
+        sam.ask({"cmd": "group-take-on", "group": book, "yes": True})
+        until(lambda: any(o["name"] == "Book club" for o in laptop.ask({"cmd": "groups"}).get("offers", [])),
+              "the laptop is offered Sam's", 90)
+        theirs = next(o["group"] for o in laptop.ask({"cmd": "groups"})["offers"] if o["name"] == "Book club")
+        join_group(laptop.ask, theirs)
+        until(lambda: group_of(phone_ask, "Book club").get("to_confirm"), "the phone is to ask", 90)
+
+        # And what it does while the phone is off.
+        adb("shell", "am", "force-stop", PACKAGE)
+        time.sleep(2)
+        out = does({"cmd": "group-remove", "group": group_of(laptop.ask, "Walks")["group"], "who": "Lea"},
+                   "to take Lea out of Walks")
+        walks = out["group"]
+        until(lambda: (looks(laptop, sam), group_of(sam.ask, "Walks").get("group") == walks)[1], "Sam follows", 90)
+        laptop.stop()
+        sam.stop()
+        lea.stop()
+
+        adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
+        until(lambda: phone_ask({"cmd": "status"}).get("identity") == phone_id, "the phone is back", 40)
+        to_people()
+        tap_exact("Book club")
+        asks = f"Your laptop handed Book club to {called}. Was this you?"
+        check("a hand-on by another device of theirs is asked of them, with Yes and No",
+              until_true(lambda: says(asks), 20) and says("Yes") and says("No"))
+        shot("lost-1-was-this-you")
+        tap_exact("No")
+        check("No says what to do about it", until_true(lambda: says("Then someone else may have your laptop"), 10))
+        shot("lost-2-not-me")
+        tap_exact("Your devices")
+        until(lambda: says("Remove…"), "Your devices", 15)
+        seek_tap("Remove…", exact=True)
+        until(lambda: says("Remove laptop?"), "asked first", 20)
+        time.sleep(1)
+        lines = {
+            "Garden club": "Your lost laptop removed Lea from Garden club. That stands. Undo it, if it wasn't you.",
+            "Allotment": "Your lost laptop added Lea to Allotment. Take them out, if this wasn't you.",
+            "Chess": f"Your lost laptop added Lea to Chess. If this wasn't you, ask {called} to take them out.",
+            "Book club": f"Your lost laptop handed Book club to {called}. That is undone, unless you say in Book club that it was you.",
+        }
+        shot("lost-3-before-removal")
+        # Before, the service says only whom it added; what may be done about them is known once it is removed.
+        ahead = {n: f"laptop added Lea to {n}; they stay until its owner takes them out." for n in ("Allotment", "Chess")}
+        for name, line in {**lines, **ahead}.items():
+            check(f"before the removal it says what becomes of {name}", seek(line, 25)
+                  or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
+        shot("lost-3b-before-removal-end")
+        tap_exact("It was lost or stolen")
+        if until_true(lambda: says("Your recovery words"), 8):
+            type_in("Your recovery words", phrase(ctx["words"]))
+            keyboard_away()
+            tap_exact("Remove")
+        until(lambda: says("Removed laptop."), "the removal said", 40)
+        shot("lost-4-removed")
+        for name, line in lines.items():
+            check(f"and after it, of {name}", seek(line, 25)
+                  or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
+        check("with where to answer", seek("You can answer this at the top of Chats.", 20))
+        tap_exact("OK")
+
+        # At the top of Chats: what stands, and whom it added.
+        to_people()
+        heading = "What a device you lost changed in your groups. Undo any of it that wasn't you."
+        check("above the chats, what stands, to undo", until_true(lambda: says(heading), 30)
+              and seek("Your lost laptop removed Lea from Garden club.", 15))
+        shot("lost-5-top-of-chats")
+        before = group_of(phone_ask, "Garden club")["group"]
+        sam.again(BIN)
+        lea.again(BIN)
+        tap_exact("Undo")
+        check("Undo moves Garden club on again, and Lea is offered it",
+              until_true(lambda: group_of(phone_ask, "Garden club")["group"] != before, 40)
+              and until_true(lambda: any(o["name"] == "Garden club" for o in lea.ask({"cmd": "groups"}).get("offers", [])), 90))
+        check("whom it added is listed too, to take out or to ask Sam", seek(lines["Allotment"], 25) and seek(lines["Chess"], 25))
+        shot("lost-6-members")
+        seek("Take them out")
+        # Sam and Lea were both added to Allotment by it: hers is the button after her line.
+        def hers():
+            nodes = screen()
+            at = next((n["box"][1] for n in nodes if n["text"] == lines["Allotment"]), None)
+            below = [n for n in nodes if n["text"] == "Take them out" and at is not None and n["box"][1] > at]
+            return min(below, key=lambda n: n["box"][1]) if below else None
+        adb("shell", "input", "tap", *until(hers, "Take them out, under Lea", 20)["at"])
+        check("Take them out asks first", until_true(lambda: says("Take Lea out of Allotment?"), 10))
+        shot("lost-7-take-out")
+        tap_exact("Take out")
+        check("and takes her out", until_true(lambda: "Lea" not in members(phone_ask, "Allotment"), 60)
+              or print("  members:", members(phone_ask, "Allotment")))
+        to_people()
+        listed = lambda: (phone_ask({"cmd": "recover"}).get("kept_members") or []) + (phone_ask({"cmd": "recover"}).get("kept_changes") or [])
+        for _ in range(3):
+            if listed() and seek("OK", 10):
+                tap_exact("OK")
+                time.sleep(1)
+        check("OK clears both from the list", until_true(lambda: not listed(), 20) and not says(heading)
+              or print("  left:", listed()))
+
+        # Walks: nothing vouched for that change, so it waits for the review.
+        until(lambda: any(c.get("waits") for c in group_of(phone_ask, "Walks").get("did_not_stand_changes") or []),
+              "the phone hears of what waits", 90)
+        to_people()
+        tap_exact("Walks")
+        waits = "Your lost laptop removed Lea from Walks, and the group waits for you to say so."
+        check("Walks says what waits for them, with Review", until_true(lambda: says(waits), 20) and says("Review"))
+        shot("lost-8-waits")
+        tap_exact("Review")
+        until(lambda: says("Review your spaces"), "the review", 15)
+        check("the review asks: Keep or Not me", seek(waits, 20) and seek("Not me", 10) and says("Keep"))
+        shot("lost-9-review")
+        # Its own card's button, below its line.
+        def keep():
+            nodes = screen()
+            at = next((n["box"][1] for n in nodes if n["text"] == waits), None)
+            below = [n for n in nodes if n["text"] == "Keep all" and at is not None and n["box"][1] > at]
+            return min(below, key=lambda n: n["box"][1]) if below else None
+        adb("shell", "input", "swipe", "540", "1500", "540", "1100", "300")
+        adb("shell", "input", "tap", *until(keep, "Keep all, for Walks", 20)["at"])
+        check("kept, the change stands: Lea is out of Walks, for Sam too",
+              until_true(lambda: group_of(phone_ask, "Walks").get("group") == walks
+                         and group_of(sam.ask, "Walks").get("group") == walks, 90)
+              or print("  phone:", group_of(phone_ask, "Walks"), "sam:", group_of(sam.ask, "Walks")))
+
+        # Book club: the hand-on fell with the laptop, and is theirs to say again.
+        to_people()
+        tap_exact("Book club")
+        fell = f"Your lost laptop handed Book club to {called}. That was undone. Was it you?"
+        check("Book club says that the hand-on was undone, and asks", until_true(lambda: says(fell), 30) and says("Yes")
+              or print("  phone:", group_of(phone_ask, "Book club")))
+        shot("lost-10-hand-on-undone")
+        tap_exact("Yes")
+        check("Yes, and it is Sam's again", until_true(lambda: group_of(phone_ask, "Book club").get("group") == theirs, 60)
+              or print("  phone:", group_of(phone_ask, "Book club")))
+        shot("lost-11-sams-again")
+    finally:
+        adb("reverse", "--remove", f"tcp:{laptop.port}")
+        laptop.stop()
 
 
 if __name__ == "__main__":

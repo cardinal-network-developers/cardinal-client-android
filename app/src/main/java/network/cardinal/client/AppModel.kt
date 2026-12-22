@@ -2172,7 +2172,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun comeBack(allGone: String? = null) = look(COME_BACK) {
         val req = helpAsk(backWords, backCode, allGone)
         try {
-            when (val r = cameBack(untilSomeoneIsOn({ nobodyOn = true }) { service.ask(req) })) {
+            when (val r = cameBack(service.ask(req))) {
                 is CameBack.NobodyHas -> setup = SetupStep.NobodyHas(r)
                 is CameBack.Yes -> {
                     nameThisPhone()

@@ -28,8 +28,9 @@ for its secrets from the Android Keystore, given on standard input
 your spaces, the marks on what a removed device wrote, Not me from here,
 Remove… on Your devices, with what the removal leaves previewed before it
 is confirmed (D305; `Review.kt`); recovery's new words proved before
-the device forgets them, the recovery sheet's way back (the key sent as
-typed, which the service checks, D312), Reach your people,
+the device forgets them, the ways back on a new phone (I lost my devices:
+the 24 words with a contact's code, D341, the recovery sheet with its key
+sent as typed, D312, or guardians; `WithHelp.kt`), Reach your people,
 a removed device that pairs again; the always-on question at New group and
 the note on every add (D166, D241, D280); handing a group on, a fresh start,
 who was not added, with OK to put the note aside (D293-D295, D305), a
@@ -324,7 +325,7 @@ in the conversation (`recovered`), in words the app makes from the fields:
 the guardians' wait (`recovered_delay`) and the phone's own day they had
 chosen them by (`recovered_seen`; the service's text gives UTC's).
 
-On a new phone, "I lost my devices, and my guardians can help" takes a
+On a new phone, "I lost my devices", then "My guardians can help", takes a
 guardian's invitation, pasted or scanned, or makes one for a guardian who is
 there; then it shows the five words to read out and how far it has come, as
 `recover` says. Another guardian's invitation can be added, or one made
@@ -332,13 +333,47 @@ here. Once it is in effect, it asks when the devices were lost where the
 recovery removes any (`lost_devices`, `lost_at`) and finishes; with no
 account given back yet, it asks plainly before going on without it. The new
 24 words come next, then "Pair your other devices again". A recovery under
-way is taken up again when the app opens. After it, People shows, until
-dismissed, the group changes the old devices confirmed before they were
-lost (`recover`'s `kept_changes`, D84) under "These changes were confirmed
-by your old devices before you lost them. Undo any you don't recognise.":
-each with what it did and the service's `undo` sentence, an Undo
-(`recover-undo`) where `can_undo`, and one Dismiss for those shown
-(`recover-kept-seen`).
+way is taken up again when the app opens.
+
+The other way, "I have my 24 words", takes the words and a code from someone
+the person knows (`restore-with-help`, D341; `WithHelp.kt`), or leads to the
+recovery sheet. The words are held in memory while the page is shown and go
+with it: the field asks the keyboard neither to learn nor to guess, the list
+of recent apps keeps no picture of the page (Android 13 and later), and
+nothing writes them. Where nobody who answered has the person's files and
+people, the service has changed nothing and the page says so: a device that
+still works is to add this one, and only "It is gone", confirmed with a name,
+sends `all_gone`. The service makes the new device's name up, so the app
+renames it as this phone afterwards. The one who helps shows the code from
+Details, "Help Ana come back…" (`help-back`, D338, D343; `FarAway.kt`): a
+page and no dialog, since the code ends when it is closed
+(`cancel-invitation`), by Back or by the window going.
+
+An invitation says under it where it works (`invite`'s `nearby`,
+`could_pass_on` and `through`, D348). "Make it work from anywhere" makes it
+again with `from_afar`, for that one alone. Using one while none of its
+maker's devices is on (error 7) goes on trying every 20 seconds, as
+`cardinal2 accept` does, with Stop. The waiting is the page's, not the
+service's: it ends with the page. A helper's code is not waited for: it is
+good only while the one device that made it shows it.
+
+After a loss, what the lost device did in groups is at the top of Chats
+(D334, D338). What stands is under "What a device you lost changed in your
+groups. Undo any of it that wasn't you." (`recover`'s `kept_changes`): each
+with what it did, an Undo (`recover-undo`) where `can_undo` and else the
+service's `undo` sentence. Whom it added is beside it (`kept_members`), with
+Take them out where the person may, and else whom to ask. OK puts away those
+shown and no other (`recover-kept-seen`). A change that waits is said in its
+group, with Review, where its card has Keep and Not me; a hand-on that fell
+with the device is said there too, and its Yes makes it stand
+(`group-confirm-move` with `to`). Removing a device says all of it before
+(`preview` with `lost`) and after.
+
+In a group, its owner may take down what someone else wrote: Remove for
+everyone…, asked first (`delete-message`, D335). For everyone the message
+gives way to one quiet line, with Put back (`back`) for the owner; no
+notification tells of it, and a reply to it says that it was removed. The
+service does not say who took it down, so the line names the owner of now.
 
 A call with more than two people is a call in a group made for it (D92 to
 D94), and all of this is shown only by a service whose `hello` says `api` 3.
@@ -390,10 +425,11 @@ Under a group's name, quietly: who moved it on and what that changed, from
 the service's `moved`, with OK, which clears it (`group-moved-seen`); not to
 whoever moved it. Where another of the person's own devices moved it and
 nothing of theirs keeps that yet (`confirm`), it asks, naming that device
-(`device`): "Your phone removed Cy from Garden club. OK?", each move that
-waits shown, oldest first (`to_confirm`), and OK keeps exactly those shown,
-named by the groups they left (`group-confirm-move`'s `moves`), whatever
-becomes of that device; one that came after the line was drawn is not kept. That it has ended here, with the service's reason
+(`device`): "Your phone handed Garden club to Bo. Was this you?", each move
+that waits shown, oldest first (`to_confirm`). Yes keeps exactly those shown,
+named by the groups they left and went to (`group-confirm-move`'s `moves` and
+`to`), whatever becomes of that device; one that came after the line was
+drawn is not kept. No leads to Your devices, to remove it. That it has ended here, with the service's reason
 (`ended`), when the person was taken out: it is then kept to read, with no
 field to write in and no call, and the list says Ended. Where it moved on to
 a group of a kind this version cannot read (D112), the service's reason is
@@ -497,7 +533,13 @@ The call with the Linux window gives the window a session bus of its own, so it
 shows at once where the desktop portal cannot start, and clicks Answer where the
 window says it is (`CARDINAL_UI_BUTTONS`).
 `CARDINAL_TMP` says where the daemons' homes are made (`/tmp` if not given),
-and `DRIVE_ONLY=groups,d89` drives groups and leaving one and coming back (D89). `DRIVE_ONLY=succession` drives groups that move on, with the phone
+and `DRIVE_ONLY=groups,d89` drives groups and leaving one and coming back (D89).
+`DRIVE_ONLY=far_away,words_help,lost_groups,taken_down` drives people far
+apart, back with the 24 words, what a lost device did to groups, and a
+message the owner takes down; the first three each in a session of its own.
+There a host is at this computer's loopback, which a test takes for an
+address of the whole internet, and the phone reaches it through `adb reverse`.
+`DRIVE_ONLY=succession` drives groups that move on, with the phone
 as one member and Sam and Bo here: Sam takes Bo out, and the phone follows
 and keeps talking; Sam lowers the phone to a reader, then takes it out, and
 its Choir has ended; then the phone's own group, worked by taps. `DRIVE_ONLY=notify` drives

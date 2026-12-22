@@ -218,7 +218,6 @@ fun WordsSteps(app: AppModel, step: SetupStep) {
             )
             Trouble(app)
             when {
-                app.nobodyOn -> NobodyOn { app.stopLooking() }
                 coming -> Restoring()
                 else -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
@@ -283,7 +282,6 @@ private fun NobodyHasIt(app: AppModel, at: CameBack.NobodyHas) {
     Text(nobodyHasSays(at.helper))
     Trouble(app)
     when {
-        app.nobodyOn -> NobodyOn { app.stopLooking() }
         coming -> Restoring()
         works -> {
             Text(ADD_FROM_IT)
