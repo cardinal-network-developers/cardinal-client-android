@@ -383,7 +383,9 @@ class Generator(private val bin: ByteArray, private val from: String) {
 
     /** The two files: Asks.kt (the requests' arguments) and Records.java (the rest). */
     fun files(): Map<String, String> {
-        require(error.map { Triple(it.n, it.name, it.type.isa) } == listOf(Triple(2L, "at", "uint"), Triple(3L, "id", "bytes"))) {
+        // Read as declared, all four; the app uses only the first two: it asks `group-leaving` before it leaves.
+        val reads = listOf(Triple(2L, "at", "uint"), Triple(3L, "id", "bytes"), Triple(4L, "choose_admins", "list"), Triple(5L, "relayed_for", "list"))
+        require(error.map { Triple(it.n, it.name, it.type.isa) } == reads) {
             "an error carries more than Wire reads of it: ${error.map { it.name }}"
         }
         // Where a message's parts are, as Wire.kt reads them.
@@ -515,7 +517,7 @@ class Generator(private val bin: ByteArray, private val from: String) {
         jline("final class Descs {")
         jline("    private Descs() {}")
         jline()
-        jline("    /** What an error's reply holds after its status: why, always, and of error 4 where. */")
+        jline("    /** What an error's reply holds after its status: why, always; of error 4 where; of a leaving that asks first, whom. */")
         jline("    static final String ERROR_LAYOUT = ${quoted(layout(listOf(why) + error.filter { !it.gone }))};")
         java.append(descs)
         jline()

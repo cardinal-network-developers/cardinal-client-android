@@ -623,7 +623,8 @@ class TypedTest {
             Triple(1L, "", "failed"),
             Triple(3L, "", "unknown request"),
             Triple(5L, "", "needs words"),
-            Triple(7L, "", "failed"),
+            Triple(7L, "", "nobody on"),
+            Triple(8L, "", "failed"),
             Triple(99L, "", "failed"),
             Triple(99L, "a later service's words", "a later service's words"),
         )

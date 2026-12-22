@@ -314,7 +314,11 @@ object Wire {
         else -> throw IllegalArgumentException("the program says nothing for $option")
     }
 
-    /** What an error's reply carries: why (key 1), and of error 4 where (`at`, `id`), as the export declares them. */
+    /**
+     * What an error's reply carries: why (key 1), of error 4 where (`at`,
+     * `id`), and of a leaving that asks first whom (`choose_admins`,
+     * `relayed_for`), as the export declares them.
+     */
     private val ERROR = Desc<Done>("error", Descs.ERROR_LAYOUT, Done, 0)
 
     /**

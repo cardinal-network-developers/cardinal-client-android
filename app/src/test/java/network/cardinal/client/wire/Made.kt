@@ -8,7 +8,7 @@ package network.cardinal.client.wire
 object Made {
     fun hello(api: Long, version: String) = Records.Replies.Hello(api, version)
 
-    fun appSpace(name: String, space: ByteArray) = Records.AppSpace(name, space)
+    fun appSpace(name: String, space: ByteArray) = Records.AppSpace(name, space, null)
 
     /** `status`'s *pairing*: field 6 `addrs` since D315. */
     fun pairing(state: String, code: String? = null, addrs: List<String>? = null, error: String? = null) =
@@ -22,7 +22,7 @@ object Made {
         role: String? = null,
         what: String = "",
         spaces: List<Records.AppSpace>? = null,
-    ) = Records.AppQuestion(asks, id, name, program, role, what, spaces, null)
+    ) = Records.AppQuestion(asks, id, name, program, role, what, spaces, null, null, null, null, null, null)
 
     fun approval(
         id: ByteArray,
@@ -55,7 +55,7 @@ object Made {
     fun offer(name: String, group: ByteArray, handedOn: String? = null, was: ByteArray? = null) =
         Records.Offer("Ana", group, 3, name, reach(), null, null, handedOn, was)
 
-    fun moved(by: String?) = Records.GroupChange(null, by, null, emptyList(), null, emptyList(), null, null, null, null)
+    fun moved(by: String?) = Records.GroupChange(null, by, null, emptyList(), null, emptyList(), null, null, null, null, null, null, null)
 
     /** A group as `groups` lists it, with what piece 2 reads of it. */
     fun group(
@@ -86,7 +86,7 @@ object Made {
         )
 
     fun message(text: String, id: ByteArray, carried: Boolean? = null) = Records.Message(
-        emptyList(), false, "Hal", id, false, null, emptyList(), null, null, null, text, null, carried, null, null, null,
+        emptyList(), false, "Hal", id, false, null, emptyList(), null, null, null, text, null, carried, null, null, null, null,
     )
 
     fun contactMet(name: String, identity: ByteArray, metDeviceRemoved: Boolean?) = Records.Contact(
@@ -128,10 +128,10 @@ object Made {
             latest.map { (m, at) ->
                 Records.Message(
                     m.attachments, m.edited, m.from, m.id, m.mine, m.picture, m.reactions, m.readBy, m.replyTo, m.state,
-                    m.text, at, m.carried, m.unconfirmed, m.notTheirs, m.author,
+                    m.text, at, m.carried, m.unconfirmed, m.notTheirs, m.author, m.takenDown,
                 )
             },
-            held, null,
+            held, null, null,
         )
 
     fun guarding(lostHeld: List<String>? = null, words: String? = null) = Records.Replies.Guarding(
@@ -140,12 +140,12 @@ object Made {
 
     fun removed(name: String, keys: List<String>? = null, members: List<Pair<String, List<String>>> = emptyList()) =
         Records.Replies.RemoveDevice(
-            0, name, keys, members.map { (g, who) -> Records.MembersAdded(who, g, ByteArray(32)) }.ifEmpty { null }, null,
+            0, name, keys, members.map { (g, who) -> Records.MembersAdded(who, g, ByteArray(32)) }.ifEmpty { null }, null, null, null, null,
         )
 
     fun change(takenOut: List<String>, device: String?, lost: Boolean?, roles: List<Triple<String, String, String>> = emptyList()) =
         Records.GroupChange(
-            null, "You", ByteArray(32), roles.map { (n, from, to) -> Records.RoleChange(from, n, to) }, null, takenOut, device, null, lost, null,
+            null, "You", ByteArray(32), roles.map { (n, from, to) -> Records.RoleChange(from, n, to) }, null, takenOut, device, null, lost, null, null, null, null,
         )
 
     fun groupFell(name: String, group: ByteArray, changes: List<Records.GroupChange>) = Records.Group(
@@ -154,7 +154,7 @@ object Made {
     )
 
     fun reviewOf(name: String, space: ByteArray, group: Boolean, who: ByteArray?) =
-        Records.Review(space, name, group, emptyList(), true, who)
+        Records.Review(space, name, group, emptyList(), true, who, null)
 
     fun recovery(fingerprint: String, endorsed: Long, confirmed: Long, inEffect: Boolean, objected: Boolean, pending: Boolean?) =
         Records.Recovery(null, null, confirmed, null, endorsed, null, fingerprint, null, inEffect, null, objected, pending)
@@ -223,12 +223,14 @@ object Made {
 
     /** A group change by position, with D305's `fresh`. */
     fun freshChange(by: String, device: String?, lost: Boolean?, fresh: Boolean?) =
-        Records.GroupChange(null, by, ByteArray(32), emptyList(), null, emptyList(), device, null, lost, fresh)
+        Records.GroupChange(null, by, ByteArray(32), emptyList(), null, emptyList(), device, null, lost, fresh, null, null, null)
 
-    fun removal(name: String, keys: List<String>?, members: List<Pair<String, List<String>>>?, carried: List<Triple<String, Int, Long>>?) =
+    fun removal(name: String, keys: List<String>?, members: List<Pair<String, List<String>>>?, carried: List<Triple<String, Int, Long>>?,
+        keptChanges: List<Records.KeptChange>? = null, waiting: List<Records.GroupChange>? = null, keptMembers: List<Records.KeptMember>? = null) =
         Records.Replies.RemoveDevice(
             0, name, keys, members?.map { (g, m) -> Records.MembersAdded(m, g, ByteArray(32)) },
             carried?.map { (g, n, other) -> Records.CarriedWork(ByteArray(32), g, List(n) { ByteArray(16) }, other) },
+            keptChanges, waiting, keptMembers,
         )
 
     fun guardianChange(fingerprint: String, names: List<String>, device: String?, inEffect: Boolean?, objected: Boolean) =

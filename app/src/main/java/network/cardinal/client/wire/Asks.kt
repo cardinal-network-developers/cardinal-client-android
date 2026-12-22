@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node 75be23c (cardinal_node fresh-start after v0.2.1: D315, pair-stop and addrs; cardinal2 0.2.1, interface 5); sha-256 a2ea86146535a199b6e02230ab30e159c49f0dc8219c440caa93b8011a29977a)
+// Generated from interface/interface.bin (node 817edc3 (cardinal_node windows: D334, D335, D338, D341 to D344, D348; cardinal2, interface 5); sha-256 87b401b4a260cdb9b9048dec84aa1051064e10b0e52e129fd121f2cb6893e6c0)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire
@@ -298,8 +298,10 @@ object Asks {
         @JvmField val id: Ref? = null,
         /** 3 `group` ref, optional */
         @JvmField val group: Ref? = null,
+        /** 4 `back` bool, optional */
+        @JvmField val back: Boolean? = null,
     ) : Args<Done>(Descs.Q_DELETE_MESSAGE) {
-        override fun wireValues() = arrayOf<Any?>(who, id, group)
+        override fun wireValues() = arrayOf<Any?>(who, id, group, back)
     }
 
     /** `react` (39) */
@@ -348,8 +350,10 @@ object Asks {
         @JvmField val meantFor: String? = null,
         /** 6 `suite` uint, optional */
         @JvmField val suite: Long? = null,
+        /** 7 `from_afar` bool, optional */
+        @JvmField val fromAfar: Boolean? = null,
     ) : Args<Records.Replies.Invite>(Descs.Q_INVITE) {
-        override fun wireValues() = arrayOf<Any?>(address, name, hostsOnly, noIntroductions, meantFor, suite)
+        override fun wireValues() = arrayOf<Any?>(address, name, hostsOnly, noIntroductions, meantFor, suite, fromAfar)
     }
 
     /** `accept` (43) */
@@ -494,6 +498,52 @@ object Asks {
         @JvmField val node: ByteArray? = null,
     ) : Args<Done>(Descs.Q_BASIC_DELETE) {
         override fun wireValues() = arrayOf<Any?>(space, node)
+    }
+
+    /** `space-invite` (55) */
+    class SpaceInvite(
+        /** 1 `space` ref, optional */
+        @JvmField val space: Ref? = null,
+        /** 2 `who` ref, optional */
+        @JvmField val who: Ref? = null,
+    ) : Args<Records.Replies.SpaceInvite>(Descs.Q_SPACE_INVITE) {
+        override fun wireValues() = arrayOf<Any?>(space, who)
+    }
+
+    /** `space-invitations` (56); pages after through invitations */
+    class SpaceInvitations(
+        /** 1 `after` uint, optional */
+        @JvmField val after: Long? = null,
+        /** 2 `limit` uint, optional */
+        @JvmField val limit: Long? = null,
+    ) : Args<Records.Replies.SpaceInvitations>(Descs.Q_SPACE_INVITATIONS) {
+        override fun wireValues() = arrayOf<Any?>(after, limit)
+    }
+
+    /** `space-invitation-accept` (57) */
+    class SpaceInvitationAccept(
+        /** 1 `id` ref, optional */
+        @JvmField val id: Ref? = null,
+        /** 2 `name` text, optional */
+        @JvmField val name: String? = null,
+    ) : Args<Records.Replies.SpaceInvitationAccept>(Descs.Q_SPACE_INVITATION_ACCEPT) {
+        override fun wireValues() = arrayOf<Any?>(id, name)
+    }
+
+    /** `space-invitation-decline` (58) */
+    class SpaceInvitationDecline(
+        /** 1 `id` ref, optional */
+        @JvmField val id: Ref? = null,
+    ) : Args<Done>(Descs.Q_SPACE_INVITATION_DECLINE) {
+        override fun wireValues() = arrayOf<Any?>(id)
+    }
+
+    /** `space-invitation-withdraw` (59) */
+    class SpaceInvitationWithdraw(
+        /** 1 `id` ref, optional */
+        @JvmField val id: Ref? = null,
+    ) : Args<Done>(Descs.Q_SPACE_INVITATION_WITHDRAW) {
+        override fun wireValues() = arrayOf<Any?>(id)
     }
 
     /** `groups` (70); pages after through groups, offers, rejoin */
@@ -1039,6 +1089,20 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(space, on)
     }
 
+    /** `copies` (143); the node's own */
+    class Copies(
+        /** 1 `away` uint, optional */
+        @JvmField val away: Long? = null,
+        /** 2 `copies` uint, optional */
+        @JvmField val copies: Long? = null,
+        /** 3 `space` ref, optional */
+        @JvmField val space: Ref? = null,
+        /** 4 `unset` bool, optional */
+        @JvmField val unset: Boolean? = null,
+    ) : Args<Records.Replies.Copies>(Descs.Q_COPIES) {
+        override fun wireValues() = arrayOf<Any?>(away, copies, space, unset)
+    }
+
     /** `guardians` (150) */
     class Guardians : Args<Records.Replies.Guardians>(Descs.Q_GUARDIANS) {
         override fun wireValues() = arrayOf<Any?>()
@@ -1232,8 +1296,10 @@ object Asks {
     class RecoverKeptSeen(
         /** 1 `to` [bytes], optional */
         @JvmField val to: List<ByteArray>? = null,
+        /** 2 `members` [*kept member seen*], optional */
+        @JvmField val members: List<Records.KeptMemberSeen>? = null,
     ) : Args<Records.Replies.RecoverKeptSeen>(Descs.Q_RECOVER_KEPT_SEEN) {
-        override fun wireValues() = arrayOf<Any?>(to)
+        override fun wireValues() = arrayOf<Any?>(to, members)
     }
 
     /** `recover-stop-waiting` (175) */
@@ -1385,6 +1451,55 @@ object Asks {
     /** `hosting` (191) */
     class Hosting : Args<Records.Replies.Hosting>(Descs.Q_HOSTING) {
         override fun wireValues() = arrayOf<Any?>()
+    }
+
+    /** `store-offer` (192) */
+    class StoreOffer(
+        /** 1 `who` ref, optional */
+        @JvmField val who: Ref? = null,
+        /** 2 `devices` [text], optional */
+        @JvmField val devices: List<String>? = null,
+        /** 3 `bytes` uint, optional */
+        @JvmField val bytes: Long? = null,
+        /** 4 `serve_mb` uint, optional */
+        @JvmField val serveMb: Long? = null,
+        /** 5 `days` uint, optional */
+        @JvmField val days: Long? = null,
+    ) : Args<Records.Replies.StoreOffer>(Descs.Q_STORE_OFFER) {
+        override fun wireValues() = arrayOf<Any?>(who, devices, bytes, serveMb, days)
+    }
+
+    /** `store-accept` (193) */
+    class StoreAccept(
+        /** 1 `who` ref, optional */
+        @JvmField val who: Ref? = null,
+    ) : Args<Records.Replies.StoreAccept>(Descs.Q_STORE_ACCEPT) {
+        override fun wireValues() = arrayOf<Any?>(who)
+    }
+
+    /** `store-end` (194) */
+    class StoreEnd(
+        /** 1 `who` ref, optional */
+        @JvmField val who: Ref? = null,
+        /** 2 `mine` bool, optional */
+        @JvmField val mine: Boolean? = null,
+        /** 3 `delete` bool, optional */
+        @JvmField val delete: Boolean? = null,
+    ) : Args<Records.Replies.StoreEnd>(Descs.Q_STORE_END) {
+        override fun wireValues() = arrayOf<Any?>(who, mine, delete)
+    }
+
+    /** `storing` (195) */
+    class Storing : Args<Records.Replies.Storing>(Descs.Q_STORING) {
+        override fun wireValues() = arrayOf<Any?>()
+    }
+
+    /** `store-sheet` (196) */
+    class StoreSheet(
+        /** 1 `who` ref, optional */
+        @JvmField val who: Ref? = null,
+    ) : Args<Records.Replies.StoreSheet>(Descs.Q_STORE_SHEET) {
+        override fun wireValues() = arrayOf<Any?>(who)
     }
 
     /** `inspect-on` (200); the node's own */
@@ -1666,5 +1781,81 @@ object Asks {
         @JvmField val group: Ref? = null,
     ) : Args<Done>(Descs.Q_GROUP_NOT_ADDED_SEEN) {
         override fun wireValues() = arrayOf<Any?>(group)
+    }
+
+    /** `app-taken` (232); pages after through taken */
+    class AppTaken(
+        /** 1 `after` uint, optional */
+        @JvmField val after: Long? = null,
+        /** 2 `limit` uint, optional */
+        @JvmField val limit: Long? = null,
+    ) : Args<Records.Replies.AppTaken>(Descs.Q_APP_TAKEN) {
+        override fun wireValues() = arrayOf<Any?>(after, limit)
+    }
+
+    /** `app-taken-revoke` (233) */
+    class AppTakenRevoke(
+        /** 1 `id` ref, optional */
+        @JvmField val id: Ref? = null,
+    ) : Args<Done>(Descs.Q_APP_TAKEN_REVOKE) {
+        override fun wireValues() = arrayOf<Any?>(id)
+    }
+
+    /** `app-leave` (234) */
+    class AppLeave(
+        /** 1 `space` ref, optional */
+        @JvmField val space: Ref? = null,
+        /** 2 `admins` [ref], optional */
+        @JvmField val admins: List<Ref>? = null,
+        /** 3 `anyway` bool, optional */
+        @JvmField val anyway: Boolean? = null,
+    ) : Args<Records.Replies.AppLeave>(Descs.Q_APP_LEAVE) {
+        override fun wireValues() = arrayOf<Any?>(space, admins, anyway)
+    }
+
+    /** `app-take-on` (235) */
+    class AppTakeOn(
+        /** 1 `space` ref, optional */
+        @JvmField val space: Ref? = null,
+        /** 2 `yes` bool, optional */
+        @JvmField val yes: Boolean? = null,
+    ) : Args<Done>(Descs.Q_APP_TAKE_ON) {
+        override fun wireValues() = arrayOf<Any?>(space, yes)
+    }
+
+    /** `app-members` (236); pages after through members */
+    class AppMembers(
+        /** 1 `space` ref, optional */
+        @JvmField val space: Ref? = null,
+        /** 2 `after` uint, optional */
+        @JvmField val after: Long? = null,
+        /** 3 `limit` uint, optional */
+        @JvmField val limit: Long? = null,
+    ) : Args<Records.Replies.AppMembers>(Descs.Q_APP_MEMBERS) {
+        override fun wireValues() = arrayOf<Any?>(space, after, limit)
+    }
+
+    /** `help-back` (237) */
+    class HelpBack(
+        /** 1 `who` ref, optional */
+        @JvmField val who: Ref? = null,
+        /** 2 `at` text, optional */
+        @JvmField val at: String? = null,
+    ) : Args<Records.Replies.HelpBack>(Descs.Q_HELP_BACK) {
+        override fun wireValues() = arrayOf<Any?>(who, at)
+    }
+
+    /** `restore-with-help` (238) */
+    class RestoreWithHelp(
+        /** 1 `words` text, optional */
+        @JvmField val words: String? = null,
+        /** 2 `code` text, optional */
+        @JvmField val code: String? = null,
+        /** 3 `all_gone` bool, optional */
+        @JvmField val allGone: Boolean? = null,
+        /** 4 `name` text, optional */
+        @JvmField val name: String? = null,
+    ) : Args<Records.Replies.RestoreWithHelp>(Descs.Q_RESTORE_WITH_HELP) {
+        override fun wireValues() = arrayOf<Any?>(words, code, allGone, name)
     }
 }
