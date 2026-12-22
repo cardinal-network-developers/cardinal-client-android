@@ -77,7 +77,10 @@ fun helpAsk(words: String, code: String, allGone: String? = null) = Asks.Restore
 /** How coming back with a contact's code went. */
 sealed interface CameBack {
     /** The person is back: [note] in passing, or, where they started again, [card] until seen. */
-    data class Yes(val note: String? = null, val card: String? = null) : CameBack
+    data class Yes(val note: String? = null, val card: String? = null) : CameBack {
+        /** With a new account, and so no list of their people. */
+        val startedAgain get() = card != null
+    }
 
     /** Nobody who answered has the account; the person has [others] other devices. Nothing was changed. */
     data class NobodyHas(val helper: String?, val others: Long) : CameBack

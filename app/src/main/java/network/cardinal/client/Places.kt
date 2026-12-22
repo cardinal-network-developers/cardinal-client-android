@@ -300,7 +300,7 @@ fun ChatsPage(app: AppModel, notes: SnackbarHostState, chosen: ConversationId? =
         LazyColumn(contentPadding = inner) {
             item(key = "offline") { OfflineLine() }
             // After a recovery, while anyone is left to reach again (step 6).
-            if (app.toReach.isNotEmpty()) {
+            if (app.toReach.isNotEmpty() || app.fromGroups != null) {
                 item(key = "reach your people") {
                     Surface(
                         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
@@ -308,7 +308,7 @@ fun ChatsPage(app: AppModel, notes: SnackbarHostState, chosen: ConversationId? =
                         shape = MaterialTheme.shapes.medium,
                         color = MaterialTheme.colorScheme.secondaryContainer,
                     ) {
-                        Text(gettingBackLine(app.toReach.size), Modifier.padding(14.dp))
+                        Text(gettingBackLine(app.toReach.size + app.fromGroups.orEmpty().size), Modifier.padding(14.dp))
                     }
                 }
             }

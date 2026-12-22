@@ -165,6 +165,29 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** Asks someone back in touch to put the person back in touch with [r] (`group-connect` `via`, D244). */
     fun askToReach(r: ToReach, via: Id, viaName: String, note: String) = act {
+    /**
+     * The person started again with a contact's help, so there is no list of
+     * their people: those in the groups that came back, instead. Null
+     * otherwise, and once they set it aside.
+     */
+    var fromGroups by mutableStateOf<List<FromGroup>?>(null)
+        private set
+
+    private suspend fun loadFromGroups(me: ByteArray?, groups: Records.Replies.Groups) {
+        val whose = getApplication<Application>().getSharedPreferences("cardinal", 0).getString(STARTED_AGAIN, null)
+        fromGroups = if (whose == null || me == null || Id(me).hex != whose) null
+        else peopleFromGroups(
+            groups.groups.filter { it.forCall != true }.map(::groupFrom).filter { it.open }.map { g -> g to membersOf(g.id.id, asked = null) },
+        )
+    }
+
+    /** Their people are found, or not to be looked for here any more. */
+    fun peopleFound() {
+        getApplication<Application>().getSharedPreferences("cardinal", 0).edit().remove(STARTED_AGAIN).apply()
+        fromGroups = null
+        show(Screen.People)
+    }
+
         service.ask(Asks.GroupConnect(who = r.id.ref, via = via.ref, note = note.trim().ifEmpty { null }))
         this@AppModel.note = askedLine(viaName, r.name)
     }
@@ -873,6 +896,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 it == null || it == Records.Device.POWER_ADMIN || it == Records.Device.POWER_ROOT
             }
             val alerts = runCatching {
+            loadFromGroups(status.identity, groups)
                 service.ask(Asks.Guardians()).let { g -> recoveryAlerts(g, admin) + changeAlerts(g, admin) }
             }.getOrDefault(emptyList())
             waiting = alerts + lockedOutCards(status.spaces) + notices + succeedWithoutCards(status.spaces) +
@@ -2337,6 +2361,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      */
     fun proveNewWords(step: SetupStep.ProveNewWords, typed: List<String>) = viewModelScope.launch {
         if (!newWordsMatch(step.back.words, step.ask, typed)) {
+                    if (r.startedAgain) startedAgain()
             proveSaid = NEW_WORDS_DO_NOT_MATCH
             return@launch
         }
@@ -2351,6 +2376,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
         wordsProved(step.back)
     }
+    /** Remembers whose list of people did not come back, until they set that aside. */
+    private suspend fun startedAgain() {
+        val me = runCatching { service.ask(Asks.Status()).identity }.getOrNull() ?: return
+        getApplication<Application>().getSharedPreferences("cardinal", 0).edit().putString(STARTED_AGAIN, Id(me).hex).apply()
+    }
+
 
     /**
      * Step 5, a device the person no longer has (D296): said to the service,

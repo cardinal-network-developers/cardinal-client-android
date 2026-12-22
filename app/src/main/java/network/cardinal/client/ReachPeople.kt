@@ -64,9 +64,32 @@ fun toReach(c: Records.Replies.Contacts): List<ToReach> = c.contacts.filter { it
 fun backInTouch(c: Records.Replies.Contacts): List<Pair<Id, String>> =
     c.contacts.filter { it.unreached != true && !it.refused }.map { Id(it.identity) to it.name }
 
-/** Above the chats while anyone is left to reach. */
+/** Above the chats while anyone is left to reach; with no count where nobody can say who is. */
 fun gettingBackLine(n: Int) =
-    "Getting back: $REACH_YOUR_PEOPLE (${if (n == 1) "1 person" else "$n people"} left)."
+    if (n == 0) "Getting back: $REACH_YOUR_PEOPLE."
+    else "Getting back: $REACH_YOUR_PEOPLE (${if (n == 1) "1 person" else "$n people"} left)."
+
+/** Where it is kept whose list of people did not come back (`restore-with-help` `started`). */
+const val STARTED_AGAIN = "started-again"
+
+const val FROM_GROUPS_WHY = "Your list of people did not come back. Here are the people in the groups that did. Send each an " +
+    "invitation, by whatever way you share, or ask in the group to meet them."
+const val NO_GROUPS_YET = "No groups have come back yet. They come from the people you reach again."
+const val INVITE_OTHERS = "Invite someone else"
+const val INVITE_OTHERS_WHY = "Anyone you remember who is not here."
+const val PEOPLE_FOUND = "Done"
+
+/** Someone in the groups that came back who is not a contact: who, as shown there, and the groups. */
+data class FromGroup(val id: Id, val name: String, val groups: List<Pair<ConversationId, String>>) {
+    val where get() = "In ${andList(groups.map { it.second })}"
+}
+
+/** Everyone in these groups who is still in one and is not a contact, each once, by name. */
+fun peopleFromGroups(groups: List<Pair<Person, List<Member>>>): List<FromGroup> =
+    groups.flatMap { (g, all) -> all.filter { !it.you && !it.contact && !it.left && !it.takenOut }.map { it to g } }
+        .groupBy { it.first.id }
+        .map { (id, at) -> FromGroup(id, at.first().first.name, at.map { (_, g) -> g.id to g.name }) }
+        .sortedBy { it.name.lowercase() }
 
 fun askedLine(via: String, who: String) = "Asked $via to put you back in touch with $who."
 
@@ -98,6 +121,28 @@ fun ReachPeoplePage(app: AppModel, notes: SnackbarHostState) {
         snackbarHost = { SnackbarHost(notes) },
     ) { inner ->
         LazyColumn(contentPadding = inner) {
+            val groups = app.fromGroups
+            if (groups != null) {
+                item { Text(FROM_GROUPS_WHY, Modifier.padding(horizontal = 18.dp, vertical = 8.dp)) }
+                if (groups.isEmpty()) {
+                    item { Text(NO_GROUPS_YET, Modifier.padding(horizontal = 18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+                items(groups, key = { "group " + it.id.hex }) { p ->
+                    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+                        Column(Modifier.padding(14.dp)) {
+                            Text(p.name, fontWeight = FontWeight.Bold)
+                            Text(p.where, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row {
+                                TextButton(onClick = { app.show(Screen.Add(invite = true)) }) { Text(INVITE_ITEM) }
+                                TextButton(onClick = { app.askToMeet(p.groups.first().first, p.name, p.id) }) { Text("Ask to meet") }
+                            }
+                        }
+                    }
+                }
+                item { GoRow(null, INVITE_OTHERS, INVITE_OTHERS_WHY) { app.show(Screen.Add(invite = true)) } }
+                item { TextButton(onClick = { app.peopleFound() }, Modifier.padding(horizontal = 12.dp)) { Text(PEOPLE_FOUND) } }
+                if (app.toReach.isEmpty()) return@LazyColumn
+            }
             item { Text(REACH_WHY, Modifier.padding(horizontal = 18.dp, vertical = 8.dp)) }
             if (app.toReach.isEmpty()) item { Text(EVERYONE_BACK, Modifier.padding(18.dp), fontWeight = FontWeight.Bold) }
             if (app.reached.isEmpty() && app.toReach.isNotEmpty()) {

@@ -28,4 +28,21 @@ class ReachPeopleTest {
         assertEquals("Getting back: Reach your people (1 person left).", gettingBackLine(1))
         assertEquals("Asked Bo to put you back in touch with Dee.", askedLine("Bo", "Dee"))
     }
+
+    @Test
+    fun with_no_list_of_people_those_in_the_groups_that_came_back_are_listed_once_each() {
+        fun member(b: Int, name: String, you: Boolean = false, contact: Boolean = false, left: Boolean = false, out: Boolean = false) =
+            Member(Id(bytes(b)), name, null, you, contact, admin = false, left = left, takenOut = out)
+        fun group(b: Int, name: String) = Person(name, ConversationId(Id(bytes(b)), true), false, false, 0, "")
+        val choir = group(20, "Choir")
+        val walks = group(21, "Walks")
+        val listed = peopleFromGroups(
+            listOf(
+                choir to listOf(member(1, "Ana", you = true), member(2, "Ben", contact = true), member(3, "Sam"), member(4, "Dee", left = true)),
+                walks to listOf(member(3, "Sam"), member(5, "Cy"), member(6, "Eve", out = true)),
+            ),
+        )
+        assertEquals(listOf("Cy" to "In Walks", "Sam" to "In Choir and Walks"), listed.map { it.name to it.where })
+        assertEquals("Getting back: Reach your people.", gettingBackLine(0))
+    }
 }
