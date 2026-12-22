@@ -836,6 +836,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             calls = loadCalls(groups, made, them)
             val shownAs = calls.associate { it.id to callShownName(it) }
             val theirs = made.map { g -> shownAs[g.id]?.let { g.copy(name = it) } ?: g }
+            val before = people
             people = (them + theirs).sortedByDescending { it.lastTime ?: 0L }
             // What contacts add of names: the same-name warning, Introduce as (D141, D143).
             runCatching { service.ask(Asks.Contacts()) }.getOrNull()?.let { c ->
@@ -889,6 +890,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 is Screen.HelpBack -> movedTo(people, s.id)?.let { screen = Screen.HelpBack(it) }
                 else -> {}
             }
+            // One that is listed no more, as one handed on that this person has
+            // not said they stay in, leaves no empty page: what is asked of it is on Chats.
+            val on = when (val s = screen) {
+                is Screen.Chat -> s.id
+                is Screen.About -> s.id
+                else -> null
+            }
+            if (on != null && groupGone(before, people, on)) show(Screen.People)
             when (val s = screen) {
                 is Screen.Chat -> {
                     loadChat(s.id)

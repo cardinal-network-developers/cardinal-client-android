@@ -9185,9 +9185,22 @@ def phone_lost_groups(ctx):
               or print("  phone:", group_of(phone_ask, "Book club")))
         shot("lost-10-hand-on-undone")
         tap_exact("Yes")
-        check("Yes, and it is Sam's again", until_true(lambda: group_of(phone_ask, "Book club").get("group") == theirs, 60)
+        # The laptop had joined Sam's group for them: where the phone had not vouched for that before the loss, it asks again.
+        offered = lambda: any(o["name"] == "Book club" for o in phone_ask({"cmd": "groups"}).get("offers", []))
+        within = lambda: group_of(phone_ask, "Book club").get("group") == theirs
+        check("Yes, and it is Sam's again, with the phone in it or asked to stay", until_true(lambda: within() or offered(), 90)
+              or print("  phone:", phone_ask({"cmd": "groups"})))
+        if not within():
+            print("the phone is asked to stay in it", flush=True)
+            check("and it asks on Chats, not on an empty page", until_true(lambda: says("New chat"), 15) and seek("Stay in it", 15)
+                  or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
+            shot("lost-11-stay-in-it")
+            tap_exact("Stay in it")
+        check("and it is in Sam's Book club, as an admin",
+              until_true(lambda: within() and role_in(phone_ask, theirs, "You") == "admin", 60)
               or print("  phone:", group_of(phone_ask, "Book club")))
-        shot("lost-11-sams-again")
+        check("where the line is gone", until_true(lambda: not says(fell), 20))
+        shot("lost-12-sams-again")
     finally:
         adb("reverse", "--remove", f"tcp:{laptop.port}")
         laptop.stop()

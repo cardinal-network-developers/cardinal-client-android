@@ -151,6 +151,16 @@ class SuccessionTest {
     }
 
     @Test
+    fun a_group_listed_no_more_is_gone_and_one_moved_on_or_not_listed_yet_is_not() {
+        val before = listOf(group("""{"group":"aa","name":"Choir"}"""), group("""{"group":"cc","name":"Band"}"""))
+        val now = listOf(group("""{"group":"bb","name":"Choir","was":"aa"}"""))
+        assertTrue(groupGone(before, now, aChat("g:cc")))
+        assertFalse(groupGone(before, now, aChat("g:aa")))
+        assertFalse(groupGone(before, now, aChat("g:dd")))
+        assertFalse(groupGone(before, before, aChat("g:cc")))
+    }
+
+    @Test
     fun roles_offered_are_the_ones_this_person_may_give() {
         assertEquals(listOf("reader", "member", "admin"), rolesOffered("owner", "member"))
         assertEquals(listOf("reader", "member", "admin"), rolesOffered("owner", "admin"))

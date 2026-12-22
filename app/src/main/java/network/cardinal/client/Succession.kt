@@ -333,6 +333,10 @@ fun movedTo(list: List<Person>, id: ConversationId): ConversationId? {
     return list.firstOrNull { it.moves.was == id.id }?.id
 }
 
+/** Whether the group `id` was listed [before] and is not [now], under its own id or the one it moved on to. */
+fun groupGone(before: List<Person>, now: List<Person>, id: ConversationId): Boolean =
+    id.group && before.any { it.id == id } && now.none { it.id == id } && movedTo(now, id) == null
+
 /** The roles in a group, as the service names them, with what each is called and what it may do. */
 val ROLES = listOf(
     Triple("reader", "Reader", "Can read, and cannot write"),
