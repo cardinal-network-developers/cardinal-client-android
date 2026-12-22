@@ -1031,6 +1031,7 @@ fun Pages(app: AppModel) {
                 Screen.Files -> Tabs(app) { FilesPage(app, notes) }
                 Screen.Devices -> DevicesPage(app, notes)
                 is Screen.HelpBack -> HelpBackPage(app, s.id, notes)
+                is Screen.Keeping -> KeepingPage(app, s.id, notes)
                 is Screen.Add -> if (s.invite) InvitePage(app, notes) else UseInvitationPage(app, notes)
                 Screen.Settings -> SettingsPage(app, notes)
                 is Screen.Part -> SettingsPartPage(app, s.part, notes)
@@ -2356,6 +2357,7 @@ fun Setup(app: AppModel) {
                         "They are the only way back in if you lose all your devices, and anyone " +
                             "who has them can become you. They will not be shown again.",
                     )
+                    Text(WORDS_BRING)
                     step.words.chunked(2).forEachIndexed { row, pair ->
                         Row {
                             pair.forEachIndexed { col, word ->

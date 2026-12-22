@@ -1248,68 +1248,102 @@ fun MessageActions(
  * this person a card with Accept, Decline and More info; everything else a
  * centred system line with its time, which opens More info.
  */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun HostingCard(app: AppModel, c: HostCard) {
+    if (c.things != null) return ThingsCard(app, c, c.things)
     var more by remember(c.key) { mutableStateOf(false) }
     val hosted = app.hostings?.history?.firstOrNull { it.mine == c.mine && sameWho(it.who, c.who) && it.offeredAt == c.offeredAt }
     if (c.live) {
         val accepting = "accept ${c.who}"
         val declining = "decline ${c.who}"
         val busy = app.pending
-        Card(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(Icons.Outlined.Inbox, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                    Text(
-                        cardLine(c),
-                        style = chat(MaterialTheme.typography.bodyLarge),
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    )
-                }
-                androidx.compose.foundation.layout.FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Button(
-                        onClick = { app.hostAccept(c.who) },
-                        enabled = busy == null,
-                        modifier = Modifier.semantics { contentDescription = "Accept ${c.name}'s offer" },
-                    ) {
-                        if (busy == accepting) Spinner() else Text("Accept")
-                    }
-                    OutlinedButton(
-                        onClick = { app.hostEnd(c.who, "decline") },
-                        enabled = busy == null,
-                        modifier = Modifier.semantics { contentDescription = "Decline ${c.name}'s offer" },
-                    ) {
-                        if (busy == declining) Spinner() else Text("Decline")
-                    }
-                    TextButton(onClick = { more = true }) { Text("More info") }
-                }
-                (app.failed[accepting] ?: app.failed[declining])?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-                }
+        OfferCard(Icons.Outlined.Inbox, cardLine(c), trouble = app.failed[accepting] ?: app.failed[declining]) {
+            Button(
+                onClick = { app.hostAccept(c.who) },
+                enabled = busy == null,
+                modifier = Modifier.semantics { contentDescription = "Accept ${c.name}'s offer" },
+            ) {
+                if (busy == accepting) Spinner() else Text("Accept")
             }
+            OutlinedButton(
+                onClick = { app.hostEnd(c.who, "decline") },
+                enabled = busy == null,
+                modifier = Modifier.semantics { contentDescription = "Decline ${c.name}'s offer" },
+            ) {
+                if (busy == declining) Spinner() else Text("Decline")
+            }
+            TextButton(onClick = { more = true }) { Text("More info") }
         }
     } else {
-        Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-            Text(
-                cardSystemLine(c),
-                Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
-                    .clickable(enabled = hosted != null, onClickLabel = "More info") { more = true }
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                style = chat(MaterialTheme.typography.bodyMedium),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-        }
+        SystemLine(cardSystemLine(c), if (hosted != null) ({ more = true }) else null)
     }
     if (more && hosted != null) HostingInfo(app, c, hosted) { more = false }
+}
+
+/** An offer to keep a copy of this person's things (D331), with what they are told before a yes; what became of one, a line, which leads to it while it stands. */
+@Composable
+private fun ThingsCard(app: AppModel, c: HostCard, t: Things) {
+    if (c.live) {
+        OfferCard(
+            Icons.Filled.FolderShared, cardLine(c), t.sees,
+            trouble = app.failed["store-accept ${c.who}"] ?: app.failed["store-decline ${c.who}"],
+        ) { CopyAnswer(app, c.who, c.name) }
+    } else {
+        val id = (app.screen as? Screen.Chat)?.id
+        val stands = c.newest && (c.state == CardState.ACCEPTED || c.state == CardState.OFFERED)
+        SystemLine(cardSystemLine(c), if (stands && id != null) ({ app.show(Screen.Keeping(id)) }) else null)
+    }
+}
+
+/** An offer to answer, among the messages: what it is, what goes with it, its answers, and why one was not taken. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun OfferCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    line: String,
+    says: String? = null,
+    trouble: String?,
+    answers: @Composable () -> Unit,
+) {
+    val on = MaterialTheme.colorScheme.onSecondaryContainer
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(icon, null, tint = on)
+                Text(
+                    line,
+                    style = chat(MaterialTheme.typography.bodyLarge),
+                    color = on,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+            says?.let { Text(it, style = chat(MaterialTheme.typography.bodyMedium), color = on) }
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) { answers() }
+            trouble?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+        }
+    }
+}
+
+/** What became of an offer, among the messages. */
+@Composable
+private fun SystemLine(line: String, open: (() -> Unit)?) {
+    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+        Text(
+            line,
+            Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
+                .clickable(enabled = open != null, onClickLabel = "More info") { open?.invoke() }
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            style = chat(MaterialTheme.typography.bodyMedium),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+    }
 }
 
 @Composable

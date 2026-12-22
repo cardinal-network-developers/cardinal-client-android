@@ -633,14 +633,6 @@ fun syncLine(status: Rec): String {
     }
 }
 
-fun copiesLine(status: Rec): String {
-    return when (val n = status.optRec("copies")?.optInt("count") ?: 0) {
-        0 -> "No copies of your files have been checked yet"
-        1 -> "Your files older than an hour are on one device"
-        else -> "Your files older than an hour are on $n devices"
-    }
-}
-
 fun networkFrom(n: Rec?): Network {
     if (n == null) return Network()
     return Network(

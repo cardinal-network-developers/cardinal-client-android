@@ -159,6 +159,10 @@ private fun Heading(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+/** A heading as this file's, for a page kept elsewhere. */
+@Composable
+fun PartHeading(text: String) = Heading(text)
+
 @Composable
 private fun Quiet(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -278,7 +282,7 @@ fun ChatsPage(app: AppModel, notes: SnackbarHostState, chosen: ConversationId? =
     ) { inner ->
         val n = app.network
         val asking = n.ask && app.networkPutAside != n.line + (n.router ?: "")
-        if (app.people.isEmpty() && app.calls.isEmpty() && app.waiting.isEmpty() && app.rejoin.isEmpty() && app.notSaved == null && app.recoveredFiles == null && app.wordsUnreadable == null && app.told.isEmpty() && !asking) {
+        if (app.people.isEmpty() && app.calls.isEmpty() && app.waiting.isEmpty() && app.rejoin.isEmpty() && app.notSaved == null && app.recoveredFiles == null && (app.full == null || app.fullSeen) && app.wordsUnreadable == null && app.told.isEmpty() && !asking) {
             Column(
                 Modifier.padding(inner).fillMaxSize().padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -343,6 +347,7 @@ fun ChatsPage(app: AppModel, notes: SnackbarHostState, chosen: ConversationId? =
             app.recoveredFiles?.let { said ->
                 item(key = "recovered files") { SaidCard(said, SEEN) { app.recoveredFilesSeen() } }
             }
+            app.full?.takeIf { !app.fullSeen }?.let { f -> item(key = "full") { FullCard(app, f) } }
             if (app.keptChanges.isNotEmpty()) item(key = "kept changes") { KeptChangesCard(app, app.keptChanges) }
             if (app.keptMembers.isNotEmpty()) item(key = "kept members") { KeptMembersCard(app, app.keptMembers) }
             items(app.newDevices, key = { "new " + it.key }) { d -> NewDeviceCard(app, d) }
@@ -469,9 +474,10 @@ private fun CallRow(app: AppModel, g: CallGroup, chosen: Boolean = false) {
 @Composable
 private fun ChatRow(app: AppModel, person: Person, chosen: Boolean = false) {
     // An offer still to be answered is the row's newest news, and counts as unread.
-    val offer = if (person.isGroup) null else cardsWith(app.hostCards, person.id.id).lastOrNull { it.live }
-        ?.takeIf { (it.offeredAt ?: 0) >= (person.lastTime ?: 0) }
-    val count = person.unread + if (offer != null) 1 else 0
+    val offers = if (person.isGroup) emptyList() else cardsWith(app.hostCards, person.id.id)
+        .filter { it.live && (it.offeredAt ?: 0) >= (person.lastTime ?: 0) }.sortedBy { it.offeredAt ?: 0 }
+    val offer = offers.lastOrNull()
+    val count = person.unread + offers.size
     val unread = count > 0
     val weight = if (unread) FontWeight.Bold else FontWeight.Normal
     ListItem(
@@ -741,6 +747,7 @@ fun DetailsPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
                     }
                 }
             }
+            StoringRows(app, person)
             if (app.met.isNotEmpty()) Quiet(app.met, Modifier.padding(horizontal = 16.dp))
             var introducing by remember { mutableStateOf(false) }
             GoRow(null, "Introduce ${person.name} to…") { introducing = true }
@@ -1088,7 +1095,7 @@ fun partLine(p: SettingsPart) = when (p) {
     SettingsPart.CONVERSATIONS -> "Text size, read receipts, history"
     SettingsPart.NOTIFICATIONS -> "Quiet messages, ringing while asleep"
     SettingsPart.RECOVERY -> "Guardians, and people you guard"
-    SettingsPart.STORAGE -> "What each conversation keeps on this phone"
+    SettingsPart.STORAGE -> "Copies of your files, and what this phone keeps"
     SettingsPart.HELPING -> "Keeping messages for the people you trust"
     SettingsPart.NETWORK -> "Advanced: this network, Bluetooth"
     SettingsPart.APPLICATIONS -> "Programs you let use your things"
@@ -1132,7 +1139,7 @@ fun SettingsPage(app: AppModel, notes: SnackbarHostState) {
                 )
             }
             item { HorizontalDivider() }
-            item { GoRow(Icons.Filled.Devices, "Devices", "Your devices, and adding one") { app.show(Screen.Devices) } }
+            item { GoRow(Icons.Filled.Devices, "Devices", "Your devices, and adding one") { app.showDevices(from = Screen.Settings) } }
             item { GoRow(Icons.Filled.People, PEOPLE_SEEN, "To tell who is who") { app.show(Screen.Seen) } }
             items(SettingsPart.entries.toList(), key = { it.name }) { p ->
                 GoRow(partIcon(p), partTitle(p), partLine(p)) { app.show(Screen.Part(p)) }
@@ -1168,7 +1175,12 @@ fun SettingsPartPage(app: AppModel, part: SettingsPart, notes: SnackbarHostState
                     History(app)
                 }
                 SettingsPart.NOTIFICATIONS -> NotificationsAndCalls(app)
-                SettingsPart.STORAGE -> app.usage?.let { Storage(app, it) } ?: Quiet("This phone cannot count what it keeps.")
+                SettingsPart.STORAGE -> {
+                    CopiesPart(app)
+                    HorizontalDivider(Modifier.padding(top = 8.dp))
+                    Heading("What each conversation keeps on this phone")
+                    app.usage?.let { Storage(app, it) } ?: Quiet("This phone cannot count what it keeps.")
+                }
                 SettingsPart.HELPING -> {
                     Quiet("Your always-on devices can keep the messages of people you trust while their devices are off. Offer it from someone's Details › Connection.")
                     HostingList(app)

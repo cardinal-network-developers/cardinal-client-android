@@ -1097,14 +1097,6 @@ fun syncLine(status: Records.Replies.Status): String {
     }
 }
 
-fun copiesLine(status: Records.Replies.Status): String {
-    return when (val n = status.copies?.count ?: 0L) {
-        0L -> "No copies of your files have been checked yet"
-        1L -> "Your files older than an hour are on one device"
-        else -> "Your files older than an hour are on $n devices"
-    }
-}
-
 /** A wait in words: "3 days", "5 hours", "20 minutes". */
 fun waitWords(secs: Long): String {
     val (n, unit) = when {

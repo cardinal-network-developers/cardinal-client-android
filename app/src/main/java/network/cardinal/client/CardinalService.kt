@@ -633,6 +633,15 @@ class CardinalService : Service() {
                 builder.environment()["CARDINAL2_TEST_ROUTER_MAC"] = router.readText().trim()
                 builder.environment()["CARDINAL2_TEST_GATEWAY"] = "127.0.0.1:9"
             }
+            // And `test-environment`: a line for each of the service's own
+            // settings for tests, NAME=value, such as how soon copies are counted.
+            val tests = File(context.filesDir, "test-environment")
+            if (tests.exists()) {
+                for (line in tests.readLines()) {
+                    val (name, value) = line.split('=', limit = 2).takeIf { it.size == 2 } ?: continue
+                    if (name.startsWith("CARDINAL2_TEST_")) builder.environment()[name] = value.trim()
+                }
+            }
             return builder
         }
 

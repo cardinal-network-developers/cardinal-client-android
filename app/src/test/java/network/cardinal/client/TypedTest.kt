@@ -334,7 +334,7 @@ class TypedTest {
             listOf(
                 r.isNull("identity"), r.optString("identity"), pairing?.optString("state"), pairing?.optString("code"), pairingLine(pairing),
                 r.optRec("conditions")?.optBoolean("metered") == true, r.optString("retention"), syncLine(r), notSavedLine(r),
-                networkFrom(r.optRec("network")), r.recs("devices").map(::deviceFrom), copiesLine(r), holderLines(r),
+                networkFrom(r.optRec("network")), r.recs("devices").map(::deviceFrom), holderLines(r),
                 routersFrom(r.optRec("router")), bluetoothFrom(r.optRec("bluetooth")), r.optRec("old")?.optString("keep").orEmpty(),
             )
         }
@@ -398,7 +398,7 @@ class TypedTest {
         is Records.Replies.Status -> listOf(
             t.identity == null, t.identity?.toHex().orEmpty(), t.pairing?.state, t.pairing?.code.orEmpty().takeIf { t.pairing != null },
             pairingLine(t.pairing), t.conditions.metered, t.retention, syncLine(t), notSavedLine(t), networkFrom(t.network),
-            t.devices.map(::deviceFrom), copiesLine(t), holderLines(t), routersFrom(t.router), bluetoothFrom(t.bluetooth), t.old.keep,
+            t.devices.map(::deviceFrom), holderLines(t), routersFrom(t.router), bluetoothFrom(t.bluetooth), t.old.keep,
         )
         is Records.Replies.Bluetooth -> listOf(bluetoothFrom(t))
         is Records.Replies.PairStatus -> listOf(t.state, joinedLine(t), t.code.orEmpty(), pairingLine(t))

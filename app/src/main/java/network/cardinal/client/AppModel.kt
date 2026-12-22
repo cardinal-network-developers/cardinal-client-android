@@ -39,6 +39,8 @@ sealed interface Screen {
     data class Connection(val id: ConversationId) : Screen
     /** Details › Help *name* come back: a code for a contact who lost every device (`help-back`). */
     data class HelpBack(val id: ConversationId) : Screen
+    /** Keeping copies of each other's things, with one person (D331): opened from Details, or [from] elsewhere. */
+    data class Keeping(val id: ConversationId, val from: Screen = About(id), val offering: Boolean = false) : Screen
     data object Files : Screen
     /** Settings › Devices: this person's devices, and adding one. */
     data object Devices : Screen
@@ -163,8 +165,6 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var reached by mutableStateOf(emptyList<Pair<Id, String>>())
         private set
 
-    /** Asks someone back in touch to put the person back in touch with [r] (`group-connect` `via`, D244). */
-    fun askToReach(r: ToReach, via: Id, viaName: String, note: String) = act {
     /**
      * The person started again with a contact's help, so there is no list of
      * their people: those in the groups that came back, instead. Null
@@ -188,6 +188,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         show(Screen.People)
     }
 
+    /** Asks someone back in touch to put the person back in touch with [r] (`group-connect` `via`, D244). */
+    fun askToReach(r: ToReach, via: Id, viaName: String, note: String) = act {
         service.ask(Asks.GroupConnect(who = r.id.ref, via = via.ref, note = note.trim().ifEmpty { null }))
         this@AppModel.note = askedLine(viaName, r.name)
     }
@@ -275,7 +277,26 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var hostings by mutableStateOf<Hostings?>(null)
         private set
     /** Each hosting offer as a card in the conversation with the host, as `hosting` says ([cardsOf]). */
-    val hostCards: List<HostCard> get() = hostings?.let(::cardsOf).orEmpty()
+    val hostCards: List<HostCard> get() = hostings?.let(::cardsOf).orEmpty() + storing?.let(::cardsOfStoring).orEmpty()
+
+    /** Who keeps a copy of whose things, and which of this person's devices can (`storing`, D331). */
+    var storing by mutableStateOf<Records.Replies.Storing?>(null)
+        private set
+    /** What `status` says of the copies of this person's files, and what this device is called. */
+    var counted by mutableStateOf<Records.Copies?>(null)
+        private set
+    var thisDevice by mutableStateOf("")
+        private set
+    /** This device is full, with the only copy of something (D353); and whether the person has seen it said on Chats. */
+    var full by mutableStateOf<Full?>(null)
+        private set
+    var fullSeen by mutableStateOf(false)
+    /** How many copies the person wants (`copies`), as on show: a number just pressed before it is sent. */
+    var wanted by mutableStateOf<Wanted?>(null)
+        private set
+    /** What Look again did: on Storage until it is left. */
+    var copySaid by mutableStateOf<String?>(null)
+        private set
 
     /**
      * An action that waits on the service: what it is ("accept who"), while
@@ -635,7 +656,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             while (true) {
                 kotlinx.coroutines.delay(5_000)
-                if (screen == Screen.Devices && away == null) load()
+                // So are the pages that say how much is kept where.
+                val counts = screen == Screen.Devices || screen == Screen.Part(SettingsPart.STORAGE) || screen is Screen.Keeping
+                if (counts && away == null) load()
                 // Nor when a path to someone is checked: About them is asked again too.
                 val about = (screen as? Screen.About)?.id ?: (screen as? Screen.Connection)?.id
                 about?.let {
@@ -765,6 +788,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             neighbour = null
         }
         if (next !is Screen.Connection || next.id != offering) offering = null
+        copySaid = null
         screen = next
         emptied = null
         if (next is Screen.Files) path = ""
@@ -782,14 +806,28 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         refresh()
     }
 
+    /** Your devices, from another page than Settings, which Back leads to again. */
+    fun showDevices(from: Screen) {
+        devicesFrom = from
+        show(Screen.Devices)
+    }
+
+    private var devicesFrom: Screen? = null
+
     fun back(): Boolean {
         when (val s = screen) {
             is Screen.About -> show(Screen.Chat(s.id))
             is Screen.Connection -> show(Screen.About(s.id))
             is Screen.HelpBack -> show(Screen.About(s.id))
+            is Screen.Keeping -> show(s.from)
             is Screen.Chat, is Screen.Add, Screen.Settings -> show(Screen.People)
             Screen.Files -> if (path.isNotEmpty()) up() else show(Screen.People)
-            Screen.Devices, is Screen.Part -> show(Screen.Settings)
+            Screen.Devices -> {
+                val from = devicesFrom
+                devicesFrom = null
+                show(from ?: Screen.Settings)
+            }
+            is Screen.Part -> show(Screen.Settings)
             Screen.Review, Screen.ReachPeople -> show(Screen.People)
             Screen.Seen -> show(Screen.Settings)
             Screen.People -> return false
@@ -838,6 +876,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             retention = status.retention
             sync = syncLine(status)
             notSaved = notSavedLine(status)
+            counted = status.copies
+            thisDevice = status.devices.firstOrNull { it.this_ }?.name.orEmpty()
+            full = fullOf(status.old, thisDevice, status.devices.filter { !it.this_ && !it.online }.map { it.name })
+            if (full == null) fullSeen = false
             // Counted at the service's last start: said until seen, and again only after another.
             if (status.uptimeS < upFor) recoveredSeen = false
             upFor = status.uptimeS
@@ -854,6 +896,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             val made = groups.groups.map(::groupFrom)
             rejoin = groups.rejoin.orEmpty().map(::rejoinFrom)
             groupRoles = groupRolesFrom(groups)
+            loadFromGroups(status.identity, groups)
             // Groups made for a call are listed under Calls, and shown by
             // their members' names as this person names them.
             calls = loadCalls(groups, made, them)
@@ -896,7 +939,6 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 it == null || it == Records.Device.POWER_ADMIN || it == Records.Device.POWER_ROOT
             }
             val alerts = runCatching {
-            loadFromGroups(status.identity, groups)
                 service.ask(Asks.Guardians()).let { g -> recoveryAlerts(g, admin) + changeAlerts(g, admin) }
             }.getOrDefault(emptyList())
             waiting = alerts + lockedOutCards(status.spaces) + notices + succeedWithoutCards(status.spaces) +
@@ -912,6 +954,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 is Screen.Chat -> movedTo(people, s.id)?.let { screen = Screen.Chat(it) }
                 is Screen.About -> movedTo(people, s.id)?.let { screen = Screen.About(it) }
                 is Screen.HelpBack -> movedTo(people, s.id)?.let { screen = Screen.HelpBack(it) }
+                is Screen.Keeping -> movedTo(people, s.id)?.let { screen = Screen.Keeping(it) }
                 else -> {}
             }
             // One that is listed no more, as one handed on that this person has
@@ -941,6 +984,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     loadKept()
                     loadHostings()
                 }
+                is Screen.Keeping -> loadHostings()
                 is Screen.Add, is Screen.HelpBack -> {}
                 Screen.Files -> {
                     val reply = service.ask(Asks.Files(path = path))
@@ -958,7 +1002,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 Screen.Devices -> {
                     myName = service.ask(Asks.Me()).name
                     devices = status.devices.map(::deviceFrom)
-                    copies = (listOf(copiesLine(status)) + holderLines(status)).joinToString("\n")
+                    copies = (listOf(enoughOf(status.copies).says) + holderLines(status)).joinToString("\n")
                     loadGuardians()
                 }
                 Screen.Settings, is Screen.Part -> {
@@ -981,6 +1025,13 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                         null
                     }
                     keepOld = status.old.keep
+                    if (s == Screen.Part(SettingsPart.STORAGE) && wanting?.isActive != true) {
+                        wanted = try {
+                            wantedFrom(service.ask(Asks.Copies()))
+                        } catch (_: ServiceError) {
+                            null
+                        }
+                    }
                     if (s == Screen.Part(SettingsPart.APPLICATIONS)) {
                         approvals = try {
                             approvalsBySpace(service.ask(Asks.Approvals()).approvals.map(::approvalFrom))
@@ -1165,6 +1216,107 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         } catch (_: java.io.IOException) {
             hostings
         }
+        storing = try {
+            service.ask(Asks.Storing())
+        } catch (e: ServiceError) {
+            if (e.message.orEmpty().contains("unknown", ignoreCase = true)) null else storing
+        } catch (_: java.io.IOException) {
+            storing
+        }
+    }
+
+    /**
+     * Offers to keep a copy of [who]'s things on [devices], up to [bytes] on
+     * each, or changes what stands, which needs no new yes. [done] once the
+     * service took it: what was typed stays where it did not.
+     */
+    fun storeOffer(who: Id, name: String, devices: List<String>, bytes: Long, changing: Boolean, done: () -> Unit) =
+        waiting("store-offer $who") {
+            service.ask(Asks.StoreOffer(who = who.ref, devices = devices.ifEmpty { null }, bytes = bytes))
+            note = copyOffered(name, changing)
+            done()
+        }
+
+    fun storeAccept(who: Id, name: String) = waiting("store-accept $who") {
+        service.ask(Asks.StoreAccept(who = who.ref))
+        note = copyAccepted(name)
+    }
+
+    /** Declines an offer to keep a copy of this person's things. */
+    fun storeDecline(who: Id, name: String) = waiting("store-decline $who") {
+        service.ask(Asks.StoreEnd(who = who.ref, mine = false))
+        note = copyDeclined(name)
+    }
+
+    /** Ends keeping a copy, one way; with [delete], what this device keeps for them goes now. */
+    fun storeEnd(who: Id, name: String, mine: Boolean, delete: Boolean) = waiting("store-end $who") {
+        val r = service.ask(Asks.StoreEnd(who = who.ref, mine = mine, delete = delete.takeIf { it }))
+        note = copyStopped(name, mine, r.deleted)
+    }
+
+    /** What to type on a new device of someone this person keeps a copy for (`store-sheet`). */
+    var sheetOnShow by mutableStateOf<Pair<String, List<SheetDevice>>?>(null)
+
+    fun showSheet(who: Id, name: String) = waiting("store-sheet $who") {
+        sheetOnShow = name to sheetFrom(service.ask(Asks.StoreSheet(who = who.ref)))
+    }
+
+    /** A number pressed, not yet sent: the person going from 2 to 5 says 5, not each on the way. */
+    private var wanting: kotlinx.coroutines.Job? = null
+
+    /** How many copies the person wants, and how many of them with other people. */
+    fun wantCopies(copies: Long, away: Long) {
+        val now = wanted ?: return
+        wanting?.cancel()
+        val was = wantedSaid ?: now
+        wantedSaid = was
+        wanted = Wanted(copies, away, now.copiesChosen && copies == now.copies, now.awayChosen && away == now.away)
+        // Not with the page: a number pressed just before it is left is meant too.
+        wanting = afterwards.launch {
+            delay(WANT_SETTLED_MS)
+            // Only what differs from what stood, so that a number Cardinal chose stays its own.
+            want(Asks.Copies(copies = copies.takeIf { it != was.copies }, away = away.takeIf { it != was.away }))
+        }
+    }
+
+    /** What the service last said, while what is on show is ahead of it. */
+    private var wantedSaid: Wanted? = null
+
+    /** Leaves both numbers to Cardinal again. */
+    fun letCardinalChoose() {
+        wanting?.cancel()
+        wanting = afterwards.launch { want(Asks.Copies(unset = true)) }
+    }
+
+    private suspend fun want(ask: Asks.Copies) {
+        failed = failed - HOW_MANY
+        try {
+            wanted = wantedFrom(service.ask(ask))
+        } catch (e: ServiceError) {
+            wanted = wantedSaid
+            failed = failed + (HOW_MANY to e.message.orEmpty())
+        } catch (_: java.io.IOException) {
+            wanted = wantedSaid
+        }
+        wantedSaid = null
+        wanting = null
+        refresh()
+    }
+
+    /** Looks once more for what a full device can let go of (`free-space`): nothing that has no other copy. */
+    fun lookAgain() = waiting(LOOK_AGAIN) {
+        copySaid = lookedAgain(service.ask(Asks.FreeSpace()))
+    }
+
+    /** Whom to ask to keep a copy: those not doing it, the ones who keep the person's messages first: they have a device that is always on. */
+    fun whoCouldKeep(): List<Person> = trusted()
+        .filter { p -> storing?.let { standing(it, p.id.id, false) } == null }
+        .sortedBy { hostings?.theirsOf(it.id.id)?.accepted != true }
+
+    /** The conversation with [person], the words to ask with in its field, to send or change. Nothing is sent here. */
+    fun askToKeep(person: Person) {
+        keepDraft(person.id, putBefore(ASK_MESSAGE, draftOf(person.id)))
+        show(Screen.Chat(person.id))
     }
 
     /**
@@ -2209,6 +2361,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 is CameBack.NobodyHas -> setup = SetupStep.NobodyHas(r)
                 is CameBack.Yes -> {
                     nameThisPhone()
+                    if (r.startedAgain) startedAgain()
                     r.card?.let { told = told + toldCard(it) }
                     note = r.note
                     setup = SetupStep.Start
@@ -2221,6 +2374,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         } catch (_: java.io.IOException) {
             failed = failed + (COME_BACK to "Cardinal Contact is not running.")
         }
+    }
+
+    /** Remembers whose list of people did not come back, until they set that aside. */
+    private suspend fun startedAgain() {
+        val me = runCatching { service.ask(Asks.Status()).identity }.getOrNull() ?: return
+        getApplication<Application>().getSharedPreferences("cardinal", 0).edit().putString(STARTED_AGAIN, Id(me).hex).apply()
     }
 
     /**
@@ -2361,7 +2520,6 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      */
     fun proveNewWords(step: SetupStep.ProveNewWords, typed: List<String>) = viewModelScope.launch {
         if (!newWordsMatch(step.back.words, step.ask, typed)) {
-                    if (r.startedAgain) startedAgain()
             proveSaid = NEW_WORDS_DO_NOT_MATCH
             return@launch
         }
@@ -2376,12 +2534,6 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
         wordsProved(step.back)
     }
-    /** Remembers whose list of people did not come back, until they set that aside. */
-    private suspend fun startedAgain() {
-        val me = runCatching { service.ask(Asks.Status()).identity }.getOrNull() ?: return
-        getApplication<Application>().getSharedPreferences("cardinal", 0).edit().putString(STARTED_AGAIN, Id(me).hex).apply()
-    }
-
 
     /**
      * Step 5, a device the person no longer has (D296): said to the service,
@@ -3553,6 +3705,9 @@ const val HELP_BACK = "help back"
 private const val NAME_AGAIN_MS = 3_000L
 private const val NAME_TRIES = 20
 const val COME_BACK = "come back"
+
+/** How long after the last press how many copies are wanted is sent. */
+private const val WANT_SETTLED_MS = 700L
 const val SETUP = "setup"
 
 /**

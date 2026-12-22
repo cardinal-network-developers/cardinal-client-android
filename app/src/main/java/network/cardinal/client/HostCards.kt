@@ -4,7 +4,8 @@ import android.content.Context
 
 /*
  * A hosting offer as a card in the conversation with the host, for both
- * people. Everything a card says is what `hosting` says, which lists ended
+ * people, and one to keep a copy of someone's things (`storing`, D331).
+ * Everything a card says is what `hosting` says, which lists ended
  * and declined offers too, each with its times and its place among the
  * messages (`after`), all from the relationship space's records: every
  * device of both people shows the same cards in the same places. Only the
@@ -31,39 +32,53 @@ data class HostCard(
     val endedByThem: Boolean = false,
     /** The newest offer of its relationship: the only one that can be live. */
     val newest: Boolean = true,
+    /** It is of keeping a copy of all their things (D331), not of keeping messages: what the offer says. */
+    val things: Things? = null,
 ) {
     /** A card with its buttons: an offer to this person, still to be answered. */
     val live get() = newest && state == CardState.OFFERED && !mine
 
     /** What names it among the notifications told of: who, which side, and when it was offered. */
-    val key get() = "$who $mine ${offeredAt ?: 0}"
+    val key get() = "$who $mine ${offeredAt ?: 0}" + if (things != null) " things" else ""
+
+    /** The same thing offered by the same side to the same person. */
+    fun sameWay(o: HostCard) = o.mine == mine && (o.things != null) == (things != null) && sameWho(o.who, who)
 }
 
 /** The cards, as `hosting` says, in the order offered. */
-fun cardsOf(h: Hostings): List<HostCard> {
-    val cards = h.history.map { e ->
-        val state = when {
-            !e.ended && e.accepted -> CardState.ACCEPTED
-            !e.ended -> CardState.OFFERED
-            e.declined -> CardState.DECLINED
-            e.accepted -> CardState.ENDED
-            else -> CardState.WITHDRAWN
-        }
-        val at = when (state) {
-            CardState.OFFERED -> e.offeredAt
-            CardState.ACCEPTED -> e.acceptedAt ?: e.offeredAt
-            else -> e.endedAt ?: e.offeredAt
-        }
-        HostCard(
-            who = e.who, name = e.name, mine = e.mine, state = state, offeredAt = e.offeredAt, at = at,
-            after = e.after, endedByThem = e.endedBy != null && sameWho(e.endedBy, e.who),
-        )
+fun cardsOf(h: Hostings): List<HostCard> = newestOfEach(
+    h.history.map { e ->
+        cardFrom(e.who, e.name, e.mine, e.accepted, e.ended, e.declined, e.offeredAt, e.acceptedAt, e.endedAt, e.endedBy, e.after)
+    },
+)
+
+/** One offer's card: what became of it, and when. */
+fun cardFrom(
+    who: Id, name: String, mine: Boolean, accepted: Boolean, ended: Boolean, declined: Boolean,
+    offeredAt: Long?, acceptedAt: Long?, endedAt: Long?, endedBy: Id?, after: Id?, things: Things? = null,
+): HostCard {
+    val state = when {
+        !ended && accepted -> CardState.ACCEPTED
+        !ended -> CardState.OFFERED
+        declined -> CardState.DECLINED
+        // A service that lists what ended says when it was accepted, if it was.
+        accepted || acceptedAt != null -> CardState.ENDED
+        else -> CardState.WITHDRAWN
     }
-    // The newest of each relationship is the last offered in it.
-    return cards.mapIndexed { i, c ->
-        c.copy(newest = cards.drop(i + 1).none { it.mine == c.mine && sameWho(it.who, c.who) })
+    val at = when (state) {
+        CardState.OFFERED -> offeredAt
+        CardState.ACCEPTED -> acceptedAt ?: offeredAt
+        else -> endedAt ?: offeredAt
     }
+    return HostCard(
+        who = who, name = name, mine = mine, state = state, offeredAt = offeredAt, at = at,
+        after = after, endedByThem = endedBy != null && sameWho(endedBy, who), things = things,
+    )
 }
+
+/** Each card, with whether it is the last offered in its relationship. */
+fun newestOfEach(cards: List<HostCard>): List<HostCard> =
+    cards.mapIndexed { i, c -> c.copy(newest = cards.drop(i + 1).none { it.sameWay(c) }) }
 
 /** The cards of the conversation with [id]. */
 fun cardsWith(cards: List<HostCard>, id: Id): List<HostCard> = cards.filter { sameWho(it.who, id) }
@@ -73,7 +88,9 @@ fun toTell(cards: List<HostCard>, told: Set<String>): List<HostCard> =
     cards.filter { it.live && it.key !in told }
 
 /** What a live card says, or a system line says before its time. */
-fun cardLine(c: HostCard): String = if (c.mine) {
+fun cardLine(c: HostCard): String = if (c.things != null) {
+    thingsLine(c, c.things)
+} else if (c.mine) {
     when (c.state) {
         CardState.OFFERED -> "You offered to keep ${c.name}'s messages · Waiting"
         CardState.ACCEPTED -> "${c.name} accepted"
@@ -99,7 +116,8 @@ fun cardSystemLine(c: HostCard, now: java.util.Date = java.util.Date()): String 
     listOfNotNull(cardLine(c), c.at?.let { whenShort(it, now) }).joinToString(" · ")
 
 /** A new offer's notification. */
-fun offerNotice(name: String) = "$name offers to keep your messages"
+fun offerNotice(name: String, things: Boolean = false) =
+    if (things) "$name offers to keep a copy of your things" else "$name offers to keep your messages"
 
 /** One item of a conversation, in order: a day, a message or a card. */
 sealed interface ChatItem {

@@ -545,6 +545,7 @@ fun RecoverySteps(app: AppModel, step: SetupStep) {
         is SetupStep.NewWords -> {
             Text("You are back. Write down your new words", style = MaterialTheme.typography.headlineMedium)
             Text(NEW_WORDS_SAY)
+            Text(WORDS_BRING)
             step.back.words.chunked(2).forEachIndexed { row, pair ->
                 Row {
                     pair.forEachIndexed { col, word ->
@@ -561,6 +562,7 @@ fun RecoverySteps(app: AppModel, step: SetupStep) {
             var key by remember { mutableStateOf("") }
             Text(HAVE_SHEET, style = MaterialTheme.typography.headlineMedium)
             Text(SHEET_HOW)
+            Text(WORDS_BRING)
             WordsField(app)
             OutlinedTextField(at, { at = it }, Modifier.fillMaxWidth(), label = { Text("An always-on device's address") }, singleLine = true)
             OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text("Its key, as the sheet prints it") })

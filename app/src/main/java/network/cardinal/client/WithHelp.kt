@@ -98,9 +98,6 @@ fun cameBack(r: Records.Replies.RestoreWithHelp): CameBack {
 
 const val YOU_ARE_BACK = "You are back."
 
-fun notReachedAgain(who: String?, why: String?): String {
-    val because = why?.takeUnless { TECHNICAL.containsMatchIn(it) }?.trim()?.trimEnd('.')?.ifEmpty { null }?.let { ": $it" }.orEmpty()
-    return "You are back, but this device could not reach ${who ?: "them"} again$because. " +
 const val HELPER_NOT_REACHED = "Could not reach them. Ask them to keep the code open on their screen, then try again."
 const val WORDS_WRONG = "One of the words is not right. Check each one against your sheet."
 
@@ -118,6 +115,9 @@ fun comeBackRefused(why: String): String = when {
     else -> sentence(why)
 }
 
+fun notReachedAgain(who: String?, why: String?): String {
+    val because = why?.takeUnless { TECHNICAL.containsMatchIn(it) }?.trim()?.trimEnd('.')?.ifEmpty { null }?.let { ": $it" }.orEmpty()
+    return "You are back, but this device could not reach ${who ?: "them"} again$because. " +
         "Ask them for an ordinary invitation."
 }
 
@@ -224,6 +224,7 @@ fun WordsSteps(app: AppModel, step: SetupStep) {
                 }
             }
             Text(HAVE_WORDS, style = MaterialTheme.typography.headlineMedium)
+            Text(WORDS_BRING)
             WordsField(app)
             Text(GET_HELP, style = MaterialTheme.typography.titleMedium)
             Text(GET_HELP_HOW)

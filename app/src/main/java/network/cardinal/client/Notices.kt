@@ -293,7 +293,12 @@ object Notices {
         } catch (_: ServiceError) {
             return
         }
-        val cards = cardsOf(now)
+        val storing = try {
+            link.ask(Asks.Storing())
+        } catch (_: ServiceError) {
+            null
+        }
+        val cards = cardsOf(now) + storing?.let(::cardsOfStoring).orEmpty()
         val notes = NotificationManagerCompat.from(app)
         val told = HostCards.told(app)
         val telling = mutableSetOf<String>()
@@ -304,7 +309,7 @@ object Notices {
             if (priming || conversation == onScreen(app)) continue
             val note = NotificationCompat.Builder(app, messagesChannel(quiet(app)))
                 .setSmallIcon(android.R.drawable.stat_notify_chat)
-                .setContentTitle(offerNotice(c.name))
+                .setContentTitle(offerNotice(c.name, c.things != null))
                 .setLargeIcon(talk?.picture?.let(::bitmap))
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                 .setContentIntent(activity(app, OPEN, conversation))

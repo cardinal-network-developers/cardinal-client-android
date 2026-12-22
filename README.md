@@ -184,8 +184,11 @@ plainly, and offers nothing to mark. A `test-router` file in the app's
 folder names the router the service is to see, for tests, and then a router
 asked is on loopback, where nothing answers.
 
-Settings ends with Storage (D85): for each space this phone holds, "Files X,
-history Y, log Z" as `space-usage` counts them for what the phone holds;
+A `test-environment` file there gives the service its own settings for
+tests, a `CARDINAL2_TEST_…=value` on each line.
+
+Storage in Settings ends (D85) with, for each space this phone holds,
+"Files X, history Y, log Z" as `space-usage` counts them for what the phone holds;
 "Keep history for N days" (`keep-old`; 30 offered, this app's suggestion,
 and the service keeps one period for every space on the phone, so
 conversations follow it too) and "Keep all history"; and "Empty now on this
@@ -254,6 +257,31 @@ question. A new offer is told of once on the Messages channel, "<Host>
 offers to keep your messages", opening the conversation; the foreground
 service asks `hosting` on each change for it, and keeps which offers it
 has told of.
+
+Keeping a copy of each other's things (D331 to D333; `Storing.kt` has the
+words and what they are drawn from, `StoringPages.kt` the pages) goes the
+same way: a line in Details for what each keeps of the other's, which leads
+to a page of its own (Keeping copies), and the offer beside it, greyed with
+the service's `why_not` where no device can. The offer says what is kept
+(`keeps`), takes how many GB, up to how much each device keeps, on which
+devices (`can`), and what the other is told (`sees`). To the one offered it
+is a card in the conversation, with `sees`, "Yes, thank you" and "No
+thanks". A change is a new `store-offer`, with no new yes; Stop says first
+what it leaves, counted only where the service's figures tell; what was kept
+stays the days agreed, and may be deleted at once. Show how to restore is
+`store-sheet`, each device's address and its key as a recovery sheet writes
+it.
+
+Settings › Storage begins with whether there are enough copies: one sentence
+from `status`'s `copies.tally` (`enoughOf`), who keeps them beneath, and,
+where there are too few, Add a device, or Ask someone to keep a copy, which
+opens the conversation with the words in its field and sends nothing. Where
+the service has not counted, it says "Not counted yet." and never that all is
+well. Two numbers say how many copies are wanted (`copies`), sent when the
+pressing stops, and Let Cardinal choose gives both back (`unset`). A phone
+that is full and holds the only copy of something (`old`'s `only_here` or
+`unchecked`, D353) says so on Chats, once, and there until it is so no more,
+with Look again (`free-space`); nothing offers to remove it anyway.
 
 The design language (`../ui-review`, and `glossary.md` here) decides the
 words and places: Chats and Files, as a bar or, from 600 dp, a rail;
@@ -344,7 +372,10 @@ nothing writes them. Where nobody who answered has the person's files and
 people, the service has changed nothing and the page says so: a device that
 still works is to add this one, and only "It is gone", confirmed with a name,
 sends `all_gone`. The service makes the new device's name up, so the app
-renames it as this phone afterwards. The one who helps shows the code from
+renames it as this phone afterwards. Their list of people did not come back
+then, so Chats says "Getting back: Reach your people", which lists those in
+the groups that come back who are not contacts, each with Invite… and Ask to
+meet, until Done. The one who helps shows the code from
 Details, "Help Ana come back…" (`help-back`, D338, D343; `FarAway.kt`): a
 page and no dialog, since the code ends when it is closed
 (`cancel-invitation`), by Back or by the window going.
@@ -536,7 +567,9 @@ window says it is (`CARDINAL_UI_BUTTONS`).
 and `DRIVE_ONLY=groups,d89` drives groups and leaving one and coming back (D89).
 `DRIVE_ONLY=far_away,words_help,lost_groups,taken_down` drives people far
 apart, back with the 24 words, what a lost device did to groups, and a
-message the owner takes down; the first three each in a session of its own.
+message the owner takes down; `storage` and `full` copies of each other's
+things, how many there are, and a phone with no room; all but taken_down
+each in a session of its own.
 There a host is at this computer's loopback, which a test takes for an
 address of the whole internet, and the phone reaches it through `adb reverse`.
 `DRIVE_ONLY=succession` drives groups that move on, with the phone
