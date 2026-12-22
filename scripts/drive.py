@@ -103,6 +103,11 @@ call_add_group (Who is in it, Ring, Add people on a group call),
 keep_group, calls_list (the order, the call button, Remove from calls) and
 make_admin.
 
+- storage and full (D329 to D333, D353): copies of each other's things and
+how many there are, and a phone with no room that holds the only copy, with
+a computer of its person's. Their services count and copy sooner than they
+would (SOONER; the phone's through a `test-environment` file).
+
 A part that fails keeps the logs of the phone's service and of the
 session's people in DRIVE_SHOTS/logs-<part>; DRIVE_KEEP_LOGS=1 keeps them
 after every part.
@@ -361,17 +366,33 @@ def shot(name):
 PHONE_PORT = int(os.environ.get("DRIVE_PHONE_PORT") or 17272)
 
 
-def quiet_phone(adb):
+# What the services of a session, the phone's among them, do sooner than
+# they would: how soon copies are made, looked at and counted.
+SOONER = {
+    "storage": {"CARDINAL2_TEST_FILL_GAP_MS": "200", "CARDINAL2_TEST_FILL_WHOLE_MS": "1500",
+                "CARDINAL2_TEST_PULL_SECS": "2", "CARDINAL2_TEST_CHECK_INTERVAL_MS": "1000",
+                # A file is new, and not judged, for ten seconds.
+                "CARDINAL2_TEST_CHECK_MIN_AGE_MS": "10000",
+                "CARDINAL2_TEST_SPREAD_INTERVAL_MS": "400", "CARDINAL2_TEST_SPREAD_AGAIN_MS": "1500"},
+    "full": {"CARDINAL2_TEST_SPREAD_INTERVAL_MS": "400", "CARDINAL2_TEST_SPREAD_AGAIN_MS": "1500",
+             "CARDINAL2_TEST_CHECK_INTERVAL_MS": "1000", "CARDINAL2_TEST_CHECK_MIN_AGE_MS": "1",
+             "CARDINAL2_TEST_FREE_MIN_AGE_MS": "0"},
+}
+# The session's of these, given to every service started in it.
+sooner = {}
+
+
+def quiet_phone(adb, more=()):
     """The settings of the service in the app just put on, before it first
     starts: no local discovery, whose multicast the emulator's network may
     send out on this machine's own, and no looking for releases."""
-    settings = ["[daemon]", f'listen = "0.0.0.0:{PHONE_PORT}"', "discovery = false",
+    settings = ["[daemon]", f'listen = "0.0.0.0:{PHONE_PORT}"', "discovery = false", *more,
                 "[update]", "auto_check = false"]
     adb("exec-out", "run-as", PACKAGE, "mkdir", "-p", "files/cardinal")
     adb("exec-out", "printf '%s\\n' " + " ".join(f"'{s}'" for s in settings) +
         f" | run-as {PACKAGE} sh -c 'cat > files/cardinal/config.toml'")
     told = adb("exec-out", "run-as", PACKAGE, "cat", "files/cardinal/config.toml")
-    if told.split("\n")[:5] != settings:
+    if told.split("\n")[:len(settings)] != settings:
         raise RuntimeError(f"the phone's service has no settings: {told!r}")
 
 
@@ -412,7 +433,7 @@ class Person:
                     # to 0.1.28 advertises a pairing code by multicast DNS
                     # even with --no-discovery. Nor are releases looked for on
                     # the internet: asked through loopback, where nothing answers.
-                    "CARDINAL2_TEST_MDNS_INTERFACE": "127.0.0.1", "ALL_PROXY": "http://127.0.0.1:9"}
+                    "CARDINAL2_TEST_MDNS_INTERFACE": "127.0.0.1", "ALL_PROXY": "http://127.0.0.1:9", **sooner}
         self.start()
         LIVE.append(self)
         PEOPLE.append(self)
@@ -1886,7 +1907,15 @@ def phone_setup(root, session):
     adb("uninstall", PACKAGE, timeout=30)
     print(adb("install", "-g", "-r", APK, timeout=120).strip()[-200:], flush=True)
     no_bluetooth()
-    quiet_phone(adb)
+    # A full phone has room for next to nothing.
+    quiet_phone(adb, ['retention = "on-demand"', "on_demand_budget = 1000"] if "full" in session else ())
+    sooner.clear()
+    for part in session:
+        sooner.update(SOONER.get(part, {}))
+    if sooner:
+        adb("exec-out", "run-as", PACKAGE, "mkdir", "-p", "files")
+        adb("exec-out", "printf '%s\\n' " + " ".join(f"'{k}={v}'" for k, v in sooner.items()) +
+            f" | run-as {PACKAGE} sh -c 'cat > files/test-environment'")
     phone_asker()
     # The first call asks once to ring while the phone sleeps (D86): asked
     # of where the call part runs, said to be asked already otherwise.
@@ -3141,7 +3170,7 @@ def phone_review(ctx):
         seek_tap("Remove…", exact=True)
         until(lambda: says("Remove my-laptop?"), "asked first", 15)
         shot("android-review-1-remove")
-        tap_exact("It was lost or stolen")
+        seek_tap("It was lost or stolen", exact=True)
         if until_true(lambda: says("Your recovery words"), 8):
             type_in("Your recovery words", phrase(ctx["words"]))
             tap_exact("Remove")
@@ -3331,6 +3360,9 @@ PARTS = [
     Part("far_away", ("contacts", "recovery", "reach"), own=True, needs=("read_qr",), run=lambda c: phone_far_away(c)),
     Part("words_help", ("recovery", "contacts"), own=True, run=lambda c: phone_words_help(c)),
     Part("lost_groups", ("recovery", "groups"), own=True, run=lambda c: phone_lost_groups(c)),
+    # Copies of each other's things, how many there are, and a phone that is full.
+    Part("storage", ("recovery", "settings", "contacts"), own=True, run=lambda c: phone_copies(c)),
+    Part("full", ("recovery", "settings"), own=True, run=lambda c: phone_full(c)),
     Part("asleep", ("calls",), own=True, run=lambda c: asleep_timing(c["sam"], c["them"])),
 ]
 AREAS = ("basics", "files", "groups", "recovery", "contacts", "reach", "calls", "settings", "apps")
@@ -5624,8 +5656,8 @@ def recovering_on_phone(root):
         quiet_phone(adb)
         adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
         until(lambda: says("Welcome to Cardinal Contact"), "the welcome page", 60)
-        tap(LOST_DEVICES)
-        tap_exact("My guardians can help")
+        seek_tap(LOST_DEVICES)
+        seek_tap("My guardians can help", exact=True)
         until(lambda: says("Back with your guardians' help"), "the way back", 15)
         shot("android-recovering-1-asking")
         code = bo.ask({"cmd": "guarding-invite", "who": "Ana", "at": f"10.0.2.2:{persona_port(bo, 'Ana')}"})["code"]
@@ -8509,6 +8541,7 @@ def bridge_driven(ctx):
 # groups, and a message taken down (clients.md, "The same words everywhere").
 
 NOBODY_ON = "Nobody at the other end is on right now. Keep this open, and it goes on trying."
+NOT_REACHED = "Could not reach them. Ask them to keep the code open on their screen, then try again."
 MAKE_IT_FAR = "Make it work from anywhere"
 WORKS_NEARBY = "This works while you are near each other, or on the same network."
 
@@ -8577,7 +8610,7 @@ def phone_far_away(ctx):
 
     try:
         invite_page()
-        check("Invite someone says the invitation works near each other", until_true(lambda: says(WORKS_NEARBY), 15))
+        check("Invite someone says the invitation works near each other", seek(WORKS_NEARBY, 15))
         check("and offers nothing more, with nobody who could bring people from afar", not says(MAKE_IT_FAR))
         shot("far-1-nearby")
 
@@ -8588,11 +8621,11 @@ def phone_far_away(ctx):
         seek_tap("Replace with a new invitation", exact=True)
         time.sleep(1)
         offers = "Sam's always-on device can bring them to you from anywhere. Whoever you send this to can see its address."
-        check("with Sam hosting the phone, it says who could, and what that shows", seek(offers, 20) and says(MAKE_IT_FAR))
+        check("with Sam hosting the phone, it says who could, and what that shows", seek(offers, 20) and seek(MAKE_IT_FAR, 10))
         shot("far-2-could-pass-on")
-        tap_exact(MAKE_IT_FAR)
+        seek_tap(MAKE_IT_FAR, exact=True)
         through = "This works from anywhere, through Sam's always-on device."
-        check("Make it work from anywhere makes one that does", until_true(lambda: says(through), 20))
+        check("Make it work from anywhere makes one that does", until_true(lambda: seek(through, 6), 20))
         check("and there is nothing more to press", not says(MAKE_IT_FAR) and not says(WORKS_NEARBY))
         shot("far-3-from-anywhere")
         code = code_shown()
@@ -8621,19 +8654,19 @@ def phone_far_away(ctx):
         knows = lambda: [c["name"] for c in phone_ask({"cmd": "contacts"})["contacts"] if c["name"].lower() == "dee"]
         use(made["code"])
         check("with nobody at the other end on, the phone says so and goes on trying",
-              until_true(lambda: says(NOBODY_ON), 40))
-        check("with Stop in place of Connect", says("Stop") and not says("Connect"))
+              until_true(lambda: seek(NOBODY_ON, 6), 40))
+        check("with Stop in place of Connect", seek("Stop", 10) and not says("Connect"))
         shot("far-4-nobody-on")
-        tap_exact("Stop")
+        seek_tap("Stop", exact=True)
         check("Stop gives the page back, with the invitation still in it",
-              until_true(lambda: says("Connect") and not says(NOBODY_ON), 10) and bool(says(made["code"][:30])))
+              until_true(lambda: says("Connect") and not says(NOBODY_ON), 10) and seek(made["code"][:30], 10))
         dee.again(BIN)
         time.sleep(25)
         check("and nothing goes on behind it", not knows())
         dee.stop()
         time.sleep(3)
-        tap_exact("Connect")
-        until(lambda: says(NOBODY_ON), "it waits again", 40)
+        seek_tap("Connect", exact=True)
+        until(lambda: seek(NOBODY_ON, 6), "it waits again", 40)
         dee.again(BIN)
         check("once Dee is on, they connect with nothing pressed", until_true(knows, 75))
         check("and the phone shows the conversation, or the list", until_true(lambda: says("Dee"), 15))
@@ -8655,11 +8688,11 @@ def phone_far_away(ctx):
             person_row(on_phone)
             details(on_phone)
             seek_tap(f"Help {on_phone} come back…", exact=True)
-            until(lambda: says("Do this only if you are sure it is"), "the warning", 15)
+            until(lambda: seek("Do this only if you are sure it is", 6), "the warning", 15)
 
         def help_code():
-            tap_exact("Show the code")
-            until(lambda: says("On their new device they choose"), "the code", 20)
+            seek_tap("Show the code", exact=True)
+            until(lambda: seek("On their new device they choose", 6), "the code", 20)
             time.sleep(1)
             shot("far-7-help-code")
             text = until(lambda: seek("cardinal:", 15) and
@@ -8668,7 +8701,7 @@ def phone_far_away(ctx):
 
         help_page()
         check("Help Ana come back… warns first, by her name",
-              bool(says(f"becomes {on_phone} here")) and not says("cardinal:"))
+              seek(f"becomes {on_phone} here", 10) and not says("cardinal:"))
         shot("far-6-help-warning")
         code = help_code()
         seen = read_qr(OUT / "far-7-help-code.png")
@@ -8682,7 +8715,7 @@ def phone_far_away(ctx):
         new, _ = Person(root, "Ana2"), None
         people.append(new)
         ok, said = restores(new, phrase(ana_words), code, "--all-gone", "--name", "Ana")
-        check("Back ends the code", not ok and "could not reach" in said or print("  said:", said))
+        check("Back ends the code", not ok and "could not reach" in said.lower() or print("  said:", said))
 
         help_page()
         code = help_code()
@@ -8690,7 +8723,7 @@ def phone_far_away(ctx):
         until(lambda: says("New chat"), "a new window", 20)
         time.sleep(2)
         ok, said = restores(new, phrase(ana_words), code, "--all-gone", "--name", "Ana")
-        check("closing the window ends it too", not ok and "could not reach" in said or print("  said:", said))
+        check("closing the window ends it too", not ok and "could not reach" in said.lower() or print("  said:", said))
 
         help_page()
         code = help_code()
@@ -8783,8 +8816,8 @@ def phone_taken_down(ctx):
     adb("shell", "input", "keyevent", "4")
     said = sam.ask({"cmd": "delete-message", "group": theirs, "id": of(sam.ask, theirs, "I will not sing")["id"]})
     check("Sam takes down the phone's message", said.get("ok") is not False or print("  sam:", said))
-    check("whose writer reads who removed it, with nothing to press",
-          until_true(lambda: says(f"{called} removed a message from you"), 40) and not says("Put back"))
+    check("whose writer reads that its owner removed it, with nothing to press",
+          until_true(lambda: says("The group's owner removed a message from you"), 40) and not says("Put back"))
     shot("taken-down-4-mine")
     to_people()
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
@@ -8867,6 +8900,13 @@ def phone_words_help(ctx):
         until(lambda: ben.ask({"cmd": "messages", "who": "Ana"}).get("messages"), "Ben has it", 40)
         until(lambda: any(r.get("host") for r in ben.ask({"cmd": "contact-status", "who": "Cy"}).get("their_reach", [])),
               "Ben knows where Cy's device is", 90)
+        # Ben, Ana and Sam sing together; Ana and Sam know each other from there alone.
+        ben.ask({"cmd": "group-create", "name": "Choir", "people": [name_for(ben, "Ana"), name_for(ben, "Sam")]})
+        for p in (ana, sam):
+            join_group(p.ask, until(lambda: next((o["group"] for o in p.ask({"cmd": "groups"}).get("offers", [])
+                                                  if o["name"] == "Choir"), None), f"{p.name} is offered Choir", 60))
+        until(lambda: len(ben.ask({"cmd": "group-members", "group": group_of(ben.ask, "Choir")["group"]})["members"]) == 3,
+              "the three are in Choir", 60)
         cy_id, ana_id = (p.ask({"cmd": "status"})["identity"] for p in (cy, ana))
         ana.stop()
         # What Ben's device says of itself leads nowhere from the phone: Sam's passes the phone on.
@@ -8874,9 +8914,9 @@ def phone_words_help(ctx):
             ben.ask({"cmd": "help-back", "who": who, "at": f"127.0.0.1:{free_port()}"})), "a code through Sam", 60)["code"]
 
         phone_put_on_afresh()
-        tap(LOST_DEVICES)
+        seek_tap(LOST_DEVICES)
         check("the welcome page's I lost my devices has two ways back",
-              until_true(lambda: says(HAVE_WORDS) and says("My guardians can help"), 10))
+              seek(HAVE_WORDS, 10) and seek("My guardians can help", 10))
         shot("words-1-two-ways")
         tap_exact("Back")
         words_page(phrase(cy_words), helping("Cy"))
@@ -8902,49 +8942,52 @@ def phone_words_help(ctx):
         try:
             words_page(phrase(ana_words), code)
             seek_tap("Come back", exact=True)
-            said = until_true(lambda: says("Could not reach them"), 90)
-            check("with Ben's device not answering, it says so, with the words and the code still there",
-                  said and bool(says("24 words of 24")) and bool(says(code[:30])) and not phone_id()
-                  or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
+            said = until_true(lambda: seek(NOT_REACHED, 6), 90)
             shot("words-4-not-reached")
+            shown = [n["text"] for n in screen() if n["text"]]
+            check("with Ben's device not answering, it says what to do, and nothing technical",
+                  said and not any(w in l for l in shown for w in ("os error", "127.0.0.1", "10.0.2.2", "timed out", "reach it"))
+                  or print("  on screen:", shown))
+            check("with the words and the code still there, and nothing changed",
+                  seek("24 words of 24", 15) and seek(code[:30], 15) and not phone_id())
         finally:
             os.kill(ben.proc.pid, signal.SIGCONT)
         time.sleep(3)
         seek_tap("Come back", exact=True)
         check("once he answers, Come back goes on: her files and people were not found",
-              until_true(lambda: says("Your files and people were not found"), 90)
+              until_true(lambda: seek("Your files and people were not found", 6), 90)
               or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
         check("nothing was changed", not phone_id())
         check("it says what Ben's device can bring back, and asks after her other device",
-              says("what you and Ben share") and says("You had 1 other device. Does it still work?"))
+              seek("what you and Ben share", 10) and seek("You had 1 other device. Does it still work?", 10))
         shot("words-5-not-found")
-        tap_exact("It still works")
+        seek_tap("It still works", exact=True)
         check("if it still works, this one is added from it",
-              until_true(lambda: says("Add this device from that one, and everything comes with it."), 10)
-              and says("Add this device"))
+              seek("Add this device from that one, and everything comes with it.", 15)
+              and seek("Add this device", 10))
         shot("words-6-add-from-it")
         tap_exact("Back")
-        tap_exact("It is gone")
+        seek_tap("It is gone", exact=True)
         check("if it is gone, it asks once more, with her name",
               until_true(lambda: says("Start again without it?"), 10) and says("What should people call you?"))
         shot("words-7-start-again")
         tap_exact("Cancel")
-        check("Cancel changes nothing", not phone_id() and says("It is gone"))
+        check("Cancel changes nothing", not phone_id() and seek("It is gone", 15))
         seek_tap("Try again later", exact=True)
         until(lambda: says("Welcome to Cardinal Contact"), "the welcome page", 10)
-        tap(LOST_DEVICES)
-        tap_exact(HAVE_WORDS)
+        seek_tap(LOST_DEVICES)
+        seek_tap(HAVE_WORDS, exact=True)
         until(lambda: says(YOUR_WORDS), "the words page", 10)
         check("Try again later leaves no words behind", not says(ana_words[1] + " " + ana_words[2]) and not says("words of 24"))
         tap_exact("Back")
         tap_exact("Back")
         words_page(phrase(ana_words), code)
         seek_tap("Come back", exact=True)
-        until(lambda: says("It is gone"), "the question again", 60)
-        tap_exact("It is gone")
+        until(lambda: seek("It is gone", 6), "the question again", 60)
+        seek_tap("It is gone", exact=True)
         type_in("What should people call you?", "Ana")
         keyboard_away()
-        tap_exact("Start again")
+        seek_tap("Start again", exact=True)
         seen = until_true(lambda: says("You are back, and in touch with Ben."), 60)
         shot("words-8-back")
         check("on her word she is back, in touch with Ben", seen
@@ -8962,6 +9005,29 @@ def phone_words_help(ctx):
         shot("words-9-ben")
         kept = words_kept(phrase(ana_words))
         check("her words are in no file and no log on the phone", not kept or print("  found in", kept))
+
+        # Nobody had her list of people: those in the groups that come back stand in for it.
+        to_people()
+        check("Chats says there are people to reach again", until_true(lambda: seek("Getting back: Reach your people", 6), 30))
+        if until_true(lambda: phone_ask({"cmd": "groups"}).get("offers"), 90) and seek("Stay in it", 10):
+            tap_exact("Stay in it")
+        elif seek("Join", 10):
+            tap_exact("Join")
+        until(lambda: group_of(phone_ask, "Choir"), "Choir is back", 60)
+        to_people()
+        check("and then how many", until_true(lambda: seek("Getting back: Reach your people (1 person left).", 6), 60)
+              or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
+        tap("Getting back: Reach your people")
+        check("Reach your people lists Sam, from Choir, and nobody she has reached",
+              until_true(lambda: seek("In Choir", 6), 20) and bool(says("Sam")) and not [n for n in screen() if n["text"] == "Ben"])
+        check("with an invitation, a way to ask, and room for anyone else",
+              says("Invite…") and says("Ask to meet") and seek("Invite someone else", 10))
+        shot("words-10-reach-your-people")
+        seek_tap("Ask to meet", exact=True)
+        check("Ask to meet asks Ben", until_true(lambda: ben.ask({"cmd": "introductions"}).get("requests"), 60)
+              or print("  ben:", ben.ask({"cmd": "introductions"})))
+        seek_tap("Done", exact=True)
+        check("Done puts it away", until_true(lambda: says("New chat") and not says("Getting back:"), 15))
     finally:
         for p in people + [sam]:
             adb("reverse", "--remove", f"tcp:{p.port}")
@@ -9010,6 +9076,18 @@ def phone_lost_groups(ctx):
                 return None
             return said
         return until(asked, what, 90)
+
+    def below(find, what):
+        """Taps the button that belongs to a line: where that is under the edge of the page, a little further down."""
+        for _ in range(8):
+            n = find()
+            if n:
+                adb("shell", "input", "tap", *n["at"])
+                time.sleep(1)
+                return
+            adb("shell", "input", "swipe", "540", "1500", "540", "1200", "300")
+            time.sleep(0.6)
+        raise TimeoutError(what)
 
     try:
         # The laptop is the phone's person's, and knows Sam and Lea.
@@ -9078,7 +9156,7 @@ def phone_lost_groups(ctx):
         tap_exact("Book club")
         asks = f"Your laptop handed Book club to {called}. Was this you?"
         check("a hand-on by another device of theirs is asked of them, with Yes and No",
-              until_true(lambda: says(asks), 20) and says("Yes") and says("No"))
+              until_true(lambda: says(asks), 20) and seek("Yes", 5) and seek("No", 5))
         shot("lost-1-was-this-you")
         tap_exact("No")
         check("No says what to do about it", until_true(lambda: says("Then someone else may have your laptop"), 10))
@@ -9095,8 +9173,9 @@ def phone_lost_groups(ctx):
             "Book club": f"Your lost laptop handed Book club to {called}. That is undone, unless you say in Book club that it was you.",
         }
         shot("lost-3-before-removal")
-        # Before, the service says only whom it added; what may be done about them is known once it is removed.
-        ahead = {n: f"laptop added Lea to {n}; they stay until its owner takes them out." for n in ("Allotment", "Chess")}
+        # Allotment is hers, begun on the laptop; Chess is Sam's.
+        ahead = {"Allotment": "laptop added Lea to Allotment; you can take them out afterwards.",
+                 "Chess": "laptop added Lea to Chess; they stay until its owner takes them out."}
         for name, line in {**lines, **ahead}.items():
             check(f"before the removal it says what becomes of {name}", seek(line, 25)
                   or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
@@ -9105,38 +9184,38 @@ def phone_lost_groups(ctx):
         if until_true(lambda: says("Your recovery words"), 8):
             type_in("Your recovery words", phrase(ctx["words"]))
             keyboard_away()
-            tap_exact("Remove")
-        until(lambda: says("Removed laptop."), "the removal said", 40)
+            seek_tap("Remove", exact=True)
+        until(lambda: seek("Removed laptop.", 6), "the removal said", 40)
         shot("lost-4-removed")
         for name, line in lines.items():
             check(f"and after it, of {name}", seek(line, 25)
                   or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
         check("with where to answer", seek("You can answer this at the top of Chats.", 20))
-        tap_exact("OK")
+        seek_tap("OK", exact=True)
 
         # At the top of Chats: what stands, and whom it added.
         to_people()
         heading = "What a device you lost changed in your groups. Undo any of it that wasn't you."
-        check("above the chats, what stands, to undo", until_true(lambda: says(heading), 30)
+        check("above the chats, what stands, to undo", until_true(lambda: seek(heading, 6), 30)
               and seek("Your lost laptop removed Lea from Garden club.", 15))
         shot("lost-5-top-of-chats")
         before = group_of(phone_ask, "Garden club")["group"]
         sam.again(BIN)
         lea.again(BIN)
-        tap_exact("Undo")
+        seek_tap("Undo", exact=True)
         check("Undo moves Garden club on again, and Lea is offered it",
               until_true(lambda: group_of(phone_ask, "Garden club")["group"] != before, 40)
               and until_true(lambda: any(o["name"] == "Garden club" for o in lea.ask({"cmd": "groups"}).get("offers", [])), 90))
         check("whom it added is listed too, to take out or to ask Sam", seek(lines["Allotment"], 25) and seek(lines["Chess"], 25))
         shot("lost-6-members")
-        seek("Take them out")
+        seek(lines["Allotment"], 25)
         # Sam and Lea were both added to Allotment by it: hers is the button after her line.
         def hers():
             nodes = screen()
             at = next((n["box"][1] for n in nodes if n["text"] == lines["Allotment"]), None)
             below = [n for n in nodes if n["text"] == "Take them out" and at is not None and n["box"][1] > at]
             return min(below, key=lambda n: n["box"][1]) if below else None
-        adb("shell", "input", "tap", *until(hers, "Take them out, under Lea", 20)["at"])
+        below(hers, "Take them out, under Lea")
         check("Take them out asks first", until_true(lambda: says("Take Lea out of Allotment?"), 10))
         shot("lost-7-take-out")
         tap_exact("Take out")
@@ -9170,8 +9249,8 @@ def phone_lost_groups(ctx):
             at = next((n["box"][1] for n in nodes if n["text"] == waits), None)
             below = [n for n in nodes if n["text"] == "Keep all" and at is not None and n["box"][1] > at]
             return min(below, key=lambda n: n["box"][1]) if below else None
-        adb("shell", "input", "swipe", "540", "1500", "540", "1100", "300")
-        adb("shell", "input", "tap", *until(keep, "Keep all, for Walks", 20)["at"])
+        seek(waits, 20)
+        below(keep, "Keep all, for Walks")
         check("kept, the change stands: Lea is out of Walks, for Sam too",
               until_true(lambda: group_of(phone_ask, "Walks").get("group") == walks
                          and group_of(sam.ask, "Walks").get("group") == walks, 90)
@@ -9204,6 +9283,329 @@ def phone_lost_groups(ctx):
     finally:
         adb("reverse", "--remove", f"tcp:{laptop.port}")
         laptop.stop()
+
+
+def phone_writes(name, size):
+    """Puts a file of random bytes into the phone's own files. Of 30 kB or
+    more: the copies of a very small one are not counted."""
+    there = Path(TMP) / name
+    there.write_bytes(os.urandom(size))
+    adb("push", str(there), f"/data/local/tmp/{name}")
+    there.unlink()
+    adb("exec-out", f"cat /data/local/tmp/{name} | run-as {PACKAGE} sh -c 'cat > files/{name}'")
+    adb("shell", "rm", f"/data/local/tmp/{name}")
+    said = phone_ask({"cmd": "put", "from": f"/data/user/0/{PACKAGE}/files/{name}", "to": ""}, wait=10)
+    adb("exec-out", "run-as", PACKAGE, "rm", f"files/{name}")
+    return said
+
+
+def storing_of(ask, mine):
+    """The last agreement to keep a copy one way, ended or not."""
+    return next((s for s in reversed(ask({"cmd": "storing"}).get("storing") or []) if bool(s.get("mine")) == mine), {})
+
+
+def held_by(s):
+    return max([d.get("held") or 0 for d in s.get("devices") or []] or [0])
+
+
+def to_top():
+    for _ in range(3):
+        adb("shell", "input", "swipe", "540", "700", "540", "1900", "150")
+    time.sleep(0.5)
+
+
+def phone_copies(ctx):
+    """Keeping a copy of each other's things (D331 to D333), and how many
+    copies there are (D329, D330). The phone has three files: Settings ›
+    Storage says they have one copy, on this device, with two ways to more:
+    Your devices, and a message to Sam that is only written for her. She asks
+    for three copies, then lets Cardinal choose. Sam offers to keep a copy: a
+    notification, and a card with what his devices see; she says yes, and
+    Storage says everything has two copies and who keeps them; Stop says what
+    it would leave. Sam stops, and offers again: No thanks. Then the phone
+    offers to keep a copy of Sam's things, with what each is told; it is given
+    more room with no new yes, shows how he comes back, the same as the
+    service writes it, stops, and deletes what it kept."""
+    sam, them = ctx["sam"], ctx["them"]
+    called = sam_called()
+    ask_words = "Could your always-on device keep a copy of my things?"
+    phone_conditions(True)
+    sam.ask({"cmd": "conditions", "plugged_in": True, "metered": False})
+    for i, n in enumerate(("Boat.jpg", "Garden.jpg", "Letter.odt")):
+        phone_writes(n, 400_000 + i)
+    tally = lambda: (phone_ask({"cmd": "status"}).get("copies") or {}).get("tally") or {}
+    check("the phone's service counts her files", until_true(lambda: tally().get("files") == 3, 40)
+          or print("  copies:", phone_ask({"cmd": "status"}).get("copies")))
+    want = lambda: phone_ask({"cmd": "copies"})
+
+    # Whether there are enough.
+    to_settings("Storage")
+    check("Storage says in one sentence that her files have one copy",
+          until_true(lambda: says("3 files have only one copy, on this device."), 20))
+    check("and that the words would not bring them back",
+          says("your 24 words would not bring them back by themselves"))
+    check("with the two ways to more", says("Add a device") and says("Ask someone to keep a copy…"))
+    shot("storage-1-one-copy")
+    check("Cardinal chose how many", seek("On all your devices together. Cardinal chose this"))
+    seek("Copies of what you write: one more")
+    check("so nothing offers to let it choose", not says("Let Cardinal choose"))
+    tap("Copies of what you write: one more")
+    check("she asks for three", until_true(lambda: want()["copies"] == 3 and not want()["copies_chosen"], 15))
+    check("and the number is no longer Cardinal's, but the other is",
+          until_true(lambda: says("On all your devices together") and says("Cardinal chose this"), 10)
+          and not says("On all your devices together. Cardinal chose this"))
+    seek("Let Cardinal choose")
+    shot("storage-2-three")
+    tap("Let Cardinal choose")
+    check("Let Cardinal choose: Cardinal's again",
+          until_true(lambda: want()["copies_chosen"] and says("On all your devices together. Cardinal chose this"), 15))
+    check("nobody keeps a copy for anybody yet", seek("You keep a copy for nobody, and nobody keeps one for you."))
+
+    # The ways to more.
+    to_top()
+    seek_tap("Add a device")
+    check("Add a device opens Your devices", until_true(lambda: says("Your devices"), 10))
+    adb("shell", "input", "keyevent", "4")
+    check("and Back comes back to Storage", until_true(lambda: says("Copies of what you write"), 10))
+    seek_tap("Ask someone to keep a copy…")
+    until(lambda: says(called), "whom to ask", 10)
+    tap_exact(called)
+    keyboard_away()
+    shot("storage-3-whom-to-ask")
+    tap("Write to them")
+    check("the conversation opens with the words in its field", until_true(lambda: says(ask_words), 15))
+    keyboard_away()
+    shot("storage-4-the-words")
+    texts = lambda: [m["text"] for m in sam.ask({"cmd": "messages", "who": them})["messages"]]
+    check("nothing is sent by itself", not any(t.startswith(ask_words) for t in texts()))
+    tap("Send")
+    check("she sends it, and Sam has it", until_true(lambda: any(t.startswith(ask_words) for t in texts()), 20))
+
+    # Sam offers.
+    to_people()
+    sam.ask({"cmd": "store-offer", "who": them, "bytes": 50_000_000})
+    check("the phone tells of the offer in a notification",
+          until_true(lambda: any("offers to keep a copy of your things" in n["body"] for n in notices()), 40))
+    to_sam()
+    card = f"{called} offers to keep a copy of your things on one of their devices, up to 50.0 MB."
+    check("her conversation shows the offer as a card", until_true(lambda: says(card), 20)
+          or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
+    check("with what his devices see", says(storing_of(phone_ask, False)["sees"]))
+    check("and its two answers", says("Yes, thank you") and says("No thanks"))
+    shot("storage-5-the-card")
+    tap("Yes, thank you")
+    check("she says yes", until_true(lambda: storing_of(sam.ask, True).get("accepted"), 20))
+    check("the card becomes a line", until_true(lambda: not says("No thanks"), 15))
+    check("Sam's device comes to hold her things", until_true(lambda: held_by(storing_of(sam.ask, True)) > 1_200_000, 90))
+    shot("storage-6-accepted")
+    to_settings("Storage")
+    check("Storage says everything has two copies",
+          until_true(lambda: says("Everything you wrote has 2 copies or more."), 90)
+          or print("  copies:", phone_ask({"cmd": "status"}).get("copies")))
+    check("with nothing more to do", not says("Add a device"))
+    check("and that Sam's device keeps them", bool(says(f"{called}'s device")))
+    shot("storage-7-two-copies")
+    phone_writes("Recipe.odt", 200_000)
+    check("a new file is said to be new, not to have all its copies",
+          until_true(lambda: says("1 file is new, and still being copied.")
+                     and says("Everything else you wrote has 2 copies or more."), 20))
+    shot("storage-8-a-new-file")
+    check("and once it is there, everything has two again",
+          until_true(lambda: says("Everything you wrote has 2 copies or more."), 90))
+    line = f"{called} keeps a copy of your things, 1."
+    check("and it says how much he keeps", seek(line))
+    shot("storage-9-who-keeps")
+    tap(line)
+    until(lambda: says("Keeping copies"), "the page of what stands", 10)
+    check("where it is said again what his devices see", bool(says(storing_of(phone_ask, False)["sees"])))
+    tap("Stop…")
+    left = f"{called} will stop keeping a copy of your things. 4 files would then have only one copy."
+    check("Stop says what it leaves with one copy", until_true(lambda: says(left), 10)
+          or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
+    shot("storage-10-stop")
+    tap("Cancel")
+    check("Cancel stops nothing", not storing_of(phone_ask, False)["ended"])
+    adb("shell", "input", "keyevent", "4")
+    check("Back is Storage again", until_true(lambda: says("Keeping copies for each other") or says("Copies of what you write"), 10))
+    sam.ask({"cmd": "store-end", "who": them, "mine": True, "delete": True})
+    to_top()
+    check("Sam stops: her files have one copy again", until_true(lambda: says("4 files have only one copy"), 60))
+    to_sam()
+    check("and her conversation says he no longer keeps one",
+          until_true(lambda: says(f"{called} no longer keeps a copy of your things"), 20))
+    time.sleep(2)
+    sam.ask({"cmd": "store-offer", "who": them, "bytes": 20_000_000})
+    until(lambda: says("No thanks"), "a card of its own for the new offer", 30)
+    tap("No thanks")
+    check("No thanks ends it", until_true(lambda: storing_of(sam.ask, True)["declined"], 20))
+    check("and the card reads that she declined", until_true(lambda: says(f"You declined {called}'s offer"), 15))
+    shot("storage-11-declined")
+
+    # The phone offers.
+    for i, n in enumerate(("Barn.jpg", "Field.jpg")):
+        (sam.home / "files" / n).write_bytes(os.urandom(300_000 + i))
+    sam.cli("flush")
+    offer = f"Keep a copy of {called}'s things…"
+    details(called)
+    seek(offer)
+    shot("storage-12-details")
+    seek_tap(offer, exact=True)
+    says_now = phone_ask({"cmd": "storing"})
+    check("the offer says what the phone keeps, in the service's words", until_true(lambda: says(says_now["keeps"]), 10))
+    check("and no more at first than the phone has room for",
+          any(n["text"].replace(".", "").isdigit() and float(n["text"]) < 100 for n in screen()))
+    check("and what Sam is told", seek(f"{called} is told: {says_now['sees']}", 10))
+    shot("storage-13-the-offer")
+    to_top()
+    clear_field("Keep up to")
+    keyboard_away()
+    check("no size: the form says what to give", says("Give a size, such as 100."))
+    type_in("Keep up to", "0.05")
+    keyboard_away()
+    seek_tap("Offer", exact=True)
+    check("she offers 50 MB", until_true(lambda: storing_of(sam.ask, False).get("bytes") == 50_000_000, 30))
+    waits = f"You offered to keep a copy of {called}'s things on "
+    check("Details says it waits", until_true(lambda: seek(waits, 6), 20))
+    sam.ask({"cmd": "store-accept", "who": them})
+    keeps = f"You keep a copy of {called}'s things"
+    check("Sam says yes, and the phone comes to hold his things",
+          until_true(lambda: held_by(storing_of(phone_ask, True)) > 600_000, 90))
+    check("Details says how much, of the room given", until_true(lambda: seek(keeps + ", 6", 6) and says(" kB of 50.0 MB."), 30))
+    shot("storage-14-keeping")
+    tap(keeps)
+    until(lambda: says("Change…"), "what can be done", 10)
+    shot("storage-15-what-stands")
+    tap("Change…")
+    clear_field("Keep up to")
+    type_in("Keep up to", "0.06")
+    keyboard_away()
+    shot("storage-16-change")
+    seek_tap("Save", exact=True)
+    check("60 MB, with no new yes", until_true(lambda: storing_of(sam.ask, False).get("bytes") == 60_000_000
+                                               and storing_of(sam.ask, False)["accepted"], 20))
+    tap("Show how to restore…")
+    until(lambda: says(f"Bring {called} back"), "how he comes back", 15)
+    sheet = phone_ask({"cmd": "store-sheet", "who": called})["devices"]
+    print("the sheet:", sheet, flush=True)
+    lines = [n["text"] for n in screen() if n["text"]]
+    key = next((l.replace("\n", "") for l in lines if re.fullmatch(r"([0-9a-z]{4}-\s*)+[0-9a-z]{1,4}", l)), "")
+    alphabet = "0123456789abcdefghjkmnpqrstvwxyz"
+    bits = "".join(f"{alphabet.index(ch):05b}" for ch in key.replace("-", ""))
+    check("its key is the phone's own, as a sheet writes it",
+          key and bytes(int(bits[i:i + 8], 2) for i in range(0, 256, 8)).hex() in str(sheet).lower())
+    check("with an address", any(re.fullmatch(r"\S+:\d+", l) for l in lines))
+    check("and that the words are his alone", "The words are theirs alone: do not ask for them." in lines)
+    shot("storage-17-restore")
+    tap("Done")
+    tap("Stop…")
+    check("Stop says that he is told, and when it goes",
+          until_true(lambda: says(f"You will stop keeping a copy of {called}'s things. {called} is told, and what is here goes after"), 10))
+    shot("storage-18-stop-keeping")
+    tap("Stop")
+    check("it ends, for both", until_true(lambda: storing_of(sam.ask, False)["ended"], 30))
+    check("what the phone kept is still there, and said to be",
+          until_true(lambda: says(f"What you kept of {called}'s things is still here, "), 20))
+    shot("storage-19-still-here")
+    tap("Delete it now")
+    check("Delete it now deletes it", until_true(lambda: held_by(storing_of(phone_ask, True)) == 0, 20))
+    check("and the line goes, with a new offer only for the asking",
+          until_true(lambda: not says("is still here"), 20) and bool(says(offer)) and not says("Keep up to"))
+    to_people()
+
+
+def phone_full(ctx):
+    """A phone that is full and holds the only copy (D353), with room for next
+    to nothing, as a computer of its person's has too. Two films are written
+    while the computer is off: Chats says that the phone is full, and that no
+    other device could be asked; Storage goes on saying it, and to turn the
+    computer on. With it on, itself without room, 2 files are not on her other
+    devices, and stay. Given room, the computer takes them up, Look again
+    makes room, and nothing says full any more. Nothing offers to remove them
+    anyway."""
+    root = ctx["root"]
+    desk = Person(root, "Desktop")
+
+    def room(n):
+        (desk.home / "config.toml").write_text(f'[daemon]\nretention = "on-demand"\non_demand_budget = {n}\n')
+
+    def on():
+        if desk.sock.exists():
+            desk.sock.unlink()
+        desk.start()
+        LIVE.append(desk)
+        until_true(lambda: desk.ask({"cmd": "conditions", "plugged_in": True, "metered": False}), 20)
+
+    # Its room is read as it starts.
+    desk.stop()
+    room(1000)
+    on()
+    adb("reverse", f"tcp:{desk.port}", f"tcp:{desk.port}")
+    shown = desk.ask({"cmd": "pair-show", "device": "Desktop"})
+    showing = next(a for a in shown["addrs"] if a.startswith("127.0.0.1:")).rsplit(":", 1)[1]
+    phone_ask({"cmd": "pair-type", "code": shown["code"], "at": f"10.0.2.2:{showing}"}, wait=120)
+    phone_id = phone_ask({"cmd": "status"}).get("identity")
+    until(lambda: desk.ask({"cmd": "status"}).get("identity") == phone_id, "the computer is paired", 60)
+    phone_conditions(True)
+    time.sleep(3)
+    desk.stop()
+    old = lambda: phone_ask({"cmd": "status"}).get("old") or {}
+    only = lambda: (old().get("only_here") or {}).get("files") or 0
+    for n in ("Lake.mp4", "Snow.mp4"):
+        phone_writes(n, 3_000_000)
+    phone_ask({"cmd": "free-space"}, wait=30)
+    check("the phone's service could ask nobody", until_true(lambda: old().get("unchecked"), 30)
+          or print("  old:", old()))
+    device = ctx["phone_name"]
+    full = f"This device, {device}, is full. "
+    nobody = full + "No other device that keeps your files could be asked just now, so everything here stays until one can."
+    to_people()
+    check("a card above the chats says it is full, and that everything stays", until_true(lambda: says(nobody), 40)
+          or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
+    shot("storage-20-full-on-chats")
+    tap("Open Storage")
+    check("Open Storage leads there", until_true(lambda: says("Look again"), 10))
+    check("which says to turn on the Desktop", until_true(lambda: says("Turn on Desktop, if it has room for them."), 20))
+    check("with the ways to more room, once",
+          len([n for n in screen() if n["text"] == "Add a device"]) == 1
+          and len([n for n in screen() if n["text"] == "Ask someone to keep a copy…"]) == 1)
+    shot("storage-21-nobody-to-ask")
+
+    # On, and without room itself.
+    on()
+
+    def looks():
+        tap("Look again")
+        time.sleep(1.5)
+        return only() == 2
+    check("Look again: the service asked the computer, which has neither", until_true(looks, 90)
+          or print("  old:", old()))
+    check("the page says how much stays, and until when",
+          until_true(lambda: says("2 files here, 6.0 MB, are not on your other devices yet, so removing them to make room "
+                                  "would lose them. They stay here until they are somewhere else too."), 20)
+          or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
+    check("and that nothing could be removed", until_true(lambda: says("Nothing could be removed yet."), 10))
+    check("nothing offers to remove it anyway", not says("anyway"))
+    shot("storage-22-only-here")
+    to_people()
+    check("and it is not said again above the chats", not says(full))
+
+    # Given room, the computer takes them up.
+    desk.stop()
+    room(1 << 30)
+    on()
+    blobs = lambda: sum(f.stat().st_size for f in (desk.home / "blobs").rglob("*") if f.is_file())
+    check("given room, the computer takes them up", until_true(lambda: blobs() > 6_000_000, 120))
+    to_settings("Storage")
+
+    def made():
+        if says("Look again"):
+            tap("Look again")
+        time.sleep(1.5)
+        return not only() and not old().get("unchecked")
+    check("Look again makes room", until_true(made, 60))
+    check("and nothing says full any more", until_true(lambda: not says(full), 20))
+    shot("storage-23-room-again")
+    to_people()
 
 
 if __name__ == "__main__":
