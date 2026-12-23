@@ -8869,12 +8869,13 @@ def phone_taken_down(ctx):
           until_true(lambda: says("come to the back gate") and not says(line), 15)
           and until_true(lambda: of(sam.ask, mine, "come to the back gate") and of(lea.ask, mine, "come to the back gate"), 40))
 
-    theirs = a_group(sam.ask, "Choir", [them, "Lea"] if any(c["name"] == "Lea" for c in sam.ask({"cmd": "contacts"})["contacts"])
+    theirs = a_group(sam.ask, "Orchestra", [them, "Lea"] if any(c["name"] == "Lea" for c in sam.ask({"cmd": "contacts"})["contacts"])
                      else [them], [phone_ask])
     to_people()
-    tap_exact("Choir")
-    until(lambda: says("Message Choir"), "Choir", 15)
-    type_in("Message Choir", "I will not sing")
+    # With no message yet it stands below every chat that has one.
+    seek_exact("Orchestra")
+    until(lambda: says("Message Orchestra"), "Orchestra", 15)
+    type_in("Message Orchestra", "I will not sing")
     keyboard_away()
     tap("Send")
     until(lambda: of(sam.ask, theirs, "I will not sing"), "Sam has it", 40)
@@ -8896,7 +8897,7 @@ def phone_taken_down(ctx):
     sam.ask({"cmd": "delete-message", "group": theirs, "id": of(sam.ask, theirs, "wrong day, sorry")["id"]})
     check("one taken down before it was read is no longer told of", until_true(lambda: not told(), 40))
     to_people()
-    check("and the list does not show what it said", until_true(lambda: says("Choir") and not says("wrong day, sorry"), 15))
+    check("and the list does not show what it said", until_true(lambda: says("Orchestra") and not says("wrong day, sorry"), 15))
     shot("taken-down-5-list")
 
 
