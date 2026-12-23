@@ -202,7 +202,7 @@ fun helpBackMessage(h: HelpCode) = "To come back to Cardinal, open Cardinal Cont
     "\u201cI lost my devices\u201d, then \u201cI have my 24 words\u201d, and paste this:\n\n${h.code}"
 
 /**
- * Details › Help *name* come back: the warning, then the code. A page and
+ * Help *name* come back: the warning, then the code. A page and
  * no dialog, which a touch beside it would close, and the code with it.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -212,6 +212,7 @@ fun HelpBackPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
     val context = LocalContext.current
     val shown = app.helpCode
     val making = app.pending == HELP_BACK
+    val kept = app.storing?.let { standing(it, id.id, true) }?.accepted == true
     KeepScreenOn(shown)
     Scaffold(
         topBar = { BackBar(app, helpBackTitle(name)) },
@@ -230,6 +231,7 @@ fun HelpBackPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
             }
             if (shown == null) {
                 Text(helpBackWarning(name))
+                if (kept) Text(keptComesBack(name))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { app.showHelpCode(id) }, enabled = !making) { Text(SHOW_THE_CODE) }
                     TextButton(onClick = { app.back() }) { Text("Cancel") }
@@ -237,6 +239,7 @@ fun HelpBackPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
                 return@Column
             }
             Text(HELP_BACK_HOW)
+            if (kept) Text(keptComesBack(name))
             QrCode(remember(shown.code) { Qr.of(shown.code) }, says = "The code as a QR code")
             Text(helpBackReach(shown))
             SelectionContainer { Text(shown.code, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }

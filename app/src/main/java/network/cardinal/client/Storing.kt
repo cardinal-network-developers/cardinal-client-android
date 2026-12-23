@@ -80,7 +80,6 @@ fun isTold(name: String, sees: String) = "$name is told: $sees"
 
 const val COPY_YES = "Yes, thank you"
 const val COPY_NO = "No thanks"
-const val SHOW_RESTORE = "Show how to restore…"
 const val DELETE_COPY_NOW = "Delete it now"
 const val KEEP_UP_TO = "Keep up to"
 
@@ -148,22 +147,8 @@ fun leftBehindLine(name: String, bytes: Long, days: Long?): String =
     "What you kept of $name's things is still here, ${sizeWord(bytes)}." +
         days?.let { " It goes ${daysWord(it)} after you stopped." }.orEmpty()
 
-/** Showing someone what to type on a new device (`store-sheet`, D333). */
-fun bringBackTitle(name: String) = "Bring $name back"
-fun bringBackHow(name: String) = "On a new device, $name chooses “$LOST_DEVICES”, then “$HAVE_WORDS”, and types this " +
-    "beside the words. On a phone it goes under “$HAVE_SHEET”. Everything you keep for $name comes back."
-const val BRING_BACK_WORDS = "The words are theirs alone: do not ask for them."
-const val NO_ADDRESS_NOW = "None now: it is not on a network."
-
-/** A device to show or read out: its name, its addresses, and its key as a sheet writes it. */
-data class SheetDevice(val name: String, val addresses: List<String>, val key: String) {
-    val text get() = "$name\nAddress: ${addresses.joinToString(", ")}\nKey: $key"
-
-    /** To read out: four of its groups to a line, none broken. */
-    val keyInRows get() = key.split("-").chunked(4).joinToString("-\n") { it.joinToString("-") }
-}
-
-fun sheetFrom(r: Records.Replies.StoreSheet) = r.devices.map { SheetDevice(it.name, it.addresses, sheetKey(it.key)) }
+/** On Help *name* come back, where this person keeps a copy for them (D341). */
+fun keptComesBack(name: String) = "Everything you keep for $name comes back with it."
 
 /** An offer to keep a copy of someone's things, as its card says it: what it offers, and what the one stored for is told. */
 data class Things(val offer: String, val sees: String)
@@ -396,41 +381,3 @@ const val WORDS_BRING = "The words bring back who you are. Your files come back 
 
 /** On Storage, where nothing else keeps the files. */
 const val WORDS_ALONE = "If you lost this device, your 24 words would not bring them back by themselves."
-
-// ---- A key as a recovery sheet writes it ----
-
-private const val SHEET_LETTERS = "0123456789abcdefghjkmnpqrstvwxyz"
-
-/** A device's key as a sheet writes it (hosts.md, "Restore"): in fours, with the first 3 bytes of its BLAKE3 hash, so that a slip is caught. */
-fun sheetKey(key: ByteArray): String {
-    val bits = (key + blake3(key).copyOf(3)).joinToString("") { (it.toInt() and 0xff).toString(2).padStart(8, '0') }
-    return bits.chunked(5) { SHEET_LETTERS[it.toString().padEnd(5, '0').toInt(2)] }.chunked(4) { it.joinToString("") }.joinToString("-")
-}
-
-private val BLAKE3_IV = intArrayOf(
-    0x6A09E667, 0xBB67AE85.toInt(), 0x3C6EF372, 0xA54FF53A.toInt(), 0x510E527F, 0x9B05688C.toInt(), 0x1F83D9AB, 0x5BE0CD19,
-)
-private val BLAKE3_ORDER = intArrayOf(2, 6, 3, 10, 7, 0, 4, 13, 1, 11, 12, 5, 9, 14, 15, 8)
-
-/** BLAKE3 of at most 64 bytes, which is one block: enough for a key's check. */
-fun blake3(data: ByteArray): ByteArray {
-    require(data.size <= 64)
-    val block = java.nio.ByteBuffer.wrap(data.copyOf(64)).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-    var m = IntArray(16) { block.getInt() }
-    // The chunk's start and end, and the root: 1, 2 and 8.
-    val v = BLAKE3_IV + BLAKE3_IV.copyOf(4) + intArrayOf(0, 0, data.size, 11)
-    fun mix(a: Int, b: Int, c: Int, d: Int, x: Int, y: Int) {
-        v[a] += v[b] + x; v[d] = (v[d] xor v[a]).rotateRight(16)
-        v[c] += v[d]; v[b] = (v[b] xor v[c]).rotateRight(12)
-        v[a] += v[b] + y; v[d] = (v[d] xor v[a]).rotateRight(8)
-        v[c] += v[d]; v[b] = (v[b] xor v[c]).rotateRight(7)
-    }
-    repeat(7) {
-        for (i in 0..3) mix(i, i + 4, i + 8, i + 12, m[2 * i], m[2 * i + 1])
-        for (i in 0..3) mix(i, 4 + (i + 1) % 4, 8 + (i + 2) % 4, 12 + (i + 3) % 4, m[8 + 2 * i], m[9 + 2 * i])
-        m = IntArray(16) { m[BLAKE3_ORDER[it]] }
-    }
-    val out = java.nio.ByteBuffer.allocate(32).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-    for (i in 0..7) out.putInt(v[i] xor v[i + 8])
-    return out.array()
-}

@@ -24,7 +24,7 @@ details" only, and `GlossaryTest` fails where an everyday string uses one.
 | Stopping someone | Refuse |
 | Hosting, for the person hosted | Sam keeps your messages while you're offline |
 | Hosting, for the host | You keep Maria's messages · Offer to keep Maria's messages… (one place: Details) |
-| Keeping a copy of someone's things | Keep a copy of Maria's things… · You keep a copy of Maria's things · Change… · Stop… · Show how to restore… · Delete it now |
+| Keeping a copy of someone's things | Keep a copy of Maria's things… · You keep a copy of Maria's things · Change… · Stop… · Help Maria come back… · Delete it now |
 | Someone keeping a copy of yours | Sam offers to keep a copy of your things · Yes, thank you · No thanks · Sam keeps a copy of your things |
 | How many copies there are | Everything you wrote has 2 copies or more. · 3 files have only one copy, on this device. · Not counted yet. |
 | Getting another copy | Add a device · Ask someone to keep a copy… |

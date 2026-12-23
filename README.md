@@ -268,20 +268,21 @@ devices (`can`), and what the other is told (`sees`). To the one offered it
 is a card in the conversation, with `sees`, "Yes, thank you" and "No
 thanks". A change is a new `store-offer`, with no new yes; Stop says first
 what it leaves, counted only where the service's figures tell; what was kept
-stays the days agreed, and may be deleted at once. Show how to restore is
-`store-sheet`, each device's address and its key as a recovery sheet writes
-it.
+stays the days agreed, and may be deleted at once. Help *name* come back…
+is there too: the code that anyone they know can show (`help-back`), which
+brings back everything kept for them (D341).
 
 Settings › Storage begins with whether there are enough copies: one sentence
 from `status`'s `copies.tally` (`enoughOf`), who keeps them beneath, and,
 where there are too few, Add a device, or Ask someone to keep a copy, which
 opens the conversation with the words in its field and sends nothing. Where
 the service has not counted, it says "Not counted yet." and never that all is
-well. Two numbers say how many copies are wanted (`copies`), sent when the
-pressing stops, and Let Cardinal choose gives both back (`unset`). A phone
-that is full and holds the only copy of something (`old`'s `only_here` or
-`unchecked`, D353) says so on Chats, once, and there until it is so no more,
-with Look again (`free-space`); nothing offers to remove it anyway.
+well. Two numbers say how many copies are wanted
+(`copies`), sent when the pressing stops, and Let Cardinal choose gives
+both back (`unset`). A phone that is full and holds the only copy of
+something (`old`'s `only_here` or `unchecked`, D353) says so on Chats,
+once, and there until it is so no more, with Look again (`free-space`);
+nothing offers to remove it anyway.
 
 The design language (`../ui-review`, and `glossary.md` here) decides the
 words and places: Chats and Files, as a bar or, from 600 dp, a rail;
@@ -567,8 +568,9 @@ window says it is (`CARDINAL_UI_BUTTONS`).
 and `DRIVE_ONLY=groups,d89` drives groups and leaving one and coming back (D89).
 `DRIVE_ONLY=far_away,words_help,lost_groups,taken_down` drives people far
 apart, back with the 24 words, what a lost device did to groups, and a
-message the owner takes down; `storage` and `full` copies of each other's
-things, how many there are, and a phone with no room; all but taken_down
+message the owner takes down; `storage`, `kept_back` and `full` copies of each
+other's things, how many there are, everything back from someone who keeps
+them, and a phone with no room; all but taken_down
 each in a session of its own.
 There a host is at this computer's loopback, which a test takes for an
 address of the whole internet, and the phone reaches it through `adb reverse`.

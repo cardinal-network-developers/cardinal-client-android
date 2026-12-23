@@ -2,7 +2,6 @@ package network.cardinal.client
 
 import network.cardinal.client.wire.Made
 import network.cardinal.client.wire.Records
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -136,19 +135,6 @@ class StoringTest {
         )
         assertEquals("Turn on Desktop, if it has room for them.", f.turnOn)
         assertTrue("could be asked just now" in fullOf(old(0, unchecked = true), "Phone", emptyList())!!.says)
-    }
-
-    @Test
-    fun a_key_is_written_as_a_recovery_sheet_has_it() {
-        val hex = { b: ByteArray -> b.joinToString("") { "%02x".format(it) } }
-        assertEquals("af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262", hex(blake3(ByteArray(0))))
-        assertEquals("2d3adedff11b61f14c886e35afa036736dcd87a74d27b5c1510225d0f592e213", hex(blake3(byteArrayOf(0))))
-        val s = sheetKey(ByteArray(32) { it.toByte() })
-        assertEquals(14, s.split("-").size)
-        // Read back as the service reads it: the key, and its check.
-        val bits = s.replace("-", "").map { "0123456789abcdefghjkmnpqrstvwxyz".indexOf(it).toString(2).padStart(5, '0') }.joinToString("")
-        val back = bits.chunked(8).map { it.toInt(2).toByte() }.toByteArray()
-        assertArrayEquals(ByteArray(32) { it.toByte() } + blake3(ByteArray(32) { it.toByte() }).copyOf(3), back)
     }
 
     @Test

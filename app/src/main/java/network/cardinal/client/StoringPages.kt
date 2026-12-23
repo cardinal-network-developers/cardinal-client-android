@@ -1,7 +1,5 @@
 package network.cardinal.client
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -13,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -45,14 +42,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -138,7 +132,6 @@ fun KeepingPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
             }
         }
     }
-    app.sheetOnShow?.let { (name, devices) -> SheetDialog(name, devices) { app.sheetOnShow = null } }
 }
 
 @Composable
@@ -161,7 +154,8 @@ private fun Agreement(app: AppModel, person: Person, s: Records.Storing, change:
         } else {
             if (s.mine) {
                 OutlinedButton(onClick = change, enabled = app.pending == null) { Text("Change…") }
-                if (s.accepted) OutlinedButton(onClick = { app.showSheet(who, s.name) }, enabled = app.pending == null) { Text(SHOW_RESTORE) }
+                // The same code as anyone's, and everything kept for them comes with it.
+                if (s.accepted) OutlinedButton(onClick = { app.show(Screen.HelpBack(person.id, from = app.screen)) }) { Text(helpBackTitle(s.name) + "…") }
             }
             OutlinedButton(
                 onClick = { stopping = true },
@@ -170,7 +164,7 @@ private fun Agreement(app: AppModel, person: Person, s: Records.Storing, change:
             ) { Text("Stop…") }
         }
     }
-    Trouble(app, "store-accept $who", "store-decline $who", "store-end $who", "store-sheet $who")
+    Trouble(app, "store-accept $who", "store-decline $who", "store-end $who")
     if (stopping) StopDialog(app, who, s) { stopping = false }
 }
 
@@ -246,39 +240,6 @@ private fun OfferForm(app: AppModel, person: Person, list: Records.Replies.Stori
         ) { Text(if (stands != null) "Save" else "Offer") }
         OutlinedButton(onClick = close) { Text("Cancel") }
     }
-}
-
-/** What to type on a new device of someone this person keeps a copy for, to read out or show them. */
-@Composable
-private fun SheetDialog(name: String, devices: List<SheetDevice>, close: () -> Unit) {
-    val context = LocalContext.current
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text(bringBackTitle(name)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(bringBackHow(name))
-                Text(BRING_BACK_WORDS)
-                for (d in devices) {
-                    Text(d.name, Modifier.padding(top = 8.dp), fontWeight = FontWeight.Bold)
-                    Dim("Address")
-                    if (d.addresses.isEmpty()) Text(NO_ADDRESS_NOW)
-                    SelectionContainer {
-                        Column { for (a in d.addresses) Text(a, fontFamily = FontFamily.Monospace) }
-                    }
-                    Dim("Key")
-                    SelectionContainer { Text(d.keyInRows, fontFamily = FontFamily.Monospace) }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = close) { Text("Done") } },
-        dismissButton = {
-            TextButton(onClick = {
-                context.getSystemService(ClipboardManager::class.java)
-                    .setPrimaryClip(ClipData.newPlainText(bringBackTitle(name), devices.joinToString("\n\n") { it.text }))
-            }) { Text("Copy") }
-        },
-    )
 }
 
 /** Above the chats, once: this device is full, and what stays on it (D353). */

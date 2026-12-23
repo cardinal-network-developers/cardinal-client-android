@@ -37,8 +37,8 @@ sealed interface Screen {
     data class About(val id: ConversationId) : Screen
     /** Details › Connection: how this person's devices reach theirs, for the few who want to know. */
     data class Connection(val id: ConversationId) : Screen
-    /** Details › Help *name* come back: a code for a contact who lost every device (`help-back`). */
-    data class HelpBack(val id: ConversationId) : Screen
+    /** Help *name* come back: a code for a contact who lost every device (`help-back`), opened from Details, or [from] elsewhere. */
+    data class HelpBack(val id: ConversationId, val from: Screen = About(id)) : Screen
     /** Keeping copies of each other's things, with one person (D331): opened from Details, or [from] elsewhere. */
     data class Keeping(val id: ConversationId, val from: Screen = About(id), val offering: Boolean = false) : Screen
     data object Files : Screen
@@ -818,7 +818,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         when (val s = screen) {
             is Screen.About -> show(Screen.Chat(s.id))
             is Screen.Connection -> show(Screen.About(s.id))
-            is Screen.HelpBack -> show(Screen.About(s.id))
+            is Screen.HelpBack -> show(s.from)
             is Screen.Keeping -> show(s.from)
             is Screen.Chat, is Screen.Add, Screen.Settings -> show(Screen.People)
             Screen.Files -> if (path.isNotEmpty()) up() else show(Screen.People)
@@ -1254,13 +1254,6 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun storeEnd(who: Id, name: String, mine: Boolean, delete: Boolean) = waiting("store-end $who") {
         val r = service.ask(Asks.StoreEnd(who = who.ref, mine = mine, delete = delete.takeIf { it }))
         note = copyStopped(name, mine, r.deleted)
-    }
-
-    /** What to type on a new device of someone this person keeps a copy for (`store-sheet`). */
-    var sheetOnShow by mutableStateOf<Pair<String, List<SheetDevice>>?>(null)
-
-    fun showSheet(who: Id, name: String) = waiting("store-sheet $who") {
-        sheetOnShow = name to sheetFrom(service.ask(Asks.StoreSheet(who = who.ref)))
     }
 
     /** A number pressed, not yet sent: the person going from 2 to 5 says 5, not each on the way. */

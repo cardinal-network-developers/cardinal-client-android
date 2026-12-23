@@ -119,6 +119,7 @@ the GTK drives': two runs on one machine need a port and an offset each.
 The older switches (DRIVE_GUARDIANS=1 and the rest) are gone: each is a
 part's name for DRIVE_ONLY, and setting one says which.
 """
+import hashlib
 import json
 import os
 import re
@@ -1608,9 +1609,16 @@ def join_group(ask, group, reach=False):
     return said
 
 
+def details_button(name):
+    """Details, beside the name; in the menu where the name needs its room."""
+    if not until_true(lambda: says(f"Details for {name}"), 5):
+        tap_exact("More options")
+    tap(f"Details for {name}")
+
+
 def details(name):
     """Details of a conversation, from the conversation."""
-    tap(f"Details for {name}")
+    details_button(name)
     until(lambda: says("Name you see") or says("Members"), "details", 10)
 
 
@@ -1734,7 +1742,7 @@ def phone_reach(sam, them, root, family, lea):
         if not until_true(lambda: says("Details for Choir"), 10):
             print("on screen after tapping Choir:", [n["text"] or n["desc"] for n in screen()][:30], flush=True)
             print("the phone's Choir:", [g for g in phone_ask({"cmd": "groups"}).get("groups", []) if g["name"] == "Choir"], flush=True)
-        tap("Details for Choir")
+        details_button("Choir")
         until(lambda: says("Share my always-on device with this group"), "about the group", 20)
         shot("android-26-about-group")
         tap("Share my always-on device with this group")
@@ -1748,7 +1756,7 @@ def phone_reach(sam, them, root, family, lea):
             # The phone made Family, so it may try to take someone out.
             to_people()
             tap_exact("Family")
-            tap("Details for Family")
+            details_button("Family")
             # Taking someone out moves a group on, by its menu beside them:
             # DRIVE_SUCCESSION has it, and Family stays as it is here.
             until(lambda: says("What to do about"), "the members, with what may be done", 20)
@@ -1773,7 +1781,7 @@ def phone_reach(sam, them, root, family, lea):
         # What the phone calls Sam: Samuel, where the details part ran.
         called = sam_called()
         tap_exact(called)
-        tap(f"Details for {called}")
+        details_button(called)
         seek_tap(f"Refuse {called}")
         tap_exact("Refuse")
         until(lambda: says("can still see your always-on device's address there."), "asked about Sam", 30)
@@ -3355,6 +3363,7 @@ PARTS = [
     Part("lost_groups", ("recovery", "groups"), own=True, run=lambda c: phone_lost_groups(c)),
     # Copies of each other's things, how many there are, and a phone that is full.
     Part("storage", ("recovery", "settings", "contacts"), own=True, run=lambda c: phone_copies(c)),
+    Part("kept_back", ("recovery", "contacts"), own=True, run=lambda c: phone_kept_back(c)),
     Part("full", ("recovery", "settings"), own=True, run=lambda c: phone_full(c)),
     Part("asleep", ("calls",), own=True, run=lambda c: asleep_timing(c["sam"], c["them"])),
 ]
@@ -5821,7 +5830,7 @@ def phone_settings_seen():
     to_settings()
     shot("android-settings")
     check("Settings is in parts, Devices among them",
-          all(says(w) for w in ("Devices", "Conversations", "Notifications and calls", "Recovery")))
+          all(seek(w, 15) for w in ("Conversations", "Notifications and calls", "Recovery", "Devices")))
     to_settings("Network")
     if not n.get("known"):
         check("where the phone cannot tell its network, Settings says so",
@@ -7193,7 +7202,7 @@ def phone_succession(sam, them, root):
               not any(t == "still here" for _, t in texts_in(bo.ask, first)))
         check("Bo's Choir has ended, saying why",
               until_true(lambda: "left out" in (group_of(bo.ask, "Choir").get("ended") or ""), 40))
-        tap("Details for Choir")
+        details_button("Choir")
         until(lambda: says("Members"), "Details of Choir", 15)
         check("About the group shows Bo taken out", until_true(lambda: says("Taken out of the group: Bo"), 15))
         check("and the phone, a member, has nothing to do about the others",
@@ -7262,7 +7271,7 @@ def phone_owns(sam, bo, sam_on_phone):
     to_people()
     tap_exact("Band")
     until(lambda: says("Message Band"), "Band on the phone", 15)
-    tap("Details for Band")
+    details_button("Band")
     until(lambda: says("Members"), "Details of Band", 15)
     until(lambda: says(f"What to do about {bo_on_phone}"), "the members, with what may be done", 20)
     shot("succession-6-members")
@@ -9321,16 +9330,16 @@ def to_top():
 
 def phone_copies(ctx):
     """Keeping a copy of each other's things (D331 to D333), and how many
-    copies there are (D329, D330). The phone has three files: Settings ›
-    Storage says they have one copy, on this device, with two ways to more:
-    Your devices, and a message to Sam that is only written for her. She asks
-    for three copies, then lets Cardinal choose. Sam offers to keep a copy: a
+    copies there are (D329, D330). With no file yet, Settings ›
+    Storage says that her things are on this device only. Then the phone has
+    three files: Storage says they have one copy, on this device, with two ways
+    to more: Your devices, and a message to Sam that is only written for her.
+    She asks for three copies, then lets Cardinal choose. Sam offers to keep a copy: a
     notification, and a card with what his devices see; she says yes, and
     Storage says everything has two copies and who keeps them; Stop says what
     it would leave. Sam stops, and offers again: No thanks. Then the phone
     offers to keep a copy of Sam's things, with what each is told; it is given
-    more room with no new yes, shows how he comes back, the same as the
-    service writes it, stops, and deletes what it kept."""
+    more room with no new yes, stops, and deletes what it kept."""
     sam, them = ctx["sam"], ctx["them"]
     called = sam_called()
     ask_words = "Could your always-on device keep a copy of my things?"
@@ -9357,8 +9366,8 @@ def phone_copies(ctx):
     tap("Copies of what you write: one more")
     check("she asks for three", until_true(lambda: want()["copies"] == 3 and not want()["copies_chosen"], 15))
     check("and the number is no longer Cardinal's, but the other is",
-          until_true(lambda: says("On all your devices together") and says("Cardinal chose this"), 10)
-          and not says("On all your devices together. Cardinal chose this"))
+          until_true(lambda: seek("On all your devices together", 8, exact=True), 10)
+          and not says("On all your devices together. Cardinal chose this") and seek("Cardinal chose this", 10, exact=True))
     seek("Let Cardinal choose")
     shot("storage-2-three")
     tap("Let Cardinal choose")
@@ -9491,25 +9500,7 @@ def phone_copies(ctx):
     seek_tap("Save", exact=True)
     check("60 MB, with no new yes", until_true(lambda: storing_of(sam.ask, False).get("bytes") == 60_000_000
                                                and storing_of(sam.ask, False)["accepted"], 20))
-    seek_tap("Show how to restore…")
-    until(lambda: says(f"Bring {called} back"), "how he comes back", 15)
-    sheet = phone_ask({"cmd": "store-sheet", "who": called})["devices"]
-    print("the sheet:", sheet, flush=True)
-    # At large text the key is further down than the words.
-    lines = [n["text"] for n in screen() if n["text"]]
-    seek("Key", 10)
-    adb("shell", "input", "swipe", "540", "1300", "540", "900", "300")
-    time.sleep(0.6)
-    lines += [n["text"] for n in screen() if n["text"]]
-    key = next((l.replace("\n", "") for l in lines if re.fullmatch(r"([0-9a-z]{4}-\s*)+[0-9a-z]{1,4}", l)), "")
-    alphabet = "0123456789abcdefghjkmnpqrstvwxyz"
-    bits = "".join(f"{alphabet.index(ch):05b}" for ch in key.replace("-", ""))
-    check("its key is the phone's own, as a sheet writes it",
-          key and bytes(int(bits[i:i + 8], 2) for i in range(0, 256, 8)).hex() in str(sheet).lower())
-    check("with an address", any(re.fullmatch(r"\S+:\d+", l) for l in lines))
-    check("and that the words are his alone", "The words are theirs alone: do not ask for them." in lines)
-    shot("storage-17-restore")
-    seek_tap("Done", exact=True)
+    check("and Help Sam come back… is there", seek(f"Help {called} come back…", 10))
     seek_tap("Stop…")
     check("Stop says that he is told, and when it goes",
           until_true(lambda: says(f"You will stop keeping a copy of {called}'s things. {called} is told, and what is here goes after"), 10))
@@ -9524,6 +9515,105 @@ def phone_copies(ctx):
     check("and the line goes, with a new offer only for the asking",
           until_true(lambda: not says("is still here"), 20) and seek(offer, 10) and not says("Keep up to"))
     to_people()
+
+
+def phone_kept_back(ctx):
+    """Everything back from someone who stores (D341). The phone keeps a copy
+    for Dee, whose device is lost: its page for that leads to the code, and
+    says that everything it keeps comes with it; her new device takes a code
+    of the phone's, and her file is there. Then the phone, new again, comes back as Ana
+    with the code of Ben, who kept a copy for her: her file is there."""
+    root = ctx["root"]
+    people, near = [], free_port()
+    photo = os.urandom(300_000)
+    phone_id = lambda: phone_ask({"cmd": "status"}).get("identity")
+
+    def keeps(by, whose, owner, named):
+        """`by` keeps a copy for `whose`, whose device `owner` is, and has their file."""
+        (owner.home / "files" / "Boat.jpg").write_bytes(photo)
+        owner.cli("flush")
+        by({"cmd": "store-offer", "who": whose, "bytes": 1_000_000_000})
+        until(lambda: storing_of(owner.ask, False), "the offer is heard of", 40)
+        owner.ask({"cmd": "store-accept", "who": named})
+        until(lambda: held_by(storing_of(by, True)) > 300_000, f"{whose}'s things are kept", 90)
+        time.sleep(3)
+
+    try:
+        phone_conditions(True)
+        dee, dee_words = fresh(root, "Dee")
+        people.append(dee)
+        dees, phones = meet_phone(dee)
+        until(lambda: phone_ask({"cmd": "storing"}).get("can"), "the phone can keep copies", 40)
+        keeps(phone_ask, dees, dee, phones)
+        dee_id = dee.ask({"cmd": "status"})["identity"]
+        dee.stop()
+        person_row(dees)
+        details(dees)
+        seek_tap(f"You keep a copy of {dees}'s things")
+        until(lambda: says("Keeping copies"), "the page of what stands", 15)
+        seek_tap(f"Help {dees} come back…", exact=True)
+        check("Help Dee come back… is on the page of what the phone keeps, and warns first",
+              until_true(lambda: seek("Do this only if you are sure it is", 15), 15))
+        comes = f"Everything you keep for {dees} comes back with it."
+        check("and says that everything kept comes back with it", seek(comes, 10))
+        shot("kept-back-1-warning")
+        seek_tap("Show the code", exact=True)
+        until(lambda: seek("On their new device they choose", 15), "the code", 20)
+        check("as it does beside the code", seek(comes, 10))
+        shot("kept-back-2-code")
+        check("and the code is there", seek("cardinal:", 15))
+        adb("shell", "input", "keyevent", "4")
+        check("Back is the page it was opened from", until_true(lambda: says("Keeping copies"), 10))
+        # The same code, but that it names where the phone is reached from this
+        # computer: its own address is one inside the emulator.
+        adb("forward", f"tcp:{near}", f"tcp:{PHONE_PORT}")
+        code = phone_ask({"cmd": "help-back", "who": dees, "at": f"127.0.0.1:{near}"})["code"]
+        new = Person(root, "Dee2")
+        people.append(new)
+        ok, said = restores(new, phrase(dee_words), code)
+        check("Dee's new device comes back with it, with everything",
+              ok and "files are coming back" in said and new.ask({"cmd": "status"})["identity"] == dee_id
+              or print("  said:", said))
+
+        def back():
+            try:
+                return (new.home / "files" / "Boat.jpg").read_bytes() == photo
+            except OSError:  # not listed yet, or listed before any of it has come
+                return False
+        check("and her file is there", until_true(back, 60))
+
+        ben, _ = fresh(root, "Ben")
+        ana, ana_words = fresh(root, "Ana")
+        people += [ben, ana]
+        ben.ask({"cmd": "conditions", "plugged_in": True, "metered": False})
+        meet(ben, ana)
+        until(lambda: ben.ask({"cmd": "storing"}).get("can"), "Ben's device can keep copies", 40)
+        keeps(ben.ask, name_for(ben, "Ana"), ana, "Ben")
+        ana_id = ana.ask({"cmd": "status"})["identity"]
+        ana.stop()
+        phone_put_on_afresh()
+        # What Ben's device lists of its own leads nowhere from the phone: where it was just reached does.
+        code = ben.ask({"cmd": "help-back", "who": name_for(ben, "Ana"), "at": f"10.0.2.2:{ben.port}"})["code"]
+        words_page(phrase(ana_words), code)
+        seek_tap("Come back", exact=True)
+        check("Ben's code brings Ana back on the phone, and nobody is asked for anything more",
+              until_true(lambda: phone_id() == ana_id, 60) and until_true(lambda: says("New chat"), 30)
+              or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
+        tap("Files")
+        check("Files has her file", until_true(lambda: says("Boat.jpg"), 60))
+        check("of its size", any(f["name"] == "Boat.jpg" and f["size"] == len(photo)
+                                 for f in phone_ask({"cmd": "files"})["files"]))
+        there = f"/data/user/0/{PACKAGE}/files/check.jpg"
+
+        def came():
+            phone_ask({"cmd": "save", "path": "Boat.jpg", "to": there}, wait=20)
+            return hashlib.sha256(photo).hexdigest() in adb("exec-out", "run-as", PACKAGE, "sha256sum", there)
+        check("and it is what she had, to the last byte", until_true(came, 60))
+        shot("kept-back-3-files")
+    finally:
+        adb("forward", "--remove", f"tcp:{near}")
+        for p in people:
+            p.stop()
 
 
 def phone_full(ctx):
