@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node 25ffa090 (cardinal_node send-a-copy: one question for a program, D366; a program asks to delete or leave, D367; a copy sent and kept, D368; cardinal2, interface 5); sha-256 8d0b94903320cc6339aa1fa6676b8bb293175af90fda4e656a620467bf3502a3)
+// Generated from interface/interface.bin (node 9f1e64d9 (cardinal_node rename-a-space: one question for a program, D366; a program asks to delete or leave, D367; a copy sent and kept, D368; the person's own name for a space, D370; cardinal2, interface 5); sha-256 c36c6daca9bd9cb007a4386d3d90b64a4fe025776c05a3a823d8dc503a583ef8)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire
@@ -1891,5 +1891,15 @@ object Asks {
         @JvmField val new: Boolean? = null,
     ) : Args<Records.Replies.CopyKeep>(Descs.Q_COPY_KEEP) {
         override fun wireValues() = arrayOf<Any?>(space, message, into, new)
+    }
+
+    /** `app-rename` (244) */
+    class AppRename(
+        /** 1 `space` ref, optional */
+        @JvmField val space: Ref? = null,
+        /** 2 `name` text, optional */
+        @JvmField val name: String? = null,
+    ) : Args<Records.Replies.AppRename>(Descs.Q_APP_RENAME) {
+        override fun wireValues() = arrayOf<Any?>(space, name)
     }
 }

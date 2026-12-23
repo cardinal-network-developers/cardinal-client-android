@@ -1,7 +1,10 @@
 package network.cardinal.client
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -302,10 +305,10 @@ fun Applications(app: AppModel) {
         if (all.isNotEmpty()) Text(OLDER_TITLE, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
     }
     for (s in leftLast(all)) {
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(heading(s), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            // One joined has its own Leave…, above.
-            if (s.mine && s.space != null && taken.none { it.space == s.space }) LeaveButton { app.askToLeaveSpace(s.space, s.covers) }
+        // One joined has its own buttons, above.
+        val here = s.space?.takeIf { s.mine && taken.none { t -> t.space == it } }
+        SpaceRow(app, here, s.covers, Modifier.padding(top = 12.dp)) {
+            Text(heading(s), style = MaterialTheme.typography.titleMedium)
         }
         for (a in s.approvals) {
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -339,39 +342,63 @@ fun leftLast(all: List<ApprovedSpace>): List<ApprovedSpace> {
 }
 
 const val LEAVE_IT = "Leave…"
+const val RENAME_IT = "Rename…"
 
+/**
+ * Something a program keeps, by its id, since two may have one name: what
+ * it is, and beside it, or under it where there is no room, Rename…, Leave…
+ * and [more]. No buttons without a [space] the person is in.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LeaveButton(leave: () -> Unit) =
-    TextButton(onClick = leave, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(LEAVE_IT) }
+private fun SpaceRow(
+    app: AppModel,
+    space: Id?,
+    name: String,
+    modifier: Modifier = Modifier,
+    more: @Composable () -> Unit = {},
+    what: @Composable () -> Unit,
+) = FlowRow(
+    modifier.fillMaxWidth().heightIn(min = 48.dp),
+    horizontalArrangement = Arrangement.SpaceBetween,
+) {
+    Box(Modifier.align(Alignment.CenterVertically)) { what() }
+    if (space != null) FlowRow(Modifier.align(Alignment.CenterVertically)) {
+        TextButton(onClick = { app.askToRename(space, name) }) { Text(RENAME_IT) }
+        TextButton(
+            onClick = { app.askToLeaveSpace(space, name) },
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        ) { Text(LEAVE_IT) }
+        more()
+    }
+}
 
-/** What the person's programs keep, each with Leave…. */
+/** What the person's programs keep, each with Rename… and Leave…. */
 @Composable
 private fun YourSpaces(app: AppModel, yours: List<Tick>) {
     if (yours.isEmpty()) return
     Text(YOURS_TITLE, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
     Text(YOURS_WHY, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     for (s in yours) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(s.name, Modifier.weight(1f))
-            LeaveButton { app.askToLeaveSpace(s.space, s.name) }
-        }
+        SpaceRow(app, s.space, s.name) { Text(s.name) }
     }
     HorizontalDivider(Modifier.padding(top = 8.dp))
 }
 
-/** What the person joined for their apps, each with Revoke and Leave…, above the approvals. */
+/** What the person joined for their apps, each with Rename…, Leave… and Revoke, above the approvals. */
 @Composable
 private fun TakenSpaces(app: AppModel, taken: List<TakenSpace>) {
     Text(TAKEN_TITLE, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
     Text(TAKEN_WHY, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     for (t in taken) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+        SpaceRow(
+            app, t.space, t.name,
+            more = { if (!t.revoked) OutlinedButton(onClick = { app.revokeTaken(t.id) }) { Text("Revoke") } },
+        ) {
+            Column {
                 Text(t.name)
                 Text(takenLine(t), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            LeaveButton { app.askToLeaveSpace(t.space, t.name) }
-            if (!t.revoked) OutlinedButton(onClick = { app.revokeTaken(t.id) }) { Text("Revoke") }
         }
     }
     HorizontalDivider(Modifier.padding(top = 8.dp))

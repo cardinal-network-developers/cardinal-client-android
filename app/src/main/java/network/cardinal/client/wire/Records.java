@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node 25ffa090 (cardinal_node send-a-copy: one question for a program, D366; a program asks to delete or leave, D367; a copy sent and kept, D368; cardinal2, interface 5); sha-256 8d0b94903320cc6339aa1fa6676b8bb293175af90fda4e656a620467bf3502a3)
+// Generated from interface/interface.bin (node 9f1e64d9 (cardinal_node rename-a-space: one question for a program, D366; a program asks to delete or leave, D367; a copy sent and kept, D368; the person's own name for a space, D370; cardinal2, interface 5); sha-256 c36c6daca9bd9cb007a4386d3d90b64a4fe025776c05a3a823d8dc503a583ef8)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire;
@@ -8649,6 +8649,25 @@ public final class Records {
                 return new Object[] {space, name, already, node};
             }
         }
+
+        /** What `app-rename` answers. */
+        public static final class AppRename extends Typed {
+            /** 2 `space` bytes (32) */
+            @NotNull public final byte[] space;
+            /** 3 `name` text */
+            @NotNull public final String name;
+
+            AppRename(@NotNull byte[] space, @NotNull String name) {
+                super(Descs.Q_APP_RENAME_REPLY);
+                this.space = space;
+                this.name = name;
+            }
+
+            @Override
+            public @NotNull Object[] wireValues() {
+                return new Object[] {space, name};
+            }
+        }
     }
 
     /** `call-media`'s frames, by what key 0 says. */
@@ -9840,6 +9859,8 @@ final class Descs {
     static final Request<Done> Q_APPROVAL_SET = new Request<>(239L, "approval-set", Page.Whole, "", "", WireKt.DONE, false, "1:id:?R|2:all:?O|3:spaces:?LR", ArgsMaker.ONE, 179);
     static final Desc<Records.Replies.CopyKeep> Q_COPY_KEEP_REPLY = new Desc<>("copy-keep reply", "2:space:B32|3:name:T|4:already:?O|5:node:?B16", ReplyMaker.ONE, 143);
     static final Request<Records.Replies.CopyKeep> Q_COPY_KEEP = new Request<>(240L, "copy-keep", Page.Whole, "", "", Q_COPY_KEEP_REPLY, false, "1:space:?R|2:message:?R|3:into:?R|4:new:?O", ArgsMaker.ONE, 180);
+    static final Desc<Records.Replies.AppRename> Q_APP_RENAME_REPLY = new Desc<>("app-rename reply", "2:space:B32|3:name:T", ReplyMaker.ONE, 144);
+    static final Request<Records.Replies.AppRename> Q_APP_RENAME = new Request<>(244L, "app-rename", Page.Whole, "", "", Q_APP_RENAME_REPLY, false, "1:space:?R|2:name:?T", ArgsMaker.ONE, 181);
     static final MessageDesc<Records.CallMedia.Audio> F_AUDIO = new MessageDesc<>(1L, "audio", "1:audio:B|3:from:?B8", MessageMaker.ONE, 0);
     static final MessageDesc<Records.CallMedia.Frame> F_FRAME = new MessageDesc<>(2L, "frame", "1:frame:B|2:format:B32|3:from:?B8|4:size:?U", MessageMaker.ONE, 1);
     static final MessageDesc<Records.CallMedia.Viewport> F_VIEWPORT = new MessageDesc<>(3L, "viewport", "1:width:U|2:height:U|3:from:?B8", MessageMaker.ONE, 2);
@@ -9874,8 +9895,8 @@ final class Descs {
     static final MessageDesc<Records.BridgeAsks.Scan> BA_SCAN = new MessageDesc<>(39L, "scan", "", MessageMaker.ONE, 31);
     static final MessageDesc<Records.BridgeAsks.Unscan> BA_UNSCAN = new MessageDesc<>(40L, "unscan", "", MessageMaker.ONE, 32);
     static final MessageDesc<Records.BridgeAsks.Connect> BA_CONNECT = new MessageDesc<>(41L, "connect", "1:addr:B6|2:id:U|3:psm:U|4:random:O", MessageMaker.ONE, 33);
-    static final Desc<Records.Program.Store> P_STORE = new Desc<>("--store", "2:holds:@data held|3:refusal:?T|4:store:T|5:written_by:?T", ReplyMaker.ONE, 144);
-    static final Desc<Records.Program.Clear> P_CLEAR = new Desc<>("--clear", "", ReplyMaker.ONE, 145);
+    static final Desc<Records.Program.Store> P_STORE = new Desc<>("--store", "2:holds:@data held|3:refusal:?T|4:store:T|5:written_by:?T", ReplyMaker.ONE, 145);
+    static final Desc<Records.Program.Clear> P_CLEAR = new Desc<>("--clear", "", ReplyMaker.ONE, 146);
 
     private static final HashMap<String, Desc<?>> RECORDS = new HashMap<>();
 
@@ -10352,6 +10373,7 @@ final class ArgsMaker extends Maker {
             case 178: return new Asks.RestoreWithHelp((String) v[0], (String) v[1], (Boolean) v[2], (String) v[3]);
             case 179: return new Asks.ApprovalSet((Ref) v[0], (Boolean) v[1], (List<Ref>) v[2]);
             case 180: return new Asks.CopyKeep((Ref) v[0], (Ref) v[1], (Ref) v[2], (Boolean) v[3]);
+            case 181: return new Asks.AppRename((Ref) v[0], (String) v[1]);
             default: throw new IllegalStateException("no record " + id);
         }
     }
@@ -10508,8 +10530,9 @@ final class ReplyMaker extends Maker {
             case 141: return new Records.Replies.HelpBack((String) v[0], (byte[]) v[1], (String) v[2], (String) v[3]);
             case 142: return new Records.Replies.RestoreWithHelp((Boolean) v[0], (String) v[1], (Long) v[2], (Boolean) v[3], (String) v[4], (Boolean) v[5], (String) v[6]);
             case 143: return new Records.Replies.CopyKeep((byte[]) v[0], (String) v[1], (Boolean) v[2], (byte[]) v[3]);
-            case 144: return new Records.Program.Store((Records.DataHeld) v[0], (String) v[1], (String) v[2], (String) v[3]);
-            case 145: return new Records.Program.Clear();
+            case 144: return new Records.Replies.AppRename((byte[]) v[0], (String) v[1]);
+            case 145: return new Records.Program.Store((Records.DataHeld) v[0], (String) v[1], (String) v[2], (String) v[3]);
+            case 146: return new Records.Program.Clear();
             default: throw new IllegalStateException("no record " + id);
         }
     }

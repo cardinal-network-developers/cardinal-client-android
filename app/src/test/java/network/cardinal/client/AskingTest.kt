@@ -82,6 +82,17 @@ class AskingTest {
     }
 
     @Test
+    fun a_name_is_one_line_and_no_longer_than_it_may_be() {
+        assertEquals("Bread and cakes", nameTyped("Bread and \n cakes"))
+        assertEquals("Bread ", nameTyped("Bread "))
+        // Counted as a person counts them, and none cut in half.
+        assertEquals("🍞".repeat(LONGEST_NAME), nameTyped("🍞".repeat(LONGEST_NAME + 3)))
+        // What a question is about is by the name it has now.
+        val q = appQuestionFrom(Made.appQuestion("share", 4, "Lists", spaceName = "Baking", copy = Made.copyAsked("Recipes", null)))
+        assertEquals("Share Baking", shareTitle(q))
+    }
+
+    @Test
     fun who_asks_is_named_as_the_phone_names_it() {
         val lists = "network.cardinal.look " + "ab".repeat(32)
         val q = appQuestionFrom(Made.appQuestion("share", 4, "Lists", program = lists))

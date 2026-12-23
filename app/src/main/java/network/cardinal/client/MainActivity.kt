@@ -1086,6 +1086,7 @@ fun Pages(app: AppModel, chats: LazyListState, places: SaveableStateHolder) {
     // A program waits on its question, the oldest first.
     app.appQuestions.firstOrNull()?.let { AppQuestionDialog(app, it) }
     app.leavingSpace?.let { LeaveSpaceQuestion(app, it) }
+    app.renaming?.let { RenameDialog(app, it) }
     app.meantFor?.let { m ->
         AlertDialog(
             onDismissRequest = { app.meantForSeen(useTheirs = false) },

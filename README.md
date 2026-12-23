@@ -648,7 +648,12 @@ asking of the always-on device as a group does. Where no app on this phone
 uses Cardinal the card says so, and where none has the space once joined
 (`app-taken` `programs`) a card says what to do. Settings › Applications
 lists what was joined too, and has Leave… (`app-leave`) beside it and beside
-what a program started, saying what happens for the others in it.
+what a program started, saying what happens for the others in it. Rename…
+beside each gives it the person's own name, on all their devices
+(`app-rename`, D370); where others are in it, that they keep theirs, and
+that whoever it is shared with later gets this one, is said before it is
+given (`RenameDialog`). Spaces are told apart by their ids, as two may have
+one name, and a question that waits is drawn afresh as the name changes.
 
 A program of another app reaches the service through this app, since the
 service's sockets are in the app's own folder (ApplicationBridge.kt;

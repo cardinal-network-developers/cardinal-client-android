@@ -3512,6 +3512,8 @@ PARTS = [
     # Deleting and leaving, and sharing or a copy, at an app's asking (D367, D368).
     Part("leaving", ("apps",), own=True, needs=("program",), run=lambda c: phone_leaving(c)),
     Part("giving", ("apps", "basics"), own=True, needs=("program",), run=lambda c: phone_giving(c)),
+    # The person's own name for what an app keeps (D370).
+    Part("renaming", ("apps", "settings"), own=True, needs=("program",), run=lambda c: phone_renaming(c)),
     Part("from_0_1", ("contacts", "basics"), lambda c: phone_from_0_1(c), needs=("v0_1",)),
     # Last but one of its session: it leaves the phone on setup again.
     Part("refused", ("basics",), lambda c: phone_refused()),
@@ -7595,11 +7597,12 @@ def sizes(name, words):
 
 
 def tap_in_row(line, words):
-    """Taps `words` on the row whose line says `line` (a button beside it)."""
+    """Taps `words` on the row whose line says `line` (a button beside it, or under it where the two do not fit)."""
     nodes = screen()
     at = next(n for n in nodes if n["text"] == line)
-    top, bottom = at["box"][1] - 80, at["box"][3] + 80
-    button = next(n for n in nodes if n["text"] == words and top <= n["at"][1] <= bottom)
+    top, bottom = at["box"][1] - 80, at["box"][3] + 200
+    there = [n for n in nodes if n["text"] == words and top <= n["at"][1] <= bottom]
+    button = min(there, key=lambda n: abs(n["at"][1] - at["at"][1]))
     adb("shell", "input", "tap", *button["at"])
     time.sleep(1.5)
 
@@ -9259,6 +9262,165 @@ def phone_leaving(ctx):
     check("deleted, it says so, and the list has it no more", until_true(lambda: says("You deleted Diary."), 10)
           and until_true(lambda: not [n for n in screen() if n["text"] == "Diary"], 15))
     shot("leave-7-settings-after")
+
+
+YOUR_NAME = "Your name for it"
+RENAME_SAYS = "The others keep their own name for it. If you share it with someone new, they get this name."
+
+
+def phone_renaming(ctx):
+    """The person's own name for what an app keeps (D370), in Settings ›
+    Applications. Diary, which nobody else is in, is renamed with nothing said
+    of others, and not to nothing; Tools, which Sam is in, only with what its
+    name does said first, and Sam's keeps its own. A second device of the
+    phone's person, on this computer, sees both, and what it renames the phone
+    shows, in the list and in questions that wait to share, to send a copy and
+    to leave. Of two called Lists, it is the one tapped. The largest text, and
+    a narrow phone."""
+    sam, them = ctx["sam"], ctx["them"]
+    name, doc = sam_called(), recipes()
+    asks = lambda ask, **more: the_app_asks(ask, document=doc.hex(), **more)
+    second = Person(ctx["root"], "Desk")
+    try:
+        paired_to_phone(second)
+        renames(ctx, sam, them, name, second, asks, SamsProgram(sam, doc, "Sam's lists"))
+    finally:
+        second.stop()
+
+
+def paired_to_phone(second):
+    """`second`, on this computer, becomes a device of the phone's person."""
+    adb("reverse", f"tcp:{second.port}", f"tcp:{second.port}")
+    shown = second.ask({"cmd": "pair-show", "device": "desk"})
+    showing = next(a for a in shown["addrs"] if a.startswith("127.0.0.1:")).rsplit(":", 1)[1]
+    phone_ask({"cmd": "pair-type", "code": shown["code"], "at": f"10.0.2.2:{showing}"}, wait=120)
+    me = phone_ask({"cmd": "status"}).get("identity")
+    until(lambda: second.ask({"cmd": "status"}).get("identity") == me, "the second device pairs", 90)
+
+
+def renames(ctx, sam, them, name, second, asks, prog):
+    adb("install", "-r", str(PROGRAM_APK), timeout=120)
+    to_people()
+    asks("new-space", space="Diary")
+    until(lambda: asks_once("Test calendar"), "the app's question", 60)
+    tap_exact("Allow")
+    until(lambda: in_front() == PROGRAM and says("Diary (change)"), "Diary", 30)
+    asks("new-space", space="Tools")
+    until(lambda: says("Tools (change)"), "Tools", 30)
+    asks("write", space="Tools", thing="Spade")
+    until(lambda: says("Spade"), "Spade is written", 30)
+    diary, tools = space_called("Diary"), space_called("Tools")
+    asks("share", space="Tools")
+    q = until(lambda: next((q for q in phone_ask({"cmd": "app-questions"}).get("questions", []) if q["asks"] == "share"), None),
+              "the share question", 40)
+    phone_ask({"cmd": "app-answer", "id": q["id"], "yes": True, "people": [phone_id(name)], "role": "writer"})
+    offer = until(lambda: next((o for o in sam.ask({"cmd": "app-offers"}).get("offers", []) if o["name"] == "Tools"), None),
+                  "Sam is offered Tools", 60)
+    sam.ask({"cmd": "app-join", "space": offer["space"], "reach": False})
+    prog.ask({0: 3, 2: True, 3: prog.app}, {})
+    sams = lambda: [x.get(2) for x in prog.ask({0: 5}).get(2) or []]
+    until(lambda: "Tools" in sams(), "Sam's program has Tools", 60)
+
+    def on_second(space):
+        """What the person's other device calls it."""
+        r = second.ask({"cmd": "approvals"})
+        return next((x["name"] for a in r.get("approvals", []) for x in a.get("spaces") or [] if x["space"] == space), None)
+
+    def typed(text):
+        """Over the name there, all of which is chosen."""
+        for piece in (text[at:at + 24].replace(" ", "%s") for at in range(0, len(text), 24)):
+            adb("shell", "input", "text", "'" + piece + "'")
+        time.sleep(0.6)
+
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    to_settings("Applications")
+    until(lambda: seek("Diary", 8, exact=True), "Diary in Settings", 30)
+    shot("rename-1-list")
+    tap_in_row("Diary", "Rename…")
+    check("Rename… beside Leave… asks for the person's name for it",
+          until_true(lambda: says("Rename Diary") and says(YOUR_NAME), 10))
+    check("nobody else in it, nothing is said of others", not says(RENAME_SAYS))
+    adb("shell", "input", "keyevent", "67")
+    time.sleep(0.6)
+    check("an empty name cannot be given", greyed("Rename"))
+    shot("rename-2-empty")
+    typed("Journal")
+    shot("rename-3-typed")
+    tap_exact("Rename")
+    check("renamed, and the list says so", until_true(lambda: says("Journal") and not says("Rename Diary"), 15)
+          and not [n for n in screen() if n["text"] == "Diary"])
+    until(lambda: seek("Tools", 8, exact=True), "Tools in Settings", 30)
+    tap_in_row("Tools", "Rename…")
+    check("of one Sam is in, whom the name reaches is said before it is given",
+          until_true(lambda: says("Rename Tools") and says(RENAME_SAYS) and says("Rename"), 10))
+    shot("rename-4-others")
+    sizes("rename-4-others", ["Rename Tools", RENAME_SAYS, "Rename", "Cancel"])
+    tap_exact("Cancel")
+    check("Cancel leaves it", until_true(lambda: not says("Rename Tools"), 10) and bool(seek("Tools", 8, exact=True)))
+    tap_in_row("Tools", "Rename…")
+    until(lambda: says("Rename Tools"), "the question again", 10)
+    typed("For the party")
+    tap_exact("Rename")
+    check("renamed", until_true(lambda: says("For the party") and not says("Rename Tools"), 15))
+    time.sleep(3)
+    check("Sam's is called what it was", "Tools" in sams() and "For the party" not in sams())
+    second.ask({"cmd": "conditions", "plugged_in": True, "metered": False})
+    saw = until_true(lambda: on_second(diary) == "Journal" and on_second(tools) == "For the party", 90)
+    check("the person's other device has both names", saw or print("  there:", second.ask({"cmd": "approvals"})))
+    second.ask({"cmd": "app-rename", "space": diary, "name": "Notes"})
+    check("renamed there, the phone has it, as it is looked at", until_true(lambda: says("Notes") and not says("Journal"), 60))
+    shot("rename-5-from-the-other")
+
+    # A question waits while the other device renames what it is about.
+    was = "For the party"
+    for n, (ask, title) in enumerate((("share", "Share {}"), ("send-copy", "Send a copy of {}"), ("leave", "Leave {}?"))):
+        now = f"Shed {n + 1}"
+        asks(ask, space=was)
+        check(f"{ask}: asked by the name it has", until_true(lambda: says(title.format(was)), 40) or what_the_app_says())
+        second.ask({"cmd": "app-rename", "space": tools, "name": now})
+        check("renamed while it waits, the question has the new name",
+              until_true(lambda: says(title.format(now)) and not says(title.format(was)), 60))
+        if ask == "share":
+            check("and so has what they will see", says(f"{now}'s whole history"))
+        shot(f"rename-6-asked-{n + 1}")
+        tap_exact("Cancel")
+        check("and Cancel is a no still", until_true(lambda: in_front() == PROGRAM, 20)
+              and not phone_ask({"cmd": "app-questions"}).get("questions"))
+        was = now
+
+    # Two of one name.
+    for _ in range(2):
+        asks("new-space", space="Lists")
+        time.sleep(4)
+    both = lambda: [x["space"] for a in phone_ask({"cmd": "approvals"})["approvals"]
+                    for x in a.get("spaces") or [] if x["name"] == "Lists"]
+    ids = until(lambda: len(set(both())) == 2 and set(both()), "two called Lists", 30)
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    to_settings("Applications")
+    until(lambda: seek("Lists", 8, exact=True), "Lists in Settings", 30)
+    row = [n for n in screen() if n["text"] == "Lists"][0]
+    beside = min((n for n in screen() if n["text"] == "Rename…"), key=lambda n: abs(n["at"][1] - row["at"][1]))
+    adb("shell", "input", "tap", *beside["at"])
+    until(lambda: says("Rename Lists"), "the question", 10)
+    typed("Second")
+    tap_exact("Rename")
+    check("one of two called the same is renamed, and one is not",
+          until_true(lambda: len(set(both())) == 1 and seek("Second", 8, exact=True) and seek("Lists", 8, exact=True), 20))
+    renamed = (ids - set(both())).pop()
+    seek("Second", 8, exact=True)
+    tap_in_row("Second", "Rename…")
+    until(lambda: says("Rename Second"), "the question", 10)
+    typed("Lists")
+    tap_exact("Rename")
+    until(lambda: len(set(both())) == 2, "one name again", 20)
+    second.ask({"cmd": "app-rename", "space": renamed, "name": "Kept"})
+    check("and the one renamed is the one the other device renames", until_true(lambda: seek("Kept", 4, exact=True), 60)
+          and set(both()) == ids - {renamed})
+    shot("rename-7-two")
+
+    second.ask({"cmd": "app-rename", "space": tools, "name": LONG_NAME})
+    until(lambda: seek(LONG_NAME, 8, exact=True), "the long name", 60)
+    sizes("rename-8-list", ["What your programs keep", LONG_NAME, "Rename…", "Leave…"])
 
 
 def phone_id(name):

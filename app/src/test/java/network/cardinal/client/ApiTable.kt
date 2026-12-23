@@ -190,6 +190,7 @@ internal const val REQUEST_ROWS = """
 | 238 | `restore-with-help` | 1 `words` text, 2 `code` text, 3 `all_gone` bool, 4 `name` text | 2 `account` bool, 3 `from` text, 4 `others` uint, 5 `started` bool, 6 `name` text, 7 `reached` bool, 8 `why` text |
 | 239 | `approval-set` | 1 `id` ref, 2 `all` bool, 3 `spaces` [ref] |  |
 | 240 | `copy-keep` | 1 `space` ref, 2 `message` ref, 3 `into` ref, 4 `new` bool | 2 `space` bytes, 3 `name` text, 4 `already` bool, 5 `node` bytes |
+| 244 | `app-rename` | 1 `space` ref, 2 `name` text | 2 `space` bytes, 3 `name` text |
 """
 
 /** What the service's program writes when asked with an option: its reply's fields. */

@@ -3253,6 +3253,37 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** What the person is renaming, on show. */
+    var renaming by mutableStateOf<Renaming?>(null)
+        private set
+
+    /** Rename…, of an application's space, by its id: another may have the same name. */
+    fun askToRename(space: Id, name: String) = act {
+        val members = service.ask(Asks.AppMembers(space = space.ref)).members.map(::memberFrom)
+        renaming = Renaming(space, if (name == UNNAMED_SPACE) "" else name, others = mayLookAfter(members).isNotEmpty())
+    }
+
+    fun stopRenaming() {
+        renaming = null
+    }
+
+    fun rename(name: String) {
+        val r = renaming ?: return
+        if (r.answering.doing != null) return
+        renaming = r.copy(answering = Answering("Renaming…"))
+        viewModelScope.launch {
+            renaming = try {
+                service.ask(Asks.AppRename(space = r.space.ref, name = name))
+                null
+            } catch (e: ServiceError) {
+                r.copy(answering = Answering(why = sentence(e.message.orEmpty())))
+            } catch (_: java.io.IOException) {
+                r.copy(answering = Answering(why = "Cardinal Contact is not running."))
+            }
+            load()
+        }
+    }
+
     /** Takes a space joined back from the person's apps, on every device of theirs; they stay in it. */
     fun revokeTaken(id: Id) = act {
         service.ask(Asks.AppTakenRevoke(id = id.ref))

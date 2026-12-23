@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ListAlt
@@ -26,10 +28,12 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,13 +41,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import network.cardinal.client.wire.Asks
@@ -153,6 +163,29 @@ fun leftLine(l: Leaving, admins: List<String>) = when {
     l.alone -> "You deleted ${named(l.name)}."
     else -> "You left ${named(l.name)}."
 }
+
+// The person's own name for something a program keeps (D370).
+
+const val RENAME = "Rename"
+const val YOUR_NAME_FOR_IT = "Your name for it"
+
+/**
+ * Where others are in it. The second half is said before the person
+ * confirms: a name meant for oneself would reach whoever is added later.
+ */
+const val RENAME_SAYS = "The others keep their own name for it. If you share it with someone new, they get this name."
+
+/** The most characters of a name (`app-rename`). */
+const val LONGEST_NAME = 120
+
+/** What is typed as a name, as it may be: on one line, and no longer than it may be. */
+fun nameTyped(s: String): String {
+    val line = s.replace(Regex("\\s*[\\r\\n]+\\s*"), " ")
+    return if (line.codePointCount(0, line.length) <= LONGEST_NAME) line else line.substring(0, line.offsetByCodePoints(0, LONGEST_NAME))
+}
+
+/** What the person renames, from Settings, and how it goes. */
+data class Renaming(val space: Id, val name: String, val others: Boolean, val answering: Answering = Answering())
 
 // Sharing, and sending a copy (D368).
 
@@ -404,6 +437,33 @@ fun LeaveDialog(
 @Composable
 fun LeaveSpaceQuestion(app: AppModel, l: LeavingSpace) =
     LeaveDialog(l.of, l.answering, {}, { app.stopLeavingSpace() }) { app.leaveSpace(it) }
+
+/** Rename…, from Settings › Applications. */
+@Composable
+fun RenameDialog(app: AppModel, r: Renaming) {
+    // Whole, so that a new one is typed over it.
+    var name by rememberSaveable(r.space, stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(nameTyped(r.name).let { TextFieldValue(it, TextRange(0, it.length)) })
+    }
+    val ready = name.text.isNotBlank()
+    val rename = { app.rename(name.text.trim()) }
+    AskingDialog("$RENAME ${named(r.name)}", r.answering, RENAME, ready, onYes = rename, onNo = { app.stopRenaming() }) { enabled ->
+        // Within the dialog: from outside it, the field may not be there yet.
+        val here = remember { FocusRequester() }
+        LaunchedEffect(r.space) { here.requestFocus() }
+        OutlinedTextField(
+            name,
+            { name = it.copy(text = nameTyped(it.text)) },
+            Modifier.fillMaxWidth().focusRequester(here),
+            enabled = enabled,
+            label = { Text(YOUR_NAME_FOR_IT) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { if (ready) rename() }),
+        )
+        if (r.others) Text(RENAME_SAYS)
+    }
+}
 
 /** A program asks to delete or leave something. */
 @Composable
