@@ -9345,6 +9345,15 @@ def phone_copies(ctx):
     ask_words = "Could your always-on device keep a copy of my things?"
     phone_conditions(True)
     sam.ask({"cmd": "conditions", "plugged_in": True, "metered": False})
+    to_settings("Storage")
+    check("with no file yet, Storage says that her things are on this device only",
+          until_true(lambda: seek("Your things are on this device only.", 8), 60)
+          or print("  copies:", phone_ask({"cmd": "status"}).get("copies")))
+    check("which the words would not bring back, with the two ways to more",
+          seek("If you lost this device, your 24 words would not bring them back by themselves.", 10)
+          and seek("Add a device", 10) and seek("Ask someone to keep a copy…", 10))
+    shot("storage-0-no-files")
+    to_people()
     for i, n in enumerate(("Boat.jpg", "Garden.jpg", "Letter.odt")):
         phone_writes(n, 400_000 + i)
     tally = lambda: (phone_ask({"cmd": "status"}).get("copies") or {}).get("tally") or {}

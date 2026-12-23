@@ -138,6 +138,17 @@ class StoringTest {
     }
 
     @Test
+    fun with_no_large_files_it_is_said_whether_anything_else_keeps_them() {
+        val alone = Enough("Your things are on this device only.", listOf(WORDS_ALONE), true)
+        assertEquals(alone, enoughOf(copies(tally(0), listOf(holder(true)))))
+        assertEquals(alone, enoughOf(copies(tally(0))))
+        val more = Enough("You have no large files to count yet.")
+        assertEquals(more, enoughOf(copies(tally(0), listOf(holder(true), holder(false)))))
+        // Ben's device keeps the messages, which are not counted.
+        assertEquals(more, enoughOf(copies(tally(0), listOf(holder(true)), listOf(keeper("Ben", 0, contact = ben)))))
+    }
+
+    @Test
     fun the_words_to_ask_with_go_before_what_is_there() {
         assertEquals(ASK_MESSAGE, putBefore(ASK_MESSAGE, " "))
         assertEquals("$ASK_MESSAGE\nhi", putBefore(ASK_MESSAGE, "hi"))

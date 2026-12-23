@@ -277,7 +277,8 @@ from `status`'s `copies.tally` (`enoughOf`), who keeps them beneath, and,
 where there are too few, Add a device, or Ask someone to keep a copy, which
 opens the conversation with the words in its field and sends nothing. Where
 the service has not counted, it says "Not counted yet." and never that all is
-well. Two numbers say how many copies are wanted
+well; where nothing is large enough to count, whether anything but this
+device keeps the rest. Two numbers say how many copies are wanted
 (`copies`), sent when the pressing stops, and Let Cardinal choose gives
 both back (`unset`). A phone that is full and holds the only copy of
 something (`old`'s `only_here` or `unchecked`, D353) says so on Chats,

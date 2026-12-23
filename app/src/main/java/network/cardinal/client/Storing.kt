@@ -231,6 +231,10 @@ private fun have(n: Long) = if (n == 1L) "has" else "have"
 
 const val NOT_COUNTED = "Not counted yet."
 
+/** Where nothing large enough to count is written: with no other device or person keeping anything, and with one. */
+const val ONLY_HERE = "Your things are on this device only."
+const val NOTHING_LARGE = "You have no large files to count yet."
+
 /**
  * The one sentence at the top of Storage, from the service's count. It
  * never says all is well of what was not counted, nor that anything is
@@ -238,9 +242,14 @@ const val NOT_COUNTED = "Not counted yet."
  */
 fun enoughOf(c: Records.Copies?): Enough {
     val t = c?.tally ?: return Enough(NOT_COUNTED)
-    if (t.files == 0L) return Enough("You have no files to count yet.")
     val wanted = c.wanted ?: 1L
     val partly = c.partly.orEmpty()
+    // Messages and small files are not counted: whether anything else keeps them is.
+    if (t.files == 0L) {
+        if (c.holders.any { !it.this_ } || partly.any { !it.this_ }) return Enough(NOTHING_LARGE)
+        val short = wanted > 1 || (c.wantedAway ?: 0L) > 0
+        return Enough(ONLY_HERE, if (short) listOf(WORDS_ALONE) else emptyList(), short)
+    }
     // Whether any other device keeps something, or may be starting to.
     val others = c.holders.any { !it.this_ } || partly.any { !it.this_ && it.files > 0 }
     val here = c.holders.any { it.this_ && it.counted } || partly.any { it.this_ && it.files > 0 }
