@@ -284,6 +284,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         private set
     /** What `status` says of the copies of this person's files, and what this device is called. */
     var counted by mutableStateOf<Records.Copies?>(null)
+
+    /** Whether the person has another device than this one, which the count may not know yet. */
+    var otherDevice by mutableStateOf(false)
         private set
     var thisDevice by mutableStateOf("")
         private set
@@ -896,6 +899,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             sync = syncLine(status)
             notSaved = notSavedLine(status)
             counted = status.copies
+            otherDevice = status.devices.size > 1
             thisDevice = status.devices.firstOrNull { it.this_ }?.name.orEmpty()
             full = fullOf(status.old, thisDevice, status.devices.filter { !it.this_ && !it.online }.map { it.name })
             if (full == null) fullSeen = false
@@ -1022,7 +1026,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     myName = service.ask(Asks.Me()).name
                     devices = status.devices.map(::deviceFrom)
                     // Under no heading here, it is said only of what was counted, or where there is nothing else.
-                    val counted = enoughOf(status.copies).says.takeIf { it != NOT_COUNTED && it != NOTHING_LARGE }
+                    val counted = enoughOf(status.copies, status.devices.size > 1).says.takeIf { it != NOT_COUNTED && it != NOTHING_LARGE }
                     copies = (listOfNotNull(counted) + holderLines(status)).joinToString("\n")
                     loadGuardians()
                 }

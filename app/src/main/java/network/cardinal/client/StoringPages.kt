@@ -311,7 +311,7 @@ fun CopiesPart(app: AppModel) {
     // Room was made: said where the card was.
     if (full == null) app.copySaid?.let { Dim(it) }
     PartHeading(COPIES_OF_FILES)
-    val enough = enoughOf(app.counted)
+    val enough = enoughOf(app.counted, app.otherDevice)
     Text(enough.says, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleMedium)
     for (m in enough.more) Dim(m)
     // Said once where the device is full: the same two ways are there.

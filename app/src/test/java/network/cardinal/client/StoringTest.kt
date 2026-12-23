@@ -91,22 +91,22 @@ class StoringTest {
 
     @Test
     fun whether_there_are_enough_is_never_said_of_what_was_not_counted() {
-        assertEquals(Enough(NOT_COUNTED), enoughOf(null))
-        assertEquals(Enough(NOT_COUNTED), enoughOf(copies(null)))
-        val alone = enoughOf(copies(tally(3, fewer = 3, one = 3, away = 3), listOf(holder(true))))
+        assertEquals(Enough(NOT_COUNTED), enoughOf(null, otherDevice = false))
+        assertEquals(Enough(NOT_COUNTED), enoughOf(copies(null), otherDevice = false))
+        val alone = enoughOf(copies(tally(3, fewer = 3, one = 3, away = 3), listOf(holder(true))), otherDevice = false)
         assertEquals("3 files have only one copy, on this device.", alone.says)
         assertEquals(listOf("None of your files has a copy away from your own devices.", WORDS_ALONE), alone.more)
         assertTrue(alone.short)
         // New files on the only device have one copy, however new.
-        assertEquals("3 files have only one copy, on this device.", enoughOf(copies(tally(3, young = 3), listOf(holder(true)))).says)
+        assertEquals("3 files have only one copy, on this device.", enoughOf(copies(tally(3, young = 3), listOf(holder(true))), otherDevice = false).says)
         val his = listOf(keeper("Ben", 3, contact = ben))
-        assertEquals(Enough("Everything you wrote has 2 copies or more."), enoughOf(copies(tally(3), listOf(holder(true)), his)))
+        assertEquals(Enough("Everything you wrote has 2 copies or more."), enoughOf(copies(tally(3), listOf(holder(true)), his), otherDevice = false))
         assertEquals(
             Enough("1 file is new, and still being copied.", listOf("Everything else you wrote has 2 copies or more.")),
-            enoughOf(copies(tally(4, young = 1), listOf(holder(true)), his)),
+            enoughOf(copies(tally(4, young = 1), listOf(holder(true)), his), otherDevice = false),
         )
-        assertEquals("2 files have fewer copies than you asked for, 2.0 MB.", enoughOf(copies(tally(4, fewer = 2), listOf(holder(true)), his, wanted = 3)).says)
-        assertEquals("1 file has no copy on any device heard from lately.", enoughOf(copies(tally(4, fewer = 1, none = 1), listOf(holder(true)), his)).says)
+        assertEquals("2 files have fewer copies than you asked for, 2.0 MB.", enoughOf(copies(tally(4, fewer = 2), listOf(holder(true)), his, wanted = 3), otherDevice = false).says)
+        assertEquals("1 file has no copy on any device heard from lately.", enoughOf(copies(tally(4, fewer = 1, none = 1), listOf(holder(true)), his), otherDevice = false).says)
     }
 
     @Test
@@ -140,12 +140,14 @@ class StoringTest {
     @Test
     fun with_no_large_files_it_is_said_whether_anything_else_keeps_them() {
         val alone = Enough("Your things are on this device only.", listOf(WORDS_ALONE), true)
-        assertEquals(alone, enoughOf(copies(tally(0), listOf(holder(true)))))
-        assertEquals(alone, enoughOf(copies(tally(0))))
+        assertEquals(alone, enoughOf(copies(tally(0), listOf(holder(true))), otherDevice = false))
+        assertEquals(alone, enoughOf(copies(tally(0)), otherDevice = false))
         val more = Enough("You have no large files to count yet.")
-        assertEquals(more, enoughOf(copies(tally(0), listOf(holder(true), holder(false)))))
+        assertEquals(more, enoughOf(copies(tally(0), listOf(holder(true), holder(false))), otherDevice = true))
         // Ben's device keeps the messages, which are not counted.
-        assertEquals(more, enoughOf(copies(tally(0), listOf(holder(true)), listOf(keeper("Ben", 0, contact = ben)))))
+        assertEquals(more, enoughOf(copies(tally(0), listOf(holder(true)), listOf(keeper("Ben", 0, contact = ben))), otherDevice = false))
+        // A device just added, which the count does not know yet.
+        assertEquals(Enough(NOT_COUNTED), enoughOf(copies(tally(0), listOf(holder(true))), otherDevice = true))
     }
 
     @Test
