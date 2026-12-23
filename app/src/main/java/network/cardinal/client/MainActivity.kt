@@ -149,6 +149,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -451,6 +454,7 @@ fun Root(app: AppModel) {
     // Where Chats is scrolled to: here, so that it is the same place after a
     // conversation, or a call over everything.
     val chats = rememberLazyListState()
+    val places = rememberSaveableStateHolder()
     val away = app.away
     val refused = app.refused
     when {
@@ -459,7 +463,7 @@ fun Root(app: AppModel) {
         app.removedHere && !app.needsSetup -> RemovedPage(app)
         app.needsSetup -> Setup(app)
         app.callName != null && !app.callAside -> CallPage(app)
-        else -> Pages(app, chats)
+        else -> Pages(app, chats, places)
     }
     // What another app shared, once there is someone to share it with.
     val incoming = app.incoming
@@ -975,7 +979,19 @@ fun Centered(text: String) {
 }
 
 @Composable
-fun Pages(app: AppModel, chats: LazyListState) {
+fun Pages(app: AppModel, chats: LazyListState, places: SaveableStateHolder) {
+    // Settings, one of its parts, Devices and Details are where they were
+    // scrolled to when Back leads to them again, and at their top when they
+    // are opened anew.
+    var held by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(app.screen) {
+        val way = app.wayBack().map { it.toString() }
+        (held - way.toSet()).forEach(places::removeState)
+        held = way
+    }
+    val keptPage: @Composable (Screen, @Composable () -> Unit) -> Unit = { at, page ->
+        places.SaveableStateProvider(at.toString()) { page() }
+    }
     BackHandler(enabled = app.screen !is Screen.People) { app.back() }
     val notes = remember { SnackbarHostState() }
     LaunchedEffect(app.note) {
@@ -1021,7 +1037,7 @@ fun Pages(app: AppModel, chats: LazyListState) {
                     Box(Modifier.weight(1f).fillMaxHeight()) {
                         when (s) {
                             is Screen.Chat -> ChatPage(app, s.id, notes)
-                            is Screen.About -> DetailsPage(app, s.id, notes)
+                            is Screen.About -> keptPage(s) { DetailsPage(app, s.id, notes) }
                             is Screen.Connection -> ConnectionPage(app, s.id, notes)
                             else -> NoChatChosen()
                         }
@@ -1030,15 +1046,15 @@ fun Pages(app: AppModel, chats: LazyListState) {
             } else when (s) {
                 Screen.People -> Tabs(app) { ChatsPage(app, notes, chats) }
                 is Screen.Chat -> ChatPage(app, s.id, notes)
-                is Screen.About -> DetailsPage(app, s.id, notes)
+                is Screen.About -> keptPage(s) { DetailsPage(app, s.id, notes) }
                 is Screen.Connection -> ConnectionPage(app, s.id, notes)
                 Screen.Files -> Tabs(app) { FilesPage(app, notes) }
-                Screen.Devices -> DevicesPage(app, notes)
+                Screen.Devices -> keptPage(s) { DevicesPage(app, notes) }
                 is Screen.HelpBack -> HelpBackPage(app, s.id, notes)
                 is Screen.Keeping -> KeepingPage(app, s.id, notes)
                 is Screen.Add -> if (s.invite) InvitePage(app, notes) else UseInvitationPage(app, notes)
-                Screen.Settings -> SettingsPage(app, notes)
-                is Screen.Part -> SettingsPartPage(app, s.part, notes)
+                Screen.Settings -> keptPage(s) { SettingsPage(app, notes) }
+                is Screen.Part -> keptPage(s) { SettingsPartPage(app, s.part, notes) }
                 Screen.Review -> ReviewPage(app, notes)
                 Screen.ReachPeople -> ReachPeoplePage(app, notes)
                 Screen.Seen -> PeopleSeenPage(app, notes)

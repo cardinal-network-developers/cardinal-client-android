@@ -815,24 +815,38 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private var devicesFrom: Screen? = null
 
     fun back(): Boolean {
-        when (val s = screen) {
-            is Screen.About -> show(Screen.Chat(s.id))
-            is Screen.Connection -> show(Screen.About(s.id))
-            is Screen.HelpBack -> show(s.from)
-            is Screen.Keeping -> show(s.from)
-            is Screen.Chat, is Screen.Add, Screen.Settings -> show(Screen.People)
-            Screen.Files -> if (path.isNotEmpty()) up() else show(Screen.People)
-            Screen.Devices -> {
-                val from = devicesFrom
-                devicesFrom = null
-                show(from ?: Screen.Settings)
-            }
-            is Screen.Part -> show(Screen.Settings)
-            Screen.Review, Screen.ReachPeople -> show(Screen.People)
-            Screen.Seen -> show(Screen.Settings)
-            Screen.People -> return false
+        val s = screen
+        if (s == Screen.Files && path.isNotEmpty()) {
+            up()
+            return true
         }
+        val to = leadsBackTo(s) ?: return false
+        if (s == Screen.Devices) devicesFrom = null
+        show(to)
         return true
+    }
+
+    /** The page that Back leads to from [at]; null on Chats. */
+    private fun leadsBackTo(at: Screen): Screen? = when (at) {
+        Screen.People -> null
+        is Screen.About -> Screen.Chat(at.id)
+        is Screen.Connection -> Screen.About(at.id)
+        is Screen.HelpBack -> at.from
+        is Screen.Keeping -> at.from
+        Screen.Devices -> devicesFrom ?: Screen.Settings
+        is Screen.Part, Screen.Seen -> Screen.Settings
+        is Screen.Chat, is Screen.Add, Screen.Settings, Screen.Files, Screen.Review, Screen.ReachPeople -> Screen.People
+    }
+
+    /** The page on show and those that Back leads to from it, each in turn: these keep their place. */
+    fun wayBack(): List<Screen> {
+        val way = mutableListOf<Screen>()
+        var at: Screen? = screen
+        while (at != null && at !in way) {
+            way += at
+            at = leadsBackTo(at)
+        }
+        return way
     }
 
     fun refresh() {

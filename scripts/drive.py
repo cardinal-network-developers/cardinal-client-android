@@ -101,6 +101,7 @@ group only offered, Decline leaving the offer, Answer joining, Add people
 greyed for a member), call_add_two (Add people on a call between two),
 call_add_group (Who is in it, Ring, Add people on a group call),
 keep_group, chats_place (Chats scrolled down, and still so after a chat),
+details_place (Details likewise, after a page opened from it),
 calls_list (the order, the call button, Remove from calls) and make_admin.
 
 - storage and full (D329 to D333, D353): copies of each other's things and
@@ -2816,6 +2817,42 @@ def phone_chats_place(ctx):
     check("and after a call that rang over it", before and now and abs(now - before) < 20)
 
 
+def phone_details_place(ctx):
+    """Details keeps its place: scrolled down, a page opened from it and left
+    again, by the arrow and by the system's Back, it is where it was; opened
+    anew from the chat, it is at its top."""
+    bo, _, _ = call_people(ctx)
+    to_people()
+    seek_exact("Bo")
+    details("Bo")
+    row = lambda: next((n["at"][1] for n in screen() if n["text"] == "Connection"), None)
+    first = row()
+    if not seek("Connection", exact=True):
+        raise TimeoutError("to see 'Connection'")
+    # Past where it only just came into sight.
+    adb("shell", "input", "swipe", "30", "1500", "30", "1200", "300")
+    time.sleep(1)
+    check("Details is longer than the screen", first is None or row() < first - 60)
+    for how, back in (("the arrow", lambda: tap_exact("Back")),
+                      ("the system's Back", lambda: adb("shell", "input", "keyevent", "4"))):
+        before = row()
+        tap_exact("Connection")
+        until(lambda: says("How your devices reach them"), "the connection", 15)
+        back()
+        until(lambda: not says("How your devices reach them") and says("Details"), "Details again", 15)
+        time.sleep(1)
+        now = row()
+        print(f"Connection was at {before}, by {how} at {now}", flush=True)
+        check(f"back by {how}, Details is where it was", before and now and abs(now - before) < 20)
+        if not now and not seek("Connection", exact=True):
+            raise TimeoutError("to see 'Connection' again")
+    shot("android-details-place")
+    tap_exact("Back")
+    until(lambda: says("Message Bo"), "the chat", 15)
+    details("Bo")
+    check("opened anew, Details is at its top", row() == first)
+
+
 def phone_calls_list(ctx):
     """Calls: the call groups, most recent call first, one with no call
     here last, below the people and groups; the call button calls the
@@ -3385,6 +3422,7 @@ PARTS = [
     Part("call_add_group", ("calls", "groups"), phone_call_add_group),
     Part("keep_group", ("groups", "calls"), phone_keep_group),
     Part("chats_place", ("basics", "groups"), phone_chats_place),
+    Part("details_place", ("contacts",), phone_details_place),
     Part("calls_list", ("calls", "groups"), phone_calls_list),
     Part("make_admin", ("groups",), phone_make_admin),
     Part("who_over_video", ("calls", "groups"), phone_who_over_video, needs=("gst",)),
