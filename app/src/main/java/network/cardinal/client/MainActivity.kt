@@ -213,6 +213,12 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(model.callName, model.away) {
                 if (model.callName != null) overLock(true) else if (model.away == null) overLock(false)
             }
+            LaunchedEffect(model.goBackTo) {
+                model.goBackTo?.let {
+                    model.wentBack()
+                    goBack(it)
+                }
+            }
             LaunchedEffect(model.toOpen) {
                 model.toOpen?.let {
                     show(it)
@@ -273,6 +279,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         shown.closed()
+        // Gone from the screen: whoever brought this window up no longer did.
+        model.broughtBy = null
         if (model.callName == null) overLock(false)
         super.onStop()
     }
@@ -288,6 +296,13 @@ class MainActivity : ComponentActivity() {
         } catch (_: android.content.ActivityNotFoundException) {
             model.say("No app on this phone opens ${file.name}")
         }
+    }
+
+    /** Back to the app that asked, as its icon would open it. One that has none is not gone back to. */
+    private fun goBack(pkg: String) {
+        if (!resumed) return
+        val back = packageManager.getLaunchIntentForPackage(pkg) ?: return
+        runCatching { startActivity(back) }
     }
 
     private fun overLock(shown: Boolean) {
@@ -307,7 +322,11 @@ class MainActivity : ComponentActivity() {
      * person.
      */
     private fun opened(intent: Intent?) {
+        // The app that brought this window up, as Android names it: the one
+        // to go back to once its question is answered, and no other (goBack).
+        model.broughtBy = referrer?.takeIf { it.scheme == "android-app" }?.host
         when (intent?.action) {
+            Notices.OPEN_CHATS -> model.show(Screen.People)
             CardinalService.RING -> overLock(true)
             CardinalService.ANSWER -> {
                 overLock(true)
@@ -1065,6 +1084,7 @@ fun Pages(app: AppModel, chats: LazyListState, places: SaveableStateHolder) {
     NamesSheet(app)
     // A program waits on its question, the oldest first.
     app.appQuestions.firstOrNull()?.let { AppQuestionDialog(app, it) }
+    app.leavingSpace?.let { LeaveSpaceQuestion(app, it) }
     app.meantFor?.let { m ->
         AlertDialog(
             onDismissRequest = { app.meantForSeen(useTheirs = false) },

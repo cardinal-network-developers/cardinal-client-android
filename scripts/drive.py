@@ -3436,6 +3436,7 @@ PARTS = [
     Part("not_carried", ("groups",), lambda c: phone_not_carried(c)),
     Part("old_software", ("basics", "settings"), lambda c: phone_old_software(c), needs=("old",)),
     Part("bridge", ("apps",), lambda c: phone_bridge(c), needs=("calendar", "program")),
+    Part("shared_spaces", ("apps",), own=True, needs=("program",), run=lambda c: phone_shared_spaces(c)),
     Part("from_0_1", ("contacts", "basics"), lambda c: phone_from_0_1(c), needs=("v0_1",)),
     # Last but one of its session: it leaves the phone on setup again.
     Part("refused", ("basics",), lambda c: phone_refused()),
@@ -7484,6 +7485,11 @@ def finished(lib, secs=90):
     return out, "exit 0" in out
 
 
+def asks_to_start(name):
+    """The question of a program that wants to start `name`, over the window: by its name where the service gives it."""
+    return says(f"Start “{name}”?") or says("asks to start something new")
+
+
 def tap_in_row(line, words):
     """Taps `words` on the row whose line says `line` (a button beside it)."""
     nodes = screen()
@@ -7515,9 +7521,9 @@ def apps_driven(ctx):
     to_people()
     for name in ("Garden club", "Rota"):
         p = calendar("cal-a", "new", name)
-        until(lambda: says("Calendar asks to start something new"), "the program's question", 60)
+        until(lambda: asks_to_start(name), "the program's question", 60)
         check(f"a program's question to start {name} comes over the window, in the service's words",
-              any(f"wants to start a calendar: {name}".lower() in n["text"].lower() for n in screen()))
+              any("Calendar wants to start" in n["text"] and name in n["text"] for n in screen()))
         if name == "Garden club":
             shot("simplify-apps-1-new-space")
         tap_exact("Allow")
@@ -8615,7 +8621,7 @@ def bridge_driven(ctx):
           cert and said.get("program") == name or print("  certificate:", cert))
     to_people()
     p = calendar("cal-a", "new", "Bridge club")
-    until(lambda: says("Calendar asks to start something new"), "the calendar's question", 60)
+    until(lambda: asks_to_start("Bridge club"), "the calendar's question", 60)
     asked = phone_ask({"cmd": "app-questions"}).get("questions", [])
     check("a program of the app's own is not isolated, and its question says so",
           asked and asked[0]["what"].endswith(UNISOLATED) or print("  asked:", asked))
@@ -8636,7 +8642,7 @@ def bridge_driven(ctx):
     check("and does not say that any program could read it all", q.get("what") and UNISOLATED not in q["what"])
     check("the window names the app and its package, not a file",
           says(PROGRAM) and not says(cert or "-") or print("  ", [n["text"] for n in screen() if PROGRAM in n["text"]]))
-    check("and shows the service's words", says("Test calendar wants to see and change a calendar"))
+    check("and shows the service's words", says("Test calendar wants to see and change"))
     shot("bridge-1-question")
     tap_exact("Bridge club")
     tap_exact("Allow")
@@ -8665,6 +8671,204 @@ def bridge_driven(ctx):
           until_true(lambda: says("Test calendar") and says("Bridge club"), 20))
     shot("bridge-2-settings")
     to_people()
+
+
+class SamsProgram:
+    """A program of Sam's at the application interface of his own service
+    (apps.md), which implements the calendar the test app does: it starts
+    calendars and shares them, with Sam's yes given for him."""
+    def __init__(self, sam):
+        self.sam = sam
+        self.s = cardinal_api.connect(sam.sock.with_name(sam.sock.name + "-apps"), 60)
+        document = (HERE / "program/src/main/assets/calendar.document").read_bytes()
+        self.app = self.ask({0: 1, 1: "Sam's calendar", 2: [document]})[4][0]
+
+    def ask(self, rec, yes=None):
+        self.s.send(cardinal_api.encode(cardinal_api.Record(rec)))
+        if yes is not None:
+            q = until(lambda: self.sam.ask({"cmd": "app-questions"}).get("questions"), "Sam's program's question", 20)[0]
+            self.sam.ask({"cmd": "app-answer", "id": q["id"], "yes": True, **yes})
+        r = cardinal_api.decode(cardinal_api.receive(self.s))
+        if r[0] != 0:
+            raise SystemExit(f"Sam's program: {r}")
+        return r
+
+    def shares(self, name, who):
+        """Starts a calendar and shares it with `who`, to change; its handle."""
+        space = self.ask({0: 4, 1: self.app, 2: name}, {})[2]
+        self.ask({0: 11, 1: space}, {"people": [who], "role": "writer"})
+        return space
+
+    def left(self, space):
+        """The names of those who left it."""
+        return [m.get(2) for m in self.ask({0: 6, 1: space}).get(2) or [] if m.get(5)]
+
+
+def in_front():
+    """The package of the window in front of the person."""
+    out = adb("shell", "dumpsys", "activity", "activities", timeout=40)
+    m = re.search(r"(?:topResumedActivity|mResumedActivity)[=:]\s*ActivityRecord\{\S+ \S+ ([\w.]+)/", out)
+    return m[1] if m else None
+
+
+def the_app_asks(ask, **more):
+    """The test app, opened as an app is, asks and brings Cardinal up."""
+    extras = [x for k, v in {"ask": ask, **more}.items() for x in ("--es", k, f"'{v}'")]
+    adb("shell", "am", "start", "-n", f"{PROGRAM}/.Screen", *extras)
+
+
+def phone_shared_spaces(ctx):
+    """Spaces of applications that somebody shares (D320, D321), and the way
+    back to the app that asked. Sam's program shares Harvest with the phone,
+    where no app uses Cardinal: a notification says so, its card on Chats
+    says who shares what and in which application, and that no app here shows
+    it, and Join takes it all the same. The test app asks to start Seedlings:
+    Cardinal comes up, and once answered the app is in front again, which is
+    given Harvest too; asked while the person opened Cardinal themselves,
+    Cardinal stays. A second one Sam shares is joined and is in that app; No
+    thanks to a third puts it away for good. Then leaving, from Settings ›
+    Applications: one that nobody else is in, one of Sam's, which he sees,
+    and one shared from here, whose owner says who looks after it. Last, on
+    a phone with no contacts, a share says why nobody can be picked, with
+    Invite someone."""
+    sam, them = ctx["sam"], ctx["them"]
+    name = sam_called()
+    who = until(lambda: next((c["identity"] for c in sam.ask({"cmd": "contacts"})["contacts"] if c["name"] == them), None),
+                "Sam knows the phone", 30)
+    prog = SamsProgram(sam)
+    adb("install", "-r", str(PROGRAM_APK), timeout=120)
+    offers = lambda: [o["name"] for o in phone_ask({"cmd": "app-offers"}).get("offers", [])]
+    taken = lambda n: next((t for t in phone_ask({"cmd": "app-taken"}).get("taken", []) if t["name"] == n), None)
+    told = lambda n: any(f"{name} shared {n} with you" in x["body"] for x in notices())
+
+    to_people()
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    harvest = prog.shares("Harvest", who)
+    check("a calendar Sam shares is told of in a notification, with who and what",
+          until_true(lambda: told("Harvest"), 60) or print("  notices:", [n["body"][:400] for n in notices()]))
+    adb("shell", "cmd", "statusbar", "expand-notifications")
+    time.sleep(1.5)
+    shot("spaces-1-notification")
+    tap(f"{name} shared Harvest with you")
+    line = f"{name} shared Harvest with you, in Calendar."
+    check("which opens Chats, where its card says who shares what, and in which application",
+          until_true(lambda: says(line) and says("New chat"), 20))
+    check("and the application's own sentence", says("Events, shared with the people you choose"))
+    check("with no app on this phone for it, the card says so, and offers Join and No thanks",
+          says("No app on this phone shows things like this (Calendar) yet") and says("Join") and says("No thanks"))
+    check("its notification is gone, the card being on the screen", until_true(lambda: not told("Harvest"), 15))
+    shot("spaces-2-card")
+    tap_exact("Join")
+    check("Join takes it, for every device (app-taken)", until_true(lambda: taken("Harvest"), 20))
+    check("and says what to do to see it here", until_true(lambda: says("You joined Harvest, on all your devices."), 15))
+    check("the card is gone", until_true(lambda: not says(line), 10) and not offers())
+    shot("spaces-3-joined")
+    tap_exact("OK")
+    to_settings("Applications")
+    check("Settings › Applications lists it, and that no app here has it",
+          until_true(lambda: says("Harvest") and says("Calendar. No app on this phone has it yet."), 20))
+    shot("spaces-4-settings")
+
+    to_people()
+    the_app_asks("new-space", space="Seedlings")
+    until(lambda: asks_to_start("Seedlings"), "the app's question, over Cardinal's window", 60)
+    check("the app brings Cardinal up for its question", in_front() == PACKAGE)
+    check("which names what it would start", any("wants to start" in n["text"] and "Seedlings" in n["text"] for n in screen()))
+    shot("spaces-5-question")
+    tap_exact("Allow")
+    check("answered, the app that asked is in front again", until_true(lambda: in_front() == PROGRAM, 15)
+          or print("  in front:", in_front()))
+    check("and has its answer, and the one Sam shared too",
+          until_true(lambda: says("approved=") and says("Harvest (change)") and says("Seedlings (change)"), 20)
+          or print("  it says:", [n["text"] for n in screen()]))
+    shot("spaces-6-back")
+    the_app_asks("new-space", space="Compost")
+    until(lambda: asks_to_start("Compost"), "its next question", 60)
+    tap_exact("Don't allow")
+    check("a no goes back to it too", until_true(lambda: in_front() == PROGRAM, 15) and until_true(lambda: says("error="), 10))
+    # The person opens Cardinal, and an app asks from behind: they stay.
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    to_people()
+    import threading
+    t = threading.Thread(target=lambda: program_asks("new-space", space="Tools"))
+    t.start()
+    until(lambda: asks_to_start("Tools"), "a question from behind", 60)
+    tap_exact("Allow")
+    t.join(60)
+    time.sleep(2)
+    check("asked while the person had opened Cardinal, Cardinal stays in front", in_front() == PACKAGE)
+
+    prog.shares("Pruning", who)
+    until(lambda: says(f"{name} shared Pruning with you, in Calendar."), "the second one's card", 60)
+    check("with an app here that uses Cardinal, the card says nothing of one missing", not says("No app on this phone"))
+    tap_exact("Join")
+    check("joined, it is in that app at once", until_true(lambda: says("It is in Test calendar now."), 15)
+          and (taken("Pruning") or {}).get("programs") == ["Test calendar"] or print("  taken:", taken("Pruning")))
+    prog.shares("Frost dates", who)
+    until(lambda: says(f"{name} shared Frost dates with you, in Calendar."), "the third one's card", 60)
+    tap_exact("No thanks")
+    check("No thanks puts it away", until_true(lambda: not offers() and not says("Frost dates"), 20) and not taken("Frost dates"))
+
+    # Shared from here: Sam is picked, to change it, which is what the application suggests or not.
+    the_app_asks("share", space="Tools")
+    until(lambda: says("Test calendar asks to share"), "the share question", 60)
+    check("a share says what they will see", says("Whoever you share it with will see Tools's whole history"))
+    tap_exact(name)
+    tap_exact("See and change it")
+    shot("spaces-7-share")
+    tap_exact("Share")
+    check("shared, the app is in front again", until_true(lambda: in_front() == PROGRAM, 15))
+    check("and Sam is offered it", until_true(lambda: [o for o in sam.ask({"cmd": "app-offers"}).get("offers", [])
+                                                       if o["name"] == "Tools"], 60))
+
+    def leaving(what):
+        """Leave… beside `what` in Settings › Applications."""
+        to_settings("Applications")
+        until(lambda: seek_exact_there(what), what, 30)
+        tap_in_row(what, "Leave…")
+
+    def seek_exact_there(what):
+        return seek(what, 8, exact=True)
+
+    leaving("Seedlings")
+    check("leaving one that nobody else is in says so", until_true(lambda: says("Leave Seedlings?"), 10)
+          and says("Nobody else is in it."))
+    shot("spaces-8-leave-alone")
+    tap_exact("Leave")
+    check("left, no app has it", until_true(lambda: "Seedlings" not in program_asks("hello").get("spaces", "Seedlings"), 20))
+    leaving("Harvest")
+    check("leaving one of Sam's says that he keeps it, and sees that", until_true(lambda: says("Leave Harvest?"), 10)
+          and says(f"{name} keeps it and sees that you left."))
+    shot("spaces-9-leave-sams")
+    tap_exact("Leave")
+    check("Sam sees it", until_true(lambda: prog.left(harvest), 60))
+    leaving("Tools")
+    check("its owner says who looks after it", until_true(lambda: says("Who looks after Tools?"), 10))
+    check("and no one chosen, may not leave", not says("You left Tools."))
+    tap_exact(name)
+    shot("spaces-10-who-looks-after")
+    tap_exact("Leave")
+    check("Sam looks after it then", until_true(lambda: says(f"{name} looks after it now"), 15))
+    shot("spaces-11-after")
+
+    # A phone with nobody on it yet.
+    phone_put_on_afresh()
+    first_device("Nora")
+    the_app_asks("new-space", space="Shopping")
+    until(lambda: asks_to_start("Shopping"), "the question", 60)
+    tap_exact("Allow")
+    until(lambda: in_front() == PROGRAM, "the app again", 15)
+    the_app_asks("share", space="Shopping")
+    until(lambda: says("Test calendar asks to share"), "the share question", 60)
+    check("with no contacts, a share says why there is nobody to pick",
+          says("You have no contacts yet, so there is nobody to share it with."))
+    check("and offers no Share that cannot be pressed", not [n for n in screen() if n["text"] == "Share"]
+          and says("Invite someone") and says("Not now"))
+    shot("spaces-12-nobody")
+    tap_exact("Invite someone")
+    check("Invite someone leads to the invitation, in Cardinal",
+          until_true(lambda: says("Create the invitation") or says("invitation"), 10) and in_front() == PACKAGE)
+    shot("spaces-13-invite")
 
 
 # People far apart, coming back with the 24 words, what a lost device did to
@@ -8977,6 +9181,20 @@ def phone_put_on_afresh():
     adb("logcat", "-c")
     adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
     until(lambda: says("Welcome to Cardinal Contact"), "the welcome page", 60)
+
+
+def first_device(name):
+    """From the welcome page to Chats, as someone new."""
+    type_in("What should people call you?", name)
+    tap("This is my first device")
+    until(lambda: says("Write these 24 words down"), "the words", 15)
+    words = {int(m[1]): m[2] for m in (re.match(r"(\d+)\. (\w+)$", n["text"]) for n in screen()) if m}
+    tap("I have written them down")
+    until(lambda: says("Check your words"), "the check", 10)
+    for n in [int(m) for x in screen() for m in re.findall(r"Word number (\d+)", x["text"])][:2]:
+        type_in(f"Word number {n}", words[n])
+    tap("Finish")
+    until(lambda: says("New chat"), "Chats", 20)
 
 
 def words_page(words, code):

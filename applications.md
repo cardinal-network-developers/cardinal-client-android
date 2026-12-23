@@ -68,6 +68,25 @@ request at a time; the requests and their numbers are in `apps.md`. A
 request such as `approve` waits until the person has answered in Cardinal,
 so wait on its reply as long as a person may take.
 
+## Asking the person
+
+`approve`, `new-space`, `share` and the other requests the person answers
+are answered in Cardinal's own window. While your app is in front, bring
+that up once you have asked:
+
+    packageManager.getLaunchIntentForPackage("network.cardinal.client2")
+        ?.let(::startActivity)
+
+Once they have answered, Cardinal brings your app back to the front, as its
+icon would, where your app is what brought Cardinal up. Where the person
+opened Cardinal themselves, or your app was asking in the background, they
+stay in Cardinal.
+
+A space somebody shares with the person is offered in Cardinal, not in your
+app. Once they join it, it is given to your app with the others, where they
+let your app see one of the same application before: `watch` tells you.
+Where they have not, `approve` asks.
+
 ## Files
 
 `file-put`, `file-get` and `propose` give and take files. Your app hands

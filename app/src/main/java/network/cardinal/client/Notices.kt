@@ -61,6 +61,9 @@ object Notices {
     /** Opens a conversation: [CONVERSATION] says which. */
     const val OPEN = "network.cardinal.client.OPEN_CONVERSATION"
 
+    /** Opens Chats, where what waits for an answer is. */
+    const val OPEN_CHATS = "network.cardinal.client.OPEN_CHATS"
+
     /** Opens a conversation and calls back. */
     const val CALL_BACK = "network.cardinal.client.CALL_BACK"
     const val CONVERSATION = "conversation"
@@ -107,11 +110,13 @@ object Notices {
     fun cancelClip(context: Context) =
         NotificationManagerCompat.from(context).cancel(CLIP_TAG, CLIP)
     const val TYPED = "reply"
+    private const val SPACE_TAG = "space:"
 
     /** A conversation's notification is tagged with its id; these tell its two kinds apart. */
     private const val MESSAGES = 10
     private const val MISSED = 11
     private const val OFFER = 13
+    private const val SPACE_OFFER = 14
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val one = Mutex()
@@ -140,6 +145,9 @@ object Notices {
         open = null
         return null
     }
+
+    /** Chats is in front of the person, and so the cards on it. */
+    @Volatile var chatsShown = false
 
     /** A call this person declined here, which is then not missed. */
     @Volatile var declined: Id? = null
@@ -279,6 +287,59 @@ object Notices {
         if (priming) edit.putLong(primed, primedAt)
         edit.commit()
         offers(app, link, talks, priming)
+        spaceOffers(app, link, "spaces:${me.hex}", priming)
+    }
+
+    /**
+     * A space of an application somebody shares with this person, told of
+     * once, on the Messages channel: who shares what. It opens Chats, where
+     * its card asks. Not told of while Chats is in front of the person;
+     * answered, here or on another device, it goes.
+     */
+    private suspend fun spaceOffers(app: Context, link: ServiceLink, key: String, priming: Boolean) {
+        val now = try {
+            link.ask(Asks.AppOffers()).offers.map(::spaceOfferFrom)
+        } catch (_: ServiceError) {
+            return
+        }
+        val prefs = app.getSharedPreferences("notices", 0)
+        val told = prefs.getStringSet(key, null).orEmpty()
+        val seen = chatsShown && screenOn(app)
+        for (o in now) {
+            if (o.space.hex in told || priming || seen) continue
+            val note = NotificationCompat.Builder(app, messagesChannel(quiet(app)))
+                .setSmallIcon(android.R.drawable.stat_notify_chat)
+                .setContentTitle(spaceOfferNotice(o))
+                .setContentText(o.sentence)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setContentIntent(
+                    PendingIntent.getActivity(
+                        app, 0,
+                        Intent(app, MainActivity::class.java).setAction(OPEN_CHATS)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                    ),
+                )
+                .setAutoCancel(true)
+                .setShowWhen(true)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(hidden(app, NEW_MESSAGE))
+                .build()
+            notify(app, SPACE_TAG + o.space.hex, SPACE_OFFER, note)
+        }
+        val open = now.map { it.space.hex }.toSet()
+        if (seen) cancelSpaceOffers(app)
+        val notes = NotificationManagerCompat.from(app)
+        for (gone in told - open) notes.cancel(SPACE_TAG + gone, SPACE_OFFER)
+        if (open != told) prefs.edit().putStringSet(key, open).commit()
+    }
+
+    /** Takes away what is said of spaces offered: their cards are on the screen now. */
+    fun cancelSpaceOffers(context: Context) {
+        val notes = NotificationManagerCompat.from(context)
+        for (n in context.getSystemService(NotificationManager::class.java).activeNotifications) {
+            if (n.id == SPACE_OFFER) notes.cancel(n.tag, SPACE_OFFER)
+        }
     }
 
     /**

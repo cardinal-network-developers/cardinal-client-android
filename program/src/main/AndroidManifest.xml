@@ -4,7 +4,17 @@
     <queries>
         <package android:name="network.cardinal.client2" />
     </queries>
-    <application android:label="Test calendar" />
+    <application android:label="Test calendar">
+        <activity
+            android:name=".Screen"
+            android:exported="true"
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
     <!-- For tests only: run by `am instrument`, it asks Cardinal (Ask.kt). It
          targets this app alone, so Cardinal runs on. -->
     <instrumentation

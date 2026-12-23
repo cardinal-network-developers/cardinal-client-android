@@ -377,6 +377,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Whether this person has any always-on device, as last listed. */
     var haveAlwaysOn by mutableStateOf(false)
         private set
+    /** Where they are, as last listed: what a yes to sharing them shows. */
+    private var alwaysOnAt = emptyList<String>()
 
     /** The network this phone is on, as the service says it (`network`). */
     var network by mutableStateOf(Network())
@@ -515,6 +517,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val open = (screen as? Screen.Chat)?.id?.takeIf { looking }
         Notices.open = open
         if (open != null) Notices.cancel(getApplication(), open)
+        val chats = looking && screen == Screen.People
+        if (chats && !Notices.chatsShown) Notices.cancelSpaceOffers(getApplication())
+        Notices.chatsShown = chats
     }
 
     /** A conversation to call once the people are known: Call back on a missed call. */
@@ -957,7 +962,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             }.getOrDefault(emptyList())
             waiting = alerts + lockedOutCards(status.spaces) + notices + succeedWithoutCards(status.spaces) +
                 listOfNotNull(stillSees) + groups.groups.mapNotNull(::refusedAddedFrom) +
-                offers.map { handedOnFrom(it) ?: offerFrom(it) } + groups.groups.mapNotNull(::takeOnFrom) +
+                offers.map { handedOnFrom(it) ?: offerFrom(it) } + spacesOffered() + groups.groups.mapNotNull(::takeOnFrom) +
                 theirs.mapNotNull(::addedFrom) +
                 service.ask(Asks.Introductions()).let { i ->
                     i.introductions.map(::introductionFrom) + i.requests.orEmpty().map(::requestFrom)
@@ -1049,8 +1054,16 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                     if (s == Screen.Part(SettingsPart.APPLICATIONS)) {
+                        taken = try {
+                            service.ask(Asks.AppTaken()).taken.map(::takenFrom)
+                        } catch (_: ServiceError) {
+                            emptyList()
+                        }
                         approvals = try {
-                            approvalsBySpace(service.ask(Asks.Approvals()).approvals.map(::approvalFrom))
+                            approvalsBySpace(service.ask(Asks.Approvals()).approvals.map(::approvalFrom)).map { s ->
+                                // Which are still the person's: the service gives the members of those alone.
+                                s.copy(mine = s.space != null && spaceMembers(s.space) != null)
+                            }
                         } catch (_: ServiceError) {
                             null
                         }
@@ -1629,10 +1642,35 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             try {
                 val reply = service.ask(r.ask!!)
                 tellIfWaiting(reply, r.group)
+                if (reply is Records.Replies.AppJoin) saidOfJoining(reply)
                 if (reply is Records.Replies.Refresh) note = letInLine(about.subject ?: "it", reply.leftOut)
             } catch (e: ServiceError) {
                 note = e.message
             }
+        }
+    }
+
+    /** The spaces of applications offered to this person, each a card with its answers. */
+    private suspend fun spacesOffered(): List<Waiting> = try {
+        val offers = service.ask(Asks.AppOffers()).offers.map(::spaceOfferFrom)
+        if (offers.isEmpty()) {
+            emptyList()
+        } else {
+            val appHere = service.ask(Asks.Approvals()).approvals.any { it.thisDevice && !it.revoked }
+            offers.map { spaceOfferCard(it, alwaysOnAt, appHere) }
+        }
+    } catch (_: ServiceError) {
+        emptyList()
+    }
+
+    /** What is said once a space offered is joined: which app here has it now, or that none has. */
+    private suspend fun saidOfJoining(reply: Records.Replies.AppJoin) {
+        val space = Id(reply.space)
+        val taken = service.ask(Asks.AppTaken()).taken.map(::takenFrom).lastOrNull { it.space == space && !it.revoked }
+        if (taken == null || taken.programs.isEmpty()) {
+            told = told + toldCard(joinedNoApp(reply.name, taken?.application))
+        } else if (reply.waiting != true) {
+            note = joinedLine(reply.name, taken.programs)
         }
     }
 
@@ -1660,6 +1698,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             return
         }
         haveAlwaysOn = now.isNotEmpty()
+        alwaysOnAt = now.flatMap { it.addresses }.distinct()
         val prefs = getApplication<Application>().getSharedPreferences("cardinal", 0)
         val seen = prefs.getStringSet(whose, null)
         if (seen == null) prefs.edit().putStringSet(whose, now.map { it.key.hex }.toSet()).apply()
@@ -2107,7 +2146,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 anyway = if (anyway) true else null,
             ),
         )
-        reply.admins.takeIf { it.isNotEmpty() }?.let { note = andList(it) + " look after it now" }
+        reply.admins.takeIf { it.isNotEmpty() }?.let { note = lookAfterLine(it) }
         show(Screen.People)
     }
 
@@ -3023,10 +3062,73 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         inviteRefused = null
     }
 
-    /** Answers a program's question ([AppQuestionDialog]); it goes from the screen at once. */
-    fun answerApp(answer: Asks.AppAnswer) {
+    /** The app that brought this window up, by its package, as Android names it; null where it left the screen since. */
+    var broughtBy: String? = null
+
+    /** The app to go back to now, its question answered ([backTo]). */
+    var goBackTo by mutableStateOf<String?>(null)
+        private set
+
+    fun wentBack() {
+        goBackTo = null
+        broughtBy = null
+    }
+
+    /**
+     * Answers a program's question ([AppQuestionDialog]); it goes from the
+     * screen at once, and the person goes back to the app that asked, where
+     * that is what brought them here, unless they go on here ([stay]).
+     */
+    fun answerApp(answer: Asks.AppAnswer, stay: Boolean = false) {
+        val asked = appQuestions.firstOrNull { it.id == answer.id }
         appQuestions = appQuestions.filter { it.id != answer.id }
-        act { service.ask(answer) }
+        act {
+            service.ask(answer)
+            if (!stay && asked != null) goBackTo = backTo(asked.program, broughtBy, appQuestions)
+        }
+    }
+
+    /** What the person joined for their apps (`app-taken`), for Settings › Applications. */
+    var taken by mutableStateOf(emptyList<TakenSpace>())
+        private set
+
+    /** The question on leaving an application's space, on show. */
+    var leavingSpace by mutableStateOf<LeaveSpace?>(null)
+        private set
+
+    /** Who is in an application's space of the person's; null where they are in it no more. */
+    private suspend fun spaceMembers(space: Id): List<Member>? = try {
+        service.ask(Asks.AppMembers(space = space.ref)).members.map(::memberFrom)
+    } catch (_: ServiceError) {
+        null
+    }
+
+    /** Leave…, of an application's space: asks first what leaving would do. */
+    fun askToLeaveSpace(space: Id, name: String) = act {
+        val members = service.ask(Asks.AppMembers(space = space.ref)).members.map(::memberFrom)
+        leavingSpace = leaveSpaceFrom(space, name, members)
+    }
+
+    fun stopLeavingSpace() {
+        leavingSpace = null
+    }
+
+    fun leaveSpace(l: LeaveSpace, admins: List<Id>) = act {
+        leavingSpace = null
+        try {
+            val r = service.ask(
+                Asks.AppLeave(space = l.space.ref, admins = admins.map { it.ref }.ifEmpty { null }, anyway = if (l.warning != null) true else null),
+            )
+            note = if (r.admins.isEmpty()) "You left ${l.name}." else lookAfterLine(r.admins)
+        } catch (e: ServiceError) {
+            if (l.warning != null || !asksAnyway(e.message)) throw e
+            leavingSpace = l.copy(chooseAdmin = false, warning = e.message, admins = admins)
+        }
+    }
+
+    /** Takes a space joined back from the person's apps, on every device of theirs; they stay in it. */
+    fun revokeTaken(id: Id) = act {
+        service.ask(Asks.AppTakenRevoke(id = id.ref))
     }
 
     /** Takes back what a program was allowed, on every device of the person's. */

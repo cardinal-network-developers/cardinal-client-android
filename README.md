@@ -613,10 +613,24 @@ oldest first, in the service's words. A program asking to see one of the
 person's spaces of its application (`asks` `space`, D105) is shown the
 service's picker, the spaces it lists (`spaces`), and Allow names the one
 picked (`app-answer` `space`); one asking to start a space has Allow and
-Don't allow; a share asks with whom, of the person's contacts, and as what.
+Don't allow, titled by the name it will have (`space_name`); a share asks
+with whom, of the person's contacts, and as what, and with no contacts says
+so, with Invite someone in place of a Share that could not be pressed. Once
+answered, the app that asked comes to the front again, where it is what
+brought this window up, as Android names it (`Activity.getReferrer`), and
+nothing else ever does.
 Settings › Applications lists every approval in the account by the space it
 covers (`approvals`' `space` and `covers`), with what the program may do,
 on which device, and Revoke (`approval-revoke`).
+
+A space of an application that someone shares (`app-offers`) is told of
+once in a notification, and is a card on Chats: who shares what, in which
+application, and Join or No thanks (`app-join`, `app-decline`; SharedSpaces.kt),
+asking of the always-on device as a group does. Where no app on this phone
+uses Cardinal the card says so, and where none has the space once joined
+(`app-taken` `programs`) a card says what to do. Settings › Applications
+lists what was joined too, and has Leave… (`app-leave`) beside it and beside
+what a program started, saying what happens for the others in it.
 
 A program of another app reaches the service through this app, since the
 service's sockets are in the app's own folder (ApplicationBridge.kt;
@@ -674,6 +688,9 @@ app `program/` (`./gradlew :program:assembleDebug`), whose program binds to
 Cardinal, is named by its package and certificate and isolated, asks for a
 calendar, and lists the one the person picked; then it puts a file of its
 own there and gets it back, handing each over open, and is refused where it
-names a path (D352; `applications.md`, "Files").
+names a path (D352; `applications.md`, "Files"). `shared_spaces` has a
+program of Sam's share calendars with the phone, and the test app's window
+(Screen.kt) ask as an app a person uses does: joining, going back to the app
+that asked, leaving, and a share with no contacts.
 A contact or a group of an unknown base cannot be brought about from
 outside the node, and is held by SimplifyTest instead.

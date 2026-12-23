@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -21,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import network.cardinal.client.wire.Asks
 import network.cardinal.client.wire.Records
@@ -60,6 +62,8 @@ data class AppQuestion(
     val role: String? = null,
     /** Of `space`: the spaces to pick one from. */
     val spaces: List<AppSpace> = emptyList(),
+    /** What the space is or will be called, where the question is about one. */
+    val spaceName: String? = null,
 )
 
 fun appQuestionFrom(q: Records.AppQuestion) = AppQuestion(
@@ -70,6 +74,7 @@ fun appQuestionFrom(q: Records.AppQuestion) = AppQuestion(
     what = q.what,
     role = q.role,
     spaces = q.spaces.orEmpty().map { AppSpace(it.name.ifBlank { UNNAMED_SPACE }, Id(it.space)) },
+    spaceName = q.spaceName?.trim()?.ifEmpty { null },
 )
 
 /** A program of another app, as [ApplicationBridge] names it: its package, a space, its certificate's SHA-256. */
@@ -81,10 +86,21 @@ private val OTHER_APP = Regex("^([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]
  * can; a program of this app's own by the file it runs.
  */
 fun programShown(program: String, label: (String) -> String?): String {
-    val pkg = OTHER_APP.matchEntire(program)?.groupValues?.get(1) ?: return program
+    val pkg = packageOf(program) ?: return program
     val called = label(pkg)?.trim()?.takeIf { it.isNotEmpty() && it != pkg }
     return if (called != null) "The app $called ($pkg)" else "The app $pkg"
 }
+
+/** The package of a program of another app; none for one of this app's own. */
+fun packageOf(program: String): String? = OTHER_APP.matchEntire(program)?.groupValues?.get(1)
+
+/**
+ * The app to go back to once [program]'s question is answered: the one that
+ * asked, and only where it is what brought this window up ([broughtBy], a
+ * package). Nothing where more is asked still ([waiting]).
+ */
+fun backTo(program: String, broughtBy: String?, waiting: List<AppQuestion>): String? =
+    packageOf(program)?.takeIf { it == broughtBy && waiting.isEmpty() }
 
 /** What the phone calls an app, where this app may see it. */
 fun appLabel(context: android.content.Context, pkg: String): String? = try {
@@ -100,13 +116,23 @@ const val UNNAMED_SPACE = "(unnamed)"
 /** The title over a program's question. */
 fun questionTitle(q: AppQuestion) = when (q.asks) {
     Records.AppQuestion.ASKS_SPACE -> "${q.name} asks to use one of your things"
-    Records.AppQuestion.ASKS_NEW_SPACE -> "${q.name} asks to start something new"
+    Records.AppQuestion.ASKS_NEW_SPACE -> q.spaceName?.let { "Start “$it”?" } ?: "${q.name} asks to start something new"
     Records.AppQuestion.ASKS_SHARE -> "${q.name} asks to share"
     else -> "${q.name} asks"
 }
 
 /** Above the picker. */
 const val PICK_ONE = "Choose the one it may use:"
+
+/** Of a share, where the person has no contacts: why there is nobody to pick, and what to do. */
+const val NOBODY_TO_SHARE_WITH =
+    "You have no contacts yet, so there is nobody to share it with. Invite someone, and share it once they are here."
+
+/** Under those picked to share a space with: what they will see (D241), as the GTK window says it. */
+fun shareHistoryNote(names: List<String>, space: String?): String {
+    val who = if (names.isEmpty()) "Whoever you share it with" else andList(names)
+    return "$who will see ${space?.let { "$it's" } ?: "its"} whole history, current and deleted."
+}
 
 const val ALLOW = "Allow"
 const val DONT_ALLOW = "Don't allow"
@@ -167,7 +193,13 @@ fun approvalFrom(a: Records.Approval) = Approval(
 )
 
 /** The approvals of one space: what Settings › Applications shows under the space's name. */
-data class ApprovedSpace(val covers: String, val space: Id?, val approvals: List<Approval>)
+data class ApprovedSpace(
+    val covers: String,
+    val space: Id?,
+    val approvals: List<Approval>,
+    /** The person is in it still, and may leave it. */
+    val mine: Boolean = false,
+)
 
 /**
  * Approvals by the space they cover, the spaces by name; those that cover
@@ -210,6 +242,7 @@ fun AppQuestionDialog(app: AppModel, q: AppQuestion) {
     var people by remember(q.id) { mutableStateOf(emptyList<Id>()) }
     var role by remember(q.id) { mutableStateOf(q.role ?: "reader") }
     val contacts = app.people.filter { !it.isGroup }
+    val nobody = q.asks == Records.AppQuestion.ASKS_SHARE && contacts.isEmpty()
     val context = androidx.compose.ui.platform.LocalContext.current
     AlertDialog(
         onDismissRequest = {},
@@ -222,12 +255,19 @@ fun AppQuestionDialog(app: AppModel, q: AppQuestion) {
                         Text(PICK_ONE, style = MaterialTheme.typography.titleSmall)
                         for (s in q.spaces) Choice(s.name, picked == s.space) { picked = s.space }
                     }
-                    Records.AppQuestion.ASKS_SHARE -> {
+                    Records.AppQuestion.ASKS_SHARE -> if (nobody) {
+                        Text(NOBODY_TO_SHARE_WITH)
+                    } else {
                         Text("With whom:", style = MaterialTheme.typography.titleSmall)
                         for (c in contacts) {
                             val who = c.id.id
                             Check(c.name, who in people) { on -> people = if (on) people + who else people - who }
                         }
+                        Text(
+                            shareHistoryNote(contacts.filter { it.id.id in people }.map { it.name }, q.spaceName),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         Text("They can:", style = MaterialTheme.typography.titleSmall)
                         Choice("See it", role == "reader") { role = "reader" }
                         Choice("See and change it", role == "writer") { role = "writer" }
@@ -241,13 +281,18 @@ fun AppQuestionDialog(app: AppModel, q: AppQuestion) {
             }
         },
         confirmButton = {
-            TextButton(
+            if (nobody) {
+                TextButton(onClick = {
+                    app.answerApp(appAnswer(q, false), stay = true)
+                    app.show(Screen.Add(invite = true))
+                }) { Text(stringResource(R.string.invite_someone)) }
+            } else TextButton(
                 enabled = canAllow(q, picked, people),
                 onClick = { app.answerApp(appAnswer(q, true, picked, people, role)) },
             ) { Text(if (q.asks == Records.AppQuestion.ASKS_SHARE) SHARE else ALLOW) }
         },
         dismissButton = {
-            TextButton(onClick = { app.answerApp(appAnswer(q, false)) }) { Text(DONT_ALLOW) }
+            TextButton(onClick = { app.answerApp(appAnswer(q, false)) }) { Text(if (nobody) NOT_NOW else DONT_ALLOW) }
         },
     )
 }
@@ -256,12 +301,15 @@ fun AppQuestionDialog(app: AppModel, q: AppQuestion) {
 @Composable
 fun Applications(app: AppModel) {
     val all = app.approvals ?: return Text("Cardinal Contact on this phone cannot say which programs may use your things.")
-    if (all.isEmpty()) {
-        Text(NO_APPROVALS, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        return
-    }
-    for (s in all) {
-        Text(s.covers, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
+    val taken = app.taken.filter { !it.left }
+    if (all.isEmpty() && taken.isEmpty()) Text(NO_APPROVALS, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (taken.isNotEmpty()) TakenSpaces(app, taken)
+    for (s in leftLast(all)) {
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(heading(s), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            // One joined has its own Leave…, above.
+            if (s.mine && s.space != null && taken.none { it.space == s.space }) LeaveButton { app.askToLeaveSpace(s.space, s.covers) }
+        }
         for (a in s.approvals) {
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -279,4 +327,40 @@ fun Applications(app: AppModel) {
         }
         HorizontalDivider(Modifier.padding(top = 8.dp))
     }
+}
+
+/** Over the approvals of a space: its name, or, where the person is in it no more and it has none, that. */
+fun heading(s: ApprovedSpace) =
+    if (!s.mine && s.space != null && s.space.hex.startsWith(s.covers)) NOT_IN_IT else s.covers
+
+const val NOT_IN_IT = "Something you are no longer in"
+
+/** The approvals of what the person has left, which has no name any more, together and last. */
+fun leftLast(all: List<ApprovedSpace>): List<ApprovedSpace> {
+    val (left, rest) = all.partition { heading(it) == NOT_IN_IT }
+    return if (left.size < 2) rest + left else rest + left[0].copy(approvals = left.flatMap { it.approvals })
+}
+
+const val LEAVE_IT = "Leave…"
+
+@Composable
+private fun LeaveButton(leave: () -> Unit) =
+    TextButton(onClick = leave, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(LEAVE_IT) }
+
+/** What the person joined for their apps, each with Revoke and Leave…, above the approvals. */
+@Composable
+private fun TakenSpaces(app: AppModel, taken: List<TakenSpace>) {
+    Text(TAKEN_TITLE, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
+    Text(TAKEN_WHY, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    for (t in taken) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(t.name)
+                Text(takenLine(t), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            LeaveButton { app.askToLeaveSpace(t.space, t.name) }
+            if (!t.revoked) OutlinedButton(onClick = { app.revokeTaken(t.id) }) { Text("Revoke") }
+        }
+    }
+    HorizontalDivider(Modifier.padding(top = 8.dp))
 }

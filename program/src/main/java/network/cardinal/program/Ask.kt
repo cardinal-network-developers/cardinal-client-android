@@ -34,7 +34,8 @@ import network.cardinal.apps.IApplicationInterface
  *     am instrument -w -e ask approve network.cardinal.program/.Ask
  *
  * `ask`: `hello` (the default), `approve` (one calendar, to see and change
- * it, which waits on the person), `new-space` (one named `space`), or
+ * it, which waits on the person), `new-space` (one named `space`), `share`
+ * (the one called `space`, with whom the person picks), or
  * `files` (a file of this app's put into the first space it may change,
  * and got back, each handed over open; and `path` asked for by its path,
  * which is refused). It then lists the spaces it may see. What it learnt
@@ -42,7 +43,8 @@ import network.cardinal.apps.IApplicationInterface
  * `hello`, `approved` the space approved (its handle in hex), `spaces`
  * each space's name and whether it may change it, `put` the bytes stored
  * and `got` whether the same came back, `by_path` and `to_path` what a
- * path was answered, and `error` where something said no.
+ * path was answered, and `error` where something said no. [Screen] asks
+ * the same from a window of its own.
  */
 class Ask : Instrumentation() {
     private var args = Bundle()
@@ -56,14 +58,17 @@ class Ask : Instrumentation() {
     override fun onStart() {
         val out = Bundle()
         try {
-            ask(out)
+            Asking(context, args).ask(out)
         } catch (e: Exception) {
             out.putString("error", "${e.javaClass.simpleName}: ${e.message}")
         }
         finish(Activity.RESULT_OK, out)
     }
+}
 
-    private fun ask(out: Bundle) {
+/** What [Ask] and [Screen] ask of Cardinal, by their arguments. */
+class Asking(private val context: Context, private val args: Bundle) {
+    fun ask(out: Bundle) {
         val waitMs = (args.getString("wait")?.toLong() ?: 120) * 1000
         connect(context).use { c ->
             val document = args.getString("document")?.let(::unhex)
@@ -84,6 +89,12 @@ class Ask : Instrumentation() {
                     val space = args.getString("space") ?: "Test calendar"
                     val r = c.ask(Records.record(0L to 4L, 1L to application, 2L to space), waitMs)
                     out.putString("approved", (r[2L] as ByteArray).hex())
+                }
+                "share" -> {
+                    val spaces = c.ask(Records.record(0L to 5L), waitMs)[2L] as? List<*> ?: emptyList<Any>()
+                    val space = spaces.map { it as Map<*, *> }.first { it[2L] == args.getString("space") }[1L] as ByteArray
+                    val members = c.ask(Records.record(0L to 11L, 1L to space), waitMs)[2L] as? List<*>
+                    out.putString("members", members.orEmpty().size.toString())
                 }
                 "files" -> files(c, waitMs, out)
                 else -> throw IllegalArgumentException("no ask $what")

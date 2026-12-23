@@ -31,7 +31,11 @@ object Made {
         role: String? = null,
         what: String = "",
         spaces: List<Records.AppSpace>? = null,
-    ) = Records.AppQuestion(asks, id, name, program, role, what, spaces, null, null, null, null, null, null)
+        spaceName: String? = null,
+    ) = Records.AppQuestion(asks, id, name, program, role, what, spaces, spaceName, null, null, null, null, null)
+
+    fun appOffer(space: ByteArray, name: String, from: String, application: String? = null, sentence: String? = null, handedOn: String? = null) =
+        Records.AppOffer(application, from, name, sentence, space, handedOn)
 
     fun approval(
         id: ByteArray,

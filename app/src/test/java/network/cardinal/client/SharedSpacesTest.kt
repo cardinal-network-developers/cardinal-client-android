@@ -1,0 +1,119 @@
+package network.cardinal.client
+
+import network.cardinal.client.wire.Asks
+import network.cardinal.client.wire.Made
+import network.cardinal.client.wire.Records
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Spaces of applications: offered, joined, shared and left, and going back to the app that asked. */
+class SharedSpacesTest {
+    private val space = ByteArray(32) { 7 }
+    private val offer = spaceOfferFrom(
+        Made.appOffer(space, "Family shopping", "Ben", "Shopping list", " What to buy, ticked off by whoever gets it. "),
+    )
+
+    @Test
+    fun an_offer_says_who_shares_what_and_in_which_application() {
+        assertEquals(
+            listOf("Ben shared Family shopping with you, in Shopping list.", "What to buy, ticked off by whoever gets it."),
+            spaceOfferLines(offer),
+        )
+        assertEquals("Ben shared Family shopping with you, in Shopping list", spaceOfferNotice(offer))
+        val plain = spaceOfferFrom(Made.appOffer(space, "Choir dates", "Ben", " "))
+        assertEquals(listOf("Ben shared Choir dates with you."), spaceOfferLines(plain))
+        val handed = spaceOfferFrom(Made.appOffer(space, "Choir dates", "Ben", "Calendar", handedOn = "Ben handed Choir dates to you"))
+        assertEquals(listOf("Ben handed Choir dates to you. In Calendar."), spaceOfferLines(handed))
+    }
+
+    @Test
+    fun it_is_joined_or_not_and_asks_of_an_always_on_device_only_where_there_is_one() {
+        val card = spaceOfferCard(offer, emptyList(), appHere = true)
+        assertEquals(listOf("Join", "No thanks"), card.answers.map { it.words })
+        assertNull((card.answers[0].ask as Asks.AppJoin).reach)
+        assertTrue(card.answers[1].ask is Asks.AppDecline)
+        val asked = spaceOfferCard(offer, listOf("203.0.113.7:4433"), appHere = true)
+        assertEquals(listOf(JOIN_SHARING, JOIN_NOT_SHARING, "No thanks"), asked.answers.map { it.words })
+        assertEquals(listOf(true, false), asked.answers.take(2).map { (it.ask as Asks.AppJoin).reach })
+        assertTrue(asked.lines.last().endsWith("can see its address, 203.0.113.7:4433."))
+    }
+
+    @Test
+    fun with_no_app_for_it_here_the_card_says_so_and_still_joins() {
+        val card = spaceOfferCard(offer, emptyList(), appHere = false)
+        assertTrue(card.lines.last().startsWith("No app on this phone shows things like this (Shopping list) yet. You can join now"))
+        assertEquals("Join", card.yes)
+        assertEquals("You joined Family shopping. It is in Lists now.", joinedLine("Family shopping", listOf("Lists")))
+        val told = joinedNoApp("Family shopping", "Shopping list")
+        assertTrue(told, told.contains("No app on this phone has it yet") && told.endsWith("Choose \"Shopping list\" there, then Family shopping."))
+    }
+
+    @Test
+    fun what_was_joined_says_which_apps_have_it() {
+        val given = TakenSpace(Id(ByteArray(16)), offer.space, "Family shopping", "Shopping list", listOf("Lists"))
+        assertEquals("Shopping list. Given to Lists on this phone.", takenLine(given))
+        assertEquals("Shopping list. No app on this phone has it yet.", takenLine(given.copy(programs = emptyList())))
+        assertEquals("Revoked: no app is given it.", takenLine(given.copy(application = null, revoked = true)))
+    }
+
+    private fun member(name: String, n: Int, role: String = "writer", you: Boolean = false, left: Boolean = false) = Member(
+        id = Id(ByteArray(8) { n.toByte() }), name = name, shown = null, you = you, contact = !you,
+        admin = role == "owner" || role == "admin", left = left, role = role,
+    )
+
+    @Test
+    fun leaving_says_what_happens_for_the_others() {
+        val me = member("You", 1, "owner", you = true)
+        val alone = leaveSpaceFrom(offer.space, "Shopping", listOf(me, member("Kit", 4, left = true)))
+        assertFalse(alone.chooseAdmin)
+        assertTrue(leaveSpaceSays(alone).startsWith("Nobody else is in it."))
+        // Its owner, with nobody else who could add anyone, says who looks after it.
+        val both = leaveSpaceFrom(offer.space, "Shopping", listOf(me, member("Ben", 2), member("Cy", 3)))
+        assertTrue(both.chooseAdmin)
+        assertEquals("Ben looks after it now", lookAfterLine(listOf("Ben")))
+        assertEquals("Ben and Cy look after it now", lookAfterLine(listOf("Ben", "Cy")))
+        assertTrue(leaveSpaceSays(both).endsWith("Ben and Cy keep it and see that you left."))
+        assertFalse(leaveSpaceFrom(offer.space, "Shopping", listOf(me, member("Ben", 2, "admin"))).chooseAdmin)
+        val theirs = leaveSpaceFrom(offer.space, "Shopping", listOf(member("You", 1, you = true), member("Ben", 2, "owner")))
+        assertFalse(theirs.chooseAdmin)
+        assertTrue(leaveSpaceSays(theirs).endsWith("Ben keeps it and sees that you left."))
+        assertTrue(asksAnyway("They may not reach each other. Introduce them to each other first, or leave anyway."))
+        assertFalse(asksAnyway("you are in no application's space 07"))
+    }
+
+    @Test
+    fun only_the_app_that_asked_and_brought_this_up_is_gone_back_to() {
+        val lists = "network.cardinal.look " + "ab".repeat(32)
+        assertEquals("network.cardinal.look", backTo(lists, "network.cardinal.look", emptyList()))
+        // Brought up by the launcher, by another app, or by nothing since it left the screen.
+        assertNull(backTo(lists, "com.android.launcher3", emptyList()))
+        assertNull(backTo(lists, null, emptyList()))
+        // A program of this app's own is no app to go to.
+        assertNull(backTo("/data/app/lib/libcalendar_a.so", "network.cardinal.look", emptyList()))
+        // More is asked still.
+        val more = appQuestionFrom(Made.appQuestion(Records.AppQuestion.ASKS_NEW_SPACE, 4, "Lists"))
+        assertNull(backTo(lists, "network.cardinal.look", listOf(more)))
+    }
+
+    @Test
+    fun a_question_to_start_something_is_titled_by_its_name() {
+        val q = appQuestionFrom(Made.appQuestion(Records.AppQuestion.ASKS_NEW_SPACE, 4, "Lists", spaceName = "Recipes"))
+        assertEquals("Start “Recipes”?", questionTitle(q))
+        assertEquals("Whoever you share it with will see its whole history, current and deleted.", shareHistoryNote(emptyList(), null))
+        assertEquals("Ben will see Shopping's whole history, current and deleted.", shareHistoryNote(listOf("Ben"), "Shopping"))
+    }
+
+    @Test
+    fun approvals_of_a_space_left_are_not_under_the_start_of_an_id() {
+        val a = approvalFrom(Made.approval(ByteArray(16), "Lists", offer.space.hex.take(16), space))
+        assertEquals(NOT_IN_IT, heading(ApprovedSpace(a.covers, a.space, listOf(a))))
+        val named = ApprovedSpace("Shopping", a.space, listOf(a), mine = true)
+        assertEquals("Shopping", heading(named))
+        // Those left are together, after the rest.
+        val left = ApprovedSpace(a.covers, a.space, listOf(a))
+        assertEquals(listOf(1, 2), leftLast(listOf(left, named, left)).map { it.approvals.size })
+    }
+}

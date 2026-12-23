@@ -256,6 +256,7 @@ fun waitingLine(group: String) =
 fun waitsFor(reply: Typed, group: String): String? = when (reply) {
     is Records.Replies.GroupJoin -> if (reply.waiting == true) waitingLine(reply.name.orEmpty().ifEmpty { group }) else null
     is Records.Replies.GroupReach -> if (reply.waiting == true) waitingLine(group) else null
+    is Records.Replies.AppJoin -> if (reply.waiting == true) waitingLine(reply.name.ifEmpty { group }) else null
     else -> null
 }
 
@@ -283,11 +284,12 @@ const val NEW_DEVICE_SEEN = "People in a group can see its address."
 const val SHARE = "Share"
 const val NOT_NOW = "Not now"
 
-/** One always-on device, as the service lists them (`recovery-sheet`): its name, and its static key. */
-data class AlwaysOn(val name: String, val key: Id)
+/** One always-on device, as the service lists them (`recovery-sheet`): its name, its static key, and where it is. */
+data class AlwaysOn(val name: String, val key: Id, val addresses: List<String> = emptyList())
 
 /** The always-on devices on the recovery sheet (`recovery-sheet`'s `hosts`), by name and key. */
-fun alwaysOnFrom(sheet: Records.Replies.RecoverySheet): List<AlwaysOn> = sheet.hosts.map { AlwaysOn(it.name, Id(it.key)) }
+fun alwaysOnFrom(sheet: Records.Replies.RecoverySheet): List<AlwaysOn> = 
+    sheet.hosts.map { AlwaysOn(it.name, Id(it.key), it.addresses) }
 
 /**
  * The always-on devices that are new to this window: those there now that

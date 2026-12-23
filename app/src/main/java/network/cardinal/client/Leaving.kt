@@ -39,6 +39,9 @@ fun leaveAskFrom(r: Records.Replies.GroupLeaving, fallbackName: String) = LeaveA
 /** The question an owner leaving with nobody else to look after a group is asked. */
 fun whoLooksAfter(group: String) = "Who looks after $group?"
 
+/** Said once they were made its admins as its owner left. */
+fun lookAfterLine(names: List<String>) = andList(names) + if (names.size == 1) " looks after it now" else " look after it now"
+
 /** Beneath it: why, and what choosing does. */
 fun whoLooksAfterWhy(group: String) =
     "You own $group. Once you leave, nobody in it can add anyone, you included. " +
