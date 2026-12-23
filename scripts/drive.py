@@ -7806,7 +7806,8 @@ class ZeroOne:
 
     def show_code(self):
         """`cardinal pair` on this device, set up nowhere: its code, and the
-        port it waits on (shown as `--at 127.0.0.1:<port>`)."""
+        port it waits on (shown as `--at <address>:<port>`: this computer's
+        address on its network, or loopback where it has none)."""
         shower = subprocess.Popen([V0_1_BIN, "pair"], env=self.env, stdout=subprocess.PIPE,
                                   stderr=subprocess.STDOUT, text=True)
         self.procs.append(shower)
@@ -7818,7 +7819,7 @@ class ZeroOne:
                 raise SystemExit("0.1's pair ended early")
             m = re.fullmatch(r"cardinal pair (\S+)", line.strip())
             code = code or (m and m.group(1))
-            m = re.search(r"--at 127\.0\.0\.1:(\d+)", line)
+            m = re.search(r"--at \S+:(\d+)", line)
             port = port or (m and m.group(1))
         return code, port
 
@@ -9176,7 +9177,10 @@ def phone_taken_down(ctx):
     sam.ask({"cmd": "delete-message", "group": theirs, "id": of(sam.ask, theirs, "wrong day, sorry")["id"]})
     check("one taken down before it was read is no longer told of", until_true(lambda: not told(), 40))
     to_people()
-    check("and the list does not show what it said", until_true(lambda: says("Orchestra") and not says("wrong day, sorry"), 15))
+    gone = until_true(lambda: not says("wrong day, sorry"), 15)
+    # With no message left it stands below every chat that has one.
+    check("and the list does not show what it said",
+          gone and seek("Orchestra", 40, exact=True) and not says("wrong day, sorry"))
     shot("taken-down-5-list")
 
 
