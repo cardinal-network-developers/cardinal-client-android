@@ -2771,7 +2771,7 @@ def phone_keep_group(ctx):
 def phone_chats_place(ctx):
     """Chats keeps its place: scrolled down a list longer than the screen, a
     chat opened and left again, by the arrow and by the system's Back, the
-    list is where it was."""
+    list is where it was; and after a call that rang over it."""
     bo, _, _ = call_people(ctx)
     groups = lambda: [g for g in phone_ask({"cmd": "groups"})["groups"] if not g.get("for_call")]
     # As many as fill the screen twice; after the other parts, most are there.
@@ -2805,6 +2805,15 @@ def phone_chats_place(ctx):
         check(f"back from a chat by {how}, Chats is where it was", abs(now.get(name, 9999) - down[name]) < 20)
         if name not in now and not seek(name, exact=True):
             raise TimeoutError(f"to see {name} again")
+    before = rows().get(name)
+    bo.ask({"cmd": "call-start", "who": phone_is_called(bo)})
+    until(lambda: call_of(phone_ask) and not says("New chat"), "Bo's call over the list", 30)
+    hang_up(bo)
+    until(lambda: says("New chat"), "Chats again", 15)
+    time.sleep(1)
+    now = rows().get(name)
+    print(f"{name} was at {before}, after the call at {now}", flush=True)
+    check("and after a call that rang over it", before and now and abs(now - before) < 20)
 
 
 def phone_calls_list(ctx):
