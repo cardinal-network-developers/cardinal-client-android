@@ -9166,8 +9166,8 @@ def phone_taken_down(ctx):
     to_people()
     gone = until_true(lambda: not says("wrong day, sorry"), 15)
     # With no message left it stands below every chat that has one.
-    seek_exact("Orchestra")
-    check("and the list does not show what it said", gone and not says("wrong day, sorry"))
+    check("and the list does not show what it said",
+          gone and seek("Orchestra", 40, exact=True) and not says("wrong day, sorry"))
     shot("taken-down-5-list")
 
 
