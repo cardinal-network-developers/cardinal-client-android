@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -204,10 +205,13 @@ private fun DangerRow(words: String, onClick: () -> Unit) {
     )
 }
 
-/** Chats: the conversations, newest first, with New chat for everything that starts one. */
+/**
+ * Chats: the conversations, newest first, with New chat for everything that
+ * starts one. `list` is held by the caller, for its place to outlast the page.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatsPage(app: AppModel, notes: SnackbarHostState, chosen: ConversationId? = null) {
+fun ChatsPage(app: AppModel, notes: SnackbarHostState, list: LazyListState, chosen: ConversationId? = null) {
     var making by remember { mutableStateOf(false) }
     var starting by remember { mutableStateOf(false) }
     var calling by remember { mutableStateOf(false) }
@@ -302,7 +306,7 @@ fun ChatsPage(app: AppModel, notes: SnackbarHostState, chosen: ConversationId? =
             }
             return@Scaffold
         }
-        LazyColumn(contentPadding = inner) {
+        LazyColumn(state = list, contentPadding = inner) {
             item(key = "offline") { OfflineLine() }
             // After a recovery, while anyone is left to reach again (step 6).
             if (app.toReach.isNotEmpty() || app.fromGroups != null) {

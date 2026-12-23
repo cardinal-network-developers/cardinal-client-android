@@ -60,6 +60,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -447,6 +448,9 @@ val CARDINAL_DARK = darkColorScheme(
 
 @Composable
 fun Root(app: AppModel) {
+    // Where Chats is scrolled to: here, so that it is the same place after a
+    // conversation, or a call over everything.
+    val chats = rememberLazyListState()
     val away = app.away
     val refused = app.refused
     when {
@@ -455,7 +459,7 @@ fun Root(app: AppModel) {
         app.removedHere && !app.needsSetup -> RemovedPage(app)
         app.needsSetup -> Setup(app)
         app.callName != null && !app.callAside -> CallPage(app)
-        else -> Pages(app)
+        else -> Pages(app, chats)
     }
     // What another app shared, once there is someone to share it with.
     val incoming = app.incoming
@@ -971,7 +975,7 @@ fun Centered(text: String) {
 }
 
 @Composable
-fun Pages(app: AppModel) {
+fun Pages(app: AppModel, chats: LazyListState) {
     BackHandler(enabled = app.screen !is Screen.People) { app.back() }
     val notes = remember { SnackbarHostState() }
     LaunchedEffect(app.note) {
@@ -1012,7 +1016,7 @@ fun Pages(app: AppModel) {
                 val listNotes = remember { SnackbarHostState() }
                 val chosen = (s as? Screen.Chat)?.id ?: (s as? Screen.About)?.id ?: (s as? Screen.Connection)?.id
                 Row(Modifier.fillMaxSize()) {
-                    Box(Modifier.width(CHATS_PANE_DP.dp).fillMaxHeight()) { Tabs(app) { ChatsPage(app, listNotes, chosen) } }
+                    Box(Modifier.width(CHATS_PANE_DP.dp).fillMaxHeight()) { Tabs(app) { ChatsPage(app, listNotes, chats, chosen) } }
                     androidx.compose.material3.VerticalDivider()
                     Box(Modifier.weight(1f).fillMaxHeight()) {
                         when (s) {
@@ -1024,7 +1028,7 @@ fun Pages(app: AppModel) {
                     }
                 }
             } else when (s) {
-                Screen.People -> Tabs(app) { ChatsPage(app, notes) }
+                Screen.People -> Tabs(app) { ChatsPage(app, notes, chats) }
                 is Screen.Chat -> ChatPage(app, s.id, notes)
                 is Screen.About -> DetailsPage(app, s.id, notes)
                 is Screen.Connection -> ConnectionPage(app, s.id, notes)

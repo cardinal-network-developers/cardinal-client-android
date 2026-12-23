@@ -100,8 +100,8 @@ called again), group_ring (the ringing screen and notification of a call
 group only offered, Decline leaving the offer, Answer joining, Add people
 greyed for a member), call_add_two (Add people on a call between two),
 call_add_group (Who is in it, Ring, Add people on a group call),
-keep_group, calls_list (the order, the call button, Remove from calls) and
-make_admin.
+keep_group, chats_place (Chats scrolled down, and still so after a chat),
+calls_list (the order, the call button, Remove from calls) and make_admin.
 
 - storage and full (D329 to D333, D353): copies of each other's things and
 how many there are, and a phone with no room that holds the only copy, with
@@ -207,7 +207,15 @@ def until(f, what, secs=30):
     raise TimeoutError(what)
 
 
+# Whether a page may have been scrolled since Chats was last brought to its top.
+SCROLLED = [False]
+
+
 def adb(*args, timeout=30, check_rc=False):
+    # A swipe that goes nowhere is a press and hold.
+    if "swipe" in args:
+        x, y, to_x, to_y = map(str, args[args.index("swipe") + 1:][:4])
+        SCROLLED[0] = SCROLLED[0] or (x, y) != (to_x, to_y)
     # On a busy computer the emulator now and then takes longer than this to
     # answer: that is no answer, and what waits for one asks again.
     try:
@@ -1583,10 +1591,14 @@ def phone_d89(sam, lea, root):
 
 
 def to_people():
-    """Back to Chats, from wherever the phone is."""
+    """Back to Chats, from wherever the phone is, and to its top: it keeps
+    the place where it was left."""
     adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
     for _ in range(6):
         if says("New chat"):
+            if SCROLLED[0]:
+                to_top()
+                SCROLLED[0] = False
             return
         adb("shell", "input", "keyevent", "4")
         time.sleep(0.8)
@@ -2754,6 +2766,45 @@ def phone_keep_group(ctx):
     shot("android-cg-11-kept")
 
 
+def phone_chats_place(ctx):
+    """Chats keeps its place: scrolled down a list longer than the screen, a
+    chat opened and left again, by the arrow and by the system's Back, the
+    list is where it was."""
+    bo, _, _ = call_people(ctx)
+    groups = lambda: [g for g in phone_ask({"cmd": "groups"})["groups"] if not g.get("for_call")]
+    # As many as fill the screen twice; after the other parts, most are there.
+    for i in range(len(groups()), 14):
+        g = bo.ask({"cmd": "group-create", "name": f"Table {i + 1}", "people": [phone_is_called(bo)]})["group"]
+        until(lambda: offer_in(phone_ask, g), f"the phone is offered Table {i + 1}", 40)
+        join_group(phone_ask, g)
+    names = [g["name"] for g in groups()]
+    to_people()
+    rows = lambda: {n["text"]: n["at"][1] for n in screen() if n["text"] in names and names.count(n["text"]) == 1}
+    to_top()
+    until(rows, "a group at the top of Chats", 20)
+    top = rows()
+    for _ in range(2):
+        adb("shell", "input", "swipe", "540", "1500", "540", "800", "300")
+    time.sleep(1)
+    down = {name: y for name, y in rows().items() if name not in top and 500 < y < 1900}
+    print("at the top:", top, "lower down:", down, flush=True)
+    check("the list is longer than the screen", bool(down))
+    name = sorted(down, key=down.get)[len(down) // 2]
+    for how, back in (("the arrow", lambda: tap_exact("Back")),
+                      ("the system's Back", lambda: adb("shell", "input", "keyevent", "4"))):
+        tap_exact(name)
+        until(lambda: says(f"Message {name}"), name, 15)
+        back()
+        until(lambda: says("New chat"), "Chats", 15)
+        time.sleep(1)
+        now = rows()
+        print(f"{name} was at {down[name]}, by {how} at {now.get(name)}", flush=True)
+        shot(f"android-chats-place-{'arrow' if how == 'the arrow' else 'back'}")
+        check(f"back from a chat by {how}, Chats is where it was", abs(now.get(name, 9999) - down[name]) < 20)
+        if name not in now and not seek(name, exact=True):
+            raise TimeoutError(f"to see {name} again")
+
+
 def phone_calls_list(ctx):
     """Calls: the call groups, most recent call first, one with no call
     here last, below the people and groups; the call button calls the
@@ -3322,6 +3373,7 @@ PARTS = [
     Part("call_add_two", ("calls", "groups"), phone_call_add_two),
     Part("call_add_group", ("calls", "groups"), phone_call_add_group),
     Part("keep_group", ("groups", "calls"), phone_keep_group),
+    Part("chats_place", ("basics", "groups"), phone_chats_place),
     Part("calls_list", ("calls", "groups"), phone_calls_list),
     Part("make_admin", ("groups",), phone_make_admin),
     Part("who_over_video", ("calls", "groups"), phone_who_over_video, needs=("gst",)),
