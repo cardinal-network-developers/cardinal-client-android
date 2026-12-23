@@ -37,6 +37,9 @@ object Made {
     fun appOffer(space: ByteArray, name: String, from: String, application: String? = null, sentence: String? = null, handedOn: String? = null) =
         Records.AppOffer(application, from, name, sentence, space, handedOn)
 
+    fun appTaken(space: ByteArray, name: String, left: Boolean? = null, takeOnFrom: String? = null, ownerLeaves: Boolean? = null) =
+        Records.AppTaken(ByteArray(16), space, name, null, false, emptyList(), left, takeOnFrom, ownerLeaves)
+
     fun approval(
         id: ByteArray,
         name: String,

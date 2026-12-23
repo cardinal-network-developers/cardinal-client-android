@@ -137,6 +137,31 @@ fun joinedNoApp(name: String, application: String?): String {
         "putting it on this phone first if it is not here.$kind"
 }
 
+/**
+ * The card of a space whose owner asks this person to look after it
+ * (`app-taken`'s `take_on_from`), and says where the owner steps out of it
+ * by that: Take it on and No thanks (`app-take-on`). Null where nobody asks.
+ */
+fun spaceTakeOnFrom(t: Records.AppTaken): Waiting? {
+    val from = said(t.takeOnFrom) ?: return null
+    if (t.left == true) return null
+    val space = Id(t.space).ref
+    val name = t.name.ifBlank { UNNAMED_SPACE }
+    val stepsOut = if (t.ownerLeaves == true) " and step out of it" else ""
+    return Waiting(
+        listOf("$from wants to hand $name to you$stepsOut. You would look after it. Take it on?"),
+        listOf(
+            Answer(TAKE_IT_ON, Asks.AppTakeOn(space = space, yes = true)),
+            Answer("No thanks", Asks.AppTakeOn(space = space, yes = false)),
+        ),
+        subject = name,
+    )
+}
+
+/** Said once the person answered. */
+fun tookOnLine(name: String, yes: Boolean) =
+    if (yes) "You are taking $name on. Everyone else in it is offered the one you look after." else "You said no to taking $name on."
+
 /** What leaving a space asks first: whether anyone else is in it, and who may look after it. */
 data class LeaveSpace(
     val space: Id,

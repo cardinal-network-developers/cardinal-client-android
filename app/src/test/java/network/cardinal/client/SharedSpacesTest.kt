@@ -59,6 +59,21 @@ class SharedSpacesTest {
         assertEquals("Revoked: no app is given it.", takenLine(given.copy(application = null, revoked = true)))
     }
 
+    @Test
+    fun its_owner_asks_the_person_to_look_after_it() {
+        val card = spaceTakeOnFrom(Made.appTaken(space, "Kitchen", takeOnFrom = "Ben", ownerLeaves = true))!!
+        assertEquals(listOf("Ben wants to hand Kitchen to you and step out of it. You would look after it. Take it on?"), card.lines)
+        assertEquals(listOf("Take it on", "No thanks"), card.answers.map { it.words })
+        assertEquals(listOf(true, false), card.answers.map { (it.ask as Asks.AppTakeOn).yes })
+        assertEquals("Kitchen", card.subject)
+        val stays = spaceTakeOnFrom(Made.appTaken(space, "Kitchen", takeOnFrom = "Ben"))!!
+        assertEquals(listOf("Ben wants to hand Kitchen to you. You would look after it. Take it on?"), stays.lines)
+        assertNull(spaceTakeOnFrom(Made.appTaken(space, "Kitchen")))
+        assertNull(spaceTakeOnFrom(Made.appTaken(space, "Kitchen", left = true, takeOnFrom = "Ben")))
+        assertEquals("You said no to taking Kitchen on.", tookOnLine("Kitchen", false))
+        assertTrue(tookOnLine("Kitchen", true).startsWith("You are taking Kitchen on."))
+    }
+
     private fun member(name: String, n: Int, role: String = "writer", you: Boolean = false, left: Boolean = false) = Member(
         id = Id(ByteArray(8) { n.toByte() }), name = name, shown = null, you = you, contact = !you,
         admin = role == "owner" || role == "admin", left = left, role = role,

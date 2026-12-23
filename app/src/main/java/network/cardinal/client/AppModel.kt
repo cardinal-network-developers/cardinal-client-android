@@ -962,7 +962,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             }.getOrDefault(emptyList())
             waiting = alerts + lockedOutCards(status.spaces) + notices + succeedWithoutCards(status.spaces) +
                 listOfNotNull(stillSees) + groups.groups.mapNotNull(::refusedAddedFrom) +
-                offers.map { handedOnFrom(it) ?: offerFrom(it) } + spacesOffered() + groups.groups.mapNotNull(::takeOnFrom) +
+                offers.map { handedOnFrom(it) ?: offerFrom(it) } + spacesOffered() + groups.groups.mapNotNull(::takeOnFrom) + spacesToTakeOn() +
                 theirs.mapNotNull(::addedFrom) +
                 service.ask(Asks.Introductions()).let { i ->
                     i.introductions.map(::introductionFrom) + i.requests.orEmpty().map(::requestFrom)
@@ -1643,6 +1643,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 val reply = service.ask(r.ask!!)
                 tellIfWaiting(reply, r.group)
                 if (reply is Records.Replies.AppJoin) saidOfJoining(reply)
+                (r.ask as? Asks.AppTakeOn)?.let { note = tookOnLine(about.subject ?: "it", it.yes == true) }
                 if (reply is Records.Replies.Refresh) note = letInLine(about.subject ?: "it", reply.leftOut)
             } catch (e: ServiceError) {
                 note = e.message
@@ -1659,6 +1660,13 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             val appHere = service.ask(Asks.Approvals()).approvals.any { it.thisDevice && !it.revoked }
             offers.map { spaceOfferCard(it, alwaysOnAt, appHere) }
         }
+    } catch (_: ServiceError) {
+        emptyList()
+    }
+
+    /** The spaces of applications whose owners ask this person to look after them, each a card. */
+    private suspend fun spacesToTakeOn(): List<Waiting> = try {
+        service.ask(Asks.AppTaken()).taken.mapNotNull(::spaceTakeOnFrom)
     } catch (_: ServiceError) {
         emptyList()
     }

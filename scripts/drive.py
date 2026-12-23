@@ -8722,6 +8722,15 @@ class SamsProgram:
         self.ask({0: 11, 1: space}, {"people": [who], "role": "writer"})
         return space
 
+    def hands_on(self, space, to):
+        """Asks to hand it on to the member called `to`, Sam stepping out."""
+        them = next(m[1] for m in self.ask({0: 6, 1: space}).get(2) or [] if m.get(2) == to)
+        self.ask({0: 16, 1: space, 2: them}, {})
+
+    def ended(self, space):
+        """Whether his program is told it ended."""
+        return any(s[1] == space and s.get(6) for s in self.ask({0: 5}).get(2) or [])
+
     def left(self, space):
         """The names of those who left it."""
         return [m.get(2) for m in self.ask({0: 6, 1: space}).get(2) or [] if m.get(5)]
@@ -8748,7 +8757,8 @@ def phone_shared_spaces(ctx):
     it, and Join takes it all the same. The test app asks to start Seedlings:
     Cardinal comes up, and once answered the app is in front again, which is
     given Harvest too; asked while the person opened Cardinal themselves,
-    Cardinal stays. A second one Sam shares is joined and is in that app; No
+    Cardinal stays. A second one Sam shares is joined and is in that app; Sam
+    asks the phone to look after it, refused and then taken on. No
     thanks to a third puts it away for good. Then leaving, from Settings ›
     Applications: one that nobody else is in, one of Sam's, which he sees,
     and one shared from here, whose owner says who looks after it. Last, on
@@ -8821,12 +8831,29 @@ def phone_shared_spaces(ctx):
     time.sleep(2)
     check("asked while the person had opened Cardinal, Cardinal stays in front", in_front() == PACKAGE)
 
-    prog.shares("Pruning", who)
+    pruning = prog.shares("Pruning", who)
     until(lambda: says(f"{name} shared Pruning with you, in Calendar."), "the second one's card", 60)
     check("with an app here that uses Cardinal, the card says nothing of one missing", not says("No app on this phone"))
     tap_exact("Join")
     check("joined, it is in that app at once", until_true(lambda: says("It is in Test calendar now."), 15)
           and (taken("Pruning") or {}).get("programs") == ["Test calendar"] or print("  taken:", taken("Pruning")))
+    # Sam asks the phone to look after it, and steps out of it by that.
+    asks = f"{name} wants to hand Pruning to you and step out of it. You would look after it. Take it on?"
+    until(lambda: any(m.get(2) == them for m in prog.ask({0: 6, 1: pruning}).get(2) or []), "Sam's program sees the phone in it", 60)
+    prog.hands_on(pruning, them)
+    check("asked to look after one, a card says who asks, and that he steps out",
+          until_true(lambda: says(asks), 60) and says("Take it on") and says("No thanks"))
+    shot("spaces-6-take-on")
+    tap_exact("No thanks")
+    check("a no is said, and the card goes", until_true(lambda: says("You said no to taking Pruning on."), 10)
+          and until_true(lambda: not says(asks), 20))
+    check("and it stays Sam's", not prog.ended(pruning))
+    prog.hands_on(pruning, them)
+    until(lambda: says(asks), "asked again", 60)
+    tap_exact("Take it on")
+    check("Take it on says so, and the card goes", until_true(lambda: says("You are taking Pruning on."), 10)
+          and until_true(lambda: not says(asks), 30))
+    check("Sam's program is told that his ended", until_true(lambda: prog.ended(pruning), 120))
     prog.shares("Frost dates", who)
     until(lambda: says(f"{name} shared Frost dates with you, in Calendar."), "the third one's card", 60)
     tap_exact("No thanks")
