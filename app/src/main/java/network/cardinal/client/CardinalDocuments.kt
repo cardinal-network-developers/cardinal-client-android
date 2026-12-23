@@ -128,11 +128,11 @@ class CardinalDocuments : DocumentsProvider() {
 
     /**
      * A copy fetched for the app that opens it. Written, it is saved back as
-     * a new version when the app closes it.
+     * a new version when the app closes it, and stays here if that fails.
      */
     override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor {
         val at = path(documentId)
-        val dir = File(File(context!!.cacheDir, "documents"), System.nanoTime().toString()).apply { mkdirs() }
+        val dir = File(File(context!!.cacheDir, Copies.DOCUMENTS), System.nanoTime().toString()).apply { mkdirs() }
         val copy = File(dir, at.substringAfterLast('/'))
         val writing = mode.contains('w')
         val truncating = mode.contains('t') || (writing && !mode.contains('r'))
@@ -142,14 +142,26 @@ class CardinalDocuments : DocumentsProvider() {
             copy.createNewFile()
         }
         val access = ParcelFileDescriptor.parseMode(mode)
-        if (!writing) return ParcelFileDescriptor.open(copy, access)
+        // The app reads on from what it has open: the name can go at once.
+        if (!writing) return ParcelFileDescriptor.open(copy, access).also { dir.deleteRecursively() }
+        val copies = Copies.of(context!!)
+        copies.wrote(copy)
+        Copies.open += copy.path
         return ParcelFileDescriptor.open(copy, access, closing) { failed ->
             try {
-                if (failed == null) ask(Asks.Write(from = copy.path, path = at))
-                changed(at.substringBeforeLast('/', ""))
-            } finally {
+                if (failed != null) throw failed
+                ask(Asks.Write(from = copy.path, path = at))
                 dir.deleteRecursively()
+            } catch (e: java.io.IOException) {
+                if (copies.changed(copy)) {
+                    android.util.Log.w("Cardinal", "a changed document was not saved back, and is left in ${dir.path}: ${e.message}")
+                } else {
+                    dir.deleteRecursively()
+                }
+            } finally {
+                Copies.open -= copy.path
             }
+            changed(at.substringBeforeLast('/', ""))
         }
     }
 

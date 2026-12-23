@@ -1339,6 +1339,8 @@ def system_files(sam, them):
     # The keyboard may make a capital of the first letter typed.
     until(lambda: "phone-notes.txt" in [n.lower() for n in names()], "renamed", 20)
     check("the Files app renames a file in Cardinal", "phone-note.txt" not in names())
+    left = adb("shell", f"run-as {PACKAGE} find cache/documents -type f").strip()
+    check(f"and no copy of what it read or wrote is left ({left})", not left)
     shot("android-17-files-app")
     adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
 
@@ -2336,6 +2338,44 @@ def files_ready(ctx):
     time.sleep(0.8)
     shot("android-11-files")
     phone_files(ctx["sam"], ctx["them"], ctx["root"])
+
+
+def phone_cache_goes(ctx):
+    """The copies in the app's cache: a picture's go with its message, those
+    opened go as the window starts, and a document another app changed and
+    that was not saved back never does."""
+    sam, them, root = ctx["sam"], ctx["them"], ctx["root"]
+    run = lambda cmd: adb("shell", f"run-as {PACKAGE} sh -c '{cmd}'")
+    held = lambda what: run(f"cd cache; find {what} -type f 2>/dev/null").split("\n")
+    picture = Path(root) / "beach.jpg"
+    subprocess.run(["convert", "-size", "320x200", "gradient:#2a6fdb-#f2a541", str(picture)], check=True, timeout=20)
+    sam.ask({"cmd": "say", "who": them, "text": "the beach", "attach": [str(picture)]})
+    of_it = lambda: [f for f in held("pictures thumbs") if "beach.jpg" in f]
+    check("a picture and its small one are kept", until_true(lambda: len(of_it()) == 2, 30))
+    m = next(m for m in sam.ask({"cmd": "messages", "who": them})["messages"] if m["text"] == "the beach")
+    sam.ask({"cmd": "delete-message", "who": them, "id": m["id"]})
+    check("and go when it is deleted", until_true(lambda: not of_it(), 30) or print("  ", of_it()))
+
+    # As handed out or opened two hours ago: the first two untouched, the
+    # third changed since. And one opened just now. One handed out as it is
+    # has the time Copies.kt gives it.
+    ago = "touch -d @$(($(date +%s) - 7200))"
+    run("mkdir -p cache/open/1 cache/open/2 cache/documents/1 cache/documents/2; "
+        "echo a > cache/open/1/old.txt; echo a > cache/open/2/new.txt; "
+        "echo a > cache/documents/1/untouched.txt; echo mine > cache/documents/2/changed.txt; "
+        "touch -d @1000000000 cache/documents/1/untouched.txt; "
+        f"{ago} cache/open/1/old.txt cache/documents/2/changed.txt cache/documents/1")
+    adb("logcat", "-c")
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
+    names = lambda: sorted(f.rsplit("/", 1)[-1] for f in held("open/1 open/2 documents") if f)
+    check("as the window starts, what was opened before goes, but not what is new or was changed",
+          until_true(lambda: names() == ["changed.txt", "new.txt"], 30) or print("  ", names()))
+    check("the changed one is as it was", run("cat cache/documents/2/changed.txt").strip() == "mine")
+    check("and the log says that it is left",
+          until_true(lambda: "1 files under documents were changed" in adb("logcat", "-d", "-s", "Cardinal"), 10))
+    run("rm -r cache/open/2 cache/documents/2")
+    until(lambda: phone_ask({"cmd": "status"}), "the service back", 40)
 
 
 def polish_ready(ctx):
@@ -3440,6 +3480,7 @@ PARTS = [
     Part("invitations", ("contacts",), phone_invitations, needs=("read_qr",)),
     Part("files", ("files",), files_ready),
     Part("file_history", ("files",), lambda c: phone_file_history(c["sam"], c["them"], c["root"])),
+    Part("cache_goes", ("files", "basics"), in_chat(phone_cache_goes)),
     Part("polish", ("files", "basics"), polish_ready),
     Part("system_files", ("files",), system_files_ready),
     Part("groups", ("groups",), groups_ready),

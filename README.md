@@ -99,7 +99,10 @@ Small pictures of pictures and PDFs in Files, and of pictures in a
 conversation, are drawn off the window's thread (`ImageDecoder` and the
 built-in `PdfRenderer`) and kept in the app's cache; a PDF is drawn only
 where the phone keeps all of the person's files, so that showing a folder
-fetches nothing. Moving is by a long press and Move to…, with a folder
+fetches nothing. The copies in that cache go as the window starts, but for
+those made within the hour; pictures once unused for thirty days, or with
+their message; and a document another app changed that could not be saved
+back is never removed, which the phone's log says (`Copies.kt`). Moving is by a long press and Move to…, with a folder
 picker; Files has no dragging.
 
 Versions… is on every file in Files, in People and Groups too (`history`,

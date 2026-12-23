@@ -638,6 +638,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         if (text.isEmpty()) drafts.remove(id) else drafts[id] = text
     }
 
+    /** The copies of files in this app's cache. */
+    private val inCache = Copies.of(application)
+
     /** The window is a small picture-in-picture one: a call's video alone. */
     var pip by mutableStateOf(false)
 
@@ -695,6 +698,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+        viewModelScope.launch(Dispatchers.IO) { inCache.clean(System.currentTimeMillis()) }
         val app = getApplication<Application>()
         app.startForegroundService(Intent(app, CardinalService::class.java))
         viewModelScope.launch {
@@ -1602,8 +1606,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         var newest: List<Records.ConversationPart>? = null
         val (all, more) = messagesBack(id, pagesBack) { a -> service.ask(a).also { if (newest == null) newest = it.parts.orEmpty() } }
         parts = partDividers(newest.orEmpty())
+        val gone = Copies.gone(messages, all, whole = !more)
         messages = all
         earlier = more
+        if (gone.isNotEmpty()) withContext(Dispatchers.IO) { inCache.forget(id, gone) }
         if (id.group) {
             loadMembers(id)
         } else {
@@ -2759,7 +2765,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             service.ask(Asks.EditMessage(who = id.whoRef, group = id.groupRef, id = editing.ref, text = text))
         } else {
             service.ask(saying(id, text, replyTo, files))
-            files.filter { it.contains("/outgoing/") }.forEach { File(it).delete() }
+            // What was copied here to send, or taken for it, is in Cardinal now.
+            val made = listOf(cache("outgoing"), cache("camera"))
+            files.map(::File).filter { it.parentFile in made }.forEach { it.delete() }
         }
     }
 
@@ -3031,8 +3039,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** A picture that came with a message, kept in the cache once fetched. */
     fun picture(who: ConversationId, a: Attached): File? {
-        val kept = File(cache("pictures"), "${who.key.replace(':', '-')}-${a.messageId}-${a.index}-${File(a.name).name}")
+        val kept = inCache.picture(who, a)
         if (kept.exists()) return kept
+        cache("pictures")
         if (fetching.add(kept.path)) {
             viewModelScope.launch {
                 try {
@@ -3595,8 +3604,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** A picture that came in a conversation, as the picture of whom it is with. */
     fun pictureFromMessage(who: ConversationId, a: Attached) = act {
-        val kept = File(cache("pictures"), "${who.key.replace(':', '-')}-${a.messageId}-${a.index}-${File(a.name).name}")
+        val kept = inCache.picture(who, a)
         if (!kept.exists()) {
+            cache("pictures")
             service.ask(
                 Asks.SaveAttachment(who = who.whoRef, group = who.groupRef, id = a.messageId.ref, index = a.index.toLong(), to = kept.path),
             )
@@ -3657,6 +3667,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                         copy.delete()
                     }
                 }
+                inCache.used(small)
                 if (small.exists()) android.graphics.BitmapFactory.decodeFile(small.path) else null
             }
         }
@@ -3665,6 +3676,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** A picture that came with a message, small, made off the window's thread. */
     suspend fun smallPicture(kept: File): android.graphics.Bitmap? = withContext(Dispatchers.IO) {
         val small = File(cache("thumbs"), "msg-" + kept.name + ".png")
+        inCache.used(kept)
+        inCache.used(small)
         if (!small.exists()) makeThumb(kept, false, small, 720)
         if (small.exists()) android.graphics.BitmapFactory.decodeFile(small.path) else null
     }
