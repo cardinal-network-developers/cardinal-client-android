@@ -282,6 +282,15 @@ class ModelTest {
         ))
         val now = alwaysOnFrom(sheet)
         assertEquals(listOf(AlwaysOn("nuc", anId("k1"))), now)
+        // Not a contact's that stores for this person: it says whose it is.
+        val withBens = fixture(JSONObject().put(
+            "hosts",
+            org.json.JSONArray()
+                .put(JSONObject().put("name", "nuc").put("key", "k1").put("addresses", org.json.JSONArray()))
+                .put(JSONObject().put("name", "Ben's, which keeps your things").put("key", "k2").put("who", "b0b0")
+                    .put("addresses", org.json.JSONArray())),
+        ))
+        assertEquals(now, alwaysOnFrom(withBens))
         assertEquals(emptyList<AlwaysOn>(), newAlwaysOn(null, now))
         assertEquals(now, newAlwaysOn(emptySet(), now))
         assertEquals(emptyList<AlwaysOn>(), newAlwaysOn(setOf(anId("k1")), now))

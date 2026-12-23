@@ -290,9 +290,13 @@ const val NOT_NOW = "Not now"
 /** One always-on device, as the service lists them (`recovery-sheet`): its name, its static key, and where it is. */
 data class AlwaysOn(val name: String, val key: Id, val addresses: List<String> = emptyList())
 
-/** The always-on devices on the recovery sheet (`recovery-sheet`'s `hosts`), by name, key and where each is. */
+/**
+ * This person's own always-on devices on the recovery sheet (`recovery-sheet`'s
+ * `hosts`), by name, key and where each is: not a contact's that stores for them, which says
+ * whose it is (`who`).
+ */
 fun alwaysOnFrom(sheet: Records.Replies.RecoverySheet): List<AlwaysOn> =
-    sheet.hosts.map { AlwaysOn(it.name, Id(it.key), it.addresses) }
+    sheet.hosts.filter { it.who == null }.map { AlwaysOn(it.name, Id(it.key), it.addresses) }
 
 /**
  * The always-on devices that are new to this window: those there now that
