@@ -36,11 +36,17 @@ import network.cardinal.apps.IApplicationInterface
  *
  * `ask`: `hello` (the default), `approve` (to see and change the person's
  * calendars, which waits on the person the first time), `new-space` (one
- * named `space`), `share` (the one called `space`, with whom the person picks), or
+ * named `space`), `share` (the one called `space`, with whom the person picks,
+ * `holds` saying what a copy of it holds), `leave` (the one called `space`,
+ * which the person deletes or leaves), `send-copy` (of the one called
+ * `space`, or of the thing in it that `thing` names, holding `holds`),
+ * `write` (a thing called `thing` into the one called `space`: the first
+ * kind of its document, whose first field is its name), `read` (that), or
  * `files` (a file of this app's put into the first space it may change,
  * and got back, each handed over open; and `path` asked for by its path,
  * which is refused). It then lists the spaces it may see. What it learnt
- * is its result, each key on a line: `program` and `isolated` from
+ * is its result, each key on a line: `left` and `sent` whether the person
+ * did, `things` what is in the `space` read or written, `program` and `isolated` from
  * `hello`, `approved` a space it has or started (its handle in hex, or
  * `yes` for a yes with none, `nothing` for a no), `spaces`
  * each space's name and whether it may change it, `put` the bytes stored
@@ -83,7 +89,7 @@ class Asking(private val context: Context, private val args: Bundle, private val
             val what = args.getString("ask") ?: "hello"
             // A program is asked about once: with a yes already, only a share waits on the person.
             val allowed = (hello[8L] as? List<*>).orEmpty().any { application.contentEquals(it as ByteArray) }
-            if (what == "share" || (!allowed && what in listOf("approve", "new-space"))) asksThePerson()
+            if (what in listOf("share", "leave", "send-copy") || (!allowed && what in listOf("approve", "new-space"))) asksThePerson()
             when (what) {
                 "hello" -> {}
                 "approve" -> {
@@ -97,13 +103,32 @@ class Asking(private val context: Context, private val args: Bundle, private val
                     out.putString("approved", (r[2L] as ByteArray).hex())
                 }
                 "share" -> {
-                    val spaces = c.ask(Records.record(0L to 5L), waitMs)[2L] as? List<*> ?: emptyList<Any>()
-                    val space = spaces.map { it as Map<*, *> }.first { it[2L] == args.getString("space") }[1L] as ByteArray
-                    val members = c.ask(Records.record(0L to 11L, 1L to space), waitMs)[2L] as? List<*>
+                    val asked = Records.record(0L to 11L, 1L to called(c, waitMs), 2L to args.getString("holds"))
+                    val members = c.ask(asked, waitMs)[2L] as? List<*>
                     out.putString("members", members.orEmpty().size.toString())
                 }
+                "leave" -> {
+                    val done = c.ask(Records.record(0L to 17L, 1L to called(c, waitMs)), waitMs)[2L]
+                    out.putString("left", if (done == 1L) "yes" else "no")
+                }
+                "send-copy" -> {
+                    val space = called(c, waitMs)
+                    val node = args.getString("thing")?.let { name -> things(c, space, waitMs).first { it.second == name }.first }
+                    val asked = Records.record(0L to 18L, 1L to space, 2L to node, 3L to args.getString("thing"), 4L to args.getString("holds"))
+                    val sent = c.ask(asked, waitMs)[2L]
+                    out.putString("sent", if (sent == 1L) "yes" else "no")
+                }
+                "write" -> {
+                    val fields = Records.record(1L to args.getString("thing"))
+                    val op = Records.record(0L to 32L, 1L to 1L, 2L to ByteArray(16), 3L to "", 4L to fields)
+                    c.ask(Records.record(0L to 8L, 1L to called(c, waitMs), 2L to listOf(op)), waitMs)
+                }
+                "read" -> {}
                 "files" -> files(c, waitMs, out)
                 else -> throw IllegalArgumentException("no ask $what")
+            }
+            if (what in listOf("write", "read")) {
+                out.putString("things", things(c, called(c, waitMs), waitMs).map { it.second }.sorted().joinToString(" | "))
             }
             val spaces = c.ask(Records.record(0L to 5L), waitMs)[2L] as? List<*> ?: emptyList<Any>()
             out.putString(
@@ -113,6 +138,23 @@ class Asking(private val context: Context, private val args: Bundle, private val
                     "${space[2L]} (${if (space[5L] == 1L) "change" else "see"})"
                 },
             )
+        }
+    }
+
+    /** The space called `space`, by its handle. */
+    private fun called(c: Connection, waitMs: Long): ByteArray {
+        val spaces = c.ask(Records.record(0L to 5L), waitMs)[2L] as? List<*> ?: emptyList<Any>()
+        val name = args.getString("space")
+        return spaces.map { it as Map<*, *> }.firstOrNull { it[2L] == name }?.get(1L) as? ByteArray
+            ?: throw IllegalStateException("no space called $name")
+    }
+
+    /** What is in a space: each thing's id and its first field, its name. */
+    private fun things(c: Connection, space: ByteArray, waitMs: Long): List<Pair<ByteArray, String>> {
+        val nodes = c.ask(Records.record(0L to 7L, 1L to space), waitMs)[2L] as? List<*> ?: emptyList<Any>()
+        return nodes.map { it as Map<*, *> }.mapNotNull { n ->
+            val name = (n[5L] as? List<*>).orEmpty().map { it as Map<*, *> }.firstOrNull { it[1L] == 1L }?.get(2L)
+            (name as? String)?.let { n[1L] as ByteArray to it }
         }
     }
 

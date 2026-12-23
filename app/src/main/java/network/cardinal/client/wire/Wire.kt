@@ -9,6 +9,8 @@ import java.nio.charset.CodingErrorAction
 import network.cardinal.client.Id
 import network.cardinal.client.Malformed
 import network.cardinal.client.ServiceError
+import network.cardinal.client.relayedForFrom
+import network.cardinal.client.someoneFrom
 import network.cardinal.client.toHex
 
 /*
@@ -270,7 +272,11 @@ object Wire {
             val e = r.fields(ERROR, count - 1, 0, 0L, 1L)
             r.end()
             val why = (e[0] as String).ifEmpty { errorName(status) }
-            throw ServiceError(why, status, e[1] as Long?, (e[2] as ByteArray?)?.let(::Id))
+            throw ServiceError(
+                why, status, e[1] as Long?, (e[2] as ByteArray?)?.let(::Id),
+                (e[3] as List<*>?).orEmpty().map { someoneFrom(it as Records.Someone) },
+                (e[4] as List<*>?).orEmpty().map { relayedForFrom(it as Records.RelayedFor) },
+            )
         }
         val v = r.fields(desc, count - 1, 0, 0L, 2L)
         r.end()

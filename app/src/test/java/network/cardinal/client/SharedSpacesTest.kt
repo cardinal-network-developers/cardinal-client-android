@@ -4,7 +4,6 @@ import network.cardinal.client.wire.Asks
 import network.cardinal.client.wire.Made
 import network.cardinal.client.wire.Records
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -87,23 +86,24 @@ class SharedSpacesTest {
     )
 
     @Test
-    fun leaving_says_what_happens_for_the_others() {
+    fun leaving_from_settings_is_the_question_a_program_asks() {
         val me = member("You", 1, "owner", you = true)
-        val alone = leaveSpaceFrom(offer.space, "Shopping", listOf(me, member("Kit", 4, left = true)))
-        assertFalse(alone.chooseAdmin)
-        assertTrue(leaveSpaceSays(alone).startsWith("Nobody else is in it."))
+        val alone = leavingOf("Shopping", listOf(me, member("Kit", 4, left = true)))
+        assertEquals("Delete Shopping?", alone.title)
+        assertEquals(DELETE_SAYS, alone.says)
+        assertTrue(alone.choose.isEmpty())
         // Its owner, with nobody else who could add anyone, says who looks after it.
-        val both = leaveSpaceFrom(offer.space, "Shopping", listOf(me, member("Ben", 2), member("Cy", 3)))
-        assertTrue(both.chooseAdmin)
-        assertEquals("Ben looks after it now", lookAfterLine(listOf("Ben")))
+        val both = leavingOf("Shopping", listOf(me, member("Ben", 2), member("Cy", 3)))
+        assertEquals("Leave Shopping?", both.title)
+        assertEquals("The others keep it.", both.says)
+        assertEquals(listOf("Ben", "Cy"), both.choose.map { it.name })
+        assertTrue(leavingOf("Shopping", listOf(me, member("Ben", 2, "admin"))).choose.isEmpty())
+        val theirs = leavingOf("Shopping", listOf(member("You", 1, you = true), member("Ben", 2, "owner")))
+        assertTrue(!theirs.alone && theirs.choose.isEmpty())
+        assertEquals("You deleted Shopping.", leftLine(alone, emptyList()))
+        assertEquals("You left Shopping.", leftLine(both, emptyList()))
+        assertEquals("Ben looks after it now", leftLine(both, listOf("Ben")))
         assertEquals("Ben and Cy look after it now", lookAfterLine(listOf("Ben", "Cy")))
-        assertTrue(leaveSpaceSays(both).endsWith("Ben and Cy keep it and see that you left."))
-        assertFalse(leaveSpaceFrom(offer.space, "Shopping", listOf(me, member("Ben", 2, "admin"))).chooseAdmin)
-        val theirs = leaveSpaceFrom(offer.space, "Shopping", listOf(member("You", 1, you = true), member("Ben", 2, "owner")))
-        assertFalse(theirs.chooseAdmin)
-        assertTrue(leaveSpaceSays(theirs).endsWith("Ben keeps it and sees that you left."))
-        assertTrue(asksAnyway("They may not reach each other. Introduce them to each other first, or leave anyway."))
-        assertFalse(asksAnyway("you are in no application's space 07"))
     }
 
     @Test

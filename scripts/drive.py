@@ -3509,6 +3509,9 @@ PARTS = [
     Part("old_software", ("basics", "settings"), lambda c: phone_old_software(c), needs=("old",)),
     Part("bridge", ("apps",), lambda c: phone_bridge(c), needs=("calendar", "program")),
     Part("shared_spaces", ("apps",), own=True, needs=("program",), run=lambda c: phone_shared_spaces(c)),
+    # Deleting and leaving, and sharing or a copy, at an app's asking (D367, D368).
+    Part("leaving", ("apps",), own=True, needs=("program",), run=lambda c: phone_leaving(c)),
+    Part("giving", ("apps", "basics"), own=True, needs=("program",), run=lambda c: phone_giving(c)),
     Part("from_0_1", ("contacts", "basics"), lambda c: phone_from_0_1(c), needs=("v0_1",)),
     # Last but one of its session: it leaves the phone on setup again.
     Part("refused", ("basics",), lambda c: phone_refused()),
@@ -7696,9 +7699,9 @@ def apps_driven(ctx):
     with_lea(ctx)
     lea = name_for_phone("Lea")
     p = calendar("cal-a", "share", "Garden club")
-    until(lambda: says("Calendar asks to share"), "the share question", 60)
-    check("a share asks with whom, and what they can do", seek(lea, 10) and says("See and change it"))
-    tap_exact(lea)
+    until(lambda: says("Share Garden club"), "the share question", 60)
+    check("a share asks with whom, and what they can do", seek(lea, 10) and seek("They can see and change it", 10))
+    seek_tap(lea, exact=True)
     shot("simplify-apps-6-share")
     tap_exact("Share")
     out, ok = finished(p)
@@ -8861,11 +8864,11 @@ class SamsProgram:
     """A program of Sam's at the application interface of his own service
     (apps.md), which implements the calendar the test app does: it starts
     calendars and shares them, with Sam's yes given for him."""
-    def __init__(self, sam):
+    def __init__(self, sam, document=None, name="Sam's calendar"):
         self.sam = sam
         self.s = cardinal_api.connect(sam.sock.with_name(sam.sock.name + "-apps"), 60)
-        document = (HERE / "program/src/main/assets/calendar.document").read_bytes()
-        self.app = self.ask({0: 1, 1: "Sam's calendar", 2: [document]})[4][0]
+        document = document or (HERE / "program/src/main/assets/calendar.document").read_bytes()
+        self.app = self.ask({0: 1, 1: name, 2: [document]})[4][0]
 
     def ask(self, rec, yes=None):
         self.s.send(cardinal_api.encode(cardinal_api.Record(rec)))
@@ -8890,6 +8893,29 @@ class SamsProgram:
         """Asks to hand it on to the member called `to`, Sam stepping out."""
         them = next(m[1] for m in self.ask({0: 6, 1: space}).get(2) or [] if m.get(2) == to)
         self.ask({0: 16, 1: space, 2: them}, {})
+
+    def cooks(self, space, name, photo=None):
+        """Writes a recipe, with the file at `photo` where given; its node."""
+        fields = {1: name}
+        if photo:
+            fields[2] = self.ask({0: 9, 1: space, 2: str(photo)})[2]
+        op = cardinal_api.Record({0: 32, 1: 1, 2: bytes(16), 3: "", 4: cardinal_api.Record(fields)})
+        return self.ask({0: 8, 1: space, 2: [op]})[2][0]
+
+    def copies(self, space, to, node=None, called=None, holds=None):
+        """Sends a copy of a space, or of the one thing `node` in it, called that, to the conversation he calls `to`."""
+        rec = {0: 18, 1: space, 2: node, 3: called, 4: holds}
+        self.s.send(cardinal_api.encode(cardinal_api.Record({k: v for k, v in rec.items() if v is not None})))
+        asked = lambda: next((q for q in self.sam.ask({"cmd": "app-questions"}).get("questions") or [] if q["asks"] == "send-copy"), None)
+        q = until(asked, "Sam's question", 40)
+        where = next(x["space"] for x in q["spaces"] if x["name"] == to)
+        self.sam.ask({"cmd": "app-answer", "id": q["id"], "yes": True, "space": bytes.fromhex(where)})
+        r = cardinal_api.decode(cardinal_api.receive(self.s))
+        if r[0] != 0:
+            raise SystemExit(f"Sam's program: {r}")
+
+    def role(self, space, name):
+        return next((m.get(3) for m in self.ask({0: 6, 1: space}).get(2) or [] if m.get(2) == name), None)
 
     def ended(self, space):
         """Whether his program is told it ended."""
@@ -8993,8 +9019,8 @@ def phone_shared_spaces(ctx):
     import threading
     t = threading.Thread(target=lambda: program_asks("share", space="Tools"))
     t.start()
-    until(lambda: says("Test calendar asks to share"), "a question from behind", 60)
-    tap_exact("Don't allow")
+    until(lambda: says("Share Tools"), "a question from behind", 60)
+    tap_exact("Cancel")
     t.join(60)
     time.sleep(2)
     check("asked while the person had opened Cardinal, Cardinal stays in front", in_front() == PACKAGE)
@@ -9029,10 +9055,10 @@ def phone_shared_spaces(ctx):
 
     # Shared from here: Sam is picked, to change it, which is what the application suggests or not.
     the_app_asks("share", space="Tools")
-    until(lambda: says("Test calendar asks to share"), "the share question", 60)
+    until(lambda: says("Share Tools"), "the share question", 60)
     check("a share says what they will see", says("Whoever you share it with will see Tools's whole history"))
     tap_exact(name)
-    tap_exact("See and change it")
+    seek_tap("They can see and change it", exact=True)
     shot("spaces-7-share")
     tap_exact("Share")
     check("shared, the app is in front again", until_true(lambda: in_front() == PROGRAM, 15))
@@ -9053,21 +9079,20 @@ def phone_shared_spaces(ctx):
     check("the one taken on is listed once, by the id it has now",
           len([n for n in screen() if n["text"] == "Pruning"]) == 1)
     leaving("Seedlings")
-    check("leaving one that nobody else is in says so", until_true(lambda: says("Leave Seedlings?"), 10)
-          and says("Nobody else is in it."))
+    check("one that nobody else is in is deleted, and says so", until_true(lambda: says("Delete Seedlings?"), 10)
+          and says(DELETE_SAYS))
     shot("spaces-8-leave-alone")
-    tap_exact("Leave")
-    check("left, no app has it", until_true(lambda: "Seedlings" not in program_asks("hello").get("spaces", "Seedlings"), 20))
+    tap_exact("Delete")
+    check("deleted, no app has it", until_true(lambda: "Seedlings" not in program_asks("hello").get("spaces", "Seedlings"), 20))
     leaving("Harvest")
-    check("leaving one of Sam's says that he keeps it, and sees that", until_true(lambda: says("Leave Harvest?"), 10)
-          and says(f"{name} keeps it and sees that you left."))
+    check("leaving one of Sam's says that he keeps it", until_true(lambda: says("Leave Harvest?"), 10)
+          and says("The others keep it.") and not says("Who looks after it?"))
     shot("spaces-9-leave-sams")
     tap_exact("Leave")
     check("Sam sees it", until_true(lambda: prog.left(harvest), 60))
     leaving("Tools")
-    check("its owner says who looks after it", until_true(lambda: says("Who looks after Tools?"), 10))
-    check("and no one chosen, may not leave", not says("You left Tools."))
-    tap_exact(name)
+    check("its owner is told who looks after it, where there is one alone", until_true(lambda: says("Leave Tools?"), 10)
+          and says("Who looks after it?") and says(name))
     shot("spaces-10-who-looks-after")
     tap_exact("Leave")
     check("Sam looks after it then", until_true(lambda: says(f"{name} looks after it now"), 15))
@@ -9081,7 +9106,7 @@ def phone_shared_spaces(ctx):
     tap_exact("Allow")
     until(lambda: in_front() == PROGRAM, "the app again", 15)
     the_app_asks("share", space="Shopping")
-    until(lambda: says("Test calendar asks to share"), "the share question", 60)
+    until(lambda: says("Share Shopping"), "the share question", 60)
     check("with no contacts, a share says why there is nobody to pick",
           says("You have no contacts yet, so there is nobody to share it with."))
     check("and offers no Share that cannot be pressed", not [n for n in screen() if n["text"] == "Share"]
@@ -9091,6 +9116,343 @@ def phone_shared_spaces(ctx):
     check("Invite someone leads to the invitation, in Cardinal",
           until_true(lambda: says("Create the invitation") or says("invitation"), 10) and in_front() == PACKAGE)
     shot("spaces-13-invite")
+
+
+DELETE_SAYS = "It disappears from all your devices, and you can't undo this. They keep a hidden copy."
+LONG_NAME = "Everything we cook when the whole family comes to stay"
+
+
+def recipes():
+    """The document of Recipes: a recipe has its name, and may have a photo."""
+    fields = [{1: 1, 2: "name", 3: 1}, {1: 2, 2: "photo", 3: 8}]
+    whole = cardinal_api.Record({0: 14, 1: "Recipes", 2: "The dishes you cook.", 4: {1: True, 2: 1},
+                                 5: [{1: 1, 2: "recipe", 3: [0], 5: fields}], 6: "A recipe is one dish.\n"})
+    return cardinal_api.encode(whole)
+
+
+def identity_at(p, name):
+    """The identity `p` knows someone by."""
+    return until(lambda: next((c["identity"] for c in p.ask({"cmd": "contacts"})["contacts"] if c["name"] == name), None),
+                 f"{p.name} knows {name}", 30)
+
+
+def back_with(line):
+    """The app that asked is in front again, and has its answer."""
+    return (until_true(lambda: in_front() == PROGRAM, 20) and until_true(lambda: says(line), 20)
+            or print("  in front:", in_front(), [n["text"] for n in screen()]))
+
+
+def what_the_app_says():
+    adb("shell", "am", "start", "-n", f"{PROGRAM}/.Screen")
+    time.sleep(2)
+    print("  the app says:", [n["text"] for n in screen() if n["text"]], flush=True)
+
+
+def greyed(words):
+    """Whether the button that says this cannot be pressed."""
+    xml = adb("shell", "cat", "/sdcard/ui.xml", timeout=20) if screen() else ""
+    m = re.search(rf'<node[^>]*text="{re.escape(words)}"', xml)
+    before = xml[:m.start()].rfind("<node") if m else -1
+    return m is not None and 'enabled="false"' in xml[before:m.end() + 400].split("/>")[0]
+
+
+def phone_leaving(ctx):
+    """Deleting or leaving at an app's asking (D367). The test app starts
+    Shopping and asks to delete it: Cardinal comes up with Delete Shopping?,
+    Cancel goes back with nothing changed, and Delete with it gone. Tools,
+    shared with Sam and Lea, is left: somebody has to look after it, and the
+    phone, through which the two reached each other, says that they may lose
+    touch. One of Sam's is left with nothing to choose. One left elsewhere
+    meanwhile takes its question away. Settings › Applications asks the same
+    question in the same words. The largest text, and a narrow phone."""
+    sam, them = ctx["sam"], ctx["them"]
+    name, lea = sam_called(), with_lea(ctx)
+    adb("install", "-r", str(PROGRAM_APK), timeout=120)
+    prog = SamsProgram(sam)
+    to_people()
+    the_app_asks("new-space", space="Shopping")
+    until(lambda: asks_once("Test calendar"), "the app's question", 60)
+    tap_exact("Allow")
+    until(lambda: in_front() == PROGRAM and says("Shopping (change)"), "Shopping", 30)
+
+    the_app_asks("leave", space="Shopping")
+    check("asked to delete what nobody else is in, Cardinal comes up and says so",
+          until_true(lambda: says("Delete Shopping?"), 40) and in_front() == PACKAGE)
+    check("with what deleting does, Delete and Cancel, and who asks", says(DELETE_SAYS) and says("Delete") and says("Cancel")
+          and says(f"Asked by the app Test calendar ({PROGRAM})"))
+    shot("leave-1-delete")
+    sizes("leave-1-delete", ["Delete Shopping?", DELETE_SAYS, "Delete", "Cancel"])
+    tap_exact("Cancel")
+    check("Cancel goes back to the app, with nothing changed", back_with("left=no") and says("Shopping (change)"))
+    the_app_asks("leave", space="Shopping")
+    until(lambda: says("Delete Shopping?"), "the question again", 40)
+    tap_exact("Delete")
+    check("Delete deletes it, and goes back", back_with("left=yes") and not says("Shopping (change)"))
+    shot("leave-2-deleted")
+
+    # Shared with two who know each other only through the phone.
+    the_app_asks("new-space", space="Tools")
+    until(lambda: says("Tools (change)"), "Tools", 30)
+    ids = [phone_id(name), phone_id("Lea")]
+    program_shares("Tools", ids)
+    for p in (sam, lea):
+        offer = until(lambda: next((o for o in p.ask({"cmd": "app-offers"}).get("offers", []) if o["name"] == "Tools"), None),
+                      f"{p.name} is offered Tools", 60)
+        p.ask({"cmd": "app-join", "space": offer["space"], "reach": False})
+    tools = until(lambda: next((x[1] for x in prog.ask({0: 5}).get(2) or [] if x.get(2) == "Tools"), None)
+                  or prog.ask({0: 3, 2: True, 3: prog.app}, {}) and None, "Sam's program has Tools", 60)
+    until(lambda: {m.get(2) for m in prog.ask({0: 6, 1: tools}).get(2) or []} >= {them}, "Sam's program sees who is in it", 60)
+    time.sleep(3)
+    the_app_asks("leave", space="Tools")
+    check("one that others keep is left, not deleted", until_true(lambda: says("Leave Tools?"), 40)
+          and says("The others keep it.") and not says(DELETE_SAYS))
+    check("with nobody left to look after it, the person says who", says("Who looks after it?") and says(name) and says("Lea"))
+    check("and may not leave before", greyed("Leave"))
+    shot("leave-3-who")
+    sizes("leave-3-who", ["Leave Tools?", "Who looks after it?", name, "Lea", "Leave", "Cancel"])
+    seek_tap(name, exact=True)
+    warns = lambda: says("may lose touch with each other here.")
+    already = bool(warns())
+    tap_exact("Leave")
+    if not already and not until_true(lambda: warns() or in_front() == PROGRAM, 15):
+        print("  neither warned nor left:", [n["text"] for n in screen()], flush=True)
+    if warns() and in_front() == PACKAGE:
+        check("told first who may lose touch, with the choice made kept", says("Leave Tools?") and not greyed("Leave"))
+        shot("leave-4-touch")
+        tap_exact("Leave")
+    check("left, the app is in front", back_with("left=yes"))
+    print("  warned of losing touch:", "with the question" if already else "after Leave", flush=True)
+    check("and Sam looks after it", until_true(lambda: prog.role(tools, "Sam") in ("admin", "owner")
+                                               or prog.role(tools, "You") in ("admin", "owner"), 60)
+          or print("  members:", prog.ask({0: 6, 1: tools}).get(2)))
+
+    who = identity_at(sam, them)
+    harvest = prog.shares("Harvest", who)
+    to_people()
+    until(lambda: says(f"{name} shared Harvest with you"), "Sam's", 60)
+    tap_exact("Join")
+    until(lambda: "Harvest" in program_asks("hello").get("spaces", ""), "the app has Harvest", 30)
+    the_app_asks("leave", space="Harvest")
+    check("one of Sam's asks for nobody", until_true(lambda: says("Leave Harvest?"), 40) and says("The others keep it.")
+          and not says("Who looks after it?"))
+    shot("leave-5-sams")
+    # Left on another device of theirs, or by another window, meanwhile.
+    print("  left by another window:", phone_ask({"cmd": "app-leave", "space": space_called("Harvest")}), flush=True)
+    check("left elsewhere meanwhile, its question goes", until_true(lambda: not says("Leave Harvest?"), 30)
+          and not phone_ask({"cmd": "app-questions"}).get("questions"))
+    check("and Sam sees it", until_true(lambda: prog.left(harvest), 60))
+
+    the_app_asks("new-space", space="Diary")
+    until(lambda: says("Diary (change)"), "Diary", 30)
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    to_settings("Applications")
+    until(lambda: seek("Diary", 8, exact=True), "Diary in Settings", 30)
+    tap_in_row("Diary", "Leave…")
+    check("from Settings, the same question", until_true(lambda: says("Delete Diary?"), 10) and says(DELETE_SAYS)
+          and not says("Asked by"))
+    shot("leave-6-settings")
+    tap_exact("Cancel")
+    check("Cancel leaves it", not says("Delete Diary?") and seek("Diary", 8, exact=True))
+    tap_in_row("Diary", "Leave…")
+    until(lambda: says("Delete Diary?"), "the question again", 10)
+    tap_exact("Delete")
+    check("deleted, it says so, and the list has it no more", until_true(lambda: says("You deleted Diary."), 10)
+          and until_true(lambda: not [n for n in screen() if n["text"] == "Diary"], 15))
+    shot("leave-7-settings-after")
+
+
+def phone_id(name):
+    """Someone's identity, as the phone knows them."""
+    return next(c["identity"] for c in phone_ask({"cmd": "contacts"})["contacts"] if c["name"] == name)
+
+
+def program_shares(space, people, role="writer"):
+    """The test app asks to share `space`, with the person's yes given for them."""
+    the_app_asks("share", space=space)
+    asked = lambda: next((q for q in phone_ask({"cmd": "app-questions"}).get("questions", []) if q["asks"] == "share"), None)
+    q = until(asked, "the share question", 40)
+    phone_ask({"cmd": "app-answer", "id": q["id"], "yes": True, "people": people, "role": role})
+
+
+def copies_at(p, who=None):
+    """The copies in a person's conversations and groups: what each is called, and its message."""
+    found = []
+    for c in p({"cmd": "conversations"}).get("conversations", []):
+        if who in (None, c["name"]):
+            found += [m["copy"] for m in p({"cmd": "messages", "who": c["id"]}).get("messages", []) if m.get("copy")]
+    for g in p({"cmd": "groups"}).get("groups", []):
+        if who in (None, g["name"]):
+            found += [m["copy"] for m in p({"cmd": "messages", "group": g["group"]}).get("messages", []) if m.get("copy")]
+    return found
+
+
+def phone_giving(ctx):
+    """Sharing or a copy, and a copy that comes (D368). Before any app here
+    uses Cardinal, Sam's copy of Suppers is a card: Keep it keeps it, and one
+    line says what opens it. The test app asks to share Recipes, holding 2
+    recipes: Share it or Send a copy, each with what it means; a copy goes to
+    Sam, and nothing is shared; then it is shared. One recipe goes to a
+    group. The phone's own card has no button. One recipe that comes is
+    added by name where there is one place, or to one of several, or to a new
+    one; In Recipes opens the app. One with a photo whose sender is gone says
+    so, and is kept once he is back. The largest text, and a narrow phone."""
+    sam, them = ctx["sam"], ctx["them"]
+    name, lea = sam_called(), with_lea(ctx)
+    doc = recipes()
+    prog = SamsProgram(sam, doc, "Sam's lists")
+    suppers = prog.ask({0: 4, 1: prog.app, 2: "Suppers"}, {})[2]
+    nodes = {n: prog.cooks(suppers, n) for n in ("Bread", "Soup", "Pie")}
+    asks = lambda ask, **more: the_app_asks(ask, document=doc.hex(), **more)
+
+    prog.copies(suppers, them, holds="3 recipes")
+    to_sam()
+    check("a copy that comes is a card, with what it holds, and Keep it",
+          until_true(lambda: says("A copy of Suppers, 3 recipes") and says("Keep it"), 40))
+    shot("give-1-card")
+    tap_exact("Keep it")
+    opens = f"It opens in the app {name} uses for it, once you have that app here."
+    check("Keep it keeps it, and one line says what opens it, with no app here",
+          until_true(lambda: says("In Suppers.") and says(opens), 40))
+    shot("give-2-kept-no-app")
+
+    # An app that has the person's recipes, and starts a list of its own.
+    adb("install", "-r", str(PROGRAM_APK), timeout=120)
+    to_people()
+    asks("new-space", space="Recipes")
+    until(lambda: asks_once("Test calendar"), "the app's question", 60)
+    tap_exact("Allow")
+    check("the app has what was kept too", back_with("Suppers (change)") and says("Recipes (change)"))
+    for n in ("Rice", "Stew"):
+        asks("write", space="Recipes", thing=n)
+        until(lambda: says(f"things=") and says(n), f"{n} is written", 30)
+    asks("share", space="Recipes", holds="2 recipes")
+    check("asked to share, one question with two choices, each with what it means",
+          until_true(lambda: says("Share Recipes"), 40) and says("2 recipes")
+          and says("Share it") and says("You both see every change from now on.")
+          and says("Send a copy") and says("Theirs to keep. Changes either of you makes later stay your own."))
+    check("sharing asks with whom, and what they may do", seek("Share with:", 10) and seek("They can see and change it", 10))
+    shot("give-3-share")
+    sizes("give-3-share", ["Share Recipes", "Share it", "Send a copy", name, "They can see it", "Share", "Cancel"])
+    seek_tap("Send a copy")
+    check("a copy asks only where to", until_true(lambda: says("Send to:"), 10) and not says("They can see it") and greyed("Send"))
+    shot("give-4-copy")
+    sizes("give-4-copy", ["Send a copy", "Send to:", name, "Lea", "Send", "Cancel"])
+    seek_tap(name, exact=True)
+    tap_exact("Send")
+    check("sent, the app is in front", back_with("members=1"))
+    check("Sam has the copy, and nothing was shared with him",
+          until_true(lambda: [c for c in copies_at(sam.ask) if c["called"] == "Recipes" and c["holds"] == "2 recipes"], 40)
+          and not [o for o in sam.ask({"cmd": "app-offers"}).get("offers", []) if o["name"] == "Recipes"])
+
+    family = phone_ask({"cmd": "group-create", "name": "Family", "people": [name, "Lea"]})["group"]
+    offer = lambda p: next((g for g in p.ask({"cmd": "groups"}).get("offers", []) if g["name"] == "Family"), None)
+    for p in (sam, lea):
+        until(lambda: offer(p), f"{p.name} is offered Family", 60)
+        join_group(p.ask, family)
+    asks("send-copy", space="Recipes", thing="Stew")
+    check("of one recipe, only the second choice, by the recipe's name",
+          until_true(lambda: says("Send a copy of Stew"), 40) and says("Theirs to keep.") and not says("Share it")
+          or what_the_app_says())
+    check("to a group too", seek("Family (group)", 10))
+    seek_tap("Family (group)", exact=True)
+    shot("give-5-one")
+    tap_exact("Send")
+    check("sent, the app is in front with its answer", back_with("sent=yes"))
+    check("and both in the group have it", until_true(lambda: all(
+        any(c["called"] == "Stew" and c["thing"] for c in copies_at(p.ask, "Family")) for p in (sam, lea)), 60))
+    asks("send-copy", space="Recipes")
+    until(lambda: says("Send a copy of Recipes"), "the question", 40)
+    tap_exact("Cancel")
+    check("Cancel sends none", back_with("sent=no"))
+    asks("share", space="Recipes", holds="2 recipes")
+    until(lambda: says("Share Recipes"), "the question", 40)
+    seek_tap(name, exact=True)
+    tap_exact("Share")
+    check("and shared, Sam is offered it", back_with("members=") and until_true(lambda: [
+        o for o in sam.ask({"cmd": "app-offers"}).get("offers", []) if o["name"] == "Recipes"], 60))
+
+    to_sam()
+    check("one's own copy has no button", until_true(lambda: says("A copy of Recipes, 2 recipes"), 20)
+          and not says("Keep it") and not says("In Recipes"))
+    shot("give-6-own")
+    check("the one kept before opens now", says("In Suppers") and not says(opens))
+    tap_exact("In Suppers")
+    check("In Suppers opens the app", until_true(lambda: in_front() == PROGRAM, 15))
+
+    # One recipe: with one place, by its name.
+    phone_ask({"cmd": "app-leave", "space": space_called("Suppers")})
+    prog.copies(suppers, them, nodes["Bread"], "Bread")
+    to_sam()
+    check("one recipe, with one place for it, is added there by name",
+          until_true(lambda: says("Add to Recipes"), 40) and says("A copy of Bread"))
+    shot("give-7-add-to")
+    tap_exact("Add to Recipes")
+    check("added, it says where it is", until_true(lambda: says("In Recipes"), 40) and not says("Add to Recipes"))
+    asks("read", space="Recipes")
+    check("and it is among them", until_true(lambda: says("Bread | Rice | Stew"), 30))
+    asks("new-space", space="Baking")
+    until(lambda: says("Baking (change)"), "Baking", 30)
+    prog.copies(suppers, them, nodes["Pie"], "Pie")
+    to_sam()
+    until(lambda: says("Keep it in…"), "the next one's card", 40)
+    tap_exact("Keep it in…")
+    check("with several places, they are chosen from, and A new one",
+          until_true(lambda: says("Baking") and says("Recipes") and says("A new one"), 10))
+    shot("give-8-which")
+    tap_exact("Baking")
+    check("kept in the one chosen", until_true(lambda: says("In Baking"), 40))
+    shot("give-9-in-baking")
+
+    # With a photo, from Sam who has gone since.
+    photo = Path(ctx["root"]) / "photo.bin"
+    photo.write_bytes(os.urandom(12_000_000))
+    album = prog.ask({0: 4, 1: prog.app, 2: "Album"}, {})[2]
+    prog.cooks(album, "Cake", photo)
+    before = len(copies_at(phone_ask, name))
+    prog.copies(album, them, holds="1 recipe")
+    until(lambda: len(copies_at(phone_ask, name)) > before, "the album's message", 40)
+    sam.stop()
+    check("a large one says how large", until_true(lambda: says("Keep it"), 20))
+    shot("give-10-large")
+    tap_exact("Keep it")
+    late = f"Not all of it is here yet. Try again when {name} is online."
+    check("with Sam gone, that not all of it is here, and it can be tried again",
+          until_true(lambda: says(late), 90) and says("Keep it"))
+    shot("give-11-not-here")
+    if sam.sock.exists():
+        sam.sock.unlink()
+    slow = {**sam.env, "CARDINAL2_TEST_BLOB_DELAY_MS": "500"}
+    sam.env, was = slow, sam.env
+    sam.start()
+    sam.env = was
+    until(lambda: next((c["connected"] for c in phone_ask({"cmd": "conversations"})["conversations"] if c["name"] == name), False),
+          "Sam is back", 120)
+    n = until(lambda: [x for x in screen() if x["desc"] == "Keep it"], "Keep it", 20)[0]
+    adb("shell", "input", "tap", *n["at"])
+    check("Fetching… while it comes", until_true(lambda: says("Fetching…"), 8))
+    shot("give-12-fetching")
+    check("then it is kept", until_true(lambda: says("In Album"), 120))
+    shot("give-13-in-album")
+
+    prog = SamsProgram(sam, doc, "Sam's lists")
+    long = prog.ask({0: 4, 1: prog.app, 2: LONG_NAME}, {})[2]
+    prog.cooks(long, "Roast")
+    prog.copies(long, them, holds="1 recipe")
+    to_sam()
+    until(lambda: says(f"A copy of {LONG_NAME}, 1 recipe"), "the long one", 40)
+    sizes("give-14-long", [f"A copy of {LONG_NAME}, 1 recipe", "Keep it"])
+    seek_tap("Keep it", exact=True)
+    until(lambda: says(f"In {LONG_NAME}"), "it is kept", 40)
+    sizes("give-15-long-kept", [f"In {LONG_NAME}"])
+
+
+def space_called(name):
+    """The space the phone calls `name`, among what its apps have."""
+    for a in phone_ask({"cmd": "approvals"}).get("approvals", []):
+        for x in a.get("spaces") or []:
+            if x["name"] == name:
+                return x["space"]
+    raise TimeoutError(f"no space called {name}")
 
 
 # People far apart, coming back with the 24 words, what a lost device did to

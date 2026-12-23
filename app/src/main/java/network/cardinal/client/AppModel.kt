@@ -944,7 +944,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             }
             // A program waits on its question: it is asked over whatever is shown.
             appQuestions = try {
-                service.ask(Asks.AppQuestions()).questions.map(::appQuestionFrom)
+                val asked = service.ask(Asks.AppQuestions()).questions.map(::appQuestionFrom)
+                // One whose answer is under way stays on show until the reply.
+                asked + appQuestions.filter { q -> answersGoing[q.id]?.doing != null && asked.none { it.id == q.id } }
             } catch (_: ServiceError) {
                 emptyList()
             }
@@ -1609,6 +1611,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val gone = Copies.gone(messages, all, whole = !more)
         messages = all
         earlier = more
+        loadOpeners()
         if (gone.isNotEmpty()) withContext(Dispatchers.IO) { inCache.forget(id, gone) }
         if (id.group) {
             loadMembers(id)
@@ -3120,12 +3123,91 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** How the answers go that are waited for in their question's dialog, by its id. */
+    var answersGoing by mutableStateOf(emptyMap<Long, Answering>())
+        private set
+
+    /** What the service said has to be answered first, of a leaving: as it was asked, and as it is asked now. */
+    private var askedAgain by mutableStateOf(emptyMap<Long, Pair<Leaving, Leaving>>())
+
+    /** What a program's `leave` asks now. */
+    fun leavingAsked(q: AppQuestion): Leaving? {
+        val asked = q.leaving ?: return null
+        val (was, now) = askedAgain[q.id] ?: return asked
+        // Someone joined it, or left it, while it was asked.
+        return if (was == asked) now else asked.copy(relayed = asked.relayed.ifEmpty { now.relayed })
+    }
+
+    /**
+     * Answers a program's question whose dialog stays until the service is
+     * done, saying [doing] meanwhile, and why where it could not, the
+     * question still waiting ([LeaveAskedDialog], [ShareDialog]).
+     */
+    fun answerHere(q: AppQuestion, answer: Asks.AppAnswer, doing: String) {
+        if (answersGoing[q.id]?.doing != null) return
+        val shown = leavingAsked(q)
+        answersGoing = answersGoing + (q.id to Answering(doing))
+        viewModelScope.launch {
+            var wrong: String? = null
+            try {
+                service.ask(answer)
+                appQuestions = appQuestions.filter { it.id != q.id }
+                goBackTo = backTo(q.program, broughtBy, appQuestions)
+            } catch (e: ServiceError) {
+                val again = shown?.again(e)
+                if (again != null) askedAgain = askedAgain + (q.id to (q.leaving!! to again)) else wrong = sentence(e.message.orEmpty())
+            } catch (_: java.io.IOException) {
+                wrong = "Cardinal Contact is not running."
+            }
+            answersGoing = if (wrong == null) answersGoing - q.id else answersGoing + (q.id to Answering(why = wrong))
+            load()
+            // Its question waits no more: said here instead.
+            if (wrong != null && appQuestions.none { it.id == q.id }) note = wrong
+        }
+    }
+
+    /** How keeping each copy goes, by its message, until it is kept (D368). */
+    var keeping by mutableStateOf(emptyMap<Id, Keeping>())
+        private set
+
+    /** The programs on this phone that open each application's things, while a copy that is kept is on show. */
+    var openers by mutableStateOf(emptyMap<Id, List<String>>())
+        private set
+
+    /** Keeps a copy: on its own, with the person's others in [into], or in a [new] one. Its card says how it goes. */
+    fun keepCopy(id: ConversationId, message: Id, into: Id?, new: Boolean, from: String) {
+        if (keeping[message] == Keeping.Fetching) return
+        keeping = keeping + (message to Keeping.Fetching)
+        viewModelScope.launch {
+            val wrong = try {
+                service.ask(Asks.CopyKeep(space = id.ref, message = message.ref, into = into?.ref, new = if (new) true else null))
+                null
+            } catch (e: ServiceError) {
+                notKept(e.message.orEmpty(), from)
+            } catch (_: java.io.IOException) {
+                Keeping.Failed("Cardinal Contact is not running.")
+            }
+            // Kept, the card says so before the fetching goes from it.
+            load()
+            keeping = if (wrong == null) keeping - message else keeping + (message to wrong)
+        }
+    }
+
+    private suspend fun loadOpeners() {
+        if (messages.none { it.copy?.kept != null }) return
+        openers = try {
+            programsOf(service.ask(Asks.Approvals()).approvals)
+        } catch (_: ServiceError) {
+            return
+        }
+    }
+
     /** What the person joined for their apps (`app-taken`), for Settings › Applications. */
     var taken by mutableStateOf(emptyList<TakenSpace>())
         private set
 
     /** The question on leaving an application's space, on show. */
-    var leavingSpace by mutableStateOf<LeaveSpace?>(null)
+    var leavingSpace by mutableStateOf<LeavingSpace?>(null)
         private set
 
     /** Who is in an application's space of the person's; null where they are in it no more. */
@@ -3138,23 +3220,36 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Leave…, of an application's space: asks first what leaving would do. */
     fun askToLeaveSpace(space: Id, name: String) = act {
         val members = service.ask(Asks.AppMembers(space = space.ref)).members.map(::memberFrom)
-        leavingSpace = leaveSpaceFrom(space, name, members)
+        leavingSpace = LeavingSpace(space, leavingOf(name, members))
     }
 
     fun stopLeavingSpace() {
         leavingSpace = null
     }
 
-    fun leaveSpace(l: LeaveSpace, admins: List<Id>) = act {
-        leavingSpace = null
-        try {
-            val r = service.ask(
-                Asks.AppLeave(space = l.space.ref, admins = admins.map { it.ref }.ifEmpty { null }, anyway = if (l.warning != null) true else null),
-            )
-            note = if (r.admins.isEmpty()) "You left ${l.name}." else lookAfterLine(r.admins)
-        } catch (e: ServiceError) {
-            if (l.warning != null || !asksAnyway(e.message)) throw e
-            leavingSpace = l.copy(chooseAdmin = false, warning = e.message, admins = admins)
+    /** The yes to it, which stays until it is done, and is asked again where the service has more to ask. */
+    fun leaveSpace(admins: List<Id>) {
+        val l = leavingSpace ?: return
+        if (l.answering.doing != null) return
+        leavingSpace = l.copy(answering = Answering(l.of.doing))
+        viewModelScope.launch {
+            try {
+                val r = service.ask(
+                    Asks.AppLeave(
+                        space = l.space.ref,
+                        admins = admins.map { it.ref }.ifEmpty { null },
+                        anyway = if (l.of.relayed.isEmpty()) null else true,
+                    ),
+                )
+                leavingSpace = null
+                note = leftLine(l.of, r.admins)
+            } catch (e: ServiceError) {
+                val again = l.of.again(e)
+                leavingSpace = if (again != null) l.copy(of = again) else l.copy(answering = Answering(why = sentence(e.message.orEmpty())))
+            } catch (_: java.io.IOException) {
+                leavingSpace = l.copy(answering = Answering(why = "Cardinal Contact is not running."))
+            }
+            load()
         }
     }
 

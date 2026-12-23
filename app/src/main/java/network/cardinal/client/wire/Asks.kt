@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node 2cd4d382 (cardinal_node one-question-since, chats-since with one-question: a program is asked for once, D366; cardinal2, interface 5); sha-256 9ad0259ff9ec72d093f81cfa64b32ed5872b2196d167e2a59c23ccea68454bca)
+// Generated from interface/interface.bin (node 25ffa090 (cardinal_node send-a-copy: one question for a program, D366; a program asks to delete or leave, D367; a copy sent and kept, D368; cardinal2, interface 5); sha-256 8d0b94903320cc6339aa1fa6676b8bb293175af90fda4e656a620467bf3502a3)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire
@@ -1693,8 +1693,14 @@ object Asks {
         @JvmField val space: Ref? = null,
         /** 6 `spaces` [ref], optional */
         @JvmField val spaces: List<Ref>? = null,
+        /** 7 `admins` [ref], optional */
+        @JvmField val admins: List<Ref>? = null,
+        /** 8 `anyway` bool, optional */
+        @JvmField val anyway: Boolean? = null,
+        /** 9 `copy` bool, optional */
+        @JvmField val copy: Boolean? = null,
     ) : Args<Done>(Descs.Q_APP_ANSWER) {
-        override fun wireValues() = arrayOf<Any?>(id, yes, people, role, space, spaces)
+        override fun wireValues() = arrayOf<Any?>(id, yes, people, role, space, spaces, admins, anyway, copy)
     }
 
     /** `approvals` (222); pages after through approvals, refused */
@@ -1871,5 +1877,19 @@ object Asks {
         @JvmField val spaces: List<Ref>? = null,
     ) : Args<Done>(Descs.Q_APPROVAL_SET) {
         override fun wireValues() = arrayOf<Any?>(id, all, spaces)
+    }
+
+    /** `copy-keep` (240) */
+    class CopyKeep(
+        /** 1 `space` ref, optional */
+        @JvmField val space: Ref? = null,
+        /** 2 `message` ref, optional */
+        @JvmField val message: Ref? = null,
+        /** 3 `into` ref, optional */
+        @JvmField val into: Ref? = null,
+        /** 4 `new` bool, optional */
+        @JvmField val new: Boolean? = null,
+    ) : Args<Records.Replies.CopyKeep>(Descs.Q_COPY_KEEP) {
+        override fun wireValues() = arrayOf<Any?>(space, message, into, new)
     }
 }

@@ -34,6 +34,10 @@ open class ServiceError(
     val status: Long = Records.STATUS_FAILED,
     val at: Long? = null,
     val id: Id? = null,
+    /** Of a leaving where somebody must be chosen to look after it: who may be. */
+    val chooseAdmins: List<Someone> = emptyList(),
+    /** Of a leaving that waits for the person to say so again: who may lose touch with whom. */
+    val relayedFor: List<RelayedFor> = emptyList(),
 ) : Exception(message)
 
 /**

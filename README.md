@@ -618,9 +618,20 @@ much of the person's is there already, and Don't allow, Choose which… and
 Allow. Choose which… has a tick for each space, and what is ticked is sent
 as `spaces`, an empty list where none is: left out, it would be all of them.
 A service from before asks for one space at a time (`space`, `new-space`,
-D105), and is drawn as it was. A share asks
-with whom, of the person's contacts, and as what, and with no contacts says
-so, with Invite someone in place of a Share that could not be pressed. Once
+D105), and is drawn as it was. What an app
+asks to share, copy, delete or leave has a dialog of its own (Asking.kt),
+which stays until the service is done, and says why where it could not, the
+question still waiting. `share` offers Share it and Send a copy (D368), then
+with whom, and for a share what they may do; a copy goes to one conversation
+or group, and `send-copy` is that choice alone. With nobody to pick it says
+so, with Invite someone in place of a Share that could not be pressed.
+`leave` (D367) is "Delete *name*?" where it is the person's alone, and
+"Leave *name*?" where others keep it, with who looks after it where that
+must be said, and whom leaving may put out of touch; the line under Delete
+is `DELETE_SAYS` and nowhere else. Leave… in Settings › Applications asks
+the same question. A copy in a conversation is a card (`CopyCard`): Keep it,
+Add to *name* or Keep it in…, then In *name*, which opens an app here that
+was allowed such things. Once
 answered, the app that asked comes to the front again, where it is what
 brought this window up, as Android names it (`Activity.getReferrer`), and
 nothing else ever does.
@@ -699,6 +710,7 @@ names a path (D352; `applications.md`, "Files"), and asks for two
 applications more, which are refused until it is asked no more. `shared_spaces` has a
 program of Sam's share calendars with the phone, and the test app's window
 (Screen.kt) ask as an app a person uses does: joining, going back to the app
-that asked, leaving, and a share with no contacts.
+that asked, leaving, and a share with no contacts. `leaving` and `giving`
+drive deleting and leaving, sharing or a copy, and the card of a copy.
 A contact or a group of an unknown base cannot be brought about from
 outside the node, and is held by SimplifyTest instead.

@@ -17,7 +17,7 @@ object Made {
         account: Boolean = false, others: Long = 0, started: Boolean = false, name: String? = null, reached: Boolean = false, why: String? = null,
     ) = Records.Replies.RestoreWithHelp(account, null, others, started, name, reached, why)
 
-    fun appSpace(name: String, space: ByteArray, given: Boolean? = null) = Records.AppSpace(name, space, null, given)
+    fun appSpace(name: String, space: ByteArray, given: Boolean? = null, group: Boolean? = null) = Records.AppSpace(name, space, group, given)
 
     /** `status`'s *pairing*: field 6 `addrs` since D315. */
     fun pairing(state: String, code: String? = null, addrs: List<String>? = null, error: String? = null) =
@@ -33,7 +33,23 @@ object Made {
         spaces: List<Records.AppSpace>? = null,
         spaceName: String? = null,
         applications: List<Records.AskedApplication>? = null,
-    ) = Records.AppQuestion(asks, id, name, program, role, what, spaces, spaceName, null, null, null, null, null, applications, applications?.let { true })
+        alone: Boolean? = null,
+        chooseAdmins: List<Records.Someone>? = null,
+        relayedFor: List<Records.RelayedFor>? = null,
+        copy: Records.CopyAsked? = null,
+    ) = Records.AppQuestion(
+        asks, id, name, program, role, what, spaces, spaceName, null, null, null, null, null, applications, applications?.let { true },
+        alone, chooseAdmins, relayedFor, copy,
+    )
+
+    fun someone(id: ByteArray, name: String) = Records.Someone(id, name)
+
+    fun relayed(a: String, aId: ByteArray, b: String, bId: ByteArray) = Records.RelayedFor(a, aId, b, bId)
+
+    fun copyAsked(called: String, holds: String?, thing: Boolean = false, size: Long = 900) = Records.CopyAsked(called, holds, thing, 0, size)
+
+    fun copySent(called: String, holds: String?, thing: Boolean = false, size: Long = 900, kept: Records.AppSpace? = null, places: List<Records.AppSpace>? = null) =
+        Records.MessageCopy(called, holds, thing, size, ByteArray(32) { 7 }, kept, places)
 
     fun asked(title: String, sentence: String, vararg spaces: Records.AppSpace) =
         Records.AskedApplication(ByteArray(32) { title.length.toByte() }, title, sentence, spaces.toList())
@@ -118,11 +134,11 @@ object Made {
 
     /** One the group's owner took down: nothing of it but whose it was. */
     fun takenDown(from: String, id: ByteArray, mine: Boolean = false) = Records.Message(
-        emptyList(), false, from, id, mine, null, emptyList(), null, null, null, "", 5L, null, null, null, null, true,
+        emptyList(), false, from, id, mine, null, emptyList(), null, null, null, "", 5L, null, null, null, null, true, null,
     )
 
-    fun message(text: String, id: ByteArray, carried: Boolean? = null, time: Long? = null) = Records.Message(
-        emptyList(), false, "Hal", id, false, null, emptyList(), null, null, null, text, time, carried, null, null, null, null,
+    fun message(text: String, id: ByteArray, carried: Boolean? = null, time: Long? = null, copy: Records.MessageCopy? = null) = Records.Message(
+        emptyList(), false, "Hal", id, false, null, emptyList(), null, null, null, text, time, carried, null, null, null, null, copy,
     )
 
     fun contactMet(name: String, identity: ByteArray, metDeviceRemoved: Boolean?) = Records.Contact(
@@ -164,7 +180,7 @@ object Made {
             latest.map { (m, at) ->
                 Records.Message(
                     m.attachments, m.edited, m.from, m.id, m.mine, m.picture, m.reactions, m.readBy, m.replyTo, m.state,
-                    m.text, at, m.carried, m.unconfirmed, m.notTheirs, m.author, m.takenDown,
+                    m.text, at, m.carried, m.unconfirmed, m.notTheirs, m.author, m.takenDown, m.copy,
                 )
             },
             held, null, null,

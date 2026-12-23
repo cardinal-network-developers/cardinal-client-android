@@ -923,6 +923,8 @@ private fun MessageRow(
     val original = m.replyTo?.let { to -> app.messages.firstOrNull { it.id == to } }
     val quote = m.replyTo?.let { replyingTo(original, original?.from ?: name) }
     val scale = LocalChatScale.current
+    val sender = (if (person.isGroup) writerName(m, app.members) else null) ?: name
+    val copySaid = m.copy?.takeIf { !m.mine }?.let { copyCardSaid(it, app.keeping[m.id], app.openers[it.application] != null, sender) }
     val actions = buildList {
         add(CustomAccessibilityAction("Reply") { onReply(); true })
         add(CustomAccessibilityAction("React") { acting = true; true })
@@ -963,7 +965,7 @@ private fun MessageRow(
             Column(
                 Modifier.clip(shape).background(bg)
                     .semantics(mergeDescendants = true) {
-                        contentDescription = messageSaid(m, name, quote)
+                        contentDescription = listOfNotNull(messageSaid(m, name, quote), copySaid).joinToString(" ")
                         customActions = actions
                         onLongClick("Message actions") { acting = true; true }
                     }
@@ -972,9 +974,10 @@ private fun MessageRow(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (quote != null) Quote(quote, m.mine)
-                if (m.text.isNotEmpty()) {
+                if (m.text.isNotEmpty() && m.copy?.says(m.text) != true) {
                     Text(m.text, color = fg, style = chat(MaterialTheme.typography.bodyLarge))
                 }
+                m.copy?.let { CopyCard(app, id, m, it, sender, fg) }
                 for (file in m.files) FileInBubble(app, id, person, m, file, fg, onSave, open = { acting = true })
                 // Put in a group by someone on a state this person's devices could not check (clients.md).
                 if (m.carried) Text(carriedLine(person.trust.carriedBy), color = fg, style = MaterialTheme.typography.bodySmall)

@@ -280,7 +280,8 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         shown.closed()
         // Gone from the screen: whoever brought this window up no longer did.
-        model.broughtBy = null
+        // Not where it is only drawn anew, as when the phone is turned.
+        if (!isChangingConfigurations) model.broughtBy = null
         if (model.callName == null) overLock(false)
         super.onStop()
     }
@@ -1482,28 +1483,28 @@ fun needsCameraYes(context: android.content.Context): Boolean {
 }
 
 @Composable
-fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
+fun Choice(label: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected, role = Role.RadioButton, onClick = onClick)
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected, enabled, Role.RadioButton, onClick)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RadioButton(selected = selected, onClick = null)
+        RadioButton(selected = selected, onClick = null, enabled = enabled)
         Spacer(Modifier.size(12.dp))
         Text(label)
     }
 }
 
 @Composable
-fun Check(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+fun Check(label: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = 48.dp)
-            .toggleable(checked, role = Role.Checkbox, onValueChange = onChange)
+            .toggleable(checked, enabled, Role.Checkbox, onChange)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Checkbox(checked = checked, onCheckedChange = null)
+        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
         Spacer(Modifier.size(12.dp))
         Text(label)
     }

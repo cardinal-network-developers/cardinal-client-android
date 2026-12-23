@@ -22,7 +22,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import network.cardinal.client.wire.Asks
 import network.cardinal.client.wire.Records
@@ -41,8 +40,8 @@ import network.cardinal.client.wire.Records
  * done here, and the pages that draw them.
  */
 
-/** One of the person's spaces a program asks to see, as the picker lists it. */
-data class AppSpace(val name: String, val space: Id)
+/** One of the person's spaces a program asks to see, as the picker lists it; or where a copy may go, or is kept. */
+data class AppSpace(val name: String, val space: Id, val group: Boolean = false)
 
 /** A program's question, waiting for the person's answer. */
 data class AppQuestion(
@@ -55,18 +54,22 @@ data class AppQuestion(
      * certificate ([ApplicationBridge]).
      */
     val program: String,
-    /** `applications` or `share`; `space` or `new-space` of a service from before D366. */
+    /** `applications`, `share`, `send-copy`, `leave` and others; `space` or `new-space` of a service from before D366. */
     val asks: String,
     /** The service's words, shown as they are. */
     val what: String,
     /** Of a share: the role the program suggests. */
     val role: String? = null,
-    /** Of `space`: the spaces to pick one from. */
+    /** Of `space`: the spaces to pick one from. Of `share` and `send-copy`: the conversations and groups a copy may go to. */
     val spaces: List<AppSpace> = emptyList(),
     /** What the space is or will be called, where the question is about one. */
     val spaceName: String? = null,
     /** Of `applications`, the one question for a program (D366): what it asks for. */
     val applications: List<AskedApplication> = emptyList(),
+    /** Of `leave`: what is asked. */
+    val leaving: Leaving? = null,
+    /** Of `share` and `send-copy`: what a copy would hold. */
+    val copy: CopyAsked? = null,
 )
 
 fun appQuestionFrom(q: Records.AppQuestion) = AppQuestion(
@@ -76,9 +79,11 @@ fun appQuestionFrom(q: Records.AppQuestion) = AppQuestion(
     asks = q.asks,
     what = q.what,
     role = q.role,
-    spaces = q.spaces.orEmpty().map { AppSpace(it.name.ifBlank { UNNAMED_SPACE }, Id(it.space)) },
+    spaces = q.spaces.orEmpty().map(::appSpaceFrom),
     spaceName = q.spaceName?.trim()?.ifEmpty { null },
     applications = askedFrom(q),
+    leaving = if (q.asks == Records.AppQuestion.ASKS_LEAVE) leavingAsked(q) else null,
+    copy = q.copy?.let(::copyAskedFrom),
 )
 
 /** A program of another app, as [ApplicationBridge] names it: its package, a space, its certificate's SHA-256. */
@@ -121,7 +126,6 @@ const val UNNAMED_SPACE = "(unnamed)"
 fun questionTitle(q: AppQuestion) = when (q.asks) {
     Records.AppQuestion.ASKS_SPACE -> "${q.name} asks to use one of your things"
     Records.AppQuestion.ASKS_NEW_SPACE -> q.spaceName?.let { "Start “$it”?" } ?: "${q.name} asks to start something new"
-    Records.AppQuestion.ASKS_SHARE -> "${q.name} asks to share"
     else -> "${q.name} asks"
 }
 
@@ -248,62 +252,38 @@ fun ProgramLine(q: AppQuestion) {
 
 /**
  * A program's question, over whatever is shown, until the person answers:
- * the service's words, and for `space` its picker, for a share the people
- * and the role.
+ * the service's words, and for `space` its picker. The one for a program,
+ * and those that share, copy, delete or leave, have dialogs of their own.
  */
 @Composable
 fun AppQuestionDialog(app: AppModel, q: AppQuestion) {
-    if (q.asks == Records.AppQuestion.ASKS_APPLICATIONS) return AllowDialog(app, q)
+    when (q.asks) {
+        Records.AppQuestion.ASKS_APPLICATIONS -> return AllowDialog(app, q)
+        Records.AppQuestion.ASKS_LEAVE -> return LeaveAskedDialog(app, q)
+        Records.AppQuestion.ASKS_SHARE, Records.AppQuestion.ASKS_SEND_COPY -> return ShareDialog(app, q)
+    }
     var picked by remember(q.id) { mutableStateOf(q.spaces.singleOrNull()?.space) }
-    var people by remember(q.id) { mutableStateOf(emptyList<Id>()) }
-    var role by remember(q.id) { mutableStateOf(q.role ?: "reader") }
-    val contacts = app.people.filter { !it.isGroup }
-    val nobody = q.asks == Records.AppQuestion.ASKS_SHARE && contacts.isEmpty()
     AlertDialog(
         onDismissRequest = {},
         title = { Text(questionTitle(q)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(q.what)
-                when (q.asks) {
-                    Records.AppQuestion.ASKS_SPACE -> {
-                        Text(PICK_ONE, style = MaterialTheme.typography.titleSmall)
-                        for (s in q.spaces) Choice(s.name, picked == s.space) { picked = s.space }
-                    }
-                    Records.AppQuestion.ASKS_SHARE -> if (nobody) {
-                        Text(NOBODY_TO_SHARE_WITH)
-                    } else {
-                        Text("With whom:", style = MaterialTheme.typography.titleSmall)
-                        for (c in contacts) {
-                            val who = c.id.id
-                            Check(c.name, who in people) { on -> people = if (on) people + who else people - who }
-                        }
-                        Text(
-                            shareHistoryNote(contacts.filter { it.id.id in people }.map { it.name }, q.spaceName),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text("They can:", style = MaterialTheme.typography.titleSmall)
-                        Choice("See it", role == "reader") { role = "reader" }
-                        Choice("See and change it", role == "writer") { role = "writer" }
-                    }
+                if (q.asks == Records.AppQuestion.ASKS_SPACE) {
+                    Text(PICK_ONE, style = MaterialTheme.typography.titleSmall)
+                    for (s in q.spaces) Choice(s.name, picked == s.space) { picked = s.space }
                 }
                 ProgramLine(q)
             }
         },
         confirmButton = {
-            if (nobody) {
-                TextButton(onClick = {
-                    app.answerApp(appAnswer(q, false), stay = true)
-                    app.show(Screen.Add(invite = true))
-                }) { Text(stringResource(R.string.invite_someone)) }
-            } else TextButton(
-                enabled = canAllow(q, picked, people),
-                onClick = { app.answerApp(appAnswer(q, true, picked, people, role)) },
-            ) { Text(if (q.asks == Records.AppQuestion.ASKS_SHARE) SHARE else ALLOW) }
+            TextButton(
+                enabled = canAllow(q, picked, emptyList()),
+                onClick = { app.answerApp(appAnswer(q, true, picked)) },
+            ) { Text(ALLOW) }
         },
         dismissButton = {
-            TextButton(onClick = { app.answerApp(appAnswer(q, false)) }) { Text(if (nobody) NOT_NOW else DONT_ALLOW) }
+            TextButton(onClick = { app.answerApp(appAnswer(q, false)) }) { Text(DONT_ALLOW) }
         },
     )
 }

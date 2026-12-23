@@ -170,8 +170,8 @@ internal const val REQUEST_ROWS = """
 | 209 | `debug-tree` † | 1 `after` uint, 2 `limit` uint | 2 `deleted` uint, 3 `epoch` bytes, 4 `heads` bytes, 5 `items` [*tree item*], 6 `mounted` bool, 7 `pending` bool, 8 `settle` uint, 9 `state` bytes, 10 `stuck` [*stuck item*], 11 `unshown` [*unshown node*], 12 `more` bool, 13 `next` uint |
 | 210 | `speedtest` † | 1 `device` ref | 2 `device` text, 3 `ms` uint, 4 `receive` uint, 5 `received_bytes` uint, 6 `rtt_median_us` uint, 7 `rtt_min_us` uint, 8 `send` uint, 9 `sent_bytes` uint |
 | 220 | `app-questions` | 1 `after` uint, 2 `limit` uint | 2 `questions` [*app question*], 3 `more` bool, 4 `next` uint |
-| 221 | `app-answer` | 1 `id` uint, 2 `yes` bool, 3 `people` [ref], 4 `role` text, 5 `space` ref |  |
-| 222 | `approvals` | 1 `after` uint, 2 `limit` uint | 2 `approvals` [*approval*], 3 `more` bool, 4 `next` uint |
+| 221 | `app-answer` | 1 `id` uint, 2 `yes` bool, 3 `people` [ref], 4 `role` text, 5 `space` ref, 6 `spaces` [ref], 7 `admins` [ref], 8 `anyway` bool, 9 `copy` bool |  |
+| 222 | `approvals` | 1 `after` uint, 2 `limit` uint | 2 `approvals` [*approval*], 3 `more` bool, 4 `next` uint, 5 `refused` [*refused program*] |
 | 223 | `approval-revoke` | 1 `id` ref |  |
 | 224 | `app-offers` | 1 `after` uint, 2 `limit` uint | 2 `offers` [*app offer*], 3 `more` bool, 4 `next` uint |
 | 225 | `app-join` | 1 `space` ref, 2 `reach` bool | 2 `space` bytes, 3 `name` text, 4 `shared` bool, 5 `waiting` bool |
@@ -188,6 +188,8 @@ internal const val REQUEST_ROWS = """
 | 236 | `app-members` | 1 `space` ref, 2 `after` uint, 3 `limit` uint | 2 `space` bytes, 3 `members` [*member*], 4 `name` text, 5 `more` bool, 6 `next` uint |
 | 237 | `help-back` | 1 `who` ref, 2 `at` text | 2 `code` text, 3 `id` bytes, 4 `name` text, 5 `through` text |
 | 238 | `restore-with-help` | 1 `words` text, 2 `code` text, 3 `all_gone` bool, 4 `name` text | 2 `account` bool, 3 `from` text, 4 `others` uint, 5 `started` bool, 6 `name` text, 7 `reached` bool, 8 `why` text |
+| 239 | `approval-set` | 1 `id` ref, 2 `all` bool, 3 `spaces` [ref] |  |
+| 240 | `copy-keep` | 1 `space` ref, 2 `message` ref, 3 `into` ref, 4 `new` bool | 2 `space` bytes, 3 `name` text, 4 `already` bool, 5 `node` bytes |
 """
 
 /** What the service's program writes when asked with an option: its reply's fields. */
@@ -204,10 +206,11 @@ internal const val ERROR_FIELDS = """
 /** The records that replies hold, with their fields. */
 internal const val RECORD_ROWS = """
 | *app offer* | 1 `application` text, 2 `from` text, 3 `name` text, 4 `sentence` text, 5 `space` bytes, 6 `handed_on` text |
-| *app question* | 1 `asks` text, 2 `id` uint, 3 `name` text, 4 `program` text, 5 `role` text, 6 `what` text, 7 `spaces` [*app space*], 8 `space_name` text, 9 `who` text, 10 `text` text, 11 `files` [text], 12 `kind` bytes, 13 `fields` [*basic field*] |
-| *app space* | 1 `name` text, 2 `space` bytes, 3 `group` bool |
+| *app question* | 1 `asks` text, 2 `id` uint, 3 `name` text, 4 `program` text, 5 `role` text, 6 `what` text, 7 `spaces` [*app space*], 8 `space_name` text, 9 `who` text, 10 `text` text, 11 `files` [text], 12 `kind` bytes, 13 `fields` [*basic field*], 14 `applications` [*asked application*], 15 `change` bool, 16 `alone` bool, 17 `choose_admins` [*someone*], 18 `relayed_for` [*relayed for*], 19 `copy` *copy asked* |
+| *app space* | 1 `name` text, 2 `space` bytes, 3 `group` bool, 4 `given` bool |
 | *app taken* | 1 `id` bytes, 2 `space` bytes, 3 `name` text, 4 `application` text, 5 `revoked` bool, 6 `programs` [text], 7 `left` bool, 8 `take_on_from` text, 9 `owner_leaves` bool |
-| *approval* | 1 `change` bool, 2 `covers` text, 3 `device` text, 4 `family` bytes (no longer used), 5 `id` bytes, 6 `name` text, 7 `program` text, 8 `revoked` bool, 9 `this_device` bool, 10 `space` bytes |
+| *approval* | 1 `change` bool, 2 `covers` text, 3 `device` text, 4 `family` bytes (no longer used), 5 `id` bytes, 6 `name` text, 7 `program` text, 8 `revoked` bool, 9 `this_device` bool, 10 `space` bytes, 11 `application` bytes, 12 `title` text, 13 `all` bool, 14 `spaces` [*app space*], 15 `under` bytes |
+| *asked application* | 1 `application` bytes, 2 `title` text, 3 `sentence` text, 4 `spaces` [*app space*] |
 | *attached log* | 1 `bytes` uint, 2 `entries` uint, 3 `id` bytes |
 | *attachment* | 1 `name` text, 2 `size` uint, 3 `type` text |
 | *bluetooth* | 1 `available` bool, 2 `channels_in` uint, 3 `error` text, 4 `mode` text, 5 `on` bool, 6 `psm` uint, 7 `radio` text, 8 `recognized` uint, 9 `seen` uint, 10 `why_not` text, 11 `windows` uint, 12 `too_old` bool |
@@ -225,6 +228,7 @@ internal const val RECORD_ROWS = """
 | *basic field* | 1 `key` uint, 2 `value` bytes |
 | *basic node* | 1 `id` bytes, 2 `parent` bytes, 3 `author` bytes, 4 `mine` bool, 5 `fields` [*basic field*] |
 | *carried work* | 1 `group` bytes, 2 `name` text, 3 `messages` [bytes], 4 `other` uint |
+| *copy asked* | 1 `called` text, 2 `holds` text, 3 `thing` bool, 4 `files` uint, 5 `size` uint |
 | *data held* | 1 `bytes` uint, 2 `identity` bool, 3 `local` uint, 4 `local_bytes` uint, 5 `objects` uint, 6 `other` bool, 7 `spaces` uint, 8 `unsaved` uint, 9 `unsaved_bytes` uint, 10 `stored_for` uint, 11 `stored_bytes` uint |
 | *deleted file* | 1 `by` text, 2 `folder` bool, 3 `id` bytes, 4 `mine` bool, 5 `name` text, 6 `size` uint, 7 `time` uint |
 | *device* | 1 `addr` text, 2 `carrier` text, 3 `fetch` *fetch*, 4 `key` bytes, 5 `name` text, 6 `online` bool, 7 `power` text, 8 `this` bool, 9 `through` text, 10 `unreadable` *unreadable*, 11 `dials` uint, 12 `redial_s` uint, 13 `old_software` bool |
@@ -266,7 +270,8 @@ internal const val RECORD_ROWS = """
 | *lost device* | 1 `key` bytes, 2 `name` text, 3 `set_aside` uint |
 | *member* | 1 `contact` bool, 2 `id` bytes, 3 `introduce` bool, 4 `left` bool, 5 `name` text, 6 `own` bool, 7 `picture` text, 8 `role` text, 9 `shown` text, 10 `suggested` text, 11 `taken_out` bool, 12 `you` bool, 13 `reach` text, 14 `reaches_you` bool, 15 `through` text, 16 `same_name` [*same name*], 17 `untrusted` text, 18 `public_name` text, 19 `contested` bool, 20 `frozen` bool |
 | *members added* | 1 `members` [text], 2 `name` text, 3 `space` bytes |
-| *message* | 1 `attachments` [*attachment*], 2 `edited` bool, 3 `from` text, 4 `id` bytes, 5 `mine` bool, 6 `picture` text, 7 `reactions` [*reaction*], 8 `read_by` uint, 9 `reply_to` bytes, 10 `state` text, 11 `text` text, 12 `time` uint, 13 `carried` bool, 14 `unconfirmed` bool, 15 `not_theirs` bool, 16 `author` bytes, 17 `taken_down` bool |
+| *message* | 1 `attachments` [*attachment*], 2 `edited` bool, 3 `from` text, 4 `id` bytes, 5 `mine` bool, 6 `picture` text, 7 `reactions` [*reaction*], 8 `read_by` uint, 9 `reply_to` bytes, 10 `state` text, 11 `text` text, 12 `time` uint, 13 `carried` bool, 14 `unconfirmed` bool, 15 `not_theirs` bool, 16 `author` bytes, 17 `taken_down` bool, 18 `copy` *message copy* |
+| *message copy* | 1 `called` text, 2 `holds` text, 3 `thing` bool, 4 `size` uint, 5 `application` bytes, 6 `kept` *app space*, 7 `spaces` [*app space*] |
 | *met* | 1 `by` text, 2 `group` text, 3 `how` text, 4 `via` text |
 | *nearby* | 1 `they_give_secret` bool, 2 `you_give_secret` bool |
 | *network* | 1 `answered` bool, 2 `ask` bool, 3 `known` bool, 4 `mine` bool, 5 `name` text, 6 `router` text, 7 `routers` bool |
@@ -292,6 +297,7 @@ internal const val RECORD_ROWS = """
 | *reaction* | 1 `count` uint, 2 `mine` bool, 3 `text` text |
 | *recovery* | 1 `caution` text, 2 `confirm_from_ms` uint, 3 `confirmed` uint, 4 `confirmed_by_me` bool, 5 `endorsed` uint, 6 `endorsed_by_me` bool, 7 `fingerprint` text, 8 `id` bytes, 9 `in_effect` bool, 10 `keeps_keys` bool, 11 `objected` bool, 12 `pending` bool |
 | *redial* | 1 `alone` bool, 2 `helps` bool, 3 `sparing` *sparing* |
+| *refused program* | 1 `id` bytes, 2 `program` text, 3 `name` text, 4 `application` bytes, 5 `title` text, 6 `change` bool, 7 `spaces` [*app space*] |
 | *rejoin* | 1 `group` bytes, 2 `members` uint, 3 `name` text |
 | *relayed for* | 1 `a` text, 2 `a_id` bytes, 3 `b` text, 4 `b_id` bytes |
 | *someone* | 1 `id` bytes, 2 `name` text |

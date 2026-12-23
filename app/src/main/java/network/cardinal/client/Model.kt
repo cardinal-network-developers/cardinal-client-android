@@ -131,6 +131,8 @@ data class Message(
     val author: Id? = null,
     /** The group's owner took it down (D335): nothing of it is left but that it was there. */
     val takenDown: Boolean = false,
+    /** A copy of something, theirs to keep (D368). */
+    val copy: CopySent? = null,
 )
 
 /** Above the oldest message shown, where there are earlier ones. */
@@ -967,6 +969,7 @@ fun messageFrom(m: Records.Message): Message {
         notTheirs = m.notTheirs == true,
         author = m.author?.let(::Id),
         takenDown = m.takenDown == true,
+        copy = m.copy?.let(::copySentFrom),
     )
 }
 
