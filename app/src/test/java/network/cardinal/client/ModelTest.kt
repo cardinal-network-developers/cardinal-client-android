@@ -682,4 +682,13 @@ class ModelTest {
         val list = listOf(of("Quiet", null), of("Bo", 900), of("Ana", 1000), of("Far", Long.MAX_VALUE), of("Cy", 10), of("Still", null))
         assertEquals(listOf("Ana", "Far", "Bo", "Cy", "Quiet", "Still"), newestFirst(list, 1000).map { it.name })
     }
+
+    /** A chat with nothing said is as new as it is here; one that does not say since when comes last. */
+    @Test
+    fun aChatWithNothingSaidIsAsNewAsItIsHere() {
+        fun of(name: String, time: Long?, since: Long?) =
+            Person(name, ConversationId(anId("0101010101010101"), group = false), true, false, 0, "", lastTime = time, since = since)
+        val list = listOf(of("Quiet", null, null), of("Bo", 500, 100), of("Joined", null, 700), of("Ana", 800, 100), of("Far", null, Long.MAX_VALUE))
+        assertEquals(listOf("Far", "Ana", "Joined", "Bo", "Quiet"), newestFirst(list, 1000).map { it.name })
+    }
 }

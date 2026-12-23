@@ -2770,7 +2770,8 @@ def phone_keep_group(ctx):
 
 
 def phone_chats_place(ctx):
-    """Chats keeps its place: scrolled down a list longer than the screen, a
+    """A group just joined is at the top of Chats, though nothing is said in it.
+    And Chats keeps its place: scrolled down a list longer than the screen, a
     chat opened and left again, by the arrow and by the system's Back, the
     list is where it was; and after a call that rang over it."""
     bo, _, _ = call_people(ctx)
@@ -2780,12 +2781,24 @@ def phone_chats_place(ctx):
         g = bo.ask({"cmd": "group-create", "name": f"Table {i + 1}", "people": [phone_is_called(bo)]})["group"]
         until(lambda: offer_in(phone_ask, g), f"the phone is offered Table {i + 1}", 40)
         join_group(phone_ask, g)
+    # One said something in just now, and one joined after it, with nothing
+    # said there: that one is the newer.
+    spoke = groups()[0]
+    phone_ask({"cmd": "say", "group": spoke["group"], "text": "see you there"})
+    time.sleep(1.5)
+    g = bo.ask({"cmd": "group-create", "name": "Newcomers", "people": [phone_is_called(bo)]})["group"]
+    until(lambda: offer_in(phone_ask, g), "the phone is offered Newcomers", 40)
+    join_group(phone_ask, g)
     names = [g["name"] for g in groups()]
     to_people()
     rows = lambda: {n["text"]: n["at"][1] for n in screen() if n["text"] in names and names.count(n["text"]) == 1}
     to_top()
-    until(rows, "a group at the top of Chats", 20)
+    until(lambda: "Newcomers" in rows(), "the group just joined at the top of Chats", 20)
     top = rows()
+    print("the group just joined:", top, "the one written in before it:", spoke["name"], flush=True)
+    check("a group just joined, nothing said in it, stands above the chats with older messages",
+          spoke["name"] in top and min(top, key=top.get) == "Newcomers")
+    shot("android-chats-just-joined")
     for _ in range(2):
         adb("shell", "input", "swipe", "540", "1500", "540", "800", "300")
     time.sleep(1)

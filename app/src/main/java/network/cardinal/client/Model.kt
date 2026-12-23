@@ -18,13 +18,14 @@ import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 
 /**
- * Chats in order: the most recent last message first, those with none last,
- * as they came. When a message was written is its writer's clock, and one
- * ahead of this phone's counts as now: a clock years ahead does not hold its
- * chat at the top.
+ * Chats in order: by the later of the last message and when the chat came to
+ * be here ([Person.since]), the most recent first; those with neither last,
+ * as they came. A message's time is its writer's clock, and one ahead of this
+ * phone's counts as now: a clock years ahead does not hold its chat at the
+ * top.
  */
 fun newestFirst(all: List<Person>, now: Long): List<Person> =
-    all.sortedByDescending { p -> p.lastTime?.coerceAtMost(now) ?: Long.MIN_VALUE }
+    all.sortedByDescending { p -> listOfNotNull(p.lastTime, p.since).maxOrNull()?.coerceAtMost(now) ?: Long.MIN_VALUE }
 
 /** One person this person talks to, or a group. */
 data class Person(
@@ -47,6 +48,8 @@ data class Person(
     val admin: Boolean = false,
     /** When the last message was written, to put the most recent first. */
     val lastTime: Long? = null,
+    /** When they connected, or this person joined the group: a chat with nothing said is as new as that. */
+    val since: Long? = null,
     /**
      * What a group's people are told of this person's always-on device;
      * for a person, what they are told of this person's always-on devices (D75).
@@ -287,8 +290,8 @@ const val NOT_NOW = "Not now"
 /** One always-on device, as the service lists them (`recovery-sheet`): its name, its static key, and where it is. */
 data class AlwaysOn(val name: String, val key: Id, val addresses: List<String> = emptyList())
 
-/** The always-on devices on the recovery sheet (`recovery-sheet`'s `hosts`), by name and key. */
-fun alwaysOnFrom(sheet: Records.Replies.RecoverySheet): List<AlwaysOn> = 
+/** The always-on devices on the recovery sheet (`recovery-sheet`'s `hosts`), by name, key and where each is. */
+fun alwaysOnFrom(sheet: Records.Replies.RecoverySheet): List<AlwaysOn> =
     sheet.hosts.map { AlwaysOn(it.name, Id(it.key), it.addresses) }
 
 /**
@@ -773,6 +776,7 @@ fun groupFrom(g: Records.Group): Person {
         members = g.members.toInt(),
         admin = g.admin,
         lastTime = last?.time,
+        since = g.since,
         reach = reachFrom(g.reach),
         moves = movesFrom(g),
         trust = groupTrustFrom(g),
@@ -931,6 +935,7 @@ fun personFrom(c: Records.Conversation): Person {
         reachSaid = true,
         preview = preview,
         lastTime = last?.time,
+        since = c.since,
         own = c.own,
         suggested = c.suggested,
         picture = c.picture,

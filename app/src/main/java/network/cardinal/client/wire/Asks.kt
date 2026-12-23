@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node aa315ee9 (cardinal_node windows: D329 to D335, D338, D341 to D344, D348, D352, D353; cardinal2, interface 5); sha-256 3298278048bce4dab446d81f4c6dce6d012299b305083b1ef7ae86368dc41987)
+// Generated from interface/interface.bin (node b20dc302 (cardinal_node chats-since, off second-readings: since of a conversation and a group, who of a host; cardinal2, interface 5); sha-256 3319ef64abec30c4cff1edf6e4fd6ef7b5ce25d7b0770d0533abca81e2149413)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire

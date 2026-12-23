@@ -81,6 +81,7 @@ fun groupFrom(g: Rec): Person {
         members = g.optInt("members"),
         admin = g.optBoolean("admin"),
         lastTime = last?.let { if (it.isNull("time")) null else it.getLong("time") },
+        since = g.longOrNull("since"),
         reach = reachFrom(g.optRec("reach")),
         moves = movesFrom(g),
         // The 2 line's (Told.kt, Suites.kt), as the typed reading takes them.
@@ -128,6 +129,7 @@ fun personFrom(c: Rec): Person {
         reachSaid = c.optRec("reach") != null,
         preview = preview,
         lastTime = last?.let { if (it.isNull("time")) null else it.getLong("time") },
+        since = c.longOrNull("since"),
         own = !c.has("own") || c.optBoolean("own", true),
         suggested = if (c.isNull("suggested")) null else c.optString("suggested"),
         picture = if (c.isNull("picture")) null else c.optString("picture"),
@@ -572,6 +574,7 @@ fun deletedFrom(d: Rec) = DeletedFile(
 fun alwaysOnFrom(sheet: Rec): List<AlwaysOn> {
     val hosts = sheet.optList("hosts") ?: return emptyList()
     return (0 until hosts.length()).map { hosts.getRec(it) }
+        .filter { it.isNull("who") }
         .map { AlwaysOn(it.optString("name"), anId(it.optString("key"))) }
 }
 

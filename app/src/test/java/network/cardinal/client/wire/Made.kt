@@ -89,13 +89,13 @@ object Made {
     ) = Records.Group(
         false, emptyList(), emptyList(), ended, group, 0, false, null, 3, moved, name, 0, reach(), role, 0, null,
         null, null, null, null, frozen, refused, movedByFrozen, carriedBy, refusedAdded, introduceUnasked, null, null,
-        notAdded?.map { it.first }, notAdded?.map { it.second }, takeOn, askedTakeOn?.map { it.first }, askedTakeOn?.map { it.second },
+        notAdded?.map { it.first }, notAdded?.map { it.second }, takeOn, askedTakeOn?.map { it.first }, askedTakeOn?.map { it.second }, null,
     )
 
     fun conversation(name: String, id: ByteArray, untrusted: String? = null, contested: Boolean? = null, frozen: Boolean? = null) =
         Records.Conversation(
             true, id, false, null, name, false, true, null, Records.ContactReach(emptyList(), false, false, false),
-            false, null, true, 0, untrusted, contested, frozen,
+            false, null, true, 0, untrusted, contested, frozen, null,
         )
 
     /** One the group's owner took down: nothing of it but whose it was. */
@@ -182,7 +182,7 @@ object Made {
 
     fun groupFell(name: String, group: ByteArray, changes: List<Records.GroupChange>) = Records.Group(
         false, changes.map { ByteArray(32) }, changes, null, group, 0, false, null, 3, null, name, 0, reach(), "owner", 0,
-        null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+        null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
     )
 
     fun reviewOf(name: String, space: ByteArray, group: Boolean, who: ByteArray?) =
@@ -277,7 +277,7 @@ object Made {
 
     fun groupMoved(name: String, moved: Records.GroupChange?, fell: List<Records.GroupChange>) = Records.Group(
         false, fell.map { ByteArray(32) }, fell, null, ByteArray(32), 0, false, null, 3, moved, name, 0, reach(), "member", 0,
-        null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+        null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
     )
 
     /** One keeping of copies in `storing`: 100 GB for 30 days. */
