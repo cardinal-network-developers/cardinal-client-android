@@ -9164,7 +9164,10 @@ def phone_taken_down(ctx):
     sam.ask({"cmd": "delete-message", "group": theirs, "id": of(sam.ask, theirs, "wrong day, sorry")["id"]})
     check("one taken down before it was read is no longer told of", until_true(lambda: not told(), 40))
     to_people()
-    check("and the list does not show what it said", until_true(lambda: says("Orchestra") and not says("wrong day, sorry"), 15))
+    gone = until_true(lambda: not says("wrong day, sorry"), 15)
+    # With no message left it stands below every chat that has one.
+    seek_exact("Orchestra")
+    check("and the list does not show what it said", gone and not says("wrong day, sorry"))
     shot("taken-down-5-list")
 
 
