@@ -29,18 +29,20 @@ import network.cardinal.apps.IApplicationInterface
  * it binds to Cardinal, takes a connection, and says `hello` with the
  * calendar's document (`assets/calendar.document`, what the node's
  * `cardinal-calendar document` prints, or the `document` argument, in
- * hex). Run by the drive:
+ * hex, several apart by commas: it asks for the first, and the person is
+ * asked once for all of them). Run by the drive:
  *
  *     am instrument -w -e ask approve network.cardinal.program/.Ask
  *
- * `ask`: `hello` (the default), `approve` (one calendar, to see and change
- * it, which waits on the person), `new-space` (one named `space`), `share`
- * (the one called `space`, with whom the person picks), or
+ * `ask`: `hello` (the default), `approve` (to see and change the person's
+ * calendars, which waits on the person the first time), `new-space` (one
+ * named `space`), `share` (the one called `space`, with whom the person picks), or
  * `files` (a file of this app's put into the first space it may change,
  * and got back, each handed over open; and `path` asked for by its path,
  * which is refused). It then lists the spaces it may see. What it learnt
  * is its result, each key on a line: `program` and `isolated` from
- * `hello`, `approved` the space approved (its handle in hex), `spaces`
+ * `hello`, `approved` a space it has or started (its handle in hex, or
+ * `yes` for a yes with none, `nothing` for a no), `spaces`
  * each space's name and whether it may change it, `put` the bytes stored
  * and `got` whether the same came back, `by_path` and `to_path` what a
  * path was answered, and `error` where something said no. [Screen] asks
@@ -67,23 +69,27 @@ class Ask : Instrumentation() {
 }
 
 /** What [Ask] and [Screen] ask of Cardinal, by their arguments. */
-class Asking(private val context: Context, private val args: Bundle) {
+class Asking(private val context: Context, private val args: Bundle, private val asksThePerson: () -> Unit = {}) {
     fun ask(out: Bundle) {
         val waitMs = (args.getString("wait")?.toLong() ?: 120) * 1000
         connect(context).use { c ->
-            val document = args.getString("document")?.let(::unhex)
-                ?: context.assets.open("calendar.document").use { it.readBytes() }
+            val documents = args.getString("document")?.split(",")?.map(::unhex)
+                ?: listOf(context.assets.open("calendar.document").use { it.readBytes() })
             val name = args.getString("name") ?: "Test calendar"
-            val hello = c.ask(Records.record(0L to 1L, 1L to name, 2L to listOf(document)), waitMs)
+            val hello = c.ask(Records.record(0L to 1L, 1L to name, 2L to documents), waitMs)
             out.putString("program", hello[5L] as? String ?: "")
             out.putString("isolated", (hello[6L] == 1L).toString())
             val application = (hello[4L] as List<*>).first() as ByteArray
-            when (val what = args.getString("ask") ?: "hello") {
+            val what = args.getString("ask") ?: "hello"
+            // A program is asked about once: with a yes already, only a share waits on the person.
+            val allowed = (hello[8L] as? List<*>).orEmpty().any { application.contentEquals(it as ByteArray) }
+            if (what == "share" || (!allowed && what in listOf("approve", "new-space"))) asksThePerson()
+            when (what) {
                 "hello" -> {}
                 "approve" -> {
                     val r = c.ask(Records.record(0L to 3L, 2L to true, 3L to application), waitMs)
                     val approved = r[2L] as? Map<*, *>
-                    out.putString("approved", (approved?.get(3L) as? ByteArray)?.hex() ?: "nothing")
+                    out.putString("approved", (approved?.get(3L) as? ByteArray)?.hex() ?: if (r[3L] == 1L) "yes" else "nothing")
                 }
                 "new-space" -> {
                     val space = args.getString("space") ?: "Test calendar"

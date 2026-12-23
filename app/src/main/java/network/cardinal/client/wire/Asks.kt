@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node b20dc302 (cardinal_node chats-since, off second-readings: since of a conversation and a group, who of a host; cardinal2, interface 5); sha-256 3319ef64abec30c4cff1edf6e4fd6ef7b5ce25d7b0770d0533abca81e2149413)
+// Generated from interface/interface.bin (node 2cd4d382 (cardinal_node one-question-since, chats-since with one-question: a program is asked for once, D366; cardinal2, interface 5); sha-256 9ad0259ff9ec72d093f81cfa64b32ed5872b2196d167e2a59c23ccea68454bca)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire
@@ -1691,11 +1691,13 @@ object Asks {
         @JvmField val role: String? = null,
         /** 5 `space` ref, optional */
         @JvmField val space: Ref? = null,
+        /** 6 `spaces` [ref], optional */
+        @JvmField val spaces: List<Ref>? = null,
     ) : Args<Done>(Descs.Q_APP_ANSWER) {
-        override fun wireValues() = arrayOf<Any?>(id, yes, people, role, space)
+        override fun wireValues() = arrayOf<Any?>(id, yes, people, role, space, spaces)
     }
 
-    /** `approvals` (222); pages after through approvals */
+    /** `approvals` (222); pages after through approvals, refused */
     class Approvals(
         /** 1 `after` uint, optional */
         @JvmField val after: Long? = null,
@@ -1857,5 +1859,17 @@ object Asks {
         @JvmField val name: String? = null,
     ) : Args<Records.Replies.RestoreWithHelp>(Descs.Q_RESTORE_WITH_HELP) {
         override fun wireValues() = arrayOf<Any?>(words, code, allGone, name)
+    }
+
+    /** `approval-set` (239) */
+    class ApprovalSet(
+        /** 1 `id` ref, optional */
+        @JvmField val id: Ref? = null,
+        /** 2 `all` bool, optional */
+        @JvmField val all: Boolean? = null,
+        /** 3 `spaces` [ref], optional */
+        @JvmField val spaces: List<Ref>? = null,
+    ) : Args<Done>(Descs.Q_APPROVAL_SET) {
+        override fun wireValues() = arrayOf<Any?>(id, all, spaces)
     }
 }

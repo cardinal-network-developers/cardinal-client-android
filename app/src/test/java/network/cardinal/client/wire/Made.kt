@@ -17,7 +17,7 @@ object Made {
         account: Boolean = false, others: Long = 0, started: Boolean = false, name: String? = null, reached: Boolean = false, why: String? = null,
     ) = Records.Replies.RestoreWithHelp(account, null, others, started, name, reached, why)
 
-    fun appSpace(name: String, space: ByteArray) = Records.AppSpace(name, space, null)
+    fun appSpace(name: String, space: ByteArray, given: Boolean? = null) = Records.AppSpace(name, space, null, given)
 
     /** `status`'s *pairing*: field 6 `addrs` since D315. */
     fun pairing(state: String, code: String? = null, addrs: List<String>? = null, error: String? = null) =
@@ -32,7 +32,21 @@ object Made {
         what: String = "",
         spaces: List<Records.AppSpace>? = null,
         spaceName: String? = null,
-    ) = Records.AppQuestion(asks, id, name, program, role, what, spaces, spaceName, null, null, null, null, null)
+        applications: List<Records.AskedApplication>? = null,
+    ) = Records.AppQuestion(asks, id, name, program, role, what, spaces, spaceName, null, null, null, null, null, applications, applications?.let { true })
+
+    fun asked(title: String, sentence: String, vararg spaces: Records.AppSpace) =
+        Records.AskedApplication(ByteArray(32) { title.length.toByte() }, title, sentence, spaces.toList())
+
+    /** An application's row of `approvals` (D366). */
+    fun allowed(id: ByteArray, title: String, all: Boolean, vararg spaces: Records.AppSpace, revoked: Boolean = false, device: String? = null) =
+        Records.Approval(true, "only what you chose in $title", device, id, "Lists", "org.example.lists 03", revoked, device == null, null, ByteArray(32), title, all, spaces.toList(), null)
+
+    fun approvals(refused: List<Records.RefusedProgram>?, vararg rows: Records.Approval) =
+        Records.Replies.Approvals(rows.toList(), false, null, refused)
+
+    fun refused(id: ByteArray, title: String) =
+        Records.RefusedProgram(id, "org.example.lists 03", "Lists", ByteArray(32), title, true, emptyList())
 
     fun appOffer(space: ByteArray, name: String, from: String, application: String? = null, sentence: String? = null, handedOn: String? = null) =
         Records.AppOffer(application, from, name, sentence, space, handedOn)
@@ -50,7 +64,8 @@ object Made {
         thisDevice: Boolean = false,
         revoked: Boolean = false,
         program: String = "/data/local/tmp/cardinal-calendar",
-    ) = Records.Approval(change, covers, device, id, name, program, revoked, thisDevice, space)
+        under: ByteArray? = null,
+    ) = Records.Approval(change, covers, device, id, name, program, revoked, thisDevice, space, null, null, null, null, under)
 
     fun device(name: String, key: ByteArray, online: Boolean = true, oldSoftware: Boolean? = null) =
         Records.Device(null, null, null, key, name, online, Records.Device.POWER_DEVICE, false, null, null, null, null, oldSoftware)

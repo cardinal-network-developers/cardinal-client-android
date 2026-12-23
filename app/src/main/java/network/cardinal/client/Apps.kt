@@ -31,13 +31,14 @@ import network.cardinal.client.wire.Records
  * Programs on this phone that use the person's things through the
  * application interface (`apps.md#the-application-interface`). A program
  * asks; the service puts the question to the person through this window
- * (`app-questions`), and the person's answer goes back (`app-answer`). An
- * approval covers one space (D105): asked to see one of the person's spaces
- * of an application, the window shows the service's picker, the spaces it
- * lists (`spaces`), and names the one picked (`space`). Settings ›
- * Applications lists every approval in the account, by the space it covers,
- * with Revoke. Only words and what may be done here, and the pages that
- * draw them.
+ * (`app-questions`), and the person's answer goes back (`app-answer`). A
+ * program is asked about once (D366, OneQuestion.kt). A service from before
+ * asks for one space at a time (D105): asked to see one of the person's
+ * spaces of an application, the window shows the service's picker, the
+ * spaces it lists (`spaces`), and names the one picked (`space`). Settings ›
+ * Applications lists each program and what it has, and the approvals from
+ * before, by the space each covers, with Revoke. Only words and what may be
+ * done here, and the pages that draw them.
  */
 
 /** One of the person's spaces a program asks to see, as the picker lists it. */
@@ -54,7 +55,7 @@ data class AppQuestion(
      * certificate ([ApplicationBridge]).
      */
     val program: String,
-    /** `space`, `new-space` or `share`. */
+    /** `applications` or `share`; `space` or `new-space` of a service from before D366. */
     val asks: String,
     /** The service's words, shown as they are. */
     val what: String,
@@ -64,6 +65,8 @@ data class AppQuestion(
     val spaces: List<AppSpace> = emptyList(),
     /** What the space is or will be called, where the question is about one. */
     val spaceName: String? = null,
+    /** Of `applications`, the one question for a program (D366): what it asks for. */
+    val applications: List<AskedApplication> = emptyList(),
 )
 
 fun appQuestionFrom(q: Records.AppQuestion) = AppQuestion(
@@ -75,6 +78,7 @@ fun appQuestionFrom(q: Records.AppQuestion) = AppQuestion(
     role = q.role,
     spaces = q.spaces.orEmpty().map { AppSpace(it.name.ifBlank { UNNAMED_SPACE }, Id(it.space)) },
     spaceName = q.spaceName?.trim()?.ifEmpty { null },
+    applications = askedFrom(q),
 )
 
 /** A program of another app, as [ApplicationBridge] names it: its package, a space, its certificate's SHA-256. */
@@ -231,6 +235,17 @@ fun approvalLine(a: Approval): String {
 /** Settings › Applications with nothing to show. */
 const val NO_APPROVALS = "No program may use your things. A program on this phone that asks is asked about here first."
 
+/** Which program asks, under its question: the name in the question is what it calls itself. */
+@Composable
+fun ProgramLine(q: AppQuestion) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Text(
+        programShown(q.program) { appLabel(context, it) },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
 /**
  * A program's question, over whatever is shown, until the person answers:
  * the service's words, and for `space` its picker, for a share the people
@@ -238,12 +253,12 @@ const val NO_APPROVALS = "No program may use your things. A program on this phon
  */
 @Composable
 fun AppQuestionDialog(app: AppModel, q: AppQuestion) {
+    if (q.asks == Records.AppQuestion.ASKS_APPLICATIONS) return AllowDialog(app, q)
     var picked by remember(q.id) { mutableStateOf(q.spaces.singleOrNull()?.space) }
     var people by remember(q.id) { mutableStateOf(emptyList<Id>()) }
     var role by remember(q.id) { mutableStateOf(q.role ?: "reader") }
     val contacts = app.people.filter { !it.isGroup }
     val nobody = q.asks == Records.AppQuestion.ASKS_SHARE && contacts.isEmpty()
-    val context = androidx.compose.ui.platform.LocalContext.current
     AlertDialog(
         onDismissRequest = {},
         title = { Text(questionTitle(q)) },
@@ -273,11 +288,7 @@ fun AppQuestionDialog(app: AppModel, q: AppQuestion) {
                         Choice("See and change it", role == "writer") { role = "writer" }
                     }
                 }
-                Text(
-                    programShown(q.program) { appLabel(context, it) },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                ProgramLine(q)
             }
         },
         confirmButton = {
@@ -302,8 +313,14 @@ fun AppQuestionDialog(app: AppModel, q: AppQuestion) {
 fun Applications(app: AppModel) {
     val all = app.approvals ?: return Text("Cardinal Contact on this phone cannot say which programs may use your things.")
     val taken = app.taken.filter { !it.left }
-    if (all.isEmpty() && taken.isEmpty()) Text(NO_APPROVALS, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val programs = app.programs
+    if (all.isEmpty() && taken.isEmpty() && programs.isNullOrEmpty()) Text(NO_APPROVALS, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (programs != null) ProgramsAllowed(app, programs)
     if (taken.isNotEmpty()) TakenSpaces(app, taken)
+    if (programs != null) {
+        YourSpaces(app, yoursOf(programs, taken))
+        if (all.isNotEmpty()) Text(OLDER_TITLE, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
+    }
     for (s in leftLast(all)) {
         Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(heading(s), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
@@ -346,6 +363,21 @@ const val LEAVE_IT = "Leave…"
 @Composable
 private fun LeaveButton(leave: () -> Unit) =
     TextButton(onClick = leave, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(LEAVE_IT) }
+
+/** What the person's programs keep, each with Leave…. */
+@Composable
+private fun YourSpaces(app: AppModel, yours: List<Tick>) {
+    if (yours.isEmpty()) return
+    Text(YOURS_TITLE, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
+    Text(YOURS_WHY, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    for (s in yours) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(s.name, Modifier.weight(1f))
+            LeaveButton { app.askToLeaveSpace(s.space, s.name) }
+        }
+    }
+    HorizontalDivider(Modifier.padding(top = 8.dp))
+}
 
 /** What the person joined for their apps, each with Revoke and Leave…, above the approvals. */
 @Composable

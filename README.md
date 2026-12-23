@@ -609,19 +609,23 @@ shown. A new group sends its name and its people, and no `history` (D111).
 Programs on the phone use the person's things through the application
 interface, and the service asks the person through the window
 (`app-questions`, Apps.kt): the question comes over whatever is shown, the
-oldest first, in the service's words. A program asking to see one of the
-person's spaces of its application (`asks` `space`, D105) is shown the
-service's picker, the spaces it lists (`spaces`), and Allow names the one
-picked (`app-answer` `space`); one asking to start a space has Allow and
-Don't allow, titled by the name it will have (`space_name`); a share asks
+oldest first, in the service's words. A program is asked about once (D366,
+OneQuestion.kt): `asks` `applications`, each with its own sentence and how
+much of the person's is there already, and Don't allow, Choose which… and
+Allow. Choose which… has a tick for each space, and what is ticked is sent
+as `spaces`, an empty list where none is: left out, it would be all of them.
+A service from before asks for one space at a time (`space`, `new-space`,
+D105), and is drawn as it was. A share asks
 with whom, of the person's contacts, and as what, and with no contacts says
 so, with Invite someone in place of a Share that could not be pressed. Once
 answered, the app that asked comes to the front again, where it is what
 brought this window up, as Android names it (`Activity.getReferrer`), and
 nothing else ever does.
-Settings › Applications lists every approval in the account by the space it
-covers (`approvals`' `space` and `covers`), with what the program may do,
-on which device, and Revoke (`approval-revoke`).
+Settings › Applications lists every program the person was asked about, on
+each device of theirs, and how much it has of each application: All, Only
+those chosen, or Off (`approvals`, `approval-set`, `approval-revoke`), and
+what was refused until it is asked no more (`refused`). Approvals from
+before, for one space each, are listed apart, with Revoke.
 
 A space of an application that someone shares (`app-offers`) is told of
 once in a notification, and is a card on Chats: who shares what, in which
@@ -688,7 +692,8 @@ app `program/` (`./gradlew :program:assembleDebug`), whose program binds to
 Cardinal, is named by its package and certificate and isolated, asks for a
 calendar, and lists the one the person picked; then it puts a file of its
 own there and gets it back, handing each over open, and is refused where it
-names a path (D352; `applications.md`, "Files"). `shared_spaces` has a
+names a path (D352; `applications.md`, "Files"), and asks for two
+applications more, which are refused until it is asked no more. `shared_spaces` has a
 program of Sam's share calendars with the phone, and the test app's window
 (Screen.kt) ask as an app a person uses does: joining, going back to the app
 that asked, leaving, and a share with no contacts.

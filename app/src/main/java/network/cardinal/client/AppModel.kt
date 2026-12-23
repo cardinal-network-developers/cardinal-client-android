@@ -465,6 +465,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var inviteRefused by mutableStateOf<String?>(null)
         private set
 
+    /** What each program may have (D366), for Settings › Applications; null of a service that asks for one space at a time. */
+    var programs by mutableStateOf<List<ProgramShown>?>(null)
+        private set
+
     /** What programs on this phone ask of the person, waiting for their answer (`app-questions`). */
     var appQuestions by mutableStateOf(emptyList<AppQuestion>())
         private set
@@ -1064,10 +1068,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                             emptyList()
                         }
                         approvals = try {
-                            approvalsBySpace(service.ask(Asks.Approvals()).approvals.map(::approvalFrom)).map { s ->
+                            val reply = service.ask(Asks.Approvals())
+                            programs = if (asksOnce(reply)) programsShown(reply) else null
+                            approvalsBySpace(oneAtATime(reply).map(::approvalFrom)).map { s ->
                                 // Which are still the person's: the service gives the members of those alone.
                                 s.copy(mine = s.space != null && spaceMembers(s.space) != null)
-                            }
+                            }.filter { programs == null || heading(it) != NOT_IN_IT }
                         } catch (_: ServiceError) {
                             null
                         }
@@ -3145,6 +3151,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Takes a space joined back from the person's apps, on every device of theirs; they stay in it. */
     fun revokeTaken(id: Id) = act {
         service.ask(Asks.AppTakenRevoke(id = id.ref))
+    }
+
+    /** What a program has of one application, by its row: all, now and later, or only [spaces], which may be none. */
+    fun setAllowed(id: Id, spaces: List<Id>?) = act {
+        service.ask(Asks.ApprovalSet(id = id.ref, all = if (spaces == null) true else null, spaces = spaces?.map { it.ref }))
     }
 
     /** Takes back what a program was allowed, on every device of the person's. */

@@ -81,7 +81,7 @@ files, history and log, history kept for days typed and for ever, and
 Empty now on this phone), and read markers off (Sam
 does not see the phone read) and on.
 - the simplified specification (node simplify): apps (a program's questions
-on the phone, the space picker, Settings › Applications by space, Revoke,
+on the phone, once for each, Choose which…, Settings › Applications,
 a share; needs the app built with the node's cardinal-calendar among its
 libraries, CARDINAL_TEST_PROGRAMS=1 scripts/build-daemon.sh), reached_again (D109), meant_for (D110, through an adb forward to
 the phone's port), not_carried (D106, airplane mode while Sam moves the
@@ -124,6 +124,7 @@ import hashlib
 import json
 import os
 import re
+import select
 import shlex
 import shutil
 import signal
@@ -7498,9 +7499,38 @@ def finished(lib, secs=90):
     return out, "exit 0" in out
 
 
-def asks_to_start(name):
-    """The question of a program that wants to start `name`, over the window: by its name where the service gives it."""
-    return says(f"Start “{name}”?") or says("asks to start something new")
+CHOOSE_WHICH = "Choose which…"
+
+
+def asks_once(name):
+    """The one question for a program (D366), over the window, by the name it gives itself."""
+    return says(f"Allow {name}?")
+
+
+def app_question():
+    """The question the service has waiting."""
+    return (phone_ask({"cmd": "app-questions"}).get("questions") or [{}])[0]
+
+
+def allowed_row(application, program, word):
+    """An application's button in Settings › Applications, by what it says."""
+    return f"{application} for {program} on this phone: {word}"
+
+
+def sizes(name, words):
+    """What is shown, in the largest text and on a narrow phone: `words` are still found on it, by scrolling."""
+    for size, change, back in (("large", ("settings", "put", "system", "font_scale", "2.0"),
+                                ("settings", "put", "system", "font_scale", "1.0")),
+                               ("narrow", ("wm", "density", "540"), ("wm", "density", "reset"))):
+        adb("shell", *change)
+        time.sleep(3)
+        try:
+            shot(f"{name}-{size}")
+            missing = [w for w in words if not seek(w, 12)]
+            check(f"{name}, {size}: {', '.join(words)}", not missing or print("  missing:", missing))
+        finally:
+            adb("shell", *back)
+            time.sleep(3)
 
 
 def tap_in_row(line, words):
@@ -7514,14 +7544,14 @@ def tap_in_row(line, words):
 
 
 def phone_apps(ctx):
-    """Programs on the phone (D105): the command-line calendar asks through
-    the application interface, and the window puts each question over
-    whatever is shown. One program starts two calendars, each allowed; a
-    second asks to see one, and the service's picker lists both: the one
-    picked is the one approved. Settings › Applications lists the
-    approvals by the calendar they cover, and Revoke takes one back. Then a
-    share, with whom chosen. A question left waiting is answered no at the
-    end, so that no dialog stays over the parts after."""
+    """Programs on the phone: the command-line calendar asks through the
+    application interface, and the window puts its question over whatever is
+    shown, once for the program (D366). Allowed, it starts two calendars; a
+    second program asks for the same, and Choose which… ticks both: it gets
+    the one left ticked. Settings › Applications says what each program has,
+    and changes it: off, all, and only those chosen. Then a share, with whom
+    chosen. A question left waiting is answered no at the end, so that no
+    dialog stays over the parts after."""
     try:
         apps_driven(ctx)
     finally:
@@ -7532,53 +7562,79 @@ def phone_apps(ctx):
 def apps_driven(ctx):
     check("the service's application socket is there", calendar_on_phone())
     to_people()
-    for name in ("Garden club", "Rota"):
-        p = calendar("cal-a", "new", name)
-        until(lambda: asks_to_start(name), "the program's question", 60)
-        check(f"a program's question to start {name} comes over the window, in the service's words",
-              any("Calendar wants to start" in n["text"] and name in n["text"] for n in screen()))
-        if name == "Garden club":
-            shot("simplify-apps-1-new-space")
-        tap_exact("Allow")
-        out, ok = finished(p)
-        check(f"allowed, the program starts {name}", ok)
-    p = calendar("cal-b", "approve")
-    until(lambda: says("Calendar asks to use one of your things"), "the picker", 60)
-    asked = phone_ask({"cmd": "app-questions"}).get("questions", [])
-    listed = sorted(s["name"] for s in (asked[0].get("spaces") or [])) if asked else []
-    check("the service asks which space, and lists them (app space)",
-          asked and asked[0].get("asks") == "space" and listed == ["Garden club", "Rota"] or print("  asked:", asked))
-    check("the window shows its picker, every calendar listed",
-          says("Choose the one it may use:") and says("Garden club") and says("Rota"))
-    shot("simplify-apps-2-picker")
-    tap_exact("Rota")
-    shot("simplify-apps-3-picked")
+    p = calendar("cal-a", "new", "Garden club")
+    until(lambda: asks_once("Calendar"), "the program's question", 60)
+    what = app_question()["what"]
+    check("a program's question comes over the window, with the service's sentence as it is",
+          any(n["text"] == what for n in screen()) or print("  ", what, [n["text"] for n in screen()]))
+    check("with nothing of theirs there, only Allow and Don't allow",
+          says("Don't allow") and says("Allow") and not says(CHOOSE_WHICH) and not says("already"))
+    shot("one-1-first")
     tap_exact("Allow")
     out, ok = finished(p)
-    check("the program is approved for the one picked, to see it", ok and "Approved to see a calendar." in out)
-    approvals = phone_ask({"cmd": "approvals"}).get("approvals", [])
-    print("approvals:", approvals, flush=True)
-    check("the approval covers Rota alone (approval space)",
-          any(a["covers"] == "Rota" and a.get("space") and not a.get("change") for a in approvals)
-          and not any(a["covers"] == "Garden club" and not a.get("change") for a in approvals))
+    check("allowed, the program starts Garden club", ok)
+    out, ok = finished(calendar("cal-a", "new", "Rota"))
+    check("and Rota, with no question", ok and not app_question())
+
     p = calendar("cal-b", "approve")
-    until(lambda: says("Calendar asks to use one of your things"), "the picker again", 60)
-    check("asked again, the picker lists only what it may not see yet", says("Garden club") and not says("Rota"))
-    tap_exact("Don't allow")
+    until(lambda: asks_once("Calendar"), "another program's question", 60)
+    check("it says how many there are already", says("You have 2 already."))
+    shot("one-2-some")
+    sizes("one-2-some", ["Calendar", "You have 2 already.", "Allow", CHOOSE_WHICH, "Don't allow"])
+    tap_exact(CHOOSE_WHICH)
+    both = lambda: says("Garden club") and says("Rota")
+    check("Choose which… lists both, and says that it may start new ones",
+          until_true(both, 10) and says("What may Calendar have?") and says("and may start new ones."))
+    shot("one-3-which")
+    sizes("one-3-which", ["What may Calendar have?", "Garden club", "Rota", "Allow"])
+    until(both, "the choice, still there", 20)
+    tap_exact("Back")
+    check("Back goes back to the question", until_true(lambda: asks_once("Calendar"), 10) and app_question())
+    tap_exact(CHOOSE_WHICH)
+    tap_exact("Garden club")
+    shot("one-4-one-left")
+    tap_exact("Allow")
     out, ok = finished(p)
-    check("Don't allow: the program is told no", not ok and "you said no" in out)
+    check("the program is let see them", ok and "Your calendars can be seen here." in out)
+    rows = lambda: [a for a in phone_ask({"cmd": "approvals"}).get("approvals", []) if a.get("all") is not None]
+    given = lambda a: sorted(s["name"] for s in a["spaces"] if s.get("given"))
+    # The second program only sees.
+    second = lambda: next((a for a in rows() if not a["change"]), {"spaces": []})
+    print("approvals:", rows(), flush=True)
+    check("the one left ticked, and no other", given(second()) == ["Rota"] and second()["all"] is False)
+    check("the first has all, now and later", any(a["change"] and a["all"] for a in rows()))
+
     to_settings("Applications")
-    until(lambda: says("Can see it · on this phone"), "Settings › Applications", 20)
-    check("Settings › Applications lists the approvals by the calendar they cover",
-          says("Garden club") and says("Rota") and len(says("Can see and change it · on this phone")) == 2)
-    check("nothing is said to be public", not says("Anyone can read"))
-    shot("simplify-apps-4-settings")
-    tap_in_row("Can see it · on this phone", "Revoke")
-    check("Revoke takes it back, on the service",
-          until_true(lambda: any(a["revoked"] and a["covers"] == "Rota" and not a.get("change")
-                                 for a in phone_ask({"cmd": "approvals"}).get("approvals", [])), 20))
-    check("and the page says so", until_true(lambda: says("Revoked · on this phone"), 15))
-    shot("simplify-apps-5-revoked")
+    all_, chosen, off = (allowed_row("Calendar", "Calendar", w) for w in ("All", "Only those chosen", "Off"))
+    until(lambda: says(chosen), "Settings › Applications", 20)
+    check("Settings › Applications says what each program has", says(all_)
+          and says("Can see and change everything of yours in it, now and later.")
+          and says("Can see Rota, and what it starts itself."))
+    check("nothing is said to be public, nor listed one at a time",
+          not says("Anyone can read") and not says("Allowed one at a time"))
+    shot("one-5-settings")
+    sizes("one-5-settings", [chosen, all_, "What your programs keep", "Garden club"])
+    seek_tap(chosen, exact=True)
+    check("its menu has the three", until_true(lambda: says("All, now and later") and says("Only those chosen…") and says("Off"), 10))
+    shot("one-6-menu")
+    tap_exact("Off")
+    check("Off turns it off, on the service", until_true(lambda: second().get("revoked"), 20))
+    check("and the page says so", until_true(lambda: says(off) and says("Has nothing of yours in it."), 15))
+    shot("one-7-off")
+    out, ok = finished(calendar("cal-b", "approve"))
+    check("the program is told no, and nobody is asked", not ok and "you said no" in out and not app_question())
+    seek_tap(off, exact=True)
+    tap_exact("Only those chosen…")
+    until(lambda: says("Save"), "the choice", 10)
+    shot("one-8-choose-again")
+    tap_exact("Rota")
+    tap_exact("Garden club")
+    tap_exact("Save")
+    check("Only those chosen… gives it the one ticked now",
+          until_true(lambda: given(second()) == ["Garden club"] and not second()["revoked"], 20) or print("  ", second()))
+    seek_tap(chosen, exact=True)
+    tap_exact("All, now and later")
+    check("and All gives it all", until_true(lambda: second()["all"] and given(second()) == ["Garden club", "Rota"], 20))
     with_lea(ctx)
     lea = name_for_phone("Lea")
     p = calendar("cal-a", "share", "Garden club")
@@ -8621,9 +8677,11 @@ def phone_bridge(ctx):
     started by the app's own test program, not isolated, asks with the
     sentence that any program could read it all; the other app's asks
     without it. Its question comes over the window, naming the app; the
-    person picks a calendar and allows; the program lists it, and the
-    approval is kept under its name. It puts a file there and gets it back,
-    each handed over open, and is refused where it names a path (D352). A
+    person picks a calendar and allows; the program lists it, and it is
+    kept under its name. It puts a file there and gets it back,
+    each handed over open, and is refused where it names a path (D352).
+    Then it asks for two applications more, in one question, twice no, and
+    no more; Settings › Applications says so, and allows one. A
     question left waiting is answered no at the end."""
     try:
         bridge_driven(ctx)
@@ -8643,39 +8701,42 @@ def bridge_driven(ctx):
     check("named by its package and its signing certificate's SHA-256 (hello program)",
           cert and said.get("program") == name or print("  certificate:", cert))
     to_people()
+    # Asked here only where the part before did not run: a program is asked about once.
     p = calendar("cal-a", "new", "Bridge club")
-    until(lambda: asks_to_start("Bridge club"), "the calendar's question", 60)
-    asked = phone_ask({"cmd": "app-questions"}).get("questions", [])
-    check("a program of the app's own is not isolated, and its question says so",
-          asked and asked[0]["what"].endswith(UNISOLATED) or print("  asked:", asked))
-    tap_exact("Allow")
+    if until_true(lambda: asks_once("Calendar"), 8):
+        check("a program of the app's own is not isolated, and its question says so",
+              app_question()["what"].endswith(UNISOLATED) or print("  asked:", app_question()))
+        tap_exact("Allow")
     out, ok = finished(p)
     check("allowed, it starts Bridge club", ok)
     import threading
     result = {}
     t = threading.Thread(target=lambda: result.update(program_asks("approve")))
     t.start()
-    until(lambda: says("Test calendar asks to use one of your things"), "the other app's question", 60)
-    asked = phone_ask({"cmd": "app-questions"}).get("questions", [])
-    q = asked[0] if asked else {}
+    until(lambda: asks_once("Test calendar"), "the other app's question", 60)
+    q = app_question()
     print("its question:", q, flush=True)
-    check("its question is the service's picker, under its name (app question program)",
-          q.get("asks") == "space" and q.get("program") == name
-          and "Bridge club" in [s["name"] for s in q.get("spaces") or []])
+    check("its question is under its name, with what is there (app question program)",
+          q.get("asks") == "applications" and q.get("program") == name
+          and "Bridge club" in [s["name"] for a in q.get("applications") or [] for s in a["spaces"]])
     check("and does not say that any program could read it all", q.get("what") and UNISOLATED not in q["what"])
     check("the window names the app and its package, not a file",
           says(PROGRAM) and not says(cert or "-") or print("  ", [n["text"] for n in screen() if PROGRAM in n["text"]]))
-    check("and shows the service's words", says("Test calendar wants to see and change"))
+    check("and shows the service's words", says(q["what"]))
     shot("bridge-1-question")
-    tap_exact("Bridge club")
+    tap_exact(CHOOSE_WHICH)
+    for s in q["applications"][0]["spaces"]:
+        if s["name"] != "Bridge club":
+            seek_tap(s["name"], exact=True)
     tap_exact("Allow")
     t.join(120)
     check("allowed, the program is approved for the one picked", result.get("approved") not in (None, "nothing")
           or print("  ", result))
     check("and lists it, to change", "Bridge club (change)" in result.get("spaces", "").split(" | "))
     approvals = phone_ask({"cmd": "approvals"}).get("approvals", [])
-    check("the approval is kept under its name, for Bridge club alone",
-          [a["covers"] for a in approvals if a["program"] == name and not a["revoked"]] == ["Bridge club"]
+    check("it is kept under its name, with Bridge club alone",
+          [[s["name"] for s in a["spaces"] if s.get("given")] for a in approvals
+           if a["program"] == name and a.get("all") is not None and not a["revoked"]] == [["Bridge club"]]
           or print("  approvals:", approvals))
     again = program_asks("hello")
     check("a later connection of the same app is the same program, approved",
@@ -8689,11 +8750,53 @@ def bridge_driven(ctx):
     check("a file named by its path is refused, to read and to write",
           all("(error 2)" in said.get(k, "") for k in ("by_path", "to_path")) or print("  ", said))
     check("and Cardinal's own file is as it was", kept and adb("exec-out", "run-as", PACKAGE, "cat", secret) == kept)
-    to_settings("Applications")
-    check("Settings › Applications lists it by the calendar it covers",
-          until_true(lambda: says("Test calendar") and says("Bridge club"), 20))
-    shot("bridge-2-settings")
+    more_applications(name)
     to_people()
+
+
+def document(title, sentence):
+    """An application's document, of one kind of thing with its words."""
+    field = {1: 1, 2: "what", 3: 1}
+    thing = {1: 1, 2: "thing", 3: [0], 5: [field]}
+    whole = cardinal_api.Record({0: 14, 1: title, 2: sentence, 4: {1: True, 2: 0}, 5: [thing], 6: "A thing is one thing.\n"})
+    return cardinal_api.encode(whole).hex()
+
+
+def more_applications(program):
+    """The other app, with two applications more: one question for both,
+    refused twice and asked no more, and one of them allowed in Settings."""
+    import threading
+    documents = ",".join((document("Chores", "What is to be done, by whom, and when."),
+                          document("Recipes", "Your recipes, and what you change in them.")))
+    for n in range(2):
+        result = {}
+        t = threading.Thread(target=lambda: result.update(program_asks("approve", document=documents, name="Lists")))
+        t.start()
+        until(lambda: asks_once("Lists"), "the question for two more", 60)
+        check("one question has both, each with its own sentence, and not what is answered already",
+              all(says(w) for w in ("Chores", "What is to be done, by whom, and when.", "Recipes",
+                                    "Your recipes, and what you change in them.")) and not says("Bridge club"))
+        if n == 0:
+            shot("bridge-2-two-more")
+            sizes("bridge-2-two-more", ["Chores", "Recipes", "Your recipes, and what you change in them.", "Allow"])
+        tap_exact("Don't allow")
+        t.join(120)
+        check("no", result.get("approved") == "nothing" or print("  ", result))
+    check("after a second no, it is told no and nobody is asked",
+          program_asks("approve", document=documents, name="Lists").get("approved") == "nothing" and not app_question())
+    to_settings("Applications")
+    refused = lambda t: f"{t} for Lists on this phone: Not allowed"
+    check("Settings › Applications lists the calendar it has, and what was refused",
+          seek("Can see and change Bridge club, and what it starts itself.", 30) and seek(refused("Chores"), 30)
+          and seek(refused("Recipes"), 30) and says("You said no, and it does not ask any more."))
+    shot("bridge-3-settings")
+    seek_tap(refused("Recipes"), exact=True)
+    tap_exact("All, now and later")
+    check("and allows it there", until_true(lambda: any(
+        a["program"] == program and a.get("title") == "Recipes" and a.get("all") and not a["revoked"]
+        for a in phone_ask({"cmd": "approvals"})["approvals"]), 20) and seek("Recipes for Lists on this phone: All", 20))
+    documents = ",".join(reversed(documents.split(",")))
+    check("as the program is told", program_asks("approve", document=documents, name="Lists").get("approved") == "yes")
 
 
 class SamsProgram:
@@ -8708,9 +8811,12 @@ class SamsProgram:
 
     def ask(self, rec, yes=None):
         self.s.send(cardinal_api.encode(cardinal_api.Record(rec)))
-        if yes is not None:
-            q = until(lambda: self.sam.ask({"cmd": "app-questions"}).get("questions"), "Sam's program's question", 20)[0]
-            self.sam.ask({"cmd": "app-answer", "id": q["id"], "yes": True, **yes})
+        # What it asks for once (D366) brings a question the first time alone.
+        end = time.time() + 40
+        while yes is not None and time.time() < end and not select.select([self.s], [], [], 0.2)[0]:
+            q = (self.sam.ask({"cmd": "app-questions"}).get("questions") or [None])[0]
+            if q:
+                self.sam.ask({"cmd": "app-answer", "id": q["id"], "yes": True, **yes})
         r = cardinal_api.decode(cardinal_api.receive(self.s))
         if r[0] != 0:
             raise SystemExit(f"Sam's program: {r}")
@@ -8805,10 +8911,14 @@ def phone_shared_spaces(ctx):
 
     to_people()
     the_app_asks("new-space", space="Seedlings")
-    until(lambda: asks_to_start("Seedlings"), "the app's question, over Cardinal's window", 60)
+    until(lambda: asks_once("Test calendar"), "the app's question, over Cardinal's window", 60)
     check("the app brings Cardinal up for its question", in_front() == PACKAGE)
-    check("which names what it would start", any("wants to start" in n["text"] and "Seedlings" in n["text"] for n in screen()))
+    check("which says that there is one already", says("You have 1 already."))
     shot("spaces-5-question")
+    tap_exact("Don't allow")
+    check("a no goes back to it", until_true(lambda: in_front() == PROGRAM, 15) and until_true(lambda: says("error="), 10))
+    the_app_asks("new-space", space="Seedlings")
+    until(lambda: asks_once("Test calendar"), "its question again", 60)
     tap_exact("Allow")
     check("answered, the app that asked is in front again", until_true(lambda: in_front() == PROGRAM, 15)
           or print("  in front:", in_front()))
@@ -8816,18 +8926,17 @@ def phone_shared_spaces(ctx):
           until_true(lambda: says("approved=") and says("Harvest (change)") and says("Seedlings (change)"), 20)
           or print("  it says:", [n["text"] for n in screen()]))
     shot("spaces-6-back")
-    the_app_asks("new-space", space="Compost")
-    until(lambda: asks_to_start("Compost"), "its next question", 60)
-    tap_exact("Don't allow")
-    check("a no goes back to it too", until_true(lambda: in_front() == PROGRAM, 15) and until_true(lambda: says("error="), 10))
+    the_app_asks("new-space", space="Tools")
+    check("the next one is started with nothing asked, and the app stays in front",
+          until_true(lambda: says("Tools (change)"), 20) and in_front() == PROGRAM and not app_question())
     # The person opens Cardinal, and an app asks from behind: they stay.
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
     to_people()
     import threading
-    t = threading.Thread(target=lambda: program_asks("new-space", space="Tools"))
+    t = threading.Thread(target=lambda: program_asks("share", space="Tools"))
     t.start()
-    until(lambda: asks_to_start("Tools"), "a question from behind", 60)
-    tap_exact("Allow")
+    until(lambda: says("Test calendar asks to share"), "a question from behind", 60)
+    tap_exact("Don't allow")
     t.join(60)
     time.sleep(2)
     check("asked while the person had opened Cardinal, Cardinal stays in front", in_front() == PACKAGE)
@@ -8881,6 +8990,10 @@ def phone_shared_spaces(ctx):
     def seek_exact_there(what):
         return seek(what, 8, exact=True)
 
+    to_settings("Applications")
+    until(lambda: says("What your programs keep"), "Settings › Applications", 20)
+    check("the one taken on is listed once, by the id it has now",
+          len([n for n in screen() if n["text"] == "Pruning"]) == 1)
     leaving("Seedlings")
     check("leaving one that nobody else is in says so", until_true(lambda: says("Leave Seedlings?"), 10)
           and says("Nobody else is in it."))
@@ -8906,7 +9019,7 @@ def phone_shared_spaces(ctx):
     phone_put_on_afresh()
     first_device("Nora")
     the_app_asks("new-space", space="Shopping")
-    until(lambda: asks_to_start("Shopping"), "the question", 60)
+    until(lambda: asks_once("Test calendar"), "the question", 60)
     tap_exact("Allow")
     until(lambda: in_front() == PROGRAM, "the app again", 15)
     the_app_asks("share", space="Shopping")
