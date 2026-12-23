@@ -190,6 +190,9 @@ class CardinalService : Service() {
      * Writes [sayInterfaceKinds] again whenever any network comes, goes or
      * changes: not the default network's callback, which never hears of
      * mobile data while Wi-Fi is on, and a request that takes VPNs too.
+     * Mobile data that comes up while Wi-Fi is on is in the background
+     * unless some app asks for it, and Android tells only an app that
+     * holds CHANGE_NETWORK_STATE of such a network.
      */
     private fun watchKinds() {
         val callback = object : ConnectivityManager.NetworkCallback() {

@@ -209,7 +209,8 @@ the app names its mobile carrier's and VPNs' interfaces from
 ConnectivityManager (a VPN tested first), in `files/interface-kinds`, named
 by `CARDINAL2_INTERFACE_KINDS` (node 747c45f, D316): written whole before
 the service starts and whenever any network changes, mobile data under
-Wi-Fi included (`InterfaceKinds`). The service then offers neither a
+Wi-Fi included (`InterfaceKinds`), of which Android tells only an app with
+CHANGE_NETWORK_STATE, a permission it gives without asking. The service then offers neither a
 carrier's address nor a VPN's before a local network's. The drive's
 `interface_kinds` checks it on the emulator, with the test app `vpn/`
 (`./gradlew :vpn:assembleDebug`), a VPN that carries nothing. After the first call, once, and at
