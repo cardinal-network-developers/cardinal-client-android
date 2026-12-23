@@ -2757,10 +2757,12 @@ def phone_keep_group(ctx):
     check("for everyone in it", True)
     to_people()
     # After the other parts the list is longer than the screen: scrolled down
-    # to it, a Calls heading above it would be in sight.
-    seek("Walkers")
-    calls = [n for n in screen() if n["text"] == "Calls"]
-    walkers = says("Walkers")
+    # to it, a Calls heading above it would be in sight. The row says the name
+    # and no more; the note at the foot says "Walkers is kept as a group."
+    seek("Walkers", exact=True)
+    nodes = screen()
+    calls = [n for n in nodes if n["text"] == "Calls"]
+    walkers = [n for n in nodes if n["text"] == "Walkers"]
     check("it is listed with groups, not under Calls",
           walkers and (not calls or walkers[0]["at"][1] < calls[0]["at"][1]))
     shot("android-cg-11-kept")
