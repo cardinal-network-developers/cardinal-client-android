@@ -113,6 +113,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -154,6 +155,26 @@ fun presenceLine(p: Person): String = when {
     p.connected -> "Online"
     else -> "Not connected"
 }
+
+/** What the bar over a conversation gives up to its menu where the name would have no room. */
+enum class BarButton { DETAILS, VIDEO }
+
+/**
+ * Which buttons go into the menu, of a page [width] dp wide, so that a
+ * short name can be read beside the rest: Details first, then Video. Call
+ * always stays. What is not the name's: Back, the picture, the edges, and 48
+ * dp for each button.
+ */
+fun intoMenu(width: Int, fontScale: Float, calls: Boolean): Set<BarButton> {
+    val out = mutableSetOf<BarButton>()
+    fun room() = width - 48 - 46 - 16 - 48 * ((if (calls) 4 else 2) - out.size)
+    if (room() < NAME_ROOM * fontScale) out += BarButton.DETAILS
+    if (calls && room() < NAME_ROOM * fontScale) out += BarButton.VIDEO
+    return out
+}
+
+/** In dp at the usual text size: a name of six letters or so. */
+private const val NAME_ROOM = 72
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -246,6 +267,10 @@ fun ChatPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
     val narrow = fontScale >= 1.5f
+    // Beside the list of chats, what is left of it.
+    val width = LocalConfiguration.current.screenWidthDp.let { if (it >= TWO_PANES_DP) it - CHATS_PANE_DP else it }
+    val inMenu = intoMenu(width, fontScale, person.open)
+    val videoWords = if (person.isGroup) "Video call everyone" else "Video call ${person.name}"
     Scaffold(
         topBar = {
             Column {
@@ -282,19 +307,36 @@ fun ChatPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
                             IconButton(onClick = { app.call(person) }) {
                                 Icon(Icons.Filled.Call, if (person.isGroup) "Call everyone" else "Call ${person.name}")
                             }
-                            IconButton(onClick = videoCall) {
-                                Icon(
-                                    Icons.Filled.Videocam,
-                                    if (person.isGroup) "Video call everyone" else "Video call ${person.name}",
-                                )
-                            }
+                            if (BarButton.VIDEO !in inMenu) IconButton(onClick = videoCall) { Icon(Icons.Filled.Videocam, videoWords) }
                         }
-                        IconButton(onClick = { app.show(Screen.About(id)) }) {
-                            Icon(Icons.Filled.Info, stringResource(R.string.details_for, person.name))
+                        if (BarButton.DETAILS !in inMenu) {
+                            IconButton(onClick = { app.show(Screen.About(id)) }) {
+                                Icon(Icons.Filled.Info, stringResource(R.string.details_for, person.name))
+                            }
                         }
                         Box {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more_options)) }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                if (BarButton.VIDEO in inMenu) {
+                                    DropdownMenuItem(
+                                        text = { Text(videoWords) },
+                                        leadingIcon = { Icon(Icons.Filled.Videocam, null) },
+                                        onClick = {
+                                            menu = false
+                                            videoCall()
+                                        },
+                                    )
+                                }
+                                if (BarButton.DETAILS in inMenu) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.details_for, person.name)) },
+                                        leadingIcon = { Icon(Icons.Filled.Info, null) },
+                                        onClick = {
+                                            menu = false
+                                            app.show(Screen.About(id))
+                                        },
+                                    )
+                                }
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.text_size_menu)) },
                                     leadingIcon = { Icon(Icons.Filled.TextFields, null) },

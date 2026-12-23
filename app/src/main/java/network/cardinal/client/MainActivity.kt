@@ -1012,7 +1012,7 @@ fun Pages(app: AppModel) {
                 val listNotes = remember { SnackbarHostState() }
                 val chosen = (s as? Screen.Chat)?.id ?: (s as? Screen.About)?.id ?: (s as? Screen.Connection)?.id
                 Row(Modifier.fillMaxSize()) {
-                    Box(Modifier.width(440.dp).fillMaxHeight()) { Tabs(app) { ChatsPage(app, listNotes, chosen) } }
+                    Box(Modifier.width(CHATS_PANE_DP.dp).fillMaxHeight()) { Tabs(app) { ChatsPage(app, listNotes, chosen) } }
                     androidx.compose.material3.VerticalDivider()
                     Box(Modifier.weight(1f).fillMaxHeight()) {
                         when (s) {
@@ -1057,6 +1057,7 @@ fun Pages(app: AppModel) {
 
 /** From this width Chats and a conversation sit side by side. */
 const val TWO_PANES_DP = 840
+const val CHATS_PANE_DP = 440
 
 /** The right-hand pane before a chat is chosen. */
 @Composable

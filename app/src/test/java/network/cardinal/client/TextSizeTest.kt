@@ -23,4 +23,14 @@ class TextSizeTest {
         assertEquals("Text size 150% · Largest", textSizeLine(1.5f, 2f))
         assertEquals("Text size 130%", textSizeLine(1.3f, 1f))
     }
+
+    @Test
+    fun a_name_over_a_conversation_has_room_beside_the_buttons() {
+        assertEquals(emptySet<BarButton>(), intoMenu(411, 1f, calls = true))
+        assertEquals(emptySet<BarButton>(), intoMenu(411, 1.5f, calls = true))
+        assertEquals(setOf(BarButton.DETAILS), intoMenu(360, 1f, calls = true))
+        assertEquals(setOf(BarButton.DETAILS, BarButton.VIDEO), intoMenu(320, 1.5f, calls = true))
+        // A group that ended has no calls, and room enough.
+        assertEquals(emptySet<BarButton>(), intoMenu(320, 1f, calls = false))
+    }
 }
