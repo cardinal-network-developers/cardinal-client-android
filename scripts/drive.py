@@ -7919,18 +7919,20 @@ class UdpIn:
     android2-4: the code's port redirected, and nothing answered), and adb
     forwards only streams; so `udprelay.c` runs on the phone, taking one
     stream through an adb forward, and this end takes datagrams on a
-    loopback port of this computer ([port]) and carries them, each with
-    its length, both ways."""
+    loopback port of this computer ([port]: `near`, or a free one) and
+    carries them, each with its length, both ways."""
 
-    def __init__(self, guest_port):
+    def __init__(self, guest_port, near=0):
         here = Path(__file__).resolve().parent
         out = Path(TMP) / "cardinal-udprelay"
         if not out.exists():
             ndk = Path(os.environ.get("ANDROID_NDK", here.parent.parent / ".tools/android-ndk-r27c"))
             clang = ndk / "toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android29-clang"
             subprocess.run([str(clang), "-O2", "-o", str(out), str(here / "udprelay.c")], check=True, timeout=120)
-        adb("push", str(out), RELAY_ON_PHONE, timeout=60)
-        adb("shell", "chmod", "755", RELAY_ON_PHONE)
+        # Put there once: one that runs cannot be written over.
+        if "ok" not in adb("shell", f"test -x {RELAY_ON_PHONE} && echo ok || true"):
+            adb("push", str(out), RELAY_ON_PHONE, timeout=60)
+            adb("shell", "chmod", "755", RELAY_ON_PHONE)
         s = socket.socket()
         s.bind(("127.0.0.1", 0))
         self.tcp_port = s.getsockname()[1]
@@ -7948,7 +7950,7 @@ class UdpIn:
         self.stream = socket.create_connection(("127.0.0.1", self.tcp_port), timeout=10)
         self.stream.settimeout(None)
         self.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.udp.bind(("127.0.0.1", 0))
+        self.udp.bind(("127.0.0.1", near))
         self.port = self.udp.getsockname()[1]
         self.carried = [0, 0]
         self.done = False
@@ -8235,8 +8237,9 @@ def phone_pair_by_address(ctx):
     types the code with one of them (`cardinal2 pair <code> --at`). The
     emulator's network is behind NAT, so the address is reached through it:
     the shown address's port, carried to this computer's loopback by
-    [UdpIn] (UDP, the pairing socket), with an adb forward to the phone's
-    service (TCP, where the link follows).
+    [UdpIn] (UDP, the pairing socket), and so is the phone's service's own
+    port, where the link follows, over UDP since D360 (an adb forward has
+    it over TCP too).
 
     Then the phone, its discovery off (its settings), types a code another
     device on this computer shows, in Your devices' Add: with no address the
@@ -8246,7 +8249,7 @@ def phone_pair_by_address(ctx):
     alone, the app is put on afresh first."""
     root = ctx["root"]
     desk, lap = Person(root, "Desk"), Person(root, "Lap")
-    relay = forward = None
+    relay = link = forward = None
     try:
         if phone_ask({"cmd": "status"}).get("identity") is not None or not says("Welcome to Cardinal Contact"):
             phone_afresh()
@@ -8290,12 +8293,14 @@ def phone_pair_by_address(ctx):
         print(f"shown {shown}; carried from 127.0.0.1:{host_port}", flush=True)
         adb("forward", f"tcp:{PHONE_PORT}", f"tcp:{PHONE_PORT}")
         forward = PHONE_PORT
+        link = UdpIn(PHONE_PORT, PHONE_PORT)
         adb("reverse", f"tcp:{desk.port}", f"tcp:{desk.port}")
         t0 = time.monotonic()
         r = subprocess.run([desk.bin, "pair", code, "--at", f"127.0.0.1:{host_port}", "--admin"],
                            env=desk.env, capture_output=True, text=True, timeout=180)
         print(f"Desk's pair --at, in {time.monotonic() - t0:.1f} s:", r.returncode, (r.stdout + r.stderr).strip()[-400:],
-              f"(datagrams in {relay.carried[0]}, out {relay.carried[1]})", flush=True)
+              f"(datagrams in {relay.carried[0]}, out {relay.carried[1]}; the link's in {link.carried[0]}, "
+              f"out {link.carried[1]})", flush=True)
         check("a device with no discovery types the code with the shown address, and adds the phone",
               r.returncode == 0)
         check("the phone joins Desk's person",
@@ -8345,8 +8350,9 @@ def phone_pair_by_address(ctx):
             d["name"] == "lap-top" for d in phone_ask({"cmd": "devices"}).get("devices") or []), 60))
         shot("by-address-6-added")
     finally:
-        if relay:
-            relay.close()
+        for r in (relay, link):
+            if r:
+                r.close()
         if forward:
             adb("forward", "--remove", f"tcp:{forward}")
         for p in (desk, lap):
@@ -8415,7 +8421,7 @@ def phone_pair_stop(ctx):
     leaves; alone, the app is put on afresh first."""
     root = ctx["root"]
     desk = Person(root, "Pat")
-    relay = forward = None
+    relay = link = forward = None
     phone_log = lambda: adb("exec-out", "run-as", PACKAGE, "cat", "files/service.log", timeout=60)
     try:
         if phone_ask({"cmd": "status"}).get("identity") is not None or not says("Welcome to Cardinal Contact"):
@@ -8426,6 +8432,7 @@ def phone_pair_stop(ctx):
         desk_id = desk.ask({"cmd": "status"})["identity"]
         adb("forward", f"tcp:{PHONE_PORT}", f"tcp:{PHONE_PORT}")
         forward = PHONE_PORT
+        link = UdpIn(PHONE_PORT, PHONE_PORT)
         adb("reverse", f"tcp:{desk.port}", f"tcp:{desk.port}")
 
         # 1. The name step: Back, nothing asked yet.
@@ -8551,7 +8558,8 @@ def phone_pair_stop(ctx):
         port = int(addrs[0].rsplit(":", 1)[1])
         relay = UdpIn(port)
         rc, said = desk_types(desk, new, f"127.0.0.1:{relay.port}", admin=True, secs=180)
-        print(f"the new code typed: {rc} {said}", flush=True)
+        print(f"the new code typed: {rc} {said} (the link's datagrams in {link.carried[0]}, "
+              f"out {link.carried[1]})", flush=True)
         check("the new code pairs", rc == 0)
         check("the phone joins Pat's person",
               until_true(lambda: phone_ask({"cmd": "status"}).get("identity") == desk_id, 90))
@@ -8561,8 +8569,9 @@ def phone_pair_stop(ctx):
         check("and the phone leaves setup for Chats", until_true(lambda: says("Chats"), 60))
         shot("pair-stop-8-joined")
     finally:
-        if relay:
-            relay.close()
+        for r in (relay, link):
+            if r:
+                r.close()
         if forward:
             adb("forward", "--remove", f"tcp:{forward}")
         adb("reverse", "--remove", f"tcp:{desk.port}")
