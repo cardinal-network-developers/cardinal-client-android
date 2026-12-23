@@ -7793,7 +7793,8 @@ class ZeroOne:
 
     def show_code(self):
         """`cardinal pair` on this device, set up nowhere: its code, and the
-        port it waits on (shown as `--at 127.0.0.1:<port>`)."""
+        port it waits on (shown as `--at <address>:<port>`: this computer's
+        address on its network, or loopback where it has none)."""
         shower = subprocess.Popen([V0_1_BIN, "pair"], env=self.env, stdout=subprocess.PIPE,
                                   stderr=subprocess.STDOUT, text=True)
         self.procs.append(shower)
@@ -7805,7 +7806,7 @@ class ZeroOne:
                 raise SystemExit("0.1's pair ended early")
             m = re.fullmatch(r"cardinal pair (\S+)", line.strip())
             code = code or (m and m.group(1))
-            m = re.search(r"--at 127\.0\.0\.1:(\d+)", line)
+            m = re.search(r"--at \S+:(\d+)", line)
             port = port or (m and m.group(1))
         return code, port
 
