@@ -5185,7 +5185,7 @@ def seek(words, secs=40, exact=False):
         else:
             down, turns, x = not down, turns + 1, "540"
         before = now
-        a, b = ("1700", "900") if down else ("900", "1700")
+        a, b = ("1500", "800") if down else ("800", "1500")
         adb("shell", "input", "swipe", x, a, x, b, "300")
         time.sleep(0.6)
 
