@@ -3955,11 +3955,28 @@ def touch_only():
     adb("shell", "input", "motionevent", "CANCEL", x, y)
 
 
+def brought_back(*words):
+    """Whether a touch brings the controls back. They stay four seconds, and on
+    a busy computer a look at the screen can take longer: only then is it
+    touched again. A look in good time that does not find them is a no."""
+    for _ in range(8):
+        touch_only()
+        t0 = time.monotonic()
+        time.sleep(0.4)
+        nodes, took = screen(), time.monotonic() - t0
+        if any(n["desc"] in words for n in nodes):
+            return True
+        print(f"  no {words[0]} in a look that took {took:.1f} s", flush=True)
+        if took < CONTROLS_FADE - 0.5:
+            return False
+    return False
+
+
 def controls_back():
     """On its side the controls may have faded: a tap away from them brings them back, and does only that."""
     if not says("End call") and not says("Leave call"):
-        touch_only()
-        until(lambda: says("End call") or says("Leave call"), "the controls back", 5)
+        if not brought_back("End call", "Leave call"):
+            raise TimeoutError("the controls back")
 
 
 def decoded(rtp, folder):
@@ -4626,8 +4643,7 @@ def phone_video(sam, root, them=None):
             print(f"the controls faded after {time.time() - t0:.1f} s of looking", flush=True)
             check("on its side, the controls fade when not touched", True)
             shot("android-video-landscape-faded")
-            touch_only()
-            check("and a touch brings them back", until(lambda: says("End call"), "the controls back", 5))
+            check("and a touch brings them back", brought_back("End call"))
         except TimeoutError as e:
             check(f"turned on its side, the phone tells Sam its new shape ({e})", False)
         finally:
@@ -5182,8 +5198,7 @@ def phone_group_video(sam, root):
             until(lambda: not says("Leave call"), "the group's controls fade on its side", CONTROLS_FADE + 10)
             check("not touched, the row fades", True)
             shot("gv-android-4b-landscape-faded")
-            touch_only()
-            check("and a touch brings it back", until(lambda: says("Leave call"), "the row back", 5))
+            check("and a touch brings it back", brought_back("Leave call"))
             # Bo let go and everyone speaking: a grid of three side by side.
             # On its side the controls fade in seconds, and a tap while they are
             # faded only brings them back: the face is found first, then the

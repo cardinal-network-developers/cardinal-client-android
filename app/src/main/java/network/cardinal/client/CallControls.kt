@@ -84,6 +84,18 @@ class Fading {
         }
     }
 
+    /**
+     * From a touch on: shown, and gone after their time where they fade.
+     * Shown is said here again: the wait since the touch before may have
+     * ended just after this one, and taken them away.
+     */
+    suspend fun keep(fades: Boolean) {
+        shown = true
+        if (!fades) return
+        kotlinx.coroutines.delay(CONTROLS_FADE_MS)
+        shown = false
+    }
+
     /** For a tap on what lies under: true when it only brought the controls back. */
     fun tookTap(): Boolean = revealing.also { revealing = false }
 }
@@ -91,14 +103,7 @@ class Fading {
 @Composable
 fun rememberFading(fades: Boolean): Fading {
     val f = remember { Fading() }
-    LaunchedEffect(fades, f.touched) {
-        if (!fades) {
-            f.shown = true
-        } else {
-            kotlinx.coroutines.delay(CONTROLS_FADE_MS)
-            f.shown = false
-        }
-    }
+    LaunchedEffect(fades, f.touched) { f.keep(fades) }
     return f
 }
 
