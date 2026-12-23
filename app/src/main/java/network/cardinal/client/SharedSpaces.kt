@@ -53,10 +53,12 @@ fun spaceOfferFrom(o: Records.AppOffer) = SpaceOffer(
 /** Who shares what, with which application, and that application's own sentence. */
 fun spaceOfferLines(o: SpaceOffer): List<String> {
     val how = o.handedOn?.let { it.replaceFirstChar(Char::uppercase).trimEnd('.') + "." }
+    // Named as its application is, the application says nothing more.
+    val application = o.application?.takeIf { !it.equals(o.name.trim(), ignoreCase = true) }
     val first = when {
-        how != null && o.application != null -> "$how In ${o.application}."
+        how != null && application != null -> "$how In $application."
         how != null -> how
-        o.application != null -> "${o.from} shared ${o.name} with you, in ${o.application}."
+        application != null -> "${o.from} shared ${o.name} with you, in $application."
         else -> "${o.from} shared ${o.name} with you."
     }
     return listOfNotNull(first, o.sentence)
@@ -130,12 +132,15 @@ fun takenLine(t: TakenSpace): String {
 /** Said once it is joined, where an app on this phone has it now. */
 fun joinedLine(name: String, programs: List<String>) = "You joined $name. It is in ${andList(programs)} now."
 
-/** Said once it is joined, and kept until the person has read it, where no app on this phone has it. */
-fun joinedNoApp(name: String, application: String?): String {
-    val kind = application?.let { " Choose \"$it\" there, then $name." } ?: " Choose $name there."
-    return "You joined $name, on all your devices. No app on this phone has it yet: open the app it was shared from, " +
-        "putting it on this phone first if it is not here.$kind"
-}
+/**
+ * Said once it is joined, and kept until the person has read it, where no
+ * app on this phone has it: what to do next, for any app, with what [from]
+ * uses for it. It is there when they open it, so that nobody starts a new,
+ * empty one instead.
+ */
+fun joinedNoApp(name: String, from: String?) =
+    "You joined $name, on all your devices. To see it, open the app ${from ?: "it was shared from"}${if (from != null) " uses for it" else ""}, " +
+        "putting it on this phone first if it is not here. $name is there already, so there is nothing to start."
 
 /**
  * The card of a space whose owner asks this person to look after it

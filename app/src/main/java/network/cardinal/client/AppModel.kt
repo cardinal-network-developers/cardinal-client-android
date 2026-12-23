@@ -1655,9 +1655,13 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Who shared each space offered, for what is said once it is joined. */
+    private var sharedBy = emptyMap<Id, String>()
+
     /** The spaces of applications offered to this person, each a card with its answers. */
     private suspend fun spacesOffered(): List<Waiting> = try {
         val offers = service.ask(Asks.AppOffers()).offers.map(::spaceOfferFrom)
+        sharedBy = sharedBy + offers.associate { it.space to it.from }
         if (offers.isEmpty()) {
             emptyList()
         } else {
@@ -1680,7 +1684,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val space = Id(reply.space)
         val taken = service.ask(Asks.AppTaken()).taken.map(::takenFrom).lastOrNull { it.space == space && !it.revoked }
         if (taken == null || taken.programs.isEmpty()) {
-            told = told + toldCard(joinedNoApp(reply.name, taken?.application))
+            told = told + toldCard(joinedNoApp(reply.name, sharedBy[space]))
         } else if (reply.waiting != true) {
             note = joinedLine(reply.name, taken.programs)
         }

@@ -25,6 +25,9 @@ class SharedSpacesTest {
         assertEquals("Ben shared Family shopping with you, in Shopping list", spaceOfferNotice(offer))
         val plain = spaceOfferFrom(Made.appOffer(space, "Choir dates", "Ben", " "))
         assertEquals(listOf("Ben shared Choir dates with you."), spaceOfferLines(plain))
+        // Named as its application is, it is said once.
+        val same = spaceOfferFrom(Made.appOffer(space, "Shopping list", "Ben", "Shopping List"))
+        assertEquals(listOf("Ben shared Shopping list with you."), spaceOfferLines(same))
         val handed = spaceOfferFrom(Made.appOffer(space, "Choir dates", "Ben", "Calendar", handedOn = "Ben handed Choir dates to you"))
         assertEquals(listOf("Ben handed Choir dates to you. In Calendar."), spaceOfferLines(handed))
     }
@@ -47,8 +50,12 @@ class SharedSpacesTest {
         assertTrue(card.lines.last().startsWith("No app on this phone shows things like this (Shopping list) yet. You can join now"))
         assertEquals("Join", card.yes)
         assertEquals("You joined Family shopping. It is in Lists now.", joinedLine("Family shopping", listOf("Lists")))
-        val told = joinedNoApp("Family shopping", "Shopping list")
-        assertTrue(told, told.contains("No app on this phone has it yet") && told.endsWith("Choose \"Shopping list\" there, then Family shopping."))
+        assertEquals(
+            "You joined Family shopping, on all your devices. To see it, open the app Ben uses for it, putting it on this phone first if it is not here. " +
+                "Family shopping is there already, so there is nothing to start.",
+            joinedNoApp("Family shopping", "Ben"),
+        )
+        assertTrue(joinedNoApp("Family shopping", null).contains("open the app it was shared from, putting it"))
     }
 
     @Test
