@@ -2,6 +2,8 @@
 <!-- What other apps may be handed to open: copies this app made for that. -->
 <paths>
     <cache-path name="open" path="open/" />
+    <!-- Earlier versions of files shared with someone. -->
+    <cache-path name="conversations" path="conversations/" />
     <cache-path name="pictures" path="pictures/" />
     <!-- Where the camera app puts a photo taken for a message. -->
     <cache-path name="camera" path="camera/" />

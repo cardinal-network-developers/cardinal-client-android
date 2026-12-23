@@ -2970,7 +2970,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun openVersion(at: String, name: String, version: Long, chat: ConversationId?) = act {
         val here = versionFile(getApplication<Application>().cacheDir, chat, at, version, name)
         here.parentFile?.mkdirs()
-        service.ask(Asks.Save(path = at, to = here.path, version = version))
+        // Opened a little while ago, it is there still.
+        if (!here.exists()) service.ask(Asks.Save(path = at, to = here.path, version = version))
         val noted = File(getApplication<Application>().filesDir, "opened")
         if (noted.exists()) noted.writeText(here.path) else toOpen = here
     }

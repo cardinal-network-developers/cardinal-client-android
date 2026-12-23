@@ -891,6 +891,10 @@ def phone_file_history(sam, them, root):
         got = opened()
         check(f"an earlier version opens under its own name, as it was ({got})",
               got.endswith("/" + file) and cat(got) == earlier)
+        # Once more: the copy is there still, and opens.
+        run(": > files/opened")
+        tap("Open the version of")
+        check("and opens a second time", until_true(lambda: opened() == got, 15))
         return got
 
     # Versions of the phone's own file.
@@ -934,6 +938,19 @@ def phone_file_history(sam, them, root):
     shot("android-fh-2-shared-versions")
     check("an earlier version in a shared folder is opened from its conversation's folder",
           "/cache/conversations/" in got)
+    # Handed to another app for real, as it is where no test looks on.
+    run("rm files/opened")
+    adb("logcat", "-b", "crash", "-c")
+    tap("Open the version of")
+    ours = lambda: PACKAGE in adb("shell", "dumpsys activity activities | grep -m1 ResumedActivity")
+    check("and goes to an app that shows it, or is said to have none",
+          until_true(lambda: not ours() or says("No app on this phone opens"), 15)
+          and PACKAGE not in adb("logcat", "-d", "-b", "crash"))
+    shot("android-fh-2b-handed-over")
+    if not ours():
+        adb("shell", "input", "keyevent", "4")
+    run("touch files/opened")
+    until(lambda: says("Versions of s.txt"), "the versions again", 15)
     check("and opening it brings nothing back", content(f"{shared}/s.txt") == "our list, and milk\n")
     tap("Restore the version of")
     saved = Path(root) / "saved.txt"
