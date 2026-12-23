@@ -903,7 +903,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             val shownAs = calls.associate { it.id to callShownName(it) }
             val theirs = made.map { g -> shownAs[g.id]?.let { g.copy(name = it) } ?: g }
             val before = people
-            people = (them + theirs).sortedByDescending { it.lastTime ?: 0L }
+            people = newestFirst(them + theirs, System.currentTimeMillis())
             // What contacts add of names: the same-name warning, Introduce as (D141, D143).
             runCatching { service.ask(Asks.Contacts()) }.getOrNull()?.let { c ->
                 names = contactNames(c, people)

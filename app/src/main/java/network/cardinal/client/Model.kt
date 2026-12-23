@@ -17,6 +17,15 @@ import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 
+/**
+ * Chats in order: the most recent last message first, those with none last,
+ * as they came. When a message was written is its writer's clock, and one
+ * ahead of this phone's counts as now: a clock years ahead does not hold its
+ * chat at the top.
+ */
+fun newestFirst(all: List<Person>, now: Long): List<Person> =
+    all.sortedByDescending { p -> p.lastTime?.coerceAtMost(now) ?: Long.MIN_VALUE }
+
 /** One person this person talks to, or a group. */
 data class Person(
     val name: String,

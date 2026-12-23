@@ -673,4 +673,13 @@ class ModelTest {
         assertEquals("You, on another device", v[anId("0303030303030303")]!!.shown)
         assertEquals(emptyMap<String, CallVoice>(), voicesFrom(rec()))
     }
+
+    /** A clock years ahead counts as now: its chat is not held at the top, above one written since. */
+    @Test
+    fun aClockAheadDoesNotHoldAChatAtTheTop() {
+        fun of(name: String, time: Long?) =
+            Person(name, ConversationId(anId("0101010101010101"), group = false), true, false, 0, "", lastTime = time)
+        val list = listOf(of("Quiet", null), of("Bo", 900), of("Ana", 1000), of("Far", Long.MAX_VALUE), of("Cy", 10), of("Still", null))
+        assertEquals(listOf("Ana", "Far", "Bo", "Cy", "Quiet", "Still"), newestFirst(list, 1000).map { it.name })
+    }
 }
