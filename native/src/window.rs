@@ -33,7 +33,7 @@ pub enum Ask {
     Send,
     /// Another with what is in this one now.
     Copy,
-    Draw { width: i32, height: i32, bar: i32, text: f32, zone: i32, dark: bool },
+    Draw { width: i32, height: i32, bar: i32, dots: f32, text: f32, zone: i32, dark: bool },
     /// The boxes between two heights.
     Near(i32, i32),
     Tap(Tap),
@@ -181,9 +181,10 @@ impl Window {
                     self.tell(Do::Ask(Question::Send { space: p.id.clone(), thing, holds }));
                 }
             }
-            Ask::Draw { width, height, bar, text, zone, dark } => {
+            Ask::Draw { width, height, bar, dots, text, zone, dark } => {
                 let Some(p) = &self.open else { return Json::Null };
                 (s.view.text, s.view.zone, s.view.dark) = (text, zone, dark);
+                s.dots(dots);
                 (s.change, s.name) = (p.change && p.ended.is_none(), p.name.clone());
                 s.view.says = p.says();
                 let trouble = s.draw(Room { width, height, bar }, by);
@@ -546,7 +547,27 @@ mod tests {
     }
 
     fn draw(w: &mut Window) -> Json {
-        ask(w, Ask::Draw { width: 390, height: 800, bar: 46, text: 1.0, zone: 0, dark: false })
+        ask(w, Ask::Draw { width: 390, height: 800, bar: 46, dots: 2.0, text: 1.0, zone: 0, dark: false })
+    }
+
+    #[test]
+    fn words_are_measured_again_for_other_dots() {
+        let (news, mut w) = window();
+        ask(&mut w, Ask::Go("0a".into(), "Coming".into()));
+        news.send(all(vec![place("0a", "Food")])).unwrap();
+        w.hear(false);
+        let mut asked = |dots: f32| {
+            let mut n = 0;
+            let mut by = |all: &[(&Words, Option<i32>)]| {
+                n += all.len();
+                all.iter().map(|_| Size { width: 40, word: 40, height: 20, base: 15 }).collect()
+            };
+            w.ask(Ask::Draw { width: 390, height: 800, bar: 46, dots, text: 1.0, zone: 0, dark: false }, &mut by);
+            n
+        };
+        let first = asked(2.0);
+        assert!(first > 0);
+        assert_eq!((asked(2.0), asked(2.625), asked(2.625)), (0, first, 0));
     }
 
     #[test]

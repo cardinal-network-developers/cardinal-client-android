@@ -81,7 +81,7 @@ fun Bx(n: Node, s: Stage, line: Node? = null, beside: Boolean = false, going: Mo
     val density = LocalDensity.current.density
     val own = if (n.thing != null) n else line
     val gone = going(n, s)
-    val wide = ((n.at.w - n.pad[1] - n.pad[3]) * density).roundToInt().coerceAtLeast(1)
+    val wide = s.words.wide(n.at.w - n.pad[1] - n.pad[3])
     val laid = if (n.kind == "Words") remember(n.body.toString(), wide, density) { s.words.lay(n.body, wide) } else null
     Layout(
         content = {

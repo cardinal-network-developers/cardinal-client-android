@@ -29,7 +29,7 @@ android {
         create("trial") {
             signingConfig = signingConfigs.getByName("debug")
             // a later one is put in over the one before, and keeps what is in it
-            versionNameSuffix = "-patterns.3"
+            versionNameSuffix = "-patterns.4"
             matchingFallbacks += "release"
         }
     }

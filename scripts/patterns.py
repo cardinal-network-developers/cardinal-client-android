@@ -9,7 +9,7 @@ import os
 import tempfile
 import time
 
-from apps_phone import APP, Phone, front, set_up, sh, step, until
+from apps_phone import APP, Phone, adb, front, set_up, sh, step, until
 from people import Person, share
 
 
@@ -48,6 +48,24 @@ def band(p):
     marks = [n for n in p.nodes() if n["is"] == "CheckBox"]
     x, y = marks[0]["at"]
     return x, y
+
+
+def seen(p):
+    """Every dot of the screen, without the clock over it."""
+    raw = adb("exec-out", "screencap", raw=True)
+    wide = int.from_bytes(raw[:4], "little")
+    return raw[16 + 4 * wide * 100:]
+
+
+def again(p):
+    """The application stopped and begun again, at the same pattern."""
+    sh("am", "force-stop", APP)
+    front()
+    p.tap("Apps", secs=60)
+    p.tap("Knitting", secs=60)
+    x, y = p.line("Boathouse Throw", 60)["at"]
+    sh("input", "tap", x, y)
+    time.sleep(2)
 
 
 def words(p):
@@ -122,6 +140,14 @@ def main():
                 assert len(got) == 1, got
                 p.tap("One back")
                 throw.waits("and back")
+            # its words are measured for these dots, and not for those it had on the phone
+            time.sleep(1.5)
+            was_seen = seen(p)
+            again(p)
+            now_seen = seen(p)
+            p.shot("row-3-tablet-again")
+            other = sum(a != b for a, b in zip(was_seen[::4], now_seen[::4]))
+            assert other < len(now_seen) // 4 // 1000, f"{other} dots are others when it is begun again"
             p.dark(True)
             p.shot("row-3-tablet-dark")
             p.dark(False)
@@ -142,13 +168,7 @@ def main():
             time.sleep(0.6)
             p.shot("row-4-stitches")
             had = len(words(p))
-            sh("am", "force-stop", APP)
-            front()
-            p.tap("Apps", secs=60)
-            p.tap("Knitting", secs=60)
-            x, y = p.line("Boathouse Throw", 60)["at"]
-            sh("input", "tap", x, y)
-            time.sleep(1.5)
+            again(p)
             p.down_to("Stitches")
             assert p.find("Stitches"), had
             p.shot("row-5-again")

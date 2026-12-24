@@ -128,7 +128,7 @@ fun SpacePage(s: Stage, around: Around, strip: Boolean) {
     Dressed(s) {
         BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).stirred(s)) {
             val top = if (strip) 0.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-            val room = Room(maxWidth.value.toInt(), maxHeight.value.toInt(), (top + BAR).value.toInt(), d.fontScale, isSystemInDarkTheme())
+            val room = Room(maxWidth.value.toInt(), maxHeight.value.toInt(), (top + BAR).value.toInt(), d.density, d.fontScale, isSystemInDarkTheme())
             LaunchedEffect(room) { s.room = room }
             val tree = s.tree
             if (screen != null && tree != null) {

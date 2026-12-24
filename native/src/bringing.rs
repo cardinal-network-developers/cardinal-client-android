@@ -211,7 +211,9 @@ impl Window {
             News::Brought { space, top } => {
                 let b = &mut self.bringing;
                 (b.done, b.trial) = (None, None);
-                b.desk.take().map(Desk::done);
+                if let Some(d) = b.desk.take() {
+                    d.done();
+                }
                 b.then = Some(top).filter(|t| t.len() == 1).and_then(|mut t| t.pop());
                 if self.open.as_ref().is_none_or(|p| p.id != space) {
                     (self.open, self.want) = (None, Some((space, String::new())));

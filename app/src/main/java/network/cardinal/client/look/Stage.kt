@@ -20,8 +20,8 @@ import java.util.concurrent.Executors
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** The part of the screen a look has, in dp; how large the person has their words, and whether the phone is dark. */
-data class Room(val width: Int, val height: Int, val bar: Int, val text: Float, val dark: Boolean)
+/** The part of the screen a look has, in dp, and how many of its dots are one; how large the person has their words, and whether the phone is dark. */
+data class Room(val width: Int, val height: Int, val bar: Int, val dots: Float, val text: Float, val dark: Boolean)
 
 /** Something to say to the person, and whether it can be undone. */
 class Said(val words: String, val undo: Boolean)
@@ -321,7 +321,7 @@ class Stage private constructor(val context: Context) {
         if (SystemClock.uptimeMillis() < linger) return
         ticked = null
         val zone = TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000
-        val s = look.ask("Draw", "width" to r.width, "height" to r.height, "bar" to r.bar, "text" to r.text, "zone" to zone, "dark" to r.dark) as? JSONObject ?: return
+        val s = look.ask("Draw", "width" to r.width, "height" to r.height, "bar" to r.bar, "dots" to r.dots, "text" to r.text, "zone" to zone, "dark" to r.dark) as? JSONObject ?: return
         s.words("said")?.let { say(it) }
         if (s.getInt("visit") != screen?.getInt("visit")) pages.clear()
         if (s.words("opened") != opened && !returning) pages.remove(s.words("opened"))

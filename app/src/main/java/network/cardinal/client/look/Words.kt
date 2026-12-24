@@ -74,6 +74,9 @@ class Words(private val assets: AssetManager) {
         )
     }
 
+    /** So many dp in whole pixels, with room for words that were found to be just as wide: see [up]. */
+    fun wide(dp: Float) = ceil((dp + SLACK) * density).toInt().coerceAtLeast(1)
+
     /** `words` as they are drawn in a place so many pixels wide. */
     fun lay(words: JSONObject, wide: Int): StaticLayout {
         val font = Font(words.getJSONObject("font"))
@@ -108,7 +111,7 @@ class Words(private val assets: AssetManager) {
                 out[i * 4 + 3] = (((pitch - m.descent + m.ascent) / 2 - m.ascent) / density).toInt()
             } else {
                 val wide = all.getJSONArray(i).getInt(1)
-                val l = lay(words, (wide * density).roundToInt())
+                val l = lay(words, wide(wide.toFloat()))
                 out[i * 4] = minOf(wide, up((0 until l.lineCount).maxOf(l::getLineMax)))
                 out[i * 4 + 2] = up(l.height.toFloat())
                 out[i * 4 + 3] = (l.getLineBaseline(0) / density).toInt()
@@ -117,8 +120,11 @@ class Words(private val assets: AssetManager) {
         return out
     }
 
-    private fun up(px: Float) = ceil(px / density - 0.02f).toInt()
+    private fun up(px: Float) = ceil(px / density - SLACK).toInt()
 }
+
+/** A part of a dp that is not worth another one. */
+private const val SLACK = 0.02f
 
 /** From one line to the next so much, the letters in the middle of it. */
 private class Pitch(private val px: Int) : LineHeightSpan {
