@@ -37,6 +37,10 @@ class Wool:
         got = until(self.new, what, secs)
         return got, time.time() - began
 
+    def waits_over(self, what, secs=20):
+        """That it goes round no more, which the first of the round says."""
+        return until(lambda: [r for r in self.prog.things(self.space, "row") if r.get("over")], what, secs), 0
+
 
 def band(p):
     """The middle of the one that is tapped: the large one, at the top."""
@@ -149,9 +153,41 @@ def main():
             assert p.find("Stitches"), had
             p.shot("row-5-again")
 
-            step("back at the start of a round: which time it is, is asked")
+            step("a page by itself, and larger")
+            p.down_to("The pages")
+            p.tap("The pages")
+            time.sleep(1)
+            p.down_to("Page 1")
+            p.finger((540, 1700), (540, 1000), way=0.3)()
+            time.sleep(1)
+            p.tap("Picture of Page 1")
+            time.sleep(1.5)
+            assert not p.has("Delete"), "not what is asked of a thing"
+            p.shot("row-6-page")
+            sh("input tap 500 1100 & input tap 500 1100 & wait")
+            time.sleep(1.5)
+            p.shot("row-7-larger")
             p.back()
-            p.find("Harbour Scarf")
+
+            step("long enough: on to what comes next, and one back")
+            for _ in range(8):
+                p.finger((540, 800), (540, 2100), way=0.2)()
+            was = at(p)
+            p.down_to("Reached: on to what comes next")
+            p.tap("Reached: on to what comes next")
+            got, _ = throw.waits_over("it is over")
+            time.sleep(1)
+            for _ in range(3):
+                p.finger((540, 800), (540, 2100), way=0.2)()
+            p.shot("row-8-reached")
+            now = at(p)
+            print("    from", was[:3], "to", now[:3], flush=True)
+            assert now != was and not any(x.startswith("Time") for x in now[:3]), now
+            p.tap("One back")
+            time.sleep(1.5)
+            p.shot("row-9-back")
+            print("    and one back:", at(p)[:4], flush=True)
+            assert any(x.startswith("Time") for x in at(p)), at(p)
         finally:
             ben.stop()
     print("all well")

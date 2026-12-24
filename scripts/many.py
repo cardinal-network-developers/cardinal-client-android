@@ -11,15 +11,18 @@ import tempfile
 import time
 
 from apps_phone import APP, Phone, front, set_up, sh, step, until
+from bring import down
 from patterns import band, words
 from people import Person, share
 
 ROWS = 600
-DONE = 300
+DONE = 440
+# from here on each has four parts, as those of the throw have eleven
+PARTS = 460
 
 
 def pattern():
-    """Every third row has four parts of its own; about half is done."""
+    """The last of them have four parts each, and most of the first are done."""
     def key(n):
         return f"01a2a126bd{n:08x}"
     rows = []
@@ -28,8 +31,8 @@ def pattern():
              "words": f"K{i % 7 + 1}, *yo, k2tog, k{i % 5 + 1}, ssk, yo, p{i % 4 + 1}; rep from * to last {i % 7 + 1} sts, k{i % 7 + 1}."}
         if i <= DONE:
             r["done"] = 1
-        if i % 3 == 0:
-            r["in"] = [{"kind": "section", "name": f"Part {j}", "words": f"K{j}, yo, k2tog, k{i % 5 + 1}.", "order": key(i * 16 + j), **({"done": 1} if i <= DONE else {})} for j in range(1, 5)]
+        if i > PARTS:
+            r["in"] = [{"kind": "section", "name": f"Part {j}", "words": f"K{j}, yo, k2tog, k{i % 5 + 1}.", "order": key(i * 16 + j)} for j in range(1, 5)]
         rows.append(r)
     return {"name": "Knitting", "nodes": [{"kind": "pattern", "name": "Six Hundred", "craft": "Knitting", "order": key(0), "in": rows}]}
 
@@ -47,6 +50,21 @@ def frames(what):
     s = sh("dumpsys", "gfxinfo", APP)
     n = {k: re.search(k + r": (\S+)", s) for k in ("Total frames rendered", "50th percentile", "90th percentile", "99th percentile")}
     print(f"    {what}:", ", ".join(f"{k} {v[1]}" for k, v in n.items() if v), flush=True)
+
+
+def ticks(p, what, n):
+    x, y = band(p)
+    sh("logcat", "-c")
+    sh("dumpsys", "gfxinfo", APP, "reset")
+    for _ in range(n):
+        sh("input", "tap", x, y)
+        time.sleep(1.2)
+    time.sleep(3)
+    taps = took()
+    print(f"    {len(taps)} {what}: worked out in {middle([a for a, _ in taps])} ms, at most {max(a for a, _ in taps)};"
+          f" seen after {middle([b for _, b in taps])} ms, at most {max(b for _, b in taps)}", flush=True)
+    frames(what)
+    assert len(taps) == n, taps
 
 
 def main():
@@ -76,31 +94,27 @@ def main():
             step("it is opened")
             x, y = p.line("Six Hundred", 60)["at"]
             sh("dumpsys", "gfxinfo", APP, "reset")
+            sh("logcat", "-c")
             sh("input", "tap", x, y)
             p.find("One back", secs=60)
             time.sleep(3)
             frames("opening")
             p.shot("many-1-open")
 
-            step("thirty rows, one after another")
-            x, y = band(p)
-            sh("logcat", "-c")
-            sh("dumpsys", "gfxinfo", APP, "reset")
-            for _ in range(30):
-                sh("input", "tap", x, y)
-                time.sleep(1.2)
-            time.sleep(3)
-            taps = took()
-            print(f"    {len(taps)} taps: worked out in {middle([a for a, _ in taps])} ms, at most {max(a for a, _ in taps)};"
-                  f" seen after {middle([b for _, b in taps])} ms, at most {max(b for _, b in taps)}", flush=True)
-            frames("ticking")
+            print(f"    seen {took()[-1][1]} ms after the tap", flush=True)
+
+            step("one after another, rows and then parts of rows")
+            ticks(p, "rows", 20)
+            ticks(p, "parts of rows", 20)
             print("    ", words(p)[:8], flush=True)
             p.shot("many-2-ticked")
-            assert len(taps) == 30, taps
 
             step("the whole of it, and through it with a finger")
+            down(p, "The whole pattern")
+            sh("logcat", "-c")
             p.tap("The whole pattern", secs=60)
             time.sleep(4)
+            print(f"    folded out {took()[-1][1]} ms after the tap", flush=True)
             p.shot("many-3-whole")
             sh("dumpsys", "gfxinfo", APP, "reset")
             w, h = map(int, re.findall(r"\d+", sh("wm", "size"))[-2:])
