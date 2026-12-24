@@ -13,7 +13,7 @@ from apps_phone import LIB, Phone, front, set_up, step
 from people import Person, share
 from unknown import EATEN, EATING, TRAVELLED, TRIPS
 
-KNOWN = [("shopping", "shopping", "shopping-1", None), ("chores", "chores", "chores-1", None), ("recipes", "recipes", "recipes-1", "Sunday roast"),
+KNOWN = [("shopping", "shopping", "shopping-1", None), ("chores", "chores", "chores-1", None), ("recipes", "recipes", "recipes-1", "Buttermilk pancakes"),
          (EATING, EATEN, None, "The Brass Ladle"), (TRIPS, TRAVELLED, None, "The lake house")]
 TABLET = (1600, 2560, 320)
 ON_ITS_SIDE = (2560, 1600, 320)
@@ -34,7 +34,10 @@ def main(only):
                 prog.recv()
                 names.append(data["name"] if isinstance(data, dict) else json.loads((LIB / f"data/{data}.json").read_text())["name"])
                 front()
-                p.tap("Join", secs=60)
+                p.find("Join", secs=60)
+                if len(names) == 2:
+                    p.shot("apps-offered")
+                p.tap("Join")
                 p.tap("All apps", secs=60)
                 p.find(names[-1])
             for tag, how in SHAPES.items():
@@ -67,6 +70,14 @@ def main(only):
                             if not p.has("More"):
                                 p.back()
                         p.back()
+                        if i == 2:
+                            # one that has nothing in it yet
+                            p.down_to("Sunday roast")
+                            p.tap("Sunday roast")
+                            p.find("Change")
+                            time.sleep(1.2)
+                            p.shot(f"apps-{tag}-{i}-bare")
+                            p.back()
                     p.tap("All apps")
                     p.find(name)
             print("all of it", flush=True)

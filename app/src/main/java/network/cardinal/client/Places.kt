@@ -547,9 +547,9 @@ private fun ChatRow(app: AppModel, person: Person, chosen: Boolean = false) {
     )
 }
 
-/** A request waiting in Chats (a group's invitation, an introduction): what it is, and its answers. */
+/** A request waiting in Chats (a group's invitation, an introduction), or in Apps: what it is, and its answers. */
 @Composable
-private fun RequestRow(app: AppModel, w: Waiting) {
+fun RequestRow(app: AppModel, w: Waiting) {
     Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (line in w.lines) Text(line)

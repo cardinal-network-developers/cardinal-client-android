@@ -132,6 +132,8 @@ def main():
             p.tap("New item")
             time.sleep(0.8)
             p.type(WORDS)
+            # a tap is not held until the letters before it are written
+            until(lambda: p.has(WORDS), "all 24 of them")
             p.tap("Add")
             p.find("These look like your 24 recovery words")
             time.sleep(0.5)

@@ -53,6 +53,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
@@ -68,6 +69,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
@@ -168,6 +170,8 @@ private fun Lines(what: JSONObject, kind: JSONObject, s: Stage, close: () -> Uni
             Text("again", color = soft, style = small)
         }
     }
+    // room for a line's name grows with the words, so that none breaks within one
+    val broad = with(LocalDensity.current) { 76.sp.toDp() }.coerceIn(76.dp, 120.dp)
     lines.forEach { l ->
         val key = l.getLong("key")
         val here = remember { FocusRequester() }
@@ -176,7 +180,7 @@ private fun Lines(what: JSONObject, kind: JSONObject, s: Stage, close: () -> Uni
         Row(Modifier.padding(top = 9.dp).heightIn(38.dp), Arrangement.spacedBy(12.dp)) {
             // its name leads into it too, which a screen reader has no need of
             val name = if (written) Modifier.pointerInput(Unit) { detectTapGestures { here.requestFocus() } } else Modifier
-            Text(l.getString("name").upper(), name.width(76.dp).heightIn(38.dp).padding(top = 2.dp), soft, style = small)
+            Text(l.getString("name").upper(), name.width(broad).heightIn(38.dp).padding(top = 2.dp), soft, style = small)
             when (l.getString("type")) {
                 "member" -> {
                     val all = what.getJSONArray("members").map { getJSONObject(it) }
