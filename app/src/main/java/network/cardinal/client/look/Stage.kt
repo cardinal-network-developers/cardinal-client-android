@@ -1,17 +1,22 @@
 package network.cardinal.client.look
 
 import android.content.Context
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
+import android.view.Choreographer
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.core.content.pm.ShortcutManagerCompat
+import java.io.File
 import java.util.TimeZone
+import java.util.concurrent.Executors
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -21,6 +26,15 @@ data class Room(val width: Int, val height: Int, val bar: Int, val text: Float, 
 /** Something to say to the person, and whether it can be undone. */
 class Said(val words: String, val undo: Boolean)
 
+/** The person is at one that goes round: which time round it is, is asked, and about how often it will be. */
+class Lap(val thing: String, val field: Long, val lap: Long, val laps: Long?)
+
+/** How a picture is looked at that has the screen to itself: how much larger, and how far aside. */
+class Zoom {
+    var by by mutableStateOf(1f)
+    var off by mutableStateOf(Offset.Zero)
+}
+
 /** A thing in the hand: where it stood, where it was taken hold of, and how far down the page was. */
 class Held(val thing: String, val stood: Place, val grid: Boolean, val from: Offset, val page: Int)
 
@@ -28,7 +42,7 @@ class Held(val thing: String, val stood: Place, val grid: Boolean, val from: Off
  * Apps, and the one that is open: what is shown, and everything a person can
  * do to it. What a thing does is the library's; this only hands it on.
  */
-class Stage private constructor(private val context: Context) {
+class Stage private constructor(val context: Context) {
     val words = Words(context.assets)
     val look = Look(context, words, ::hear)
     private val main = Handler(Looper.getMainLooper())
@@ -42,6 +56,18 @@ class Stage private constructor(private val context: Context) {
     var said by mutableStateOf<Said?>(null)
     var sheet by mutableStateOf<JSONObject?>(null)
     var finding by mutableStateOf<String?>(null)
+    var lap by mutableStateOf<Lap?>(null)
+
+    /** The picture that has the screen to itself. */
+    var looking by mutableStateOf<String?>(null)
+    private val zooms = HashMap<String, Zoom>()
+
+    /** What is open is worked through with the hands full, for hours. */
+    val work get() = screen?.optBoolean("work") == true
+
+    /** Counts what shows that somebody is at it. */
+    var stirs by mutableStateOf(0)
+    private var rested = 0L
 
     /** The tick just tapped: seen ticked before its line goes. */
     var ticked by mutableStateOf<String?>(null)
@@ -66,10 +92,189 @@ class Stage private constructor(private val context: Context) {
     private var near = 0 to 0
     private var linger = 0L
     private var dialled = false
+    private var returning = false
 
     /** Counts what was heard, which may have changed who is in what. */
     private var places by mutableStateOf(0)
     private var tickets = HashMap<Long, (String) -> Unit>()
+
+    // ---- Pages on their way into a space ----
+
+    /** How it stands, as the library says: none is under way where there is none. */
+    var desk by mutableStateOf<JSONObject?>(null)
+        private set
+    private val prefs = context.getSharedPreferences("import", Context.MODE_PRIVATE)
+    private var onIt by mutableStateOf(false)
+
+    /** Its page is on the screen. That is kept: the phone may stop this app while the person is in another. */
+    var bringing
+        get() = onIt && desk != null
+        set(on) {
+            onIt = on
+            prefs.edit().putLong("at", if (on) System.currentTimeMillis() else 0).apply()
+        }
+
+    /** How it will look is on the screen, in place of what is open; and what was on it first. */
+    var trial by mutableStateOf(false)
+        private set
+    var first: String? = null
+        private set
+    private var begun = true
+
+    /** How many answers were read: the last may be the very same as the one before. */
+    var answers by mutableStateOf(0)
+        private set
+
+    /** So many pages are being made. */
+    var making by mutableStateOf(false)
+        private set
+    private val apart = Executors.newSingleThreadExecutor()
+
+    /** Asks the library about it. What it will not have is said, and none is the answer. */
+    private fun import(what: String, vararg about: Any?): Any? {
+        val ask = if (about.isEmpty()) what else JSONObject().put(what, if (about.size == 1) about[0] else JSONArray(about.map { it ?: JSONObject.NULL }))
+        val a = look.ask("Import", ask)
+        val not = (a as? JSONObject)?.words("not") ?: return a
+        say(not)
+        return null
+    }
+
+    /** Does something to it, and has how it stands then. */
+    private fun does(what: String, vararg about: Any?): Boolean {
+        desk = import(what, *about) as? JSONObject ?: return false
+        if (what in ANSWERS) answers++
+        return true
+    }
+
+    private fun now() = System.currentTimeMillis()
+
+    /** Begins one for the space that is open. */
+    fun bring() {
+        sheet = null
+        if (does("Begin")) bringing = true
+    }
+
+    /** What another app sent: an answer for the one that is under way, or one by itself. */
+    fun sent(text: String) {
+        shown()
+        if (trial) tryOn(false)
+        if (does("Sent", text, now())) bringing = true
+    }
+
+    fun noPages() = does("NoPages")
+
+    fun note(text: String) = does("Say", text)
+
+    fun goal(space: String?, name: String) = does("To", space, name)
+
+    fun question() = import("Text") as? String ?: ""
+
+    fun given(text: String) = does("Given", text, now())
+
+    /** Pages, beside those there are; or in their place. */
+    fun pages(all: List<Uri>, afresh: Boolean) {
+        if (all.isEmpty() || making) return
+        if (afresh) does("NoPages")
+        val had = desk?.getJSONArray("pages")?.length() ?: return
+        val source = desk!!.getString("source")
+        making = true
+        apart.execute {
+            val said = try {
+                val pdf = Pages(context).of(all, desk!!.getInt("most") - had) { f -> main.post { does("Page", f.path) } }
+                if (pdf != null && had == 0) pdf.renameTo(File(source)) else File(source).delete()
+                pdf?.delete()
+                null
+            } catch (e: Pages.Not) {
+                e.message
+            } catch (e: Exception) {
+                Log.w("import", "pages", e)
+                "It cannot be read."
+            } catch (_: OutOfMemoryError) {
+                "That is too large for this device."
+            }
+            main.post {
+                making = false
+                said?.let(::say)
+            }
+        }
+    }
+
+    /** A file an AI made: its answer as text, or an archive with that and pictures. */
+    fun file(uri: Uri) {
+        making = true
+        apart.execute {
+            val at = File.createTempFile("given", null, context.cacheDir)
+            val bytes = runCatching {
+                context.contentResolver.openInputStream(uri)!!.use { i -> at.outputStream().use { i.copyTo(it) } }
+                at.inputStream().use { it.readNBytes(4) }
+            }.getOrNull()
+            main.post {
+                when {
+                    bytes == null -> say("It cannot be read.")
+                    String(bytes, Charsets.ISO_8859_1) == "PK\u0003\u0004" -> {
+                        val pictures = (import("Package", at.path, now()) as? JSONArray)?.map { File(getString(it)) }.orEmpty()
+                        apart.execute {
+                            pictures.forEach(Pages(context)::anew)
+                            main.post { does("Settled", now()) }
+                        }
+                    }
+                    at.length() > 4 shl 20 -> say("That is longer than any answer is.")
+                    else -> given(at.readText())
+                }
+                making = false
+                at.delete()
+            }
+        }
+    }
+
+    /** Has how it will look on the screen, or no longer. */
+    fun tryOn(on: Boolean) {
+        val a = import("Trial", on) as? JSONObject ?: return
+        trial = on
+        // named alike in the next one
+        pictures(look.pictures.keys.filter { it.startsWith("page:") || it.startsWith("file:") })
+        looking = null
+        lap = null
+        if (!on && !a.isNull("start")) return leave(a.getJSONObject("start"))
+        first = null
+        begun = !on
+        draw(false)
+    }
+
+    private fun pictures(gone: List<String>) = gone.forEach {
+        look.pictures.remove(it)
+        zooms.remove(it)
+        look.forget(it)
+    }
+
+    fun keep() {
+        if (trial) tryOn(false)
+        does("Keep")
+    }
+
+    /** What is put in with nobody asked is not in yet. */
+    var laying = false
+        private set
+
+    /** Puts in an answer and its pages, which are taken: what comes with a trial. */
+    fun lay(answer: String, pages: List<File>): Boolean {
+        laying = does("Sent", answer, now()) && pages.all { does("Page", it.path) } && does("Settled", now()) && does("Keep")
+        return laying
+    }
+
+    /** The person goes on with something else: it is kept as it is, unless nothing was done yet. */
+    fun aside() {
+        val d = desk ?: return
+        val any = d.getJSONArray("pages").length() > 0 || d.getString("note").isNotBlank() || !d.isNull("came") || !d.isNull("wrong") || making
+        if (any) bringing = false else giveUp()
+    }
+
+    fun giveUp() {
+        if (trial) tryOn(false)
+        import("Leave")
+        desk = null
+        bringing = false
+    }
 
     val opened get() = screen?.words("opened")
     var change by mutableStateOf(false)
@@ -77,8 +282,11 @@ class Stage private constructor(private val context: Context) {
 
     /** Hears of the spaces from now on, if it does not yet. */
     fun wake() {
-        if (!dialled) look.ask("Dial")
+        if (dialled) return
         dialled = true
+        look.ask("Dial")
+        does("Look")
+        onIt = waited(context)
     }
 
     /** The list is on the screen. */
@@ -116,8 +324,11 @@ class Stage private constructor(private val context: Context) {
         val s = look.ask("Draw", "width" to r.width, "height" to r.height, "bar" to r.bar, "text" to r.text, "zone" to zone, "dark" to r.dark) as? JSONObject ?: return
         s.words("said")?.let { say(it) }
         if (s.getInt("visit") != screen?.getInt("visit")) pages.clear()
-        if (s.words("opened") != opened) pages.remove(s.words("opened"))
+        if (s.words("opened") != opened && !returning) pages.remove(s.words("opened"))
+        returning = false
         screen = s
+        if (!begun) first = opened
+        begun = true
         change = s.getBoolean("change")
         start = null
         show(moves)
@@ -148,6 +359,16 @@ class Stage private constructor(private val context: Context) {
             ?.let { ShortcutManagerCompat.disableShortcuts(context, it, "It is no longer among your apps") }
         // the window says so itself, and starts it again
         if (h.getBoolean("lost")) main.postDelayed({ look.ask("Dial") }, 3000)
+        h.optJSONObject("import")?.let { desk = it }
+        // it was not taken
+        if (laying && desk?.isNull("done") == true) laying = false
+        if (h.getBoolean("brought")) {
+            if (!laying) desk?.let { say("It is in ${it.getString("name")}.") }
+            laying = false
+            desk = null
+            bringing = false
+            trial = false
+        }
         now(h)
         places++
     }
@@ -155,9 +376,10 @@ class Stage private constructor(private val context: Context) {
     /** One is open, or none is; and what is to be said. */
     private fun now(h: JSONObject) {
         h.getJSONArray("said").map { say(getString(it)) }
-        h.optJSONObject("start")?.let { return leave(it) }
+        h.optJSONObject("start")?.let { if (!trial) leave(it); return }
         if (!h.getBoolean("open")) return
         start = null
+        stirs++
         draw()
     }
 
@@ -167,6 +389,9 @@ class Stage private constructor(private val context: Context) {
         tree = null
         sheet = null
         finding = null
+        lap = null
+        looking = null
+        zooms.clear()
         pages.clear()
     }
 
@@ -185,9 +410,25 @@ class Stage private constructor(private val context: Context) {
         return words.orEmpty()
     }
 
-    fun tap(n: Node) {
+    /** Answers whether it was taken: a second tap of a tired hand is not. */
+    fun tap(n: Node): Boolean {
+        val now = SystemClock.uptimeMillis()
+        if (Log.isLoggable("look", Log.DEBUG)) timed(now)
+        if (n.band) {
+            if (now < rested) return false
+            rested = now + REST
+        }
+        if (n.taps == "Tick" && ticked == n.tap.toString()) return false
+        if (n.kind == "Picture" && n.taps == "Change") {
+            looking = n.body.getString("file").also(look::large)
+            return true
+        }
         val answer = look.ask("Tap", n.tap) as? JSONObject
-        answer?.words("sheet")?.let { return open(it) }
+        answer?.words("sheet")?.let { open(it); return true }
+        answer?.optJSONObject("lap")?.let {
+            lap = Lap(it.getString("thing"), it.getLong("field"), it.getLong("lap"), if (it.isNull("laps")) null else it.getLong("laps"))
+            return true
+        }
         if (n.taps == "Tick" && !still()) {
             ticked = n.tap.toString()
             linger = SystemClock.uptimeMillis() + LINGER
@@ -195,7 +436,35 @@ class Stage private constructor(private val context: Context) {
         }
         if (n.taps == "Open") finding = null
         act(answer)
+        if (n.taps == "Do" && n.tap?.optJSONObject("Do")?.optString("does").equals("here", ignoreCase = true)) top()
+        return true
     }
+
+    /** Says how long it takes until a tap is seen, where that is asked for (`setprop log.tag.look DEBUG`). */
+    private fun timed(from: Long) {
+        main.post {
+            val done = SystemClock.uptimeMillis()
+            // the frame that draws it, and the one after, when it is out
+            Choreographer.getInstance().postFrameCallback { Choreographer.getInstance().postFrameCallback {
+                Log.d("look", "a tap: worked out in ${done - from} ms, drawn in ${SystemClock.uptimeMillis() - from}")
+            } }
+        }
+    }
+
+    /** The person is at this one, the [n]th time round. */
+    fun here(l: Lap, n: Long) {
+        lap = null
+        act(look.ask("Here", "thing" to l.thing, "field" to l.field, "lap" to n))
+        top()
+    }
+
+    /** Where the person is now stands at the top. */
+    private fun top() {
+        pages.remove(opened.orEmpty())
+        show()
+    }
+
+    fun zoom(file: String) = zooms.getOrPut(file) { Zoom() }
 
     fun delete(thing: String) {
         act(look.ask("Delete", thing))
@@ -203,6 +472,7 @@ class Stage private constructor(private val context: Context) {
 
     /** One step back: from one thing to its list, and from the list to the page of them all. */
     fun back() {
+        if (trial && opened == first) return tryOn(false)
         if (opened == null) {
             // what could be undone was said of the list that is left
             said = null
@@ -210,6 +480,7 @@ class Stage private constructor(private val context: Context) {
             return close()
         }
         look.ask("Back")
+        returning = true
         draw(false)
     }
 
@@ -251,7 +522,19 @@ class Stage private constructor(private val context: Context) {
         /** How long a tick is seen before its line goes. */
         const val LINGER = 280L
 
+        /** So soon after a band was tapped it is not tapped again. */
+        const val REST = 450L
+
+        /** Whether the page for bringing in was on the screen when this app was last seen, not long ago. */
+        fun waits(context: Context) = one?.bringing ?: waited(context)
+
+        private fun waited(context: Context) = System.currentTimeMillis() - context.getSharedPreferences("import", Context.MODE_PRIVATE).getLong("at", 0) < DAY
+
+        private val ANSWERS = setOf("Given", "Sent", "Settled")
+        private const val DAY = 24 * 60 * 60_000L
+
         private var one: Stage? = null
+        val made get() = one != null
 
         /** For as long as the program runs: the window may be made again, and the library is not. */
         fun of(context: Context) = one ?: Stage(context.applicationContext).also { one = it }

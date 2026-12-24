@@ -109,13 +109,16 @@ class CardinalService : Service() {
             scope.launch { watchCalls() }
             scope.launch { watchMessages() }
             scope.launch { tell() }
-            TestPrograms.watch(this)
-            watchNetwork()
-            watchKinds()
-            watchPower()
-            watchWaking()
-            bluetooth = BluetoothBridge(this, bridgePath(this), scope).also { it.start() }
-            nowAndThen()
+            // A trial has nobody to look for.
+            if (!Trial.ON) {
+                TestPrograms.watch(this)
+                watchNetwork()
+                watchKinds()
+                watchPower()
+                watchWaking()
+                bluetooth = BluetoothBridge(this, bridgePath(this), scope).also { it.start() }
+                nowAndThen()
+            }
         }
         when (intent?.action) {
             LOOK -> lookAgain("now and then")
@@ -544,6 +547,7 @@ class CardinalService : Service() {
      * having changed nothing, and the window asks its program why.
      */
     private fun launch(): Process {
+        Trial.settings(this)
         val builder = program(this)
         // Where other apps' programs are handed over (ApplicationBridge.kt).
         builder.environment()["CARDINAL2_APP_BRIDGE"] = appBridgePath(this)

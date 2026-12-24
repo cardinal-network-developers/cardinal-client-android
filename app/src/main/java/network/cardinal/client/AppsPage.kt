@@ -28,6 +28,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -56,6 +57,7 @@ import androidx.core.graphics.drawable.IconCompat
 import network.cardinal.client.look.AppIcon
 import network.cardinal.client.look.Around
 import network.cardinal.client.look.Say
+import network.cardinal.client.look.ImportPage
 import network.cardinal.client.look.SpacePage
 import network.cardinal.client.look.Stage
 import network.cardinal.client.look.homeIcon
@@ -83,7 +85,16 @@ fun opensSoon(name: String) = "“$name” opens here as soon as it arrives."
 fun AppsPage(app: AppModel, notes: SnackbarHostState, strip: Boolean) {
     val s = Stage.of(LocalContext.current)
     val start = s.start
-    if (start == null) SpacePage(s, around(app), strip) else Tabs(app) { AppsList(app, s, start, notes) }
+    when {
+        s.bringing && !s.trial -> ImportPage(s)
+        start == null || s.trial -> SpacePage(s, around(app), strip)
+        else -> Tabs(app) { AppsList(app, s, start, notes) }
+    }
+    // over what is laid out meanwhile
+    if (!Trial.ready) {
+        LaunchedEffect(Unit) { Trial.fill(s) }
+        Surface(Modifier.fillMaxSize()) { Centered(GETTING_READY) }
+    }
 }
 
 @Composable
@@ -140,7 +151,7 @@ private fun AppsList(app: AppModel, s: Stage, start: JSONObject, notes: Snackbar
     val apps = start.getJSONArray("apps").map { getJSONObject(it) }
     val until = start.words("until")
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Apps") }) },
+        topBar = { TopAppBar(title = { Text(if (Trial.ON) NAME else "Apps") }) },
         snackbarHost = {
             SnackbarHost(notes)
             SnackbarHost(messages)
@@ -161,6 +172,7 @@ private fun AppsList(app: AppModel, s: Stage, start: JSONObject, notes: Snackbar
             return@Scaffold
         }
         Column(Modifier.padding(inner).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 88.dp)) {
+            s.desk?.let { AppRow(it.getJSONObject("icon"), "Pages for ${it.getString("name")}", "They are not in it yet. Go on with it here.", lines = 2) { s.bringing = true } }
             // what friends share waits here as well as in Chats, for this is where it will be
             app.waiting.filter { it.offersSpace }.forEach { RequestRow(app, it) }
             for (p in places) {

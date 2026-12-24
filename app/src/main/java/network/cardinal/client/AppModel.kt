@@ -138,7 +138,7 @@ data class ShownInvitation(val heading: String, val says: String, val code: Stri
 class AppModel(application: Application) : AndroidViewModel(application) {
     private val service = ServiceLink(CardinalService.socketPath(application))
 
-    private var shownScreen by mutableStateOf<Screen>(Screen.People)
+    private var shownScreen by mutableStateOf<Screen>(if (Trial.ON) Screen.Apps else Screen.People)
     var screen: Screen
         get() = shownScreen
         private set(value) {
@@ -813,6 +813,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun show(next: Screen) {
+        if (Trial.ON && next == Screen.People) return show(Screen.Apps)
         // Leaving the page ends what it alone kept going: waiting for someone, and a code to come back with.
         stopLooking()
         if (next != screen) endHelp()
@@ -904,6 +905,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             if (status.identity == null || setup.afterRecovery || pending == COME_BACK) {
                 needsSetup = true
                 away = null
+                if (Trial.ON) return beSomeone()
                 // A recovery under way on this phone goes on where it was.
                 if (setup == SetupStep.Start && !resumed) {
                     resumed = true
@@ -3687,6 +3689,29 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val words = begun.words
         val ask = begun.ask.map { it.toInt() }
         setup = SetupStep.Words(words, ask)
+    }
+
+    /**
+     * A trial has a person of its own, and asks nothing: their words are not
+     * kept, for there is nothing to come back to. On its own, so that news of
+     * the service meanwhile, which looks anew, does not cut it short.
+     */
+    private fun beSomeone() {
+        if (setup != SetupStep.Start) return
+        setup = SetupStep.Check(emptyList())
+        viewModelScope.launch {
+            try {
+                val begun = service.ask(Asks.SetupBegin())
+                service.ask(Asks.SetupFinish(name = Trial.WHO, device = Trial.DEVICE, answers = begun.ask.map { begun.words[it.toInt()] }))
+            } catch (_: java.io.IOException) {
+                delay(500)
+            } catch (_: ServiceError) {
+                delay(500)
+            }
+            // and once more, where nothing came of it
+            setup = SetupStep.Start
+            load()
+        }
     }
 
     fun wordsWritten(ask: List<Int>) {

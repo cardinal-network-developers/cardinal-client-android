@@ -4,6 +4,7 @@
 //! are three calls: how large some words are, a picture, and that there is
 //! something to hear.
 
+mod bringing;
 mod window;
 
 use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};

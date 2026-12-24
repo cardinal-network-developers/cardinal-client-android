@@ -524,7 +524,7 @@ fun storeFrom(s: Records.Program.Store): Store = Store(
  * `app_name`, the same): "Cardinal" alone is the network. App id, package
  * and the service's program keep their names.
  */
-const val NAME = "Cardinal Contact"
+const val NAME = Trial.NAME
 
 /**
  * The shared folder's name where the window names it ("your Cardinal Dev
@@ -536,6 +536,9 @@ const val FOLDER = "Cardinal Dev"
 
 /** Said while the service is starting, or away. */
 const val STARTING = "Starting $NAME"
+
+/** Said while a trial puts in what comes with it. */
+const val GETTING_READY = "Getting it ready"
 
 /** What is said of data an earlier version of Cardinal wrote. */
 const val OLD_DATA = "Cardinal Contact's data on this device was written by an earlier version, and this version " +

@@ -1,0 +1,7 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <!-- Knitted stitches on teal: not to be taken for the app itself, which is a white C on red. -->
+    <path android:fillColor="#1F6F6B" android:pathData="M0,0h48v48h-48z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="3" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M10,13L17,19.75L24,13M24,13L31,19.75L38,13M10,22L17,28.75L24,22M24,22L31,28.75L38,22M10,31L17,37.75L24,31M24,31L31,37.75L38,31" />
+</vector>

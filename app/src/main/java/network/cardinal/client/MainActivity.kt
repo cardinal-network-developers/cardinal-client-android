@@ -22,6 +22,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import network.cardinal.client.look.Stage
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Groups
@@ -202,7 +203,7 @@ class MainActivity : ComponentActivity() {
         val asks = mutableListOf(Manifest.permission.RECORD_AUDIO)
         if (Build.VERSION.SDK_INT >= 33) asks += Manifest.permission.POST_NOTIFICATIONS
         val missing = asks.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-        if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 1)
+        if (missing.isNotEmpty() && !Trial.ON) requestPermissions(missing.toTypedArray(), 1)
         setContent {
             Theme {
                 Surface(Modifier.fillMaxSize()) {
@@ -226,6 +227,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        // back from another app, to pages that wait for their answer: the
+        // phone may have stopped this one meanwhile
+        if ((savedInstanceState == null || !Stage.made) && Stage.waits(this) && model.screen is Screen.People) model.show(Screen.Apps)
         if (savedInstanceState == null) opened(intent)
         ContextCompat.registerReceiver(
             this, screenOff, android.content.IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED,
@@ -360,6 +364,12 @@ class MainActivity : ComponentActivity() {
                 val theirs = uris.filter(::handedOver)
                 if (theirs.size < uris.size) model.say("Cardinal Contact shares only what the app sharing it may hand over")
                 val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+                // what an AI answered, which goes to the pages it is of
+                if (uris.isEmpty() && "[cardinal:" in text) {
+                    model.show(Screen.Apps)
+                    Stage.of(this).sent(text)
+                    return
+                }
                 if (theirs.isNotEmpty() || (uris.isEmpty() && text.isNotBlank())) {
                     model.incoming = AppModel.Incoming(theirs, text)
                 }
@@ -485,6 +495,7 @@ fun Root(app: AppModel) {
         refused != null -> RefusedPage(app, refused)
         away != null -> Centered(away)
         app.removedHere && !app.needsSetup -> RemovedPage(app)
+        Trial.ON && app.needsSetup -> Centered(GETTING_READY)
         app.needsSetup -> Setup(app)
         app.callName != null && !app.callAside -> CallPage(app)
         else -> Pages(app, chats, places)
@@ -1016,7 +1027,7 @@ fun Pages(app: AppModel, chats: LazyListState, places: SaveableStateHolder) {
     val keptPage: @Composable (Screen, @Composable () -> Unit) -> Unit = { at, page ->
         places.SaveableStateProvider(at.toString()) { page() }
     }
-    BackHandler(enabled = app.screen !is Screen.People) { app.back() }
+    BackHandler(enabled = app.screen !is Screen.People && !Trial.ON) { app.back() }
     val notes = remember { SnackbarHostState() }
     LaunchedEffect(app.note) {
         app.note?.let {

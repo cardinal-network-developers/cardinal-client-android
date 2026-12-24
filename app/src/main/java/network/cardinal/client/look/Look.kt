@@ -5,7 +5,10 @@ import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.os.Handler
 import android.os.Looper
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import java.nio.ByteBuffer
@@ -22,6 +25,11 @@ import org.json.JSONTokener
  */
 class Look(context: Context, private val words: Words, private val told: () -> Unit) {
     val pictures = mutableStateMapOf<String, ImageBitmap>()
+
+    /** The one that is looked at by itself, as large as it is, and its name. */
+    var large by mutableStateOf<Pair<String, ImageBitmap>?>(null)
+        private set
+    @Volatile private var wanted: String? = null
     private val main = Handler(Looper.getMainLooper())
     private val it = start(this, CardinalService.socketPath(context), context.cacheDir.path, context.filesDir.resolve("looks").path)
 
@@ -36,6 +44,18 @@ class Look(context: Context, private val words: Words, private val told: () -> U
 
     private fun send(what: String): Any? = JSONTokener(ask(it, this, what)).nextValue().takeIf { it != JSONObject.NULL }
 
+    /** Has a picture as large as it is, which only one is at a time. */
+    fun large(file: String) {
+        if (large?.first == file) return
+        large = null
+        wanted = file
+        ask("Large", file)
+    }
+
+    fun forget(file: String) {
+        if (large?.first == file) large = null
+    }
+
     // ---- Called by the library, on the thread that asked ----
 
     @Suppress("unused")
@@ -48,21 +68,23 @@ class Look(context: Context, private val words: Words, private val told: () -> U
         main.post(told)
     }
 
-    /** A picture, turned as its camera said, and no larger than a screen. */
+    /** A picture, turned as its camera said, and no larger than a screen; or larger, to be read. */
     @Suppress("unused")
     fun picture(file: String, bytes: ByteArray) {
+        val read = wanted == file
         val picture = runCatching {
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { d, info, _ ->
-                val part = MOST / maxOf(info.size.width, info.size.height).toFloat()
+                val part = (if (read) READ else MOST) / maxOf(info.size.width, info.size.height).toFloat()
                 if (part < 1) d.setTargetSize((info.size.width * part).toInt(), (info.size.height * part).toInt())
                 d.allocator = ImageDecoder.ALLOCATOR_HARDWARE
             }
         }.getOrNull() ?: Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
-        main.post { pictures[file] = picture.asImageBitmap() }
+        main.post { if (read && wanted == file) large = file to picture.asImageBitmap() else pictures[file] = picture.asImageBitmap() }
     }
 
     companion object {
         private const val MOST = 1600
+        private const val READ = 4000
 
         init {
             System.loadLibrary("cardinal_window")

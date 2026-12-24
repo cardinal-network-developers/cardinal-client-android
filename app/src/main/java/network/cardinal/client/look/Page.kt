@@ -126,7 +126,7 @@ fun SpacePage(s: Stage, around: Around, strip: Boolean) {
     val messages = remember { SnackbarHostState() }
     Say(s, messages)
     Dressed(s) {
-        BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).stirred(s)) {
             val top = if (strip) 0.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             val room = Room(maxWidth.value.toInt(), maxHeight.value.toInt(), (top + BAR).value.toInt(), d.fontScale, isSystemInDarkTheme())
             LaunchedEffect(room) { s.room = room }
@@ -138,10 +138,15 @@ fun SpacePage(s: Stage, around: Around, strip: Boolean) {
             val foot = Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding()
             SnackbarHost(messages, foot)
             val up by animateDpAsState(if (messages.currentSnackbarData != null) 68.dp else 0.dp)
-            if (screen != null) Waits(screen, foot.padding(bottom = up))
-            screen?.optJSONObject("add")?.let { New(s, screen, it, foot.padding(bottom = up)) }
+            if (s.trial) OnTrial(s, Modifier.align(Alignment.BottomCenter))
+            else if (screen != null) Waits(screen, foot.padding(bottom = up))
+            // where a hand rests and ticks, it is in the menu
+            screen?.optJSONObject("add")?.takeIf { !s.work }?.let { New(s, screen, it, foot.padding(bottom = up)) }
         }
         s.sheet?.let { Sheet(it, s) }
+        s.lap?.let { WhichTime(it, s) }
+        s.looking?.let { Large(it, s) }
+        if (s.work) Awake(s.stirs)
     }
     BackHandler { if (s.finding != null) s.find(null) else s.back() }
 }
@@ -233,7 +238,7 @@ private fun Chrome(s: Stage, screen: JSONObject, around: Around) {
             val find = s.finding
             if (find == null) {
                 // where it goes
-                val to = if (s.opened == null) "All apps" else screen.getString("name")
+                val to = if (s.trial && s.opened == s.first) "Not kept yet" else if (s.opened == null) "All apps" else screen.words("up") ?: screen.getString("name")
                 Box(Modifier.weight(1f)) {
                     Row(
                         Modifier.clickable(onClickLabel = "go back", role = Role.Button) { s.back() }.height(BAR).padding(horizontal = 12.dp),
@@ -262,7 +267,7 @@ private fun Chrome(s: Stage, screen: JSONObject, around: Around) {
                 if (opened == null) IconButton({ s.find("") }) { Icon(Icons.Default.Search, "Look for a word", tint = end) }
                 else if (s.change) IconButton({ s.open(opened) }) { Icon(Icons.Default.Edit, "Change", tint = end) }
             }
-            Box {
+            if (!s.trial) Box {
                 IconButton({ more = true }) { Icon(Icons.Default.MoreVert, "More", tint = end) }
                 DropdownMenu(more, { more = false }) { More(s, screen, around) { more = false } }
             }
@@ -279,7 +284,11 @@ private fun More(s: Stage, screen: JSONObject, around: Around, close: () -> Unit
     val (space, name) = screen.words("whole") to screen.getString("name")
     if (s.change && screen.getInt("finished") > 0) Item("Clear finished", close) { s.act(s.look.ask("Clear")) }
     if (can("undo")) Item("Undo", close) { s.act(s.look.ask("Undo")) }
+    if (s.work && !screen.isNull("add")) Item("${screen.getString("new")}…", close) { s.open(null) }
+    if (s.change && can("ticked")) Item("Start again", close) { s.act(s.look.ask("Afresh")) }
+    if (s.change && s.work && can("whole_of_it")) Item("Another one", close) { s.look.ask("Another") }
     if (opened != null && s.change) Item("Delete this", close) { s.delete(opened) }
+    if (can("bring")) Item("Bring in from a PDF or photos…", close) { s.bring() }
     if (opened == null && s.change) Item("Share…", close) { s.look.ask("Share") }
     if (can("send")) Item("Send someone a copy…", close) { s.look.ask("Send") }
     if (opened == null) {

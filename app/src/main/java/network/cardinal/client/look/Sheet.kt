@@ -14,7 +14,10 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -100,6 +103,11 @@ fun Sheet(what: JSONObject, s: Stage) {
     val close = { scope.launch { state.hide() }.invokeOnCompletion { s.sheet = null } }
     ModalBottomSheet({ s.sheet = null }, sheetState = state, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, dragHandle = null) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 20.dp)) {
+            // one of these, out of pages: with nothing typed
+            if (what.isNull("thing") && s.screen?.optBoolean("bring") == true) {
+                OutlinedButton({ close(); s.bring() }, Modifier.fillMaxWidth()) { Text("Bring in from a PDF or photos") }
+                Spacer(Modifier.height(16.dp))
+            }
             if (kinds.size > 1) Chips(kinds.map { it.getString("name").upper() }, kinds.indexOf(kind)) { kind = kinds[it] }
             key(kind) { Lines(what, kind, s) { close() } }
         }
