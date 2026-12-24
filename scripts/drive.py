@@ -9953,13 +9953,13 @@ def copies_at(p, who=None):
 
 def phone_giving(ctx):
     """Sharing or a copy, and a copy that comes (D368). Before any app here
-    uses Cardinal, Sam's copy of Suppers is a card: Keep it keeps it, and one
-    line says what opens it. The test app asks to share Recipes, holding 2
+    uses Cardinal, Sam's copy of Suppers is a card: Keep it keeps it, and In
+    Suppers opens it here. The test app asks to share Recipes, holding 2
     recipes: Share it or Send a copy, each with what it means; a copy goes to
     Sam, and nothing is shared; then it is shared. One recipe goes to a
     group. The phone's own card has no button. One recipe that comes is
     added by name where there is one place, or to one of several, or to a new
-    one; In Recipes opens the app. One with a photo whose sender is gone says
+    one. One with a photo whose sender is gone says
     so, and is kept once he is back. The largest text, and a narrow phone."""
     sam, them = ctx["sam"], ctx["them"]
     name, lea = sam_called(), with_lea(ctx)
@@ -9975,10 +9975,10 @@ def phone_giving(ctx):
           until_true(lambda: says("A copy of Suppers, 3 recipes") and says("Keep it"), 40))
     shot("give-1-card")
     tap_exact("Keep it")
-    opens = f"It opens in the app {name} uses for it, once you have that app here."
-    check("Keep it keeps it, and one line says what opens it, with no app here",
-          until_true(lambda: says("In Suppers.") and says(opens), 40))
+    check("Keep it keeps it, and says where", until_true(lambda: says("In Suppers"), 40))
     shot("give-2-kept-no-app")
+    tap_exact("In Suppers")
+    check("which opens it, with no app here", until_true(lambda: says("All apps") and says("Bread"), 20))
 
     # An app that has the person's recipes, and starts a list of its own.
     adb("install", "-r", str(PROGRAM_APK), timeout=120)
@@ -10040,9 +10040,9 @@ def phone_giving(ctx):
     check("one's own copy has no button", until_true(lambda: says("A copy of Recipes, 2 recipes"), 20)
           and not says("Keep it") and not says("In Recipes"))
     shot("give-6-own")
-    check("the one kept before opens now", says("In Suppers") and not says(opens))
     tap_exact("In Suppers")
-    check("In Suppers opens the app", until_true(lambda: in_front() == PROGRAM, 15))
+    check("the one kept before opens in Cardinal, with an app for it here too",
+          until_true(lambda: says("All apps") and says("Bread"), 15) and in_front() == PACKAGE)
 
     # One recipe: with one place, by its name.
     phone_ask({"cmd": "app-leave", "space": space_called("Suppers")})
