@@ -2,6 +2,7 @@ package network.cardinal.client.look
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
@@ -59,10 +60,10 @@ class Pages(private val context: Context) {
         }
     }
 
-    /** A photo, turned as its camera said. */
-    fun photo(file: File): Bitmap = try {
+    /** A photo, turned as its camera said, with its longer side no longer than this. */
+    fun photo(file: File, long: Float = LONG): Bitmap = try {
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { d, info, _ ->
-            val part = LONG / maxOf(info.size.width, info.size.height).toFloat()
+            val part = long / maxOf(info.size.width, info.size.height).toFloat()
             if (part < 1) d.setTargetSize((info.size.width * part).toInt().coerceAtLeast(1), (info.size.height * part).toInt().coerceAtLeast(1))
             d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
@@ -87,7 +88,28 @@ class Pages(private val context: Context) {
         }
     }
 
+    /**
+     * A picture chosen for a thing, made ready where it is. What a camera wrote
+     * beside it is taken out as it is put in its space (`opens::Do::Put`), which
+     * takes these kinds as they are; of any other, such as a HEIC, a JPEG is
+     * made, or where something shows through it, a PNG.
+     */
+    fun chosen(file: File) {
+        val says = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, says)
+        if (says.outMimeType in AS_THEY_ARE) return
+        val b = photo(file, LONG_CHOSEN)
+        val kind = if (b.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+        file.outputStream().use { b.compress(kind, 92, it) }
+        b.recycle()
+    }
+
     companion object {
+        private val AS_THEY_ARE = setOf("image/jpeg", "image/png", "image/webp", "image/gif")
+
+        /** The longer side of one that has to be drawn again. */
+        private const val LONG_CHOSEN = 4096f
+
         /** So long is the longer side: small print is read when it is made larger. */
         private const val LONG = 2400f
     }

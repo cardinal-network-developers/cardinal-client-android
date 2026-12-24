@@ -266,6 +266,9 @@ private fun Chips(all: List<String>, chosen: Int, choose: (Int) -> Unit) {
     }
 }
 
+private const val NOT_READ = "It could not be read"
+private const val NOT_ADDED = "It could not be added"
+
 /** A picture of the phone's, which is copied: what is chosen may be nowhere on it yet. */
 @Composable
 private fun Photo(now: String, s: Stage, set: (String) -> Unit) {
@@ -277,17 +280,23 @@ private fun Photo(now: String, s: Stage, set: (String) -> Unit) {
         words = "Adding it…"
         val copy = File(context.cacheDir, "chosen")
         thread {
-            val got = runCatching { context.contentResolver.openInputStream(it)!!.use { from -> copy.outputStream().use(from::copyTo) } }
+            val got = runCatching {
+                context.contentResolver.openInputStream(it)!!.use { from -> copy.outputStream().use(from::copyTo) }
+                Pages(context).chosen(copy)
+            }
             main.launch {
-                if (got.isFailure) words = "It could not be read" else s.put(copy.path) { file ->
+                if (got.isFailure) {
                     copy.delete()
-                    set(file)
-                    words = "Chosen. Another…"
+                    words = NOT_READ
+                } else s.put(copy.path) { file ->
+                    copy.delete()
+                    if (file != null) set(file)
+                    words = if (file == null) NOT_ADDED else "Chosen. Another…"
                 }
             }
         }
     }
-    val said = words.takeIf { now.isNotEmpty() || it == "Adding it…" || it == "It could not be read" }
+    val said = words.takeIf { now.isNotEmpty() || it == "Adding it…" || it == NOT_READ || it == NOT_ADDED }
     Chips(listOf(said ?: if (now.isEmpty()) "Choose a picture…" else "Choose another…") + if (now.isEmpty()) emptyList() else listOf("No picture"), -1) {
         if (it == 0) choose.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) else set("")
     }
