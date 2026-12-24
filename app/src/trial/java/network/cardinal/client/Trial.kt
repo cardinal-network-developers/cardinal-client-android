@@ -81,7 +81,7 @@ object Trial {
                     taken
                 }
                 // the next goes into the same, which is there once this one is open
-                if (!came || !until { s.opened != was }) break
+                if (!came || !until { s.opened != null && s.opened != was }) break
                 kept.edit().putInt("in", n + 1).apply()
                 if (n + 1 == PATTERNS.size) s.back()
             }

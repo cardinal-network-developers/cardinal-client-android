@@ -1,5 +1,6 @@
 package network.cardinal.client.look
 
+import android.view.ViewGroup
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -32,6 +33,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +54,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import kotlinx.coroutines.delay
 
 /*
@@ -114,6 +117,12 @@ fun Large(file: String, s: Stage) {
     val z = s.zoom(file)
     Dialog({ s.looking = null }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         if (s.work) Awake(s.stirs)
+        // nothing of what is under it is seen at its edges
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect {
+            window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            window?.setDimAmount(1f)
+        }
         BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).stirred(s), Alignment.Center) {
             val (w, h) = constraints.maxWidth.toFloat() to constraints.maxHeight.toFloat()
             val picture = s.look.large?.takeIf { it.first == file }?.second ?: s.look.pictures[file]

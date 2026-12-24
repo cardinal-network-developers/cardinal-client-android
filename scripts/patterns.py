@@ -164,7 +164,7 @@ def main():
             time.sleep(1.5)
             assert not p.has("Delete"), "not what is asked of a thing"
             p.shot("row-6-page")
-            sh("input tap 500 1100 & input tap 500 1100 & wait")
+            sh("input tap 500 1100 & sleep 0.15; input tap 500 1100 & wait")
             time.sleep(1.5)
             p.shot("row-7-larger")
             p.back()
