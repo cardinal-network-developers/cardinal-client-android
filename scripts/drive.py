@@ -9037,7 +9037,7 @@ def phone_shared_spaces(ctx):
     adb("install", "-r", str(PROGRAM_APK), timeout=120)
     offers = lambda: [o["name"] for o in phone_ask({"cmd": "app-offers"}).get("offers", [])]
     taken = lambda n: next((t for t in phone_ask({"cmd": "app-taken"}).get("taken", []) if t["name"] == n), None)
-    told = lambda n: any(f"{name} shared {n} with you" in x["body"] for x in notices())
+    told = lambda n: any(f"{name} wants to share {n} with you" in x["body"] for x in notices())
 
     to_people()
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
@@ -9047,11 +9047,11 @@ def phone_shared_spaces(ctx):
     adb("shell", "cmd", "statusbar", "expand-notifications")
     time.sleep(1.5)
     shot("spaces-1-notification")
-    tap(f"{name} shared Harvest with you")
-    line = f"{name} shared Harvest with you, in Calendar."
+    tap(f"{name} wants to share Harvest with you")
+    line = f"{name} wants to share Harvest with you."
     check("which opens Chats, where its card says who shares what, and in which application",
           until_true(lambda: says(line) and says("New chat"), 20))
-    check("and the application's own sentence", says("Events, shared with the people you choose"))
+    check("and the application's own sentence", says("Calendar: Events, shared with the people you choose"))
     check("and it offers Join and No thanks, with nothing of an app to find",
           says("Join") and says("No thanks") and not says("No app on this phone"))
     check("its notification is gone, the card being on the screen", until_true(lambda: not told("Harvest"), 15))
@@ -9100,7 +9100,7 @@ def phone_shared_spaces(ctx):
     check("asked while the person had opened Cardinal, Cardinal stays in front", in_front() == PACKAGE)
 
     pruning = prog.shares("Pruning", who)
-    until(lambda: says(f"{name} shared Pruning with you, in Calendar."), "the second one's card", 60)
+    until(lambda: says(f"{name} wants to share Pruning with you."), "the second one's card", 60)
     tap_exact("Join")
     check("joined, it is open here, and in that app at once", until_true(lambda: says("All apps") and says("Pruning"), 20)
           and until_true(lambda: (taken("Pruning") or {}).get("programs") == ["Test calendar"], 15) or print("  taken:", taken("Pruning")))
@@ -9124,7 +9124,7 @@ def phone_shared_spaces(ctx):
           and until_true(lambda: not says(asks), 30))
     check("Sam's program is told that his ended", until_true(lambda: prog.ended(pruning), 120))
     prog.shares("Frost dates", who)
-    until(lambda: says(f"{name} shared Frost dates with you, in Calendar."), "the third one's card", 60)
+    until(lambda: says(f"{name} wants to share Frost dates with you."), "the third one's card", 60)
     tap_exact("No thanks")
     check("No thanks puts it away", until_true(lambda: not offers() and not says("Frost dates"), 20) and not taken("Frost dates"))
 
@@ -9300,7 +9300,7 @@ def phone_leaving(ctx):
     who = identity_at(sam, them)
     harvest = prog.shares("Harvest", who)
     to_people()
-    until(lambda: says(f"{name} shared Harvest with you"), "Sam's", 60)
+    until(lambda: says(f"{name} wants to share Harvest with you"), "Sam's", 60)
     tap_exact("Join")
     until(lambda: "Harvest" in program_asks("hello").get("spaces", ""), "the app has Harvest", 30)
     the_app_asks("leave", space="Harvest")
@@ -9642,7 +9642,7 @@ def deletes(ctx, sam, them, name, second, asks, prog, doc):
     who = identity_at(sam, them)
     prog.shares("Party", who)
     to_people()
-    until(lambda: says(f"{name} shared Party with you"), "Sam's", 60)
+    until(lambda: says(f"{name} wants to share Party with you"), "Sam's", 60)
     tap_exact("Join")
     of_settings("Party", "Leave…")
     tap_exact("Leave")
@@ -9673,7 +9673,7 @@ def deletes(ctx, sam, them, name, second, asks, prog, doc):
     club = prog.shares("Club", who)
     prog.cooks(club, "Goulash")
     to_people()
-    until(lambda: says(f"{name} shared Club with you"), "Sam's other one", 60)
+    until(lambda: says(f"{name} wants to share Club with you"), "Sam's other one", 60)
     tap_exact("Join")
     until(lambda: has("Club"), "the app has Club", 30)
     time.sleep(3)
