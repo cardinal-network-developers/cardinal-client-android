@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node 5f043e6a joined with 78b54d1b (cardinal_node own-picture on next-update: one question for a program, D366; a program asks to delete or leave, D367; a copy sent and kept, D368; what is deleted is erased after a wait, D369; the person's own name for a space, D370; a person's own picture, D371; cardinal2, interface 5); sha-256 cf67f5e11d56dc5df25aeed3bccbe947d4164a450cc4456644efea507b14a3c8)
+// Generated from interface/interface.bin (node 8227732e (cardinal_node own-picture, joined with next-update: one question for a program, D366; a program asks to delete or leave, D367; a copy sent and kept, D368; what is deleted is erased after a wait, D369; the person's own name for a space, D370; a person's own picture, D371; cardinal2, interface 5); sha-256 a8c8b5b7733f0224d4490a6986724c895ba3961b237b870b3be413fdc1426d3f)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire

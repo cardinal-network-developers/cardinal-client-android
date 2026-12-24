@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node 5f043e6a joined with 78b54d1b (cardinal_node own-picture on next-update: one question for a program, D366; a program asks to delete or leave, D367; a copy sent and kept, D368; what is deleted is erased after a wait, D369; the person's own name for a space, D370; a person's own picture, D371; cardinal2, interface 5); sha-256 cf67f5e11d56dc5df25aeed3bccbe947d4164a450cc4456644efea507b14a3c8)
+// Generated from interface/interface.bin (node 8227732e (cardinal_node own-picture, joined with next-update: one question for a program, D366; a program asks to delete or leave, D367; a copy sent and kept, D368; what is deleted is erased after a wait, D369; the person's own name for a space, D370; a person's own picture, D371; cardinal2, interface 5); sha-256 a8c8b5b7733f0224d4490a6986724c895ba3961b237b870b3be413fdc1426d3f)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire;
@@ -777,8 +777,10 @@ public final class Records {
         @Nullable public final Long moveTo;
         /** 34 `own_picture` bool, optional */
         @Nullable public final Boolean ownPicture;
+        /** 35 `their_picture` bool, optional */
+        @Nullable public final Boolean theirPicture;
 
-        Contact(@NotNull String category, boolean connected, @NotNull byte[] identity, boolean introductions, @Nullable Records.Met met, @NotNull String name, boolean nearby, boolean own, @Nullable String picture, @Nullable String recovered, boolean refused, boolean relayed, @Nullable String suggested, boolean trusted, @Nullable Long recoveredSeen, @Nullable Boolean recoveredNewGuardians, @Nullable Long recoveredDelay, @Nullable String unreadable, @Nullable String publicName, @Nullable List<Records.SameName> sameName, @Nullable String untrusted, @Nullable Boolean contested, @Nullable Boolean frozen, @Nullable Boolean notContact, @Nullable List<Records.SeenIn> seenIn, @Nullable List<Records.Met> introduced, @Nullable List<Records.PastName> heard, @Nullable Boolean metDeviceRemoved, @Nullable Long suite, @Nullable Boolean unreached, @Nullable String addedBy, @Nullable Boolean oldDevices, @Nullable Long moveTo, @Nullable Boolean ownPicture) {
+        Contact(@NotNull String category, boolean connected, @NotNull byte[] identity, boolean introductions, @Nullable Records.Met met, @NotNull String name, boolean nearby, boolean own, @Nullable String picture, @Nullable String recovered, boolean refused, boolean relayed, @Nullable String suggested, boolean trusted, @Nullable Long recoveredSeen, @Nullable Boolean recoveredNewGuardians, @Nullable Long recoveredDelay, @Nullable String unreadable, @Nullable String publicName, @Nullable List<Records.SameName> sameName, @Nullable String untrusted, @Nullable Boolean contested, @Nullable Boolean frozen, @Nullable Boolean notContact, @Nullable List<Records.SeenIn> seenIn, @Nullable List<Records.Met> introduced, @Nullable List<Records.PastName> heard, @Nullable Boolean metDeviceRemoved, @Nullable Long suite, @Nullable Boolean unreached, @Nullable String addedBy, @Nullable Boolean oldDevices, @Nullable Long moveTo, @Nullable Boolean ownPicture, @Nullable Boolean theirPicture) {
             super(Descs.R_CONTACT);
             this.category = category;
             this.connected = connected;
@@ -814,11 +816,12 @@ public final class Records {
             this.oldDevices = oldDevices;
             this.moveTo = moveTo;
             this.ownPicture = ownPicture;
+            this.theirPicture = theirPicture;
         }
 
         @Override
         public @NotNull Object[] wireValues() {
-            return new Object[] {category, connected, identity, introductions, met, name, nearby, own, picture, recovered, refused, relayed, suggested, trusted, recoveredSeen, recoveredNewGuardians, recoveredDelay, unreadable, publicName, sameName, untrusted, contested, frozen, notContact, seenIn, introduced, heard, metDeviceRemoved, suite, unreached, addedBy, oldDevices, moveTo, ownPicture};
+            return new Object[] {category, connected, identity, introductions, met, name, nearby, own, picture, recovered, refused, relayed, suggested, trusted, recoveredSeen, recoveredNewGuardians, recoveredDelay, unreadable, publicName, sameName, untrusted, contested, frozen, notContact, seenIn, introduced, heard, metDeviceRemoved, suite, unreached, addedBy, oldDevices, moveTo, ownPicture, theirPicture};
         }
     }
 
@@ -5379,8 +5382,10 @@ public final class Records {
             @Nullable public final List<Records.SameName> sameName;
             /** 11 `own_picture` bool, optional */
             @Nullable public final Boolean ownPicture;
+            /** 12 `their_picture` bool, optional */
+            @Nullable public final Boolean theirPicture;
 
-            Contact(@Nullable String category, @Nullable String name, @Nullable Boolean own, @Nullable String picture, @Nullable List<Records.GroupShown> reach, @Nullable String suggested, @Nullable String named, @Nullable String publicName, @Nullable List<Records.SameName> sameName, @Nullable Boolean ownPicture) {
+            Contact(@Nullable String category, @Nullable String name, @Nullable Boolean own, @Nullable String picture, @Nullable List<Records.GroupShown> reach, @Nullable String suggested, @Nullable String named, @Nullable String publicName, @Nullable List<Records.SameName> sameName, @Nullable Boolean ownPicture, @Nullable Boolean theirPicture) {
                 super(Descs.Q_CONTACT_REPLY);
                 this.category = category;
                 this.name = name;
@@ -5392,11 +5397,12 @@ public final class Records {
                 this.publicName = publicName;
                 this.sameName = sameName;
                 this.ownPicture = ownPicture;
+                this.theirPicture = theirPicture;
             }
 
             @Override
             public @NotNull Object[] wireValues() {
-                return new Object[] {category, name, own, picture, reach, suggested, named, publicName, sameName, ownPicture};
+                return new Object[] {category, name, own, picture, reach, suggested, named, publicName, sameName, ownPicture, theirPicture};
             }
         }
 
@@ -9571,7 +9577,7 @@ final class Descs {
     static final Desc<Records.Claim> R_CLAIM = new Desc<>("claim", "1:by:T|2:by_id:B8|3:name:T", RecordMaker.ONE, 14);
     static final Desc<Records.Conditions> R_CONDITIONS = new Desc<>("conditions", "1:helps:O|2:metered:O|3:plugged_in:?O", RecordMaker.ONE, 15);
     static final Desc<Records.Conflict> R_CONFLICT = new Desc<>("conflict", "1:copies:LT|2:delete_conflict:O|3:path:T|4:versions:L@version", RecordMaker.ONE, 16);
-    static final Desc<Records.Contact> R_CONTACT = new Desc<>("contact", "1:category:T|2:connected:O|3:identity:B8|4:introductions:O|5:met:?@met|6:name:T|7:nearby:O|8:own:O|9:picture:?T|10:recovered:?T|11:refused:O|12:relayed:O|13:suggested:?T|14:trusted:O|15:recovered_seen:?U|16:recovered_new_guardians:?O|17:recovered_delay:?U|18:unreadable:?T|19:public_name:?T|20:same_name:?L@same name|21:untrusted:?T|22:contested:?O|23:frozen:?O|24:not_contact:?O|25:seen_in:?L@seen in|26:introduced:?L@met|27:heard:?L@past name|28:met_device_removed:?O|29:suite:?U|30:unreached:?O|31:added_by:?T|32:old_devices:?O|33:move_to:?U|34:own_picture:?O", RecordMaker.ONE, 17);
+    static final Desc<Records.Contact> R_CONTACT = new Desc<>("contact", "1:category:T|2:connected:O|3:identity:B8|4:introductions:O|5:met:?@met|6:name:T|7:nearby:O|8:own:O|9:picture:?T|10:recovered:?T|11:refused:O|12:relayed:O|13:suggested:?T|14:trusted:O|15:recovered_seen:?U|16:recovered_new_guardians:?O|17:recovered_delay:?U|18:unreadable:?T|19:public_name:?T|20:same_name:?L@same name|21:untrusted:?T|22:contested:?O|23:frozen:?O|24:not_contact:?O|25:seen_in:?L@seen in|26:introduced:?L@met|27:heard:?L@past name|28:met_device_removed:?O|29:suite:?U|30:unreached:?O|31:added_by:?T|32:old_devices:?O|33:move_to:?U|34:own_picture:?O|35:their_picture:?O", RecordMaker.ONE, 17);
     static final Desc<Records.ContactReach> R_CONTACT_REACH = new Desc<>("contact reach", "1:named:LT|2:said_no:O|3:shared:O|4:waiting:O", RecordMaker.ONE, 18);
     static final Desc<Records.ContactsDevice> R_CONTACT_S_DEVICE = new Desc<>("contact's device", "1:addr:?T|2:bytes_received:?U|3:bytes_sent:?U|4:carrier:?T|5:heard_ms_ago:?U|6:kept_in_touch:O|7:key:B8|8:online:O|9:open_for_s:?U|10:opened_by:?T|11:packets_dropped:?U|12:packets_lost:?U|13:route:?T|14:rtt_ms:?U|15:they_see_you_at:?T|16:through:?T|17:unreadable:?@unreadable|18:kept_alive_s:?U|19:path:?@known path|20:neighbour:O", RecordMaker.ONE, 19);
     static final Desc<Records.Conversation> R_CONVERSATION = new Desc<>("conversation", "1:connected:O|2:id:B8|3:introductions:O|4:last:?@last message|5:name:T|6:nearby:O|7:own:O|8:picture:?T|9:reach:@contact reach|10:relayed:O|11:suggested:?T|12:trusted:O|13:unread:U|14:untrusted:?T|15:contested:?O|16:frozen:?O|17:since:?U", RecordMaker.ONE, 20);
@@ -9722,7 +9728,7 @@ final class Descs {
     static final Request<Done> Q_PAIR_STOP = new Request<>(19L, "pair-stop", Page.Whole, "", "", WireKt.DONE, false, "", ArgsMaker.ONE, 18);
     static final Desc<Records.Replies.Contacts> Q_CONTACTS_REPLY = new Desc<>("contacts reply", "2:contacts:L@contact|3:more:O|4:next:?U", ReplyMaker.ONE, 14);
     static final Request<Records.Replies.Contacts> Q_CONTACTS = new Request<>(30L, "contacts", Page.After, "contacts", "after,limit", Q_CONTACTS_REPLY, false, "1:all:?O|2:after:?U|3:limit:?U|4:seen:?O", ArgsMaker.ONE, 19);
-    static final Desc<Records.Replies.Contact> Q_CONTACT_REPLY = new Desc<>("contact reply", "2:category:?T|3:name:?T|4:own:?O|5:picture:?T|6:reach:?L@group shown|7:suggested:?T|8:named:?T|9:public_name:?T|10:same_name:?L@same name|11:own_picture:?O", ReplyMaker.ONE, 15);
+    static final Desc<Records.Replies.Contact> Q_CONTACT_REPLY = new Desc<>("contact reply", "2:category:?T|3:name:?T|4:own:?O|5:picture:?T|6:reach:?L@group shown|7:suggested:?T|8:named:?T|9:public_name:?T|10:same_name:?L@same name|11:own_picture:?O|12:their_picture:?O", ReplyMaker.ONE, 15);
     static final Request<Records.Replies.Contact> Q_CONTACT = new Request<>(31L, "contact", Page.Whole, "", "", Q_CONTACT_REPLY, false, "1:who:?R|2:setting:?T|3:name:?T|4:picture:?T|5:category:?T|6:host:?T|7:public_name:?T", ArgsMaker.ONE, 20);
     static final Desc<Records.Replies.ContactStatus> Q_CONTACT_STATUS_REPLY = new Desc<>("contact-status reply", "2:devices:L@contact's device|3:direct_sessions:O|4:identity:B8|5:in_use_for_s:?U|6:introductions:O|7:last_look:L@step|8:look_every_s:U|9:looked_for:T|10:looked_s_ago:?U|11:looking:O|12:looking_since:?U|13:looks_without_session:U|14:name:T|15:nearby:@nearby|16:nearby_tries:L@step|17:own:O|18:refused:O|19:router:@router|20:sessions:L@step|21:suggested:?T|22:their_reach:L@reach seen|23:trusted:O|24:your_reach:L@reach seen|25:more:O|26:next:?U", ReplyMaker.ONE, 16);
     static final Request<Records.Replies.ContactStatus> Q_CONTACT_STATUS = new Request<>(32L, "contact-status", Page.After, "devices,last_look,nearby_tries,sessions,their_reach,your_reach", "after,limit", Q_CONTACT_STATUS_REPLY, false, "1:who:?R|2:look:?O|3:at:?T|4:after:?U|5:limit:?U", ArgsMaker.ONE, 21);
@@ -10229,7 +10235,7 @@ final class RecordMaker extends Maker {
             case 14: return new Records.Claim((String) v[0], (byte[]) v[1], (String) v[2]);
             case 15: return new Records.Conditions((Boolean) v[0], (Boolean) v[1], (Boolean) v[2]);
             case 16: return new Records.Conflict((List<String>) v[0], (Boolean) v[1], (String) v[2], (List<Records.Version>) v[3]);
-            case 17: return new Records.Contact((String) v[0], (Boolean) v[1], (byte[]) v[2], (Boolean) v[3], (Records.Met) v[4], (String) v[5], (Boolean) v[6], (Boolean) v[7], (String) v[8], (String) v[9], (Boolean) v[10], (Boolean) v[11], (String) v[12], (Boolean) v[13], (Long) v[14], (Boolean) v[15], (Long) v[16], (String) v[17], (String) v[18], (List<Records.SameName>) v[19], (String) v[20], (Boolean) v[21], (Boolean) v[22], (Boolean) v[23], (List<Records.SeenIn>) v[24], (List<Records.Met>) v[25], (List<Records.PastName>) v[26], (Boolean) v[27], (Long) v[28], (Boolean) v[29], (String) v[30], (Boolean) v[31], (Long) v[32], (Boolean) v[33]);
+            case 17: return new Records.Contact((String) v[0], (Boolean) v[1], (byte[]) v[2], (Boolean) v[3], (Records.Met) v[4], (String) v[5], (Boolean) v[6], (Boolean) v[7], (String) v[8], (String) v[9], (Boolean) v[10], (Boolean) v[11], (String) v[12], (Boolean) v[13], (Long) v[14], (Boolean) v[15], (Long) v[16], (String) v[17], (String) v[18], (List<Records.SameName>) v[19], (String) v[20], (Boolean) v[21], (Boolean) v[22], (Boolean) v[23], (List<Records.SeenIn>) v[24], (List<Records.Met>) v[25], (List<Records.PastName>) v[26], (Boolean) v[27], (Long) v[28], (Boolean) v[29], (String) v[30], (Boolean) v[31], (Long) v[32], (Boolean) v[33], (Boolean) v[34]);
             case 18: return new Records.ContactReach((List<String>) v[0], (Boolean) v[1], (Boolean) v[2], (Boolean) v[3]);
             case 19: return new Records.ContactsDevice((String) v[0], (Long) v[1], (Long) v[2], (String) v[3], (Long) v[4], (Boolean) v[5], (byte[]) v[6], (Boolean) v[7], (Long) v[8], (String) v[9], (Long) v[10], (Long) v[11], (String) v[12], (Long) v[13], (String) v[14], (String) v[15], (Records.Unreadable) v[16], (Long) v[17], (Records.KnownPath) v[18], (Boolean) v[19]);
             case 20: return new Records.Conversation((Boolean) v[0], (byte[]) v[1], (Boolean) v[2], (Records.LastMessage) v[3], (String) v[4], (Boolean) v[5], (Boolean) v[6], (String) v[7], (Records.ContactReach) v[8], (Boolean) v[9], (String) v[10], (Boolean) v[11], (Long) v[12], (String) v[13], (Boolean) v[14], (Boolean) v[15], (Long) v[16]);
@@ -10570,7 +10576,7 @@ final class ReplyMaker extends Maker {
             case 12: return new Records.Replies.PairType((String) v[0]);
             case 13: return new Records.Replies.StartsAtBoot((Boolean) v[0], (Records.Secrets) v[1]);
             case 14: return new Records.Replies.Contacts((List<Records.Contact>) v[0], (Boolean) v[1], (Long) v[2]);
-            case 15: return new Records.Replies.Contact((String) v[0], (String) v[1], (Boolean) v[2], (String) v[3], (List<Records.GroupShown>) v[4], (String) v[5], (String) v[6], (String) v[7], (List<Records.SameName>) v[8], (Boolean) v[9]);
+            case 15: return new Records.Replies.Contact((String) v[0], (String) v[1], (Boolean) v[2], (String) v[3], (List<Records.GroupShown>) v[4], (String) v[5], (String) v[6], (String) v[7], (List<Records.SameName>) v[8], (Boolean) v[9], (Boolean) v[10]);
             case 16: return new Records.Replies.ContactStatus((List<Records.ContactsDevice>) v[0], (Boolean) v[1], (byte[]) v[2], (Long) v[3], (Boolean) v[4], (List<Records.Step>) v[5], (Long) v[6], (String) v[7], (Long) v[8], (Boolean) v[9], (Long) v[10], (Long) v[11], (String) v[12], (Records.Nearby) v[13], (List<Records.Step>) v[14], (Boolean) v[15], (Boolean) v[16], (Records.Router) v[17], (List<Records.Step>) v[18], (String) v[19], (List<Records.ReachSeen>) v[20], (Boolean) v[21], (List<Records.ReachSeen>) v[22], (Boolean) v[23], (Long) v[24]);
             case 17: return new Records.Replies.Conversations((List<Records.Conversation>) v[0], (Boolean) v[1], (Long) v[2]);
             case 18: return new Records.Replies.Messages((byte[]) v[0], (List<Records.Message>) v[1], (String) v[2], (Boolean) v[3], (byte[]) v[4], (List<Records.ConversationPart>) v[5]);

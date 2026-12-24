@@ -248,7 +248,7 @@ private fun ColumnScope.ThingPage(app: AppModel, held: AllowedHeld, t: Thing) {
     if (t.ended) Says(ENDED_HERE)
     Over(WHO_IS_IN_IT)
     if (mayLookAfter(t.members).isEmpty()) Line(ONLY_YOU)
-    else for (m in t.members.filter { !it.left && !it.takenOut }) MemberLine(m)
+    else for (m in t.members.filter { !it.left && !it.takenOut }) MemberLine(app, m)
     Over(MAY_SEE_IT)
     val may = held.maySee(t)
     if (may.isEmpty()) Line(NO_PROGRAM)
@@ -268,8 +268,8 @@ private fun ColumnScope.ThingPage(app: AppModel, held: AllowedHeld, t: Thing) {
 }
 
 @Composable
-private fun MemberLine(m: Member) = ListItem(
-    leadingContent = { Avatar(m.name.take(1).uppercase(), 40, m.picture) },
+private fun MemberLine(app: AppModel, m: Member) = ListItem(
+    leadingContent = { Avatar(m.name.take(1).uppercase(), 40, app.pictureOf(m.you, m.picture)) },
     headlineContent = { Text(memberLabel(m)) },
     // A name another shares (D141), and someone contested or frozen (D276).
     supportingContent = listOfNotNull(m.sameName, m.untrusted).takeIf { it.isNotEmpty() }?.let {

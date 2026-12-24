@@ -97,7 +97,7 @@ object Made {
 
     fun contact(name: String, identity: ByteArray, unreadable: String? = null) = Records.Contact(
         "", false, identity, false, null, name, false, false, null, null, false, false, null, true, null, null, null, unreadable,
-        null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+        null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
     )
 
     fun secrets(keyIn: String? = null, why: String? = null, disk: String? = null, whyWords: String? = null) =
@@ -152,7 +152,7 @@ object Made {
 
     fun contactMet(name: String, identity: ByteArray, metDeviceRemoved: Boolean?) = Records.Contact(
         "", false, identity, false, null, name, false, false, null, null, false, false, null, true, null, null, null, null,
-        null, null, null, null, null, null, null, null, null, metDeviceRemoved, null, null, null, null, null, null,
+        null, null, null, null, null, null, null, null, null, metDeviceRemoved, null, null, null, null, null, null, null,
     )
 
     fun contacts(vararg c: Records.Contact) = Records.Replies.Contacts(c.toList(), false, null)
@@ -268,7 +268,7 @@ object Made {
     fun contactToReach(name: String, identity: ByteArray, unreached: Boolean?, addedBy: String? = null, refused: Boolean = false) =
         Records.Contact(
             "", false, identity, false, null, name, false, false, null, null, refused, false, null, true, null, null, null, null,
-            null, null, null, null, null, null, null, null, null, null, null, unreached, addedBy, null, null, null,
+            null, null, null, null, null, null, null, null, null, null, null, unreached, addedBy, null, null, null, null,
         )
 
     fun usage(name: String, kind: String?) = Records.SpaceUsage(true, 1, 0, 2, 3, name, "full", ByteArray(32), kind)
@@ -290,7 +290,7 @@ object Made {
         Records.Contact(
             "", false, ByteArray(8), false, null, name, false, own, null, null, false, false, null, true, null, null, null, null,
             null, null, null, null, null, notContact, seenIn.map { (g, n) -> Records.SeenIn(ByteArray(32), g, n) }, null,
-            heard.map { (n, how) -> Records.PastName(1, how, n, null) }, null, null, null, null, null, null, null,
+            heard.map { (n, how) -> Records.PastName(1, how, n, null) }, null, null, null, null, null, null, null, null,
         )
 
     /** A typed record as its bytes are read back: what was made is what the service's bytes would make. */
