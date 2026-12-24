@@ -3039,6 +3039,12 @@ def phone_make_admin(ctx):
     until(lambda: says("Bo · Admin"), "the role beside the name", 20)
     check("beside the names: Owner, Admin", bool(says("Bo · Admin")) and bool(says("· Owner")))
     shot("android-cg-15-member-roles")
+    # Its owner's switch, further down, is not against the edge of the screen.
+    seek("Leave group…", exact=True)
+    left = lambda words: min((n["box"][0] for n in screen() if n["text"].startswith(words)), default=None)
+    shot("android-cg-16-introduce")
+    check("Introduce people who ask to meet has the margin of the page",
+          (left("Introduce people who ask to meet") or 0) >= 36)
 
 
 def group_video_call(ctx, members, decline, pattern="smpte"):
