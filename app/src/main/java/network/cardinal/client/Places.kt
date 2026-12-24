@@ -222,20 +222,20 @@ private fun DangerRow(words: String, onClick: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatsPage(app: AppModel, notes: SnackbarHostState, list: LazyListState, chosen: ConversationId? = null) {
-    var making by remember { mutableStateOf(false) }
+    var making by rememberSaveable(key = "making") { mutableStateOf(false) }
     var starting by remember { mutableStateOf(false) }
-    var calling by remember { mutableStateOf(false) }
+    var calling by rememberSaveable(key = "calling") { mutableStateOf(false) }
     if (making) {
         var share by remember { mutableStateOf<Boolean?>(null) }
         PickPeople(app, "New group", "Make group", named = true, one = false, app.trusted(),
             onDone = { name, who -> app.newGroup(name, who, share) }, onCancel = { making = false },
             adding = "" to true,
-            askShare = if (app.haveAlwaysOn) { s -> share = s } else null)
+            askShare = if (app.haveAlwaysOn) { s -> share = s } else null, stays = true)
     }
     if (calling) {
         PickPeople(app, NEW_GROUP_CALL, "Call", named = false, one = false, app.trusted(),
             onDone = { _, who -> app.newGroupCall(who) }, onCancel = { calling = false },
-            least = 2)
+            least = 2, stays = true)
     }
     // Remove from calls: the leave of a call group, from its row.
     app.leaving?.takeIf { app.screen !is Screen.About }?.let { ask ->
@@ -664,8 +664,8 @@ fun DetailsPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
     val person = app.people.firstOrNull { it.id == id } ?: return
     if (person.isGroup) return GroupDetails(app, person, notes)
     var refusing by remember { mutableStateOf(false) }
-    var typed by remember(id) { mutableStateOf(person.name) }
-    var was by remember(id) { mutableStateOf(person.name) }
+    var typed by rememberTyped(id, key = "typed") { person.name }
+    var was by rememberTyped(id, key = "was") { person.name }
     LaunchedEffect(person.name) {
         // A new name fills the field, unless the person is changing it.
         if (typed == was) typed = person.name
@@ -788,13 +788,13 @@ fun DetailsPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
             }
             StoringRows(app, person)
             if (app.met.isNotEmpty()) Quiet(app.met, Modifier.padding(horizontal = 16.dp))
-            var introducing by remember { mutableStateOf(false) }
+            var introducing by rememberSaveable(key = "introducing") { mutableStateOf(false) }
             GoRow(null, "Introduce ${person.name} to…") { introducing = true }
             if (introducing) {
                 PickPeople(app, "Introduce ${person.name} to…", "Introduce", named = false, one = true,
                     app.trusted(setOf(person.name)),
                     onDone = { _, to -> to.firstOrNull()?.let { app.introduce(person.name, it) } },
-                    onCancel = { introducing = false })
+                    onCancel = { introducing = false }, stays = true)
             }
             // They lost every device, and ask this person's help to come back (D341).
             GoRow(null, helpBackTitle(person.name) + "…") { app.show(Screen.HelpBack(id)) }
@@ -907,14 +907,14 @@ fun ConnectionPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) 
  */
 @Composable
 fun GroupDetails(app: AppModel, group: Person, notes: SnackbarHostState) {
-    var adding by remember { mutableStateOf(false) }
-    var keeping by remember { mutableStateOf(false) }
+    var adding by rememberSaveable(key = "adding") { mutableStateOf(false) }
+    var keeping by rememberSaveable(key = "keeping") { mutableStateOf(false) }
     if (keeping) KeepDialog(app, group) { keeping = false }
     if (adding) {
         val inside = app.members.map { it.name }.toSet()
         PickPeople(app, "Add people to ${group.name}", "Add people", named = false, one = false,
             app.trusted(inside), onDone = { _, who -> app.addPeople(group.id, who) }, onCancel = { adding = false },
-            adding = group.name to false)
+            adding = group.name to false, stays = true)
     }
     val context = LocalContext.current
     Scaffold(
@@ -1041,7 +1041,7 @@ fun GroupDetails(app: AppModel, group: Person, notes: SnackbarHostState) {
 /** Keep this group: a name, pre-filled with the one it holds, and that it cannot be undone. */
 @Composable
 private fun KeepDialog(app: AppModel, group: Person, dismiss: () -> Unit) {
-    var name by remember { mutableStateOf(app.storedName(group.id).ifEmpty { group.name }) }
+    var name by rememberTyped(key = "keep name") { app.storedName(group.id).ifEmpty { group.name } }
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(KEEP_TITLE) },
@@ -1160,7 +1160,7 @@ private fun partIcon(p: SettingsPart) = when (p) {
 /** Settings: the profile, Devices, and the parts, in the order people look for them. */
 @Composable
 fun SettingsPage(app: AppModel, notes: SnackbarHostState) {
-    var changingMe by remember { mutableStateOf(false) }
+    var changingMe by rememberSaveable { mutableStateOf(false) }
     if (changingMe) {
         NameDialog("Your name", app.myName, "Change", { changingMe = false }) {
             changingMe = false
@@ -1396,17 +1396,18 @@ fun Storage(app: AppModel, used: List<SpaceUsage>) {
 /** Use an invitation: paste or scan what someone sent, and Connect. */
 @Composable
 fun UseInvitationPage(app: AppModel, notes: SnackbarHostState) {
-    var code by rememberSaveable { mutableStateOf("") }
+    // Never `rememberSaveable`, which Android writes down: whoever has it may use it.
+    val code = app.invitationTyped
     LaunchedEffect(app.arrived) {
         app.arrived?.let {
-            code = it
+            app.invitationTyped = it
             app.tookArrived()
         }
     }
     val scan = rememberLauncherForActivityResult(ScanContract()) { read ->
         read.contents?.let {
             // Kept in the field, so that after Stop it can be tried again without scanning.
-            code = it
+            app.invitationTyped = it
             app.useInvitation(it)
         }
     }
@@ -1427,7 +1428,7 @@ fun UseInvitationPage(app: AppModel, notes: SnackbarHostState) {
             )
             OutlinedTextField(
                 value = code,
-                onValueChange = { code = it },
+                onValueChange = { app.invitationTyped = it },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Paste what they sent you") },
                 isError = trouble != null,
@@ -1511,8 +1512,8 @@ fun invitationMessage(name: String, code: String) =
 @Composable
 fun InvitePage(app: AppModel, notes: SnackbarHostState) {
     var hostsOnly by rememberSaveable { mutableStateOf(false) }
-    var address by rememberSaveable { mutableStateOf("") }
-    var forWhom by rememberSaveable { mutableStateOf(app.invitationFor.orEmpty()) }
+    var address by rememberTyped()
+    var forWhom by rememberTyped { app.invitationFor.orEmpty() }
     var showingQr by rememberSaveable { mutableStateOf(false) }
     var showingCode by rememberSaveable { mutableStateOf(false) }
     val qrPlace = remember { BringIntoViewRequester() }

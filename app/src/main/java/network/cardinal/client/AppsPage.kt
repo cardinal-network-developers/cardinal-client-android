@@ -37,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,10 +45,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -84,6 +83,7 @@ fun opensSoon(name: String) = "“$name” opens here as soon as it arrives."
 @Composable
 fun AppsPage(app: AppModel, notes: SnackbarHostState, strip: Boolean) {
     val s = Stage.of(LocalContext.current)
+    LaunchedEffect(Unit) { s.comeBack() }
     val start = s.start
     when {
         s.bringing && !s.trial -> ImportPage(s)
@@ -146,7 +146,7 @@ private fun AppsList(app: AppModel, s: Stage, start: JSONObject, notes: Snackbar
     val messages = remember { SnackbarHostState() }
     Say(s, messages)
     var starting by remember { mutableStateOf(false) }
-    var naming by remember { mutableStateOf<Int?>(null) }
+    var naming by rememberSaveable { mutableStateOf<String?>(null) }
     val places = start.getJSONArray("places").map { getJSONObject(it) }
     val apps = start.getJSONArray("apps").map { getJSONObject(it) }
     val until = start.words("until")
@@ -181,7 +181,7 @@ private fun AppsList(app: AppModel, s: Stage, start: JSONObject, notes: Snackbar
             }
             if (places.isEmpty() && start.getBoolean("known")) {
                 Text(APPS_SAYS, Modifier.padding(16.dp, 4.dp, 16.dp, 12.dp), MaterialTheme.colorScheme.onSurfaceVariant)
-                Kinds(apps) { naming = it }
+                Kinds(apps) { naming = apps[it].getString("name") }
             }
         }
     }
@@ -189,11 +189,13 @@ private fun AppsList(app: AppModel, s: Stage, start: JSONObject, notes: Snackbar
         AlertDialog(
             onDismissRequest = { starting = false },
             title = { Text("New") },
-            text = { Column(Modifier.verticalScroll(rememberScrollState())) { Kinds(apps) { starting = false; naming = it } } },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) { Kinds(apps) { starting = false; naming = apps[it].getString("name") } } },
             confirmButton = { TextButton({ starting = false }) { Text("Cancel") } },
         )
     }
-    naming?.let { i -> Naming(apps[i].getString("name"), { naming = null }) { s.look.ask("New", JSONArray(listOf(i, it))) } }
+    // there again with the app, it waits for what there is to start
+    apps.indexOfFirst { it.getString("name") == naming }.takeIf { it >= 0 }
+        ?.let { i -> Naming(naming!!, { naming = null }) { s.look.ask("New", JSONArray(listOf(i, it))) } }
 }
 
 /** The applications a new one can be of, each with its sentence. */
@@ -216,7 +218,7 @@ fun AppRow(icon: JSONObject, name: String, under: String, lines: Int = 1, onClic
 /** The name of a new one, which is what it is until the person says otherwise. */
 @Composable
 private fun Naming(kind: String, close: () -> Unit, start: (String) -> Unit) {
-    var name by remember { mutableStateOf(TextFieldValue(kind, TextRange(0, kind.length))) }
+    var name by rememberTypedOver { kind }
     val go = { if (name.text.isNotBlank()) { close(); start(name.text.trim()) } }
     AlertDialog(
         onDismissRequest = close,

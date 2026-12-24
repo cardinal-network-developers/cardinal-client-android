@@ -10,10 +10,13 @@ import android.content.Intent
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
+import android.os.Bundle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.os.bundleOf
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -137,10 +140,16 @@ data class ShownInvitation(val heading: String, val says: String, val code: Stri
  * What is on show. It holds what the service last said, and asks again when
  * the service says something changed, so it cannot drift from the service.
  */
-class AppModel(application: Application) : AndroidViewModel(application) {
+class AppModel(application: Application, saved: SavedStateHandle) : AndroidViewModel(application) {
     private val service = ServiceLink(CardinalService.socketPath(application))
 
-    private var shownScreen by mutableStateOf<Screen>(if (Trial.ON) Screen.Apps else Screen.People)
+    /** Where the person was, where Android took the app away behind another ([whereNow]). */
+    private val was: Bundle? = saved[WHERE]
+
+    /** The page that came back so, until it is known whether what it is of is still there. */
+    private var cameBack = was != null
+
+    private var shownScreen by mutableStateOf(was?.page(PAGE) ?: if (Trial.ON) Screen.Apps else Screen.People)
     var screen: Screen
         get() = shownScreen
         private set(value) {
@@ -391,7 +400,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         private set
     var files by mutableStateOf(emptyList<FileEntry>())
         private set
-    var path by mutableStateOf("")
+    var path by mutableStateOf(was?.getString(FOLDER).orEmpty())
         private set
 
     /** What the folder shown is, as the service says. */
@@ -690,14 +699,49 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { TextSize.keep(getApplication(), v) }
     }
 
-    /** What is written and not yet sent, by conversation: kept while the app runs. */
-    private val drafts = mutableMapOf<ConversationId, String>()
+    /** What is written and not yet sent, by conversation: until it is, on this device. */
+    private val drafts = Drafts(File(application.noBackupFilesDir, "drafts")) { mayKeep(application, it) }
+    private var writingDrafts: Job? = null
 
-    fun draftOf(id: ConversationId): String = drafts[id].orEmpty()
+    fun draftOf(id: ConversationId): String = drafts.of(id)
 
     fun keepDraft(id: ConversationId, text: String) {
-        if (text.isEmpty()) drafts.remove(id) else drafts[id] = text
+        drafts.keep(id, text)
+        writingDrafts?.cancel()
+        // Gone at once where it is sent or cleared; what is typed, at the next pause.
+        if (text.isEmpty()) return drafts.write()
+        writingDrafts = viewModelScope.launch {
+            delay(DRAFT_PAUSE_MS)
+            drafts.write()
+        }
     }
+
+    /** The window goes from the screen, and Android may end the app without another word. */
+    fun keepDrafts() = drafts.writeNow()
+
+    /** What is being answered or changed in the conversation on show. */
+    var writing by mutableStateOf(was?.getStringArrayList(WRITING)?.let { w ->
+        ConversationId.ofKey(w[0])?.let { Writing(it, Id.ofHex(w[1]), Id.ofHex(w[2]), w[3]) }?.takeIf { it.replying != null || it.editing != null }
+    })
+
+    /** An invitation being pasted: in memory alone, for as long as its page is open. */
+    var invitationTyped by mutableStateOf("")
+
+    /** Where the person is, as Android asks for it when the window goes from the screen. */
+    private fun whereNow(): Bundle {
+        val r = renaming
+        val w = writing?.takeIf { it.editing == null || mayKeep(getApplication(), it.text) }
+        return bundleOf(
+            PAGE to ArrayList(screen.inWords()),
+            DEVICES_FROM to devicesFrom?.let { ArrayList(it.inWords()) },
+            FOLDER to path,
+            WRITING to w?.let { arrayListOf(it.chat.key, it.replying?.hex.orEmpty(), it.editing?.hex.orEmpty(), it.text) },
+            RENAMING to r?.let { arrayListOf(it.space.hex, it.name, "${it.others}") },
+            OPEN_APP to Stage.left(),
+        )
+    }
+
+    private fun Bundle.page(name: String): Screen? = getStringArrayList(name)?.let(::screenOf)
 
     /** The copies of files in this app's cache. */
     private val inCache = Copies.of(application)
@@ -724,6 +768,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
+        saved.setSavedStateProvider(WHERE, ::whereNow)
+        if (!Stage.made) Stage.was = was?.getString(OPEN_APP)
         viewModelScope.launch {
             TextSize.of(getApplication()).collect { chatScale = it }
         }
@@ -849,6 +895,18 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
         /** How often the program is asked again, counted in looks for the service, a second apart. */
         const val ASK_WHY_EVERY = 15
+
+        /** So long after the last letter a draft is written down. */
+        private const val DRAFT_PAUSE_MS = 2_000L
+
+        // Where the person was, and its parts ([whereNow]).
+        private const val WHERE = "where"
+        private const val PAGE = "page"
+        private const val DEVICES_FROM = "devices-from"
+        private const val FOLDER = "folder"
+        private const val WRITING = "writing"
+        private const val RENAMING = "renaming"
+        private const val OPEN_APP = "open-app"
     }
 
     fun clearNote() {
@@ -867,6 +925,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
         if (next !is Screen.Connection || next.id != offering) offering = null
         copySaid = null
+        if ((next as? Screen.Chat)?.id != writing?.chat) writing = null
+        if (next !is Screen.Add) invitationTyped = ""
         screen = next
         emptied = null
         if (next is Screen.Files) path = ""
@@ -890,7 +950,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         show(Screen.Devices)
     }
 
-    private var devicesFrom: Screen? = null
+    private var devicesFrom: Screen? = was?.page(DEVICES_FROM)
 
     fun back(): Boolean {
         val s = screen
@@ -946,6 +1006,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             // words before anything else, though the phone is theirs again.
             // So is one coming back with a contact's help: until its answer is here, that page stays.
             if (status.identity == null || setup.afterRecovery || pending == COME_BACK) {
+                // Nobody's phone yet, or nobody's any more.
+                if (status.identity == null) drafts.clear()
                 needsSetup = true
                 away = null
                 if (Trial.ON) return beSomeone()
@@ -1052,7 +1114,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             // A group on show that moved on is on show under its new id,
             // as it was: the same group.
             when (val s = screen) {
-                is Screen.Chat -> movedTo(people, s.id)?.let { screen = Screen.Chat(it) }
+                is Screen.Chat -> movedTo(people, s.id)?.let {
+                    writing = writing?.copy(chat = it)
+                    screen = Screen.Chat(it)
+                }
                 is Screen.About -> movedTo(people, s.id)?.let { screen = Screen.About(it) }
                 is Screen.HelpBack -> movedTo(people, s.id)?.let { screen = Screen.HelpBack(it) }
                 is Screen.Keeping -> movedTo(people, s.id)?.let { screen = Screen.Keeping(it) }
@@ -1066,6 +1131,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 else -> null
             }
             if (on != null && groupGone(before, people, on)) show(Screen.People)
+            // Nor does one that came back with the app, whoever it is of.
+            val of = (screen as? Screen.Connection)?.id ?: (screen as? Screen.Keeping)?.id ?: on
+            if (cameBack && of != null && people.none { it.id == of } && movedTo(people, of) == null) show(Screen.People)
+            if (before.isNotEmpty() || people.isNotEmpty()) drafts.only(people)
             when (val s = screen) {
                 is Screen.Chat -> {
                     loadChat(s.id)
@@ -1088,7 +1157,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 is Screen.Keeping -> loadHostings()
                 is Screen.Add, is Screen.HelpBack -> {}
                 Screen.Files -> {
-                    val reply = service.ask(Asks.Files(path = path))
+                    val reply = try {
+                        service.ask(Asks.Files(path = path))
+                    } catch (e: ServiceError) {
+                        // The folder that came back with the app may be gone since.
+                        if (!cameBack || path.isEmpty()) throw e
+                        path = ""
+                        service.ask(Asks.Files(path = path))
+                    }
                     files = reply.files.map(::fileFrom)
                     place = placeFrom(reply.place)
                 }
@@ -1151,6 +1227,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
+            cameBack = false
         } catch (_: java.io.IOException) {
             away = STARTING
         } catch (e: ServiceError) {
@@ -3535,7 +3612,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** What the person is renaming, on show. */
-    var renaming by mutableStateOf<Renaming?>(null)
+    var renaming by mutableStateOf(was?.getStringArrayList(RENAMING)?.let { r -> Id.ofHex(r[0])?.let { Renaming(it, r[1], r[2] == "true") } })
         private set
 
     /** Rename…, of an application's space, by its id: another may have the same name. */

@@ -10,6 +10,7 @@ import android.util.Log
 import android.view.Choreographer
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
@@ -17,6 +18,8 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import java.io.File
 import java.util.TimeZone
 import java.util.concurrent.Executors
+import network.cardinal.client.mayKeep
+import network.cardinal.client.opensSoon
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -39,6 +42,29 @@ class Zoom {
 class Held(val thing: String, val stood: Place, val grid: Boolean, val from: Offset, val page: Int)
 
 /**
+ * What stands on the sheet of a thing, [what] being what the library says of
+ * it, and what was typed there and is not in the space yet. It is here, for
+ * the page is made anew when the phone is turned.
+ */
+class OnSheet(val what: JSONObject) {
+    val kinds = what.getJSONArray("kinds").map { getJSONObject(it) }
+    var typed by mutableStateOf(Typed(kinds[0]))
+        private set
+
+    /** One of another kind is to be made. */
+    fun of(kind: JSONObject) {
+        if (kind !== typed.kind) typed = Typed(kind)
+    }
+}
+
+/** The fields of a sheet as they are now, by their keys, and what it is called. */
+class Typed(val kind: JSONObject) {
+    val lines = kind.getJSONArray("lines").map { getJSONObject(it) }
+    val now = mutableStateMapOf<Long, String>().apply { lines.forEach { put(it.getLong("key"), it.getString("text")) } }
+    var title by mutableStateOf(kind.getString("title"))
+}
+
+/**
  * Apps, and the one that is open: what is shown, and everything a person can
  * do to it. What a thing does is the library's; this only hands it on.
  */
@@ -54,7 +80,7 @@ class Stage private constructor(val context: Context) {
     var screen by mutableStateOf<JSONObject?>(null)
     var tree by mutableStateOf<Node?>(null)
     var said by mutableStateOf<Said?>(null)
-    var sheet by mutableStateOf<JSONObject?>(null)
+    var sheet by mutableStateOf<OnSheet?>(null)
     var finding by mutableStateOf<String?>(null)
     var lap by mutableStateOf<Lap?>(null)
 
@@ -297,7 +323,14 @@ class Stage private constructor(val context: Context) {
 
     /** Goes to a space, by its whole id or the start of it: at once, or as it arrives, with [until] said for as long. */
     fun go(space: String, until: String) {
+        // what it came back with is for this one, or for none
+        val before = was?.let { runCatching { JSONObject(it) }.getOrNull() } ?: again
+        was = null
+        again = null
         if (screen?.getString("space") == space.take(32)) return
+        again = before?.takeIf { it.getString("space") == space.take(32) }
+        patience = SystemClock.uptimeMillis() + PATIENCE
+        tapped = null
         wake()
         said = null
         now(look.ask("Go", JSONArray(listOf(space, until))) as? JSONObject ?: return)
@@ -311,6 +344,7 @@ class Stage private constructor(val context: Context) {
 
     /** Nothing of an application's is on the screen. */
     fun close() {
+        again = null
         if (start?.words("until") != null || start == null) leave(look.ask("Close") as JSONObject)
     }
 
@@ -332,6 +366,66 @@ class Stage private constructor(val context: Context) {
         change = s.getBoolean("change")
         start = null
         show(moves)
+        goOn()
+    }
+
+    // ---- What is kept while the phone has the app taken away ----
+
+    /** What was open and typed when it was, until all of it is there again; and how long that is waited for. */
+    private var again: JSONObject? = null
+    private var patience = 0L
+    private var tapped: String? = null
+
+    /** Where the person is, and what of the sheet is only there: what they typed that may be kept. */
+    private fun left(): String? {
+        again?.let { return "$it" }
+        val s = screen?.takeIf { !trial && !bringing } ?: return null
+        val on = JSONObject().put("space", s.getString("space")).put("name", s.getString("name"))
+        opened?.let { on.put("opened", look.ask("Mark", it)) }
+        sheet?.let { o ->
+            val t = o.typed
+            val lines = JSONObject()
+            // the rest is as it was, or as somebody else has it by then
+            t.lines.forEach { l -> t.now[l.getLong("key")]?.takeIf { it != l.getString("text") && mayKeep(context, it) }?.let { lines.put(l.getString("key"), it) } }
+            val sheet = JSONObject().put("kind", t.kind.getLong("kind")).put("lines", lines)
+            o.what.words("thing")?.let { sheet.put("thing", look.ask("Mark", it)) }
+            if (t.title != t.kind.getString("title") && mayKeep(context, t.title)) sheet.put("title", t.title)
+            on.put("sheet", sheet)
+        }
+        return "$on"
+    }
+
+    /** Apps is on the screen: it goes on where it was, if it was taken away. */
+    fun comeBack() {
+        val it = runCatching { JSONObject(was ?: return) }.getOrNull() ?: return
+        go(it.getString("space"), opensSoon(it.getString("name")))
+    }
+
+    /** Opens what was open and the sheet that was on it, once the space has come that far; not over what the person does now. */
+    private fun goOn() {
+        val all = again ?: return
+        if (SystemClock.uptimeMillis() > patience) { again = null; return }
+        all.optJSONObject("opened")?.let { mark ->
+            val id = look.ask("Marked", mark) as? String ?: return
+            if (opened != id) {
+                // it will not open
+                if (tapped == id) { again = null; return }
+                tapped = id
+                look.ask("Tap", JSONObject().put("Open", JSONObject().put("thing", id)))
+                // which comes here once more
+                return draw(false)
+            }
+        }
+        val was = all.optJSONObject("sheet")
+        val thing = was?.optJSONObject("thing")?.let { look.ask("Marked", it) as? String ?: return }
+        val on = was?.let { sheetOf(thing) ?: return }
+        again = null
+        val kind = on?.kinds?.firstOrNull { it.getLong("kind") == was.getLong("kind") } ?: return
+        on.of(kind)
+        was.words("title")?.let { on.typed.title = it }
+        val lines = was.getJSONObject("lines")
+        for (key in on.typed.now.keys.toList()) lines.words("$key")?.let { on.typed.now[key] = it }
+        sheet = on
     }
 
     /** Has boxes for what is near the part of the screen that is seen. */
@@ -412,6 +506,7 @@ class Stage private constructor(val context: Context) {
 
     /** Answers whether it was taken: a second tap of a tired hand is not. */
     fun tap(n: Node): Boolean {
+        again = null
         val now = SystemClock.uptimeMillis()
         if (Log.isLoggable("look", Log.DEBUG)) timed(now)
         if (n.band) {
@@ -472,6 +567,7 @@ class Stage private constructor(val context: Context) {
 
     /** One step back: from one thing to its list, and from the list to the page of them all. */
     fun back() {
+        again = null
         if (trial && opened == first) return tryOn(false)
         if (opened == null) {
             // what could be undone was said of the list that is left
@@ -492,8 +588,12 @@ class Stage private constructor(val context: Context) {
 
     /** The sheet of a thing, or of a new one. */
     fun open(thing: String?) {
-        sheet = (look.ask("Sheet", thing) as JSONObject).takeIf { it.getJSONArray("kinds").length() > 0 }
+        again = null
+        sheet = sheetOf(thing)
     }
+
+    private fun sheetOf(thing: String?) =
+        (look.ask("Sheet", thing) as JSONObject).takeIf { it.getJSONArray("kinds").length() > 0 }?.let(::OnSheet)
 
     /** Puts a picture in the space, and hands on what it is there: none where it could not be, which is said. */
     fun put(path: String, then: (String?) -> Unit) {
@@ -534,8 +634,17 @@ class Stage private constructor(val context: Context) {
         private val ANSWERS = setOf("Given", "Sent", "Settled")
         private const val DAY = 24 * 60 * 60_000L
 
+        /** So long after it came back what it was at may still open by itself. */
+        private const val PATIENCE = 60_000L
+
         private var one: Stage? = null
         val made get() = one != null
+
+        /** What Android kept of the one before, until Apps is on the screen again. */
+        var was: String? = null
+
+        /** What there is to go on with later, in words: none where none is open. */
+        fun left(): String? = was ?: one?.left()
 
         /** For as long as the program runs: the window may be made again, and the library is not. */
         fun of(context: Context) = one ?: Stage(context.applicationContext).also { one = it }

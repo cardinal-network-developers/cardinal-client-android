@@ -44,7 +44,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -95,9 +94,8 @@ fun String.upper() = replaceFirstChar { it.titlecase() }
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Sheet(what: JSONObject, s: Stage) {
-    val kinds = what.getJSONArray("kinds").map { getJSONObject(it) }
-    var kind by remember { mutableStateOf(kinds[0]) }
+fun Sheet(on: OnSheet, s: Stage) {
+    val (what, kinds, typed) = Triple(on.what, on.kinds, on.typed)
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val close = { scope.launch { state.hide() }.invokeOnCompletion { s.sheet = null } }
@@ -108,20 +106,18 @@ fun Sheet(what: JSONObject, s: Stage) {
                 OutlinedButton({ close(); s.bring() }, Modifier.fillMaxWidth()) { Text("Bring in from a PDF or photos") }
                 Spacer(Modifier.height(16.dp))
             }
-            if (kinds.size > 1) Chips(kinds.map { it.getString("name").upper() }, kinds.indexOf(kind)) { kind = kinds[it] }
-            key(kind) { Lines(what, kind, s) { close() } }
+            if (kinds.size > 1) Chips(kinds.map { it.getString("name").upper() }, kinds.indexOf(typed.kind)) { on.of(kinds[it]) }
+            key(typed) { Lines(what, typed, s) { close() } }
         }
     }
 }
 
 @Composable
-private fun Lines(what: JSONObject, kind: JSONObject, s: Stage, close: () -> Unit) {
+private fun Lines(what: JSONObject, typed: Typed, s: Stage, close: () -> Unit) {
+    val (kind, lines, now) = Triple(typed.kind, typed.lines, typed.now)
     val small = MaterialTheme.typography.bodySmall
     val soft = MaterialTheme.colorScheme.onSurfaceVariant
     val thing = what.words("thing")
-    val lines = kind.getJSONArray("lines").map { getJSONObject(it) }
-    val now = remember { mutableStateMapOf<Long, String>().apply { lines.forEach { put(it.getLong("key"), it.getString("text")) } } }
-    var title by remember { mutableStateOf(kind.getString("title")) }
     var said by remember { mutableStateOf("") }
     val first = remember { FocusRequester() }
     // the lines that look like the person's recovery words, and none for what it is called
@@ -130,7 +126,7 @@ private fun Lines(what: JSONObject, kind: JSONObject, s: Stage, close: () -> Uni
         val fields = JSONArray(now.map { (k, v) -> JSONArray(listOf(k, v)) })
         val answer = s.look.ask(
             "Keep", "thing" to thing, "kind" to kind.getLong("kind"), "within" to what.getString("within"),
-            "title" to title, "fields" to fields, "now" to System.currentTimeMillis(), "sure" to sure,
+            "title" to typed.title, "fields" to fields, "now" to System.currentTimeMillis(), "sure" to sure,
         ) as? JSONObject
         val not = answer?.words("not")
         words = answer?.optJSONArray("words")?.map { if (isNull(it)) null else getLong(it) }.orEmpty()
@@ -142,12 +138,12 @@ private fun Lines(what: JSONObject, kind: JSONObject, s: Stage, close: () -> Uni
                 said = s.act(answer, quiet = true)
                 // the next one is likely to go in the same place, and by the same person
                 lines.filter { it.isNull("groups") && it.getString("type") !in listOf("member", "time") }.forEach { now[it.getLong("key")] = "" }
-                title = ""
+                typed.title = ""
                 first.requestFocus()
             }
         }
     }
-    val enter = { if (title.isNotBlank()) keep(false) }
+    val enter = { if (typed.title.isNotBlank()) keep(false) }
     if (words.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = { words = emptyList() },
@@ -155,7 +151,7 @@ private fun Lines(what: JSONObject, kind: JSONObject, s: Stage, close: () -> Uni
             text = { Text(WORDS_SAYS) },
             confirmButton = {
                 TextButton({
-                    words.forEach { if (it == null) title = "" else now[it] = "" }
+                    words.forEach { if (it == null) typed.title = "" else now[it] = "" }
                     words = emptyList()
                 }) { Text("Take them out") }
             },
@@ -163,14 +159,14 @@ private fun Lines(what: JSONObject, kind: JSONObject, s: Stage, close: () -> Uni
         )
     }
 
-    Field(kind.getString("called"), title, { title = it }, MaterialTheme.typography.titleLarge, kind.getString("called").upper() + "…", enter, Modifier.focusRequester(first))
+    Field(kind.getString("called"), typed.title, { typed.title = it }, MaterialTheme.typography.titleLarge, kind.getString("called").upper() + "…", enter, Modifier.focusRequester(first))
     // of one there is already all is seen, with no keyboard over half of it, until something is tapped
     LaunchedEffect(Unit) { if (thing == null) first.requestFocus() }
     // the name of something finished offers it again
-    val again = if (thing != null || title.isBlank()) null else s.look.ask("Again", "kind" to kind.getLong("kind"), "within" to what.getString("within"), "text" to title) as? JSONArray
+    val again = if (thing != null || typed.title.isBlank()) null else s.look.ask("Again", "kind" to kind.getLong("kind"), "within" to what.getString("within"), "text" to typed.title) as? JSONArray
     again?.map { getJSONObject(it) }?.take(4)?.forEach { a ->
         Row(
-            Modifier.fillMaxWidth().clickable { said = s.act(s.look.ask("Once", a), quiet = true); title = "" }.heightIn(48.dp),
+            Modifier.fillMaxWidth().clickable { said = s.act(s.look.ask("Once", a), quiet = true); typed.title = "" }.heightIn(48.dp),
             Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
         ) {
             Text("↩", color = soft)
@@ -209,7 +205,7 @@ private fun Lines(what: JSONObject, kind: JSONObject, s: Stage, close: () -> Uni
         if (thing != null) TextButton({ close(); s.delete(thing) }) { Text("Delete", color = soft, style = small) }
         Text(said, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, soft, style = small, maxLines = 2)
         TextButton(close) { Text(if (thing == null) "Done" else "Cancel", color = soft, style = small) }
-        Button({ keep(false) }, enabled = title.isNotBlank(), shape = MaterialTheme.shapes.small) {
+        Button({ keep(false) }, enabled = typed.title.isNotBlank(), shape = MaterialTheme.shapes.small) {
             Text(if (thing == null) "Add" else "Save", fontWeight = FontWeight.SemiBold)
         }
     }

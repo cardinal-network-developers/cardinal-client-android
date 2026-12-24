@@ -712,6 +712,22 @@ said at the foot of the page (`members`' `waiting`).
 drive it on an emulator of their own (`apps_phone.py`), with people of
 `node/crates/look/scripts/people.py`.
 
+**What somebody was writing stays** when Android takes the app away behind
+another (`Kept.kt`). What is typed into a conversation is in a file of the
+app's (`no_backup/drafts`), which no backup and no move to another phone takes
+along: it goes as the message is sent or the field cleared, and with its
+conversation. The page that was open, a message being answered or changed,
+the list that was open with what its sheet has and the space has not yet, and
+the forms for a list, a group, a name or an invitation are in the state
+Android keeps of the screen (`rememberTyped`, `AppModel.whereNow`,
+`Stage.left`), until the person closes the app. Not kept: what looks like
+recovery words, or half of them, and what holds an invitation (`mayKeep`);
+and nothing of the fields that ask for those, for a code or for a key, which
+are never `rememberSaveable`. A new field that may hold a secret is not to be
+either.
+
+    … scripts/kept.py       # the app taken away behind, from the recent apps and from its icon; turned; the phone started again
+
 **Pages are brought in** (D373; `look/ImportPage.kt`, `look/Pages.kt`, `native/src/bringing.rs`)
 by the node's `crates/import`. What was picked is kept in files at every step, so
 that Android may stop this while the person is in an AI's app. There is one import
