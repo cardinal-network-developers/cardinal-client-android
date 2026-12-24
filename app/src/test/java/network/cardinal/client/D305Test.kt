@@ -130,15 +130,17 @@ class D305Test {
             "Your lost phone removed Eve from Garden club, and the group waits for you to say so.",
         )
         val undone = "Your lost phone handed a group to Fay. That is undone, unless you say in a group that it was you."
-        // Before: under what is only so where the device was lost.
+        // Before: what is only so where somebody might have used it stands with that question (D374).
         assertEquals(
             listOf(
                 removeDeviceSays("Ana's phone"),
                 "Ana's phone added Cy and Dee to Family; they stay until its owner takes them out.",
-                IF_LOST,
-            ) + changes + undone,
+            ),
             removeDeviceBody("Ana's phone", r),
         )
+        assertEquals(listOf("If somebody else might have used it:") + changes + undone, ifSomebody(r))
+        assertEquals(emptyList<String>(), ifSomebody(Made.removal("Phone", null, null, null)))
+        assertEquals(emptyList<String>(), ifSomebody(null))
         // In a group of their own, the person takes them out themselves.
         assertEquals("Ana's phone added Cy and Dee to Family; you can take them out afterwards.", removeDeviceBody("Ana's phone", r) { true }[1])
         assertEquals("Ana's phone added Cy and Dee to Family; you can take them out.", removedLines(r, lost = true) { true }[1])

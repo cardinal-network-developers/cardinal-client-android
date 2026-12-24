@@ -2052,33 +2052,90 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         notMe = if (on) notMe + (m to chat) else notMe - m
     }
 
-    /** Keeps what was the person's in a space of the review, leaving out what they marked [NOT_ME] and after. */
+    /** What is ticked as not them in the review: held here, so that leaving the page to look at a conversation loses none. */
+    private var ticked by mutableStateOf(emptySet<Id>())
+
+    fun markInReview(id: Id, on: Boolean) {
+        ticked = if (on) ticked + id else ticked - id
+    }
+
+    /** Of what the review shows of a space, what is ticked as not them. */
+    fun markedIn(r: ReviewShown): Set<Id> = (r.changes + r.latest).map { it.first }.filterTo(mutableSetOf()) { it in ticked }
+
+    /** What keeping a space leaves out: what is ticked in the review, and what is marked in its conversation. */
+    fun leftOut(r: ReviewShown): List<Id> = notMeMarked(r.chat, notMe, (r.changes + r.latest).map { it.first }.filter { it in ticked })
+
+    /** `review-keep` of a space, leaving out what they marked [NOT_ME] and after; the marks are let go once it is kept. */
+    private suspend fun keep(r: ReviewShown, leftOut: List<Id>) {
+        service.ask(reviewKeep(r.space, leftOut))
+        ticked = ticked - leftOut.toSet()
+        notMe = notMe.filterValues { it != r.chat }
+        notKept = notKept - r.space
+    }
+
+    /** Keeps what was the person's in a space of the review. */
     fun keepReviewed(r: ReviewShown, notMe: List<Id>) = act {
-        service.ask(reviewKeep(r.space, notMe))
+        keep(r, notMe)
         note = reviewKeptLine(r.name, notMe.size)
-        // Marks are let go once the space is kept.
-        this@AppModel.notMe = this@AppModel.notMe.filterValues { it != r.chat }
+    }
+
+    /** Of [keepEverything]: each space that could not be kept, and why. */
+    var notKept by mutableStateOf(emptyMap<Id, String>())
+        private set
+
+    /** Keeps each of [all] as its own button would (D374); one that fails holds up no other, and the review says which is left. */
+    fun keepEverything(all: List<ReviewShown>) = act {
+        val failed = mutableMapOf<Id, String>()
+        for (r in all) {
+            try {
+                keep(r, leftOut(r))
+            } catch (e: ServiceError) {
+                failed[r.space] = e.message.orEmpty()
+            }
+        }
+        // Kept on another device meanwhile, it is refused here and waits no more.
+        if (failed.isNotEmpty()) {
+            val left = service.ask(Asks.Review()).spaces.map { Id(it.space) }
+            failed.keys.retainAll(left.toSet())
+        }
+        notKept = failed
+        note = everythingKeptLine(all.size - failed.size, failed.size)
     }
 
     /**
-     * Removes one of the person's devices, lost or no longer used
+     * Removes one of the person's devices, as [gone] says it went
      * (`remove-device`); where the service needs the recovery words (error
      * 5), says so and waits for them ([removing]). What it added that
-     * stays, and whom the person guards that it held, are told after.
+     * stays, and whom the person guards that it held, are told after. A
+     * removal that takes longer than half a second says that it goes on
+     * ([removingNow]).
      */
-    fun removeDevice(d: Device, lost: Boolean, words: String? = null) = act {
+    fun removeDevice(d: Device, gone: Gone, words: String? = null) = act {
+        val says = viewModelScope.launch {
+            delay(500)
+            removingNow = d.name to gone
+        }
         try {
-            val r = service.ask(Asks.RemoveDevice(who = d.key.ref, lost = lost, words = words?.trim()?.ifEmpty { null }))
+            val r = service.ask(Asks.RemoveDevice(who = d.key.ref, lost = gone.lost, words = words?.trim()?.ifEmpty { null }))
             removing = null
-            removed = removedLines(r, lost) { roleIn(it) == "owner" }
-            runCatching { lostHeldLine(service.ask(Asks.Guarding())) }.getOrNull()?.let { line ->
+            val guarding = runCatching { service.ask(Asks.Guarding()) }.getOrNull()
+            val held = guarding?.takeIf { gone == Gone.Unused }?.let { stillHeldLine(r.name, it) }
+            removed = removedLines(r, gone.lost) { roleIn(it) == "owner" } + listOfNotNull(held)
+            guarding?.let(::lostHeldLine)?.let { line ->
                 if (told.none { it.line == line }) told = told + toldCard(line)
             }
         } catch (e: ServiceError) {
-            if (e.status == Records.STATUS_NEEDS_WORDS) removing = Removing(d, lost, removeWordsSays(e.message.orEmpty()))
+            if (e.status == Records.STATUS_NEEDS_WORDS) removing = Removing(d, gone, removeWordsSays(e.message.orEmpty()))
             else throw e
+        } finally {
+            says.cancel()
+            removingNow = null
         }
     }
+
+    /** The device whose removal goes on, by name, and how it went, while it takes long enough to say so. */
+    var removingNow by mutableStateOf<Pair<String, Gone>?>(null)
+        private set
 
     /**
      * Remove… on a device: first what removing it would leave, as the
@@ -2091,22 +2148,27 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         removalAsked = try {
             // As lost: only then does the service say what becomes of the group changes it made (D334), and nothing else differs.
             val said = service.ask(Asks.RemoveDevice(who = d.key.ref, lost = true, preview = true))
-            RemovalAsked(d, removeDeviceBody(d.name, said) { roleIn(it) == "owner" })
+            RemovalAsked(d, removeDeviceBody(d.name, said) { roleIn(it) == "owner" }, ifSomebody(said))
         } catch (e: ServiceError) {
-            previewTaken(e)?.let { note = it; null } ?: RemovalAsked(d, removeDeviceBody(d.name, null))
+            previewTaken(e)?.let { note = it; null } ?: RemovalAsked(d, removeDeviceBody(d.name, null), emptyList())
         } catch (_: java.io.IOException) {
             note = "Cardinal Contact is not running"
             null
         }
     }
 
-    /** The dialog that asks before a removal: the device, and what the service's preview said it leaves. */
-    data class RemovalAsked(val device: Device, val says: List<String>)
+    /**
+     * The dialog that asks before a removal: the device, what the service's
+     * preview said it leaves, and what becomes of its group changes if
+     * somebody else might have used it; [lost], once the person said it was
+     * lost, asks whether somebody could have (D374).
+     */
+    data class RemovalAsked(val device: Device, val says: List<String>, val ifSomebody: List<String>, val lost: Boolean = false)
 
     var removalAsked by mutableStateOf<RemovalAsked?>(null)
 
     /** A removal waiting for the person's recovery words: the device, how it went, and what the service said. */
-    data class Removing(val device: Device, val lost: Boolean, val said: String)
+    data class Removing(val device: Device, val gone: Gone, val said: String)
 
     var removing by mutableStateOf<Removing?>(null)
 

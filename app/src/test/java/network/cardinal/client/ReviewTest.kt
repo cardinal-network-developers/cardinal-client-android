@@ -82,9 +82,35 @@ class ReviewTest {
             removedLines(Made.removed("Phone", keys = listOf("Tablet"), members = listOf("Choir" to listOf("Eve"))), lost = true),
         )
         assertEquals(
-            listOf("Removed Phone. What it wrote that reached your other devices is kept."),
+            listOf(
+                "Removed Phone. Everything it wrote that has arrived is kept. If something it wrote arrives only later, " +
+                    "you are asked about that.",
+            ),
             removedLines(Made.removed("Phone"), lost = false),
         )
+        // Only of one somebody might have used is anything set aside (D374).
+        assertEquals(listOf(Gone.MaybeUsed), Gone.entries.filter { it.lost })
+        // And of one nobody could have, whom the person guards is said too.
+        assertNull(stillHeldLine("Phone", Made.guarding()))
+        assertEquals(
+            "Phone held what you need to guard Lu and Mo. If somebody ever gets into it, tell them, so they can make you " +
+                "their guardian again.",
+            stillHeldLine("Phone", Made.guarding(accepted = listOf("Lu", "Mo"), named = listOf("Lu"))),
+        )
+    }
+
+    @Test
+    fun keep_everything_says_what_it_does_and_what_is_left() {
+        assertEquals("Says of all 3 places at once that it was you.", everythingSays(3))
+        assertEquals("This says that what waits in all 3 places was you. It cannot be taken back.", keepEverythingAsks(3, 0))
+        assertEquals(
+            "This says that what waits in all 3 places was you. It cannot be taken back. What you marked as not you is left out.",
+            keepEverythingAsks(3, 1),
+        )
+        assertEquals("Kept what was yours in 2 places.", everythingKeptLine(2, 0))
+        assertEquals("Kept what was yours in 2 places. 1 place could not be kept.", everythingKeptLine(2, 1))
+        assertEquals("Nothing could be kept. Each one says why.", everythingKeptLine(0, 2))
+        assertEquals("Not kept: Shopping. That space is not open yet.", notKeptLine("Shopping", "that space is not open yet"))
     }
 
     @Test

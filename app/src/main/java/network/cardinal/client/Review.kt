@@ -6,13 +6,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +57,30 @@ fun restKept(lines: Int) = if (lines > 1) "Everything else is kept." else "Every
 
 /** Keep all, but what is marked not to be theirs and what came after. */
 const val KEEP_THE_REST = "Keep the rest"
+
+/** Above the spaces, where more than one waits here: all of them at once, asked once more first (D374). */
+const val KEEP_EVERYTHING = "Keep everything"
+const val KEEP_EVERYTHING_TITLE = "Keep everything?"
+
+fun everythingSays(places: Int) = "Says of all $places places at once that it was you."
+
+/** Before it is done: [marked] of them say of something that it was not them. */
+fun keepEverythingAsks(places: Int, marked: Int) =
+    "This says that what waits in all $places places was you. It cannot be taken back." +
+        if (marked > 0) " What you marked as not you is left out." else ""
+
+/** After it: how many were kept, and how many are left. */
+fun everythingKeptLine(kept: Int, left: Int): String {
+    fun places(n: Int) = if (n == 1) "1 place" else "$n places"
+    return when {
+        left == 0 -> "Kept what was yours in ${places(kept)}."
+        kept == 0 -> "Nothing could be kept. Each one says why."
+        else -> "Kept what was yours in ${places(kept)}. ${places(left)} could not be kept."
+    }
+}
+
+/** Above the spaces, of each that could not be kept: why. */
+fun notKeptLine(name: String, why: String) = "Not kept: $name. ${sentence(why)}"
 
 /**
  * How many of the person's spaces wait for their review, which a window
@@ -210,17 +237,53 @@ fun lostHeldLine(t: Records.Replies.Guarding): String? {
 
 /** Beside each of the person's other devices. */
 const val REMOVE_DEVICE = "Remove…"
-const val REMOVE_LOST = "It was lost or stolen"
+
+/**
+ * How a device goes (`spaces.md#authors`, D374): no longer used; lost, and
+ * nobody else could have used it, which the service removes the same way;
+ * or lost, and somebody might have. Only then is what it wrote last set
+ * aside, which is what `remove-device` calls [lost].
+ */
+enum class Gone(val lost: Boolean) { Retired(false), Unused(false), MaybeUsed(true) }
+
+/** The first question: each answer, with what follows under it. */
 const val REMOVE_RETIRED = "I no longer use it"
+const val RETIRED_SAYS = "What it wrote is kept."
+const val REMOVE_LOST = "It was lost or stolen"
+const val LOST_SAYS = "You are asked one thing more."
+
+/** The second, of a lost one (D374), and what counts as no. */
+const val COULD_SOMEBODY = "Could somebody else have used it?"
+const val USED_MEANS = "If it has a screen lock that nobody else can open, nobody could have used it."
+const val NOBODY = "No, nobody else could have used it"
+const val NOBODY_SAYS = "Everything it wrote is kept, for good. If something it wrote arrives only later, you are asked " +
+    "about that."
+const val SOMEBODY = "Yes, or I'm not sure"
+const val SOMEBODY_SAYS = "The last things it wrote, with nothing of yours from another device after them, are set " +
+    "aside, here and for the people you share with, until you say it was you. Nothing is lost."
+
+/** While the removal goes on: what the device wrote is fetched first, but of one somebody might have used, of which nothing is. */
+fun removingLine(name: String) = "Removing $name…"
+fun removingSays(gone: Gone) = (if (gone.lost) "" else "What it wrote is fetched first. ") + "That can take a few seconds."
+
+/**
+ * After a lost device nobody else could have used was removed: whom the
+ * person guards, whose guardian keys it held all the same (D247, D374).
+ * The service notes them only of one somebody might have used, so they are
+ * those the person guards now, or said yes to.
+ */
+fun stillHeldLine(device: String, t: Records.Replies.Guarding): String? {
+    val names = (t.guarding.map { it.name } + t.accepted + t.namedInChange).distinct()
+    if (names.isEmpty()) return null
+    return "$device held what you need to guard ${andList(names)}. If somebody ever gets into it, tell them, so they " +
+        "can make you their guardian again."
+}
 const val REMOVE = "Remove"
 
 fun removeDeviceTitle(name: String) = "Remove $name?"
 
 fun removeDeviceSays(name: String) =
-    "$name will no longer be one of your devices: from now on it can't read or change anything of yours.\n\nIf it " +
-        "was lost or stolen, the last things it wrote, with nothing of yours from another device after them, are set " +
-        "aside, here and for the people you share with, until you say it was you. Nothing is lost.\n\nIf you no " +
-        "longer use it, what it wrote is kept."
+    "$name will no longer be one of your devices: from now on it can't read or change anything of yours."
 
 /** The service says only the recovery words can (error 5): its words, and what to do. */
 fun removeWordsSays(why: String) = "${sentence(why)} Type your 24 recovery words to remove it."
@@ -241,7 +304,8 @@ fun removedLines(
             "Removed $name. The last things it wrote, and whatever of its still arrives, are set aside, here and for " +
                 "the people you share with, until you say it was you. Nothing is lost."
         } else {
-            "Removed $name. What it wrote that reached your other devices is kept."
+            "Removed $name. Everything it wrote that has arrived is kept. If something it wrote arrives only later, " +
+                "you are asked about that."
         },
     ) + removalShown(name, r, done = true, owns) + changesLeft(r, done = true)
 }
@@ -310,18 +374,23 @@ fun carriedLines(device: String, carried: List<Records.CarriedWork>): List<Strin
     }
 
 /**
- * The dialog that asks before removing [name]: what removing means, and
- * below it what the service's preview (`remove-device` `preview`, D305)
- * says the removal leaves, where it gave one.
+ * The first page that asks before removing [name]: what removing means,
+ * and below it what the service's preview (`remove-device` `preview`,
+ * D305) says the removal leaves, where it gave one.
  */
-fun removeDeviceBody(name: String, preview: Records.Replies.RemoveDevice?, owns: (Id) -> Boolean = { false }): List<String> {
-    if (preview == null) return listOf(removeDeviceSays(name))
-    val changes = changesLeft(preview, done = false)
-    return listOf(removeDeviceSays(name)) + removalShown(name, preview, done = false, owns) + listOfNotNull(IF_LOST.takeIf { changes.isNotEmpty() }) + changes
+fun removeDeviceBody(name: String, preview: Records.Replies.RemoveDevice?, owns: (Id) -> Boolean = { false }): List<String> =
+    listOf(removeDeviceSays(name)) + preview?.let { removalShown(name, it, done = false, owns) }.orEmpty()
+
+/**
+ * Under the answers of the second, what becomes of the group changes the
+ * device made (D334): so only where somebody might have used it.
+ */
+fun ifSomebody(preview: Records.Replies.RemoveDevice?): List<String> {
+    val changes = preview?.let { changesLeft(it, done = false) }.orEmpty()
+    return if (changes.isEmpty()) emptyList() else listOf(IF_SOMEBODY) + changes
 }
 
-/** Above what becomes of a device's group changes, before its removal: so only where it was lost. */
-const val IF_LOST = "If it was lost or stolen:"
+const val IF_SOMEBODY = "If somebody else might have used it:"
 
 /**
  * How a preview's answer is taken: a refusal as the removal would be
@@ -341,6 +410,12 @@ fun ReviewPage(app: AppModel, notes: SnackbarHostState) {
     ) { inner ->
         LazyColumn(contentPadding = inner) {
             item { Text(REVIEW_WHY, Modifier.padding(horizontal = 18.dp, vertical = 8.dp)) }
+            // Each that Keep everything could not keep, and why.
+            items(app.review.filter { it.space in app.notKept }) { r ->
+                Text(notKeptLine(r.name, app.notKept.getValue(r.space)), Modifier.padding(horizontal = 18.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.error)
+            }
+            val keeps = app.review.filter { it.held }
+            if (keeps.size > 1) item { KeepEverything(app, keeps) }
             if (app.review.isEmpty()) {
                 item { Text(NOTHING_WAITS, Modifier.padding(18.dp), fontWeight = FontWeight.Bold) }
             }
@@ -349,28 +424,47 @@ fun ReviewPage(app: AppModel, notes: SnackbarHostState) {
     }
 }
 
+/** All the spaces at once, each as its own button would, after one question that says it cannot be taken back (D374). */
+@Composable
+private fun KeepEverything(app: AppModel, keeps: List<ReviewShown>) {
+    var asked by remember { mutableStateOf(false) }
+    Column(Modifier.padding(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        OutlinedButton(onClick = { asked = true }) { Text(KEEP_EVERYTHING) }
+        Text(everythingSays(keeps.size), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    }
+    if (asked) {
+        AlertDialog(
+            onDismissRequest = { asked = false },
+            title = { Text(KEEP_EVERYTHING_TITLE) },
+            text = { Text(keepEverythingAsks(keeps.size, keeps.count { app.leftOut(it).isNotEmpty() })) },
+            confirmButton = { TextButton(onClick = { asked = false; app.keepEverything(keeps) }) { Text(KEEP_EVERYTHING) } },
+            dismissButton = { TextButton(onClick = { asked = false }) { Text("Cancel") } },
+        )
+    }
+}
+
 @Composable
 private fun ReviewCard(app: AppModel, r: ReviewShown) {
-    var marked by remember(r.space, r.latest, r.changes) { mutableStateOf(emptySet<Id>()) }
+    val marked = app.markedIn(r)
     Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(r.name, fontWeight = FontWeight.Bold)
             r.note?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             for ((id, line) in r.changes) {
                 Text(line)
-                Choice(KEEP_CHANGE, id !in marked) { marked = marked - id }
-                Choice(NOT_ME_CHANGE, id in marked) { marked = marked + id }
+                Choice(KEEP_CHANGE, id !in marked) { app.markInReview(id, false) }
+                Choice(NOT_ME_CHANGE, id in marked) { app.markInReview(id, true) }
             }
             for ((id, line) in r.latest) {
                 Text(line)
-                Check(lastNotMe(r.chat != null), id in marked) { on -> marked = if (on) marked + id else marked - id }
+                Check(lastNotMe(r.chat != null), id in marked) { on -> app.markInReview(id, on) }
                 Text(restKept(r.latest.size), Modifier.padding(start = 36.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
             val there = notMeMarked(r.chat, app.notMe, emptyList()).filter { id -> r.latest.none { it.first == id } }
             if (there.isNotEmpty()) Text(markedThereLine(there.size))
-            r.chat?.let { chat -> androidx.compose.material3.TextButton(onClick = { app.show(Screen.Chat(chat)) }) { Text(REVIEW_SEE_ALL) } }
+            r.chat?.let { chat -> TextButton(onClick = { app.show(Screen.Chat(chat)) }) { Text(REVIEW_SEE_ALL) } }
             if (r.held) {
-                val leftOut = notMeMarked(r.chat, app.notMe, (r.changes + r.latest).map { it.first }.filter { it in marked })
+                val leftOut = app.leftOut(r)
                 val nothingElse = r.latest.isEmpty() && r.changes.all { it.first in marked }
                 Button(onClick = { app.keepReviewed(r, leftOut) }) { Text(keepWords(leftOut.size, nothingElse)) }
             }

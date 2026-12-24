@@ -195,8 +195,10 @@ object Made {
             held, null, null,
         )
 
-    fun guarding(lostHeld: List<String>? = null, words: String? = null) = Records.Replies.Guarding(
-        emptyList(), emptyList(), emptyList(), emptyList(), 0, emptyList(), lostHeld, words, null,
+    fun guarding(
+        lostHeld: List<String>? = null, words: String? = null, accepted: List<String> = emptyList(), named: List<String> = emptyList(),
+    ) = Records.Replies.Guarding(
+        accepted, emptyList(), emptyList(), named, 0, emptyList(), lostHeld, words, null,
     )
 
     fun removed(name: String, keys: List<String>? = null, members: List<Pair<String, List<String>>> = emptyList()) =

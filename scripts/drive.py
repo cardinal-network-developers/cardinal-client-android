@@ -64,6 +64,8 @@ or recovering starts at the second or third part.
 - succession: groups that move on: Sam takes Bo out of Choir and the phone
 follows, says who moved it and keeps talking; the phone lowered to a reader; the phone taken out
 sees Choir ended; then Take out of the group… and Change role… by taps in the phone's own group.
+- could_somebody: a lost laptop nobody else could have used, and a tablet somebody might have,
+with Keep everything.
 - far_away, words_help, lost_groups and taken_down: people far apart (an
 invitation from anywhere through Sam's device, waiting for someone not on,
 help for Ana to come back), the phone back with the 24 words and a contact's
@@ -3377,6 +3379,7 @@ def phone_review(ctx):
         until(lambda: says("Remove my-laptop?"), "asked first", 15)
         shot("android-review-1-remove")
         seek_tap("It was lost or stolen", exact=True)
+        seek_tap("Yes, or I'm not sure", exact=True)
         if until_true(lambda: says("Your recovery words"), 8):
             type_in(YOUR_WORDS, phrase(ctx["words"]))
             tap_exact("Remove")
@@ -3432,6 +3435,221 @@ def phone_review(ctx):
     finally:
         adb("reverse", "--remove", f"tcp:{second.port}")
         second.stop()
+
+
+def another_device(ctx, root, name, called):
+    """A device of the phone's person on this computer, [called] so, once it
+    can write to Sam; and Sam's id."""
+    import threading
+    sam = ctx["sam"]
+    p = Person(root, name)
+    adb("reverse", f"tcp:{p.port}", f"tcp:{p.port}")
+    shown = p.ask({"cmd": "pair-show", "device": called})
+    port = next(a for a in shown["addrs"] if a.startswith("127.0.0.1:")).rsplit(":", 1)[1]
+    t = threading.Thread(target=lambda: phone_ask(
+        {"cmd": "pair-type", "code": shown["code"], "at": f"10.0.2.2:{port}"}, wait=120))
+    t.start()
+    t.join(150)
+    phone_id = phone_ask({"cmd": "status"}).get("identity")
+    until(lambda: p.ask({"cmd": "status"}).get("identity") == phone_id, f"{called} pairs", 60)
+    sam_id = bytes.fromhex(sam.ask({"cmd": "status"})["identity"])
+    until(lambda: p.ask({"cmd": "say", "who": sam_id, "text": f"hello from the {called}"}).get("ok"),
+          f"{called} writes to Sam", 240)
+    return p, sam_id
+
+
+def phone_could_somebody(ctx):
+    """A lost device: whether somebody else could have used it (D374), and
+    Keep everything. The phone's person guards Sam, and has a laptop, on and
+    unlocked. Removed as lost, the second page asks; Back and Cancel on
+    either page remove nothing. No, nobody else could have used it: what it
+    wrote last is hers, nothing waits for a review, it is cut off, and she
+    is told that it held what she needs to guard Sam. Then a tablet that
+    wrote to Sam and to Fay and changed her shopping list, which somebody
+    might have used: Keep everything stands above the spaces, asks once
+    more, and Cancel keeps nothing; the list's last change marked as not
+    hers, which leaving the page does not lose, it keeps the rest."""
+    sam, root = ctx["sam"], ctx["root"]
+    others = []
+    texts = lambda: [n["text"] for n in screen() if n["text"]]
+    called = lambda: sorted(d["name"] for d in phone_ask({"cmd": "devices"}).get("devices", []))
+    waiting = lambda: phone_ask({"cmd": "review"}).get("spaces") or []
+    nobody, somebody = "No, nobody else could have used it", "Yes, or I'm not sure"
+
+    def words_if_asked():
+        if until_true(lambda: says("Your recovery words"), 8):
+            type_in(YOUR_WORDS, phrase(ctx["words"]))
+            keyboard_away()
+            seek_tap("Remove", exact=True)
+
+    def said(p, who, text):
+        return next((m for m in p.ask({"cmd": "messages", "who": who}).get("messages") or [] if m["text"] == text), None)
+
+    try:
+        fay, _ = fresh(root, "Fay")
+        others.append(fay)
+        meet_phone(fay)
+        sam.ask({"cmd": "guardians-ask", "who": phone_is_called(sam)})
+        until(lambda: phone_ask({"cmd": "guarding"}).get("asked"), "the phone is asked by Sam", 60)
+        sams = name_for_phone("Sam")
+        phone_ask({"cmd": "guarding-accept", "who": sams})
+        laptop, sam_id = another_device(ctx, root, "Me3", "laptop")
+        others.append(laptop)
+        until(lambda: "laptop" in called(), "the phone lists it", 30)
+
+        to_devices()
+        seek_tap("Remove…", exact=True)
+        check("the first page asks how the device goes, each answer with what follows",
+              until_true(lambda: says("Remove laptop?") and says("What it wrote is kept.")
+                         and says("You are asked one thing more."), 20) or print("  ", texts()))
+        shot("could-1-how")
+        adb("shell", "input", "keyevent", "4")
+        check("Back there removes nothing", until_true(lambda: not says("Remove laptop?"), 10) and "laptop" in called())
+        for way in ("Back", "Cancel"):
+            seek_tap("Remove…", exact=True)
+            seek_tap("It was lost or stolen", exact=True)
+            check(f"the second asks whether somebody else could have used it ({way} next)",
+                  until_true(lambda: says("Could somebody else have used it?") and says(nobody) and says(somebody)
+                             and says("Everything it wrote is kept, for good. If something it wrote arrives only later, "
+                                      "you are asked about that."), 15) or print("  ", texts()))
+            if way == "Back":
+                shot("could-2-somebody")
+                adb("shell", "input", "keyevent", "4")
+            else:
+                tap_exact("Cancel")
+            check(f"{way} there removes nothing", until_true(lambda: not says(nobody), 10) and "laptop" in called())
+        for size, put, back in (("large-text", ("settings", "put", "system", "font_scale", "2.0"),
+                                 ("settings", "put", "system", "font_scale", "1.0")),
+                                ("narrow", ("wm", "density", "540"), ("wm", "density", "reset"))):
+            adb("shell", *put)
+            try:
+                time.sleep(3)
+                to_people()
+                to_devices()
+                seek_tap("Remove…", exact=True)
+                seek_tap("It was lost or stolen", exact=True)
+                check(f"{size}: both answers and Cancel are there", seek(nobody, 15) and seek(somebody, 15) and says("Cancel")
+                      or print("  ", texts()))
+                shot(f"could-2-{size}")
+                tap_exact("Cancel")
+            finally:
+                adb("shell", *back)
+                time.sleep(3)
+
+        # No: kept, cut off, no review.
+        until(lambda: laptop.ask({"cmd": "say", "who": sam_id, "text": "last moment"}).get("ok"), "the laptop writes on", 30)
+        to_people()
+        to_devices()
+        seek_tap("Remove…", exact=True)
+        seek_tap("It was lost or stolen", exact=True)
+        seek_tap(nobody, exact=True)
+        words_if_asked()
+        check("it says what is kept, and that what arrives later is asked about",
+              until_true(lambda: says("Removed laptop. Everything it wrote that has arrived is kept. If something it wrote "
+                                      "arrives only later, you are asked about that."), 60) or print("  ", texts()))
+        check("and that it held what she needs to guard Sam",
+              says(f"laptop held what you need to guard {sams}. If somebody ever gets into it, tell them, so they can make "
+                   "you their guardian again.") or print("  ", texts()))
+        shot("could-3-removed")
+        tap_exact("OK")
+        check("the laptop is one of hers no more", until_true(lambda: "laptop" not in called(), 20))
+        check("what it wrote last is hers", until_true(lambda: any(
+            m["text"] == "last moment" and not m.get("unconfirmed")
+            for m in phone_ask({"cmd": "messages", "who": sam_id}).get("messages", [])), 30))
+        check("nothing waits for a review", not phone_ask({"cmd": "status"}).get("reviews_waiting") and not waiting())
+        check("the laptop, still on, is cut off",
+              until_true(lambda: not laptop.ask({"cmd": "say", "who": sam_id, "text": "after"}).get("ok"), 60))
+        laptop.stop()
+        others.remove(laptop)
+
+        # A tablet, which somebody might have used.
+        tablet, _ = another_device(ctx, root, "Me4", "tablet")
+        others.append(tablet)
+        fay_id = bytes.fromhex(fay.ask({"cmd": "status"})["identity"])
+        until(lambda: tablet.ask({"cmd": "say", "who": fay_id, "text": "to Fay"}).get("ok"), "it writes to Fay", 120)
+        sys.path.insert(0, str(CLIENT_GTK / "scripts"))
+        from a_list import a_list
+        a_list(tablet)
+        for who, text in ((fay_id, "to Fay"), (sam_id, "hello from the tablet")):
+            until(lambda: any(m["text"] == text for m in phone_ask({"cmd": "messages", "who": who}).get("messages", [])),
+                  f"the phone has {text!r}", 60)
+        to_people()
+        tap_exact("Apps")
+        until(lambda: says("Shopping"), "the phone has the list", 60)
+        to_people()
+        tablet.stop()
+        others.remove(tablet)
+        to_devices()
+        seek_tap("Remove…", exact=True)
+        seek_tap("It was lost or stolen", exact=True)
+        # What it answers comes after some seconds, as where it fetches much: the service held still.
+        seek(somebody, exact=True)
+        service = adb("shell", "pidof", "libcardinald2.so").strip()
+        adb("shell", "run-as", PACKAGE, "kill", "-STOP", service)
+        try:
+            tap_exact(somebody)
+            check("while the removal takes long, it says that it goes on",
+                  until_true(lambda: says("Removing tablet…") and says("That can take a few seconds."), 6)
+                  or print("  ", texts()))
+            shot("could-3b-going-on")
+        finally:
+            adb("shell", "run-as", PACKAGE, "kill", "-CONT", service)
+        words_if_asked()
+        until(lambda: says("Removed tablet."), "the removal said", 60)
+        check("and says so no more once it is done", not says("Removing tablet…"))
+        tap_exact("OK")
+        until(lambda: len(waiting()) >= 3, "its work waits", 60)
+        many = len(waiting())
+        print("  waiting:", [s["name"] for s in waiting()], flush=True)
+        to_people()
+        tap("wait")
+        check("Keep everything stands above the spaces",
+              until_true(lambda: seek("Keep everything", 10, exact=True)
+                         and says(f"Says of all {many} places at once that it was you."), 20) or print("  ", texts()))
+        shot("could-4-everything")
+        seek_tap("Keep everything", exact=True)
+        check("it asks once more, and says it cannot be taken back", until_true(lambda: says("Keep everything?") and says(
+            f"This says that what waits in all {many} places was you. It cannot be taken back."), 15) or print("  ", texts()))
+        shot("could-5-asked")
+        tap_exact("Cancel")
+        check("Cancel keeps nothing", len(waiting()) == many)
+
+        # The list's last change was not hers; a look at a conversation keeps the mark.
+        def under(words, line):
+            """What says `words` nearest below the line that says `line`."""
+            nodes = screen()
+            at = next((n["box"][1] for n in nodes if n["text"] == line), None)
+            below = [n for n in nodes if n["text"] == words and at is not None and n["box"][1] > at]
+            return min(below, key=lambda n: n["box"][1]) if below else None
+        seek("Shopping", 20, exact=True)
+        adb("shell", "input", "swipe", "540", "1500", "540", "900", "400")
+        time.sleep(1)
+        tick = until(lambda: under("The last change wasn't me", "Shopping"), "the tick on the list's card", 15)
+        adb("shell", "input", "tap", *tick["at"])
+        check("marked, that card keeps the rest", until_true(lambda: seek("Keep the rest", 5, exact=True), 10))
+        to_people()
+        tap("wait")
+        check("the mark is still there when she comes back", seek("Keep the rest", 20, exact=True))
+        seek_tap("Keep everything", exact=True)
+        check("then it says that what she marked is left out",
+              until_true(lambda: says("What you marked as not you is left out."), 15) or print("  ", texts()))
+        shot("could-6-asked-marked")
+        tap_exact("Keep everything")
+        check("everything is kept", until_true(lambda: not waiting(), 40) or print("  ", waiting()))
+        check("and the review says nothing waits", until_true(lambda: says("Nothing waits for your review."), 20))
+        shot("could-7-none")
+        check("the count is gone", until_true(lambda: not phone_ask({"cmd": "status"}).get("reviews_waiting"), 20))
+        to_people()
+        tap_exact("Apps")
+        seek_tap("Shopping", exact=True)
+        check("the change on the list was left out: Butter is on it again", until_true(lambda: says("Butter"), 30)
+              or print("  ", texts()))
+        shot("could-8-list")
+        to_people()
+    finally:
+        for p in others:
+            adb("reverse", "--remove", f"tcp:{p.port}")
+            p.stop()
 
 
 class Capture:
@@ -3593,6 +3811,8 @@ PARTS = [
     Part("busy", ("calls",), own=True, run=lambda c: phone_busy(c["sam"], c["root"])),
     Part("ring_declined_elsewhere", ("calls", "groups"), own=True, run=phone_ring_declined_elsewhere),
     Part("review", ("recovery",), own=True, run=phone_review),
+    # Could somebody else have used it, and Keep everything (D374).
+    Part("could_somebody", ("recovery",), own=True, run=phone_could_somebody),
     # The same words everywhere: people far apart, back with the 24 words, a loss in groups.
     Part("far_away", ("contacts", "recovery", "reach"), own=True, needs=("read_qr",), run=lambda c: phone_far_away(c)),
     Part("words_help", ("recovery", "contacts"), own=True, run=lambda c: phone_words_help(c)),
@@ -10828,10 +11048,13 @@ def phone_words_help(ctx):
         tap("Is one of your other devices lost?")
         seek_tap("Remove…", exact=True)
         until(lambda: says(f"Remove {old}?"), "asked first", 15)
-        check("it says what is set aside if it was lost, and that nothing is lost",
-              says("the last things it wrote") and says("Nothing is lost."))
         shot("words-3-remove")
         seek_tap("It was lost or stolen", exact=True)
+        check("it asks whether somebody else could have used it, and says what is set aside then, and that nothing is lost",
+              until_true(lambda: says("Could somebody else have used it?") and says("The last things it wrote")
+                         and says("Nothing is lost."), 10))
+        shot("words-3-could-somebody")
+        seek_tap("Yes, or I'm not sure", exact=True)
         if until_true(lambda: says("Your recovery words"), 8):
             type_in(YOUR_WORDS, phrase(cy_words))
             tap_exact("Remove")
@@ -11089,11 +11312,15 @@ def phone_lost_groups(ctx):
         # Allotment is hers, begun on the laptop; Chess is Sam's.
         ahead = {"Allotment": "laptop added Lea to Allotment; you can take them out afterwards.",
                  "Chess": "laptop added Lea to Chess; they stay until its owner takes them out."}
-        for name, line in {**lines, **ahead}.items():
+        for name, line in ahead.items():
             check(f"before the removal it says what becomes of {name}", seek(line, 25)
                   or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
+        seek_tap("It was lost or stolen", exact=True)
+        for name in ("Garden club", "Book club"):
+            check(f"and, with whether somebody else could have used it, of {name}", seek(lines[name], 25)
+                  or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
         shot("lost-3b-before-removal-end")
-        tap_exact("It was lost or stolen")
+        seek_tap("Yes, or I'm not sure", exact=True)
         if until_true(lambda: says("Your recovery words"), 8):
             type_in(YOUR_WORDS, phrase(ctx["words"]))
             keyboard_away()
