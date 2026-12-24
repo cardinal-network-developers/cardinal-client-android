@@ -254,7 +254,7 @@ const val LOST_SAYS = "You are asked one thing more."
 
 /** The second, of a lost one (D374), and what counts as no. */
 const val COULD_SOMEBODY = "Could somebody else have used it?"
-const val USED_MEANS = "If it has a screen lock that nobody else can open, nobody could have used it."
+const val USED_MEANS = "If it was locked when it went missing, and nobody else can open it, nobody could have used it."
 const val NOBODY = "No, nobody else could have used it"
 const val NOBODY_SAYS = "Everything it wrote is kept, for good. If something it wrote arrives only later, you are asked " +
     "about that."
