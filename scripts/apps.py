@@ -157,9 +157,9 @@ def main():
                 p.type(WORDS[at:at + 32])
             until(lambda: any(len(n["text"].split()) == 24 for n in p.nodes()), "all 24 of them")
             p.tap("Add")
+            # no picture of this one: a drive stores none of recovery words
             p.find("These look like your 24 recovery words")
             time.sleep(0.5)
-            p.shot("phone-11-words")
             p.tap("Take them out")
             time.sleep(0.8)
             assert not any("abandon" in n["text"] for n in p.nodes()), "the field is empty"
