@@ -116,7 +116,19 @@ def main():
             p.shot("phone-7-person")
             p.tap("Family recipes")
             p.find("Sunday roast")
-            p.tap("All apps")
+
+            step("an invitation opened as a link comes in over it, connects nobody, and Apps is as it was after")
+            code = ben.cli("invite", "--address", f"10.0.2.2:{ben.port}", "--name", "Ben").strip()
+            sh("am", "start", "-a", "android.intent.action.VIEW", "-d", f"'{code}'", "-p", APP)
+            p.find("Connect")
+            assert any(code in n["text"] for n in p.nodes()), "the link is in the field"
+            p.shot("phone-7-link")
+            assert not p.has("Sunday roast"), "the recipes are not in the way"
+            p.back()
+            p.tap("Apps")
+            until(lambda: p.has("Family recipes"), "the recipes again")
+            if p.has("All apps"):
+                p.tap("All apps")
 
             step("one of her own, begun here")
             p.tap("New")
