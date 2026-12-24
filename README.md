@@ -56,6 +56,16 @@ one place Android lets an app run a program from.
     ./gradlew assembleDebug
     scripts/drive.py            # the app in an emulator, against a real daemon here
 
+As it is given to people, `./gradlew -PperPhone assembleRelease` gives an APK
+for each kind of phone (arm64-v8a) and one for the emulator (x86_64), not
+debuggable, unsigned, with what is never reached left out by R8
+(`app/proguard-rules.pro` says what it may not touch, and why). Keep
+`app/build/outputs/mapping/release/mapping.txt` beside each one given out: a
+crash cannot be read without it. The drives reach into the app's files, which
+only a debuggable one allows: with `-Pdriven` as well it is the same code,
+debuggable, for them alone; put it where `scripts/drive.py` looks
+(`app/build/outputs/apk/debug/app-debug.apk`).
+
 `Base.kt` reads and writes the base encoding, tested against the node's
 vectors (`app/src/test/resources/vectors/encoding.json`, from the node's
 `vectors/`). Everything the app asks and reads is a typed record, generated

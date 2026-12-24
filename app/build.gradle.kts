@@ -15,13 +15,18 @@ android {
         applicationId = "network.cardinal.client2"
         minSdk = 29
         targetSdk = 34
-        versionCode = 3
+        versionCode = 4
         versionName = "0.2.5-trial.4"
     }
 
     buildTypes {
+        // As it is given to people: what is never reached is left out, and the
+        // rest is made smaller. Keep build/outputs/mapping/release/mapping.txt
+        // beside each APK given out: a crash cannot be read without it.
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         // A thing to try alone, beside the app itself on one phone and taking
         // nothing of it (src/trial): `assembleTrial`. Not debuggable, so that
@@ -54,6 +59,19 @@ android {
 
     // What looks are drawn with, beside the library that lays them out.
     sourceSets["main"].assets.srcDir(System.getenv("CARDINAL_NODE")?.let { "$it/crates/look/fonts" } ?: "../../node/crates/look/fonts")
+
+    // `-Pdriven`: the release's very code, open to the drives, which reach the
+    // app's files with run-as. Never for a build that is given to anyone.
+    if (hasProperty("driven")) sourceSets["release"].manifest.srcFile("src/driven/AndroidManifest.xml")
+
+    // `-PperPhone`: an APK for each kind of phone, with its libraries alone:
+    // arm64-v8a is every phone today, x86_64 the emulator.
+    splits.abi {
+        isEnable = hasProperty("perPhone")
+        reset()
+        include("arm64-v8a", "x86_64")
+        isUniversalApk = false
+    }
 
     packaging {
         // The service is a program, run from where Android unpacks libraries.
