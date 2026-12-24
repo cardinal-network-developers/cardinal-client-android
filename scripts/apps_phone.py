@@ -50,7 +50,7 @@ class Phone:
             # no radio that others' phones on this computer would hear, and nothing of a real one
             self.proc = subprocess.Popen(
                 [SDK / "emulator/emulator", "-avd", avd, "-port", str(PORT), "-read-only", "-no-snapshot", "-no-window", "-no-audio",
-                 "-no-boot-anim", "-no-metrics", "-gpu", "swiftshader_indirect", "-memory", "4096", "-cores", "4",
+                 "-no-boot-anim", "-no-metrics", "-gpu", "swiftshader_indirect", "-memory", os.environ.get("LOOK_MEMORY", "4096"), "-cores", os.environ.get("LOOK_CORES", "4"),
                  "-camera-front", "none", "-camera-back", "none", "-feature", "-BluetoothEmulation,-WiFiPacketStream"],
                 env=env, stdout=open(OUT / "emulator.log", "wb"), stderr=subprocess.STDOUT, start_new_session=True)
             (OUT / "emulator.pid").write_text(str(self.proc.pid))

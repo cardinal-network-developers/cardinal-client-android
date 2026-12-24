@@ -22,7 +22,7 @@ class Pages(private val context: Context) {
         }
         var pdf: File? = null
         for (uri in all) {
-            val file = File.createTempFile("in", null, context.cacheDir)
+            val file = File.createTempFile("given", null, context.cacheDir)
             try {
                 val from = context.contentResolver.openInputStream(uri) ?: throw Not("It cannot be opened.")
                 from.use { i -> file.outputStream().use { i.copyTo(it) } }

@@ -28,7 +28,8 @@ android {
         // it is as quick as what it is a trial of.
         create("trial") {
             signingConfig = signingConfigs.getByName("debug")
-            versionNameSuffix = "-patterns.1"
+            // a later one is put in over the one before, and keeps what is in it
+            versionNameSuffix = "-patterns.2"
             matchingFallbacks += "release"
         }
     }

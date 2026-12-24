@@ -28,7 +28,10 @@ def words(p):
 
 
 def push(name, data):
-    adb("exec-in", f"cat > {DOWN}/{name}", data=data)
+    with tempfile.NamedTemporaryFile() as f:
+        f.write(data)
+        f.flush()
+        adb("push", f.name, f"{DOWN}/{name}")
     sh("am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", f"file://{DOWN}/{name}")
     sh("content", "call", "--uri", "content://media", "--method", "scan_file", "--arg", f"{DOWN}/{name}")
 
@@ -143,6 +146,10 @@ def main():
             p.tap("Send it to an app…")
             time.sleep(2)
             p.shot("bring-2-sheet")
+            if not p.has("Test AI"):
+                p.finger((540, 1900), (540, 600))()
+                time.sleep(1)
+            assert not p.has("Share with someone"), "this app is no AI"
             p.tap("Test AI", secs=20)
             said = until(lambda: next((x for x in words(p) if x.startswith("Given")), None), "the AI has it")
             print("   ", said, flush=True)
@@ -176,8 +183,9 @@ def main():
             p.tap("Keep it in Patterns")
             p.find("One back", secs=60)
             p.shot("bring-5-kept")
-            p.down_to("The pages")
+            down(p, "The pages")
             p.tap("The pages")
+            p.finger((540, 1900), (540, 900))()
             time.sleep(1.5)
             p.shot("bring-6-pages")
             assert "import" not in sh("run-as", APP, "ls", "files"), "nothing of it is left behind"

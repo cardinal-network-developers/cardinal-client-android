@@ -87,7 +87,7 @@ fun AppsPage(app: AppModel, notes: SnackbarHostState, strip: Boolean) {
     val start = s.start
     when {
         s.bringing && !s.trial -> ImportPage(s)
-        start == null -> SpacePage(s, around(app), strip)
+        start == null || s.trial -> SpacePage(s, around(app), strip)
         else -> Tabs(app) { AppsList(s, start, notes) }
     }
     // over what is laid out meanwhile

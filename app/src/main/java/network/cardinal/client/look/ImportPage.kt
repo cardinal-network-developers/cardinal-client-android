@@ -83,7 +83,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import network.cardinal.client.CardinalDocuments
 import network.cardinal.client.NAME
-import network.cardinal.client.Trial
 import network.cardinal.client.hasCamera
 import org.json.JSONArray
 import org.json.JSONObject
@@ -118,15 +117,9 @@ fun ImportPage(s: Stage) {
         val came = d.optJSONObject("came")
         val wrong = d.optJSONObject("wrong")
         // what came is looked at first
-        val key = came?.toString() ?: wrong?.toString()
-        var seen by rememberSaveable { mutableStateOf(key) }
-        LaunchedEffect(key) {
-            if (key != seen) scroll.animateScrollTo(0)
-            seen = key
-        }
+        LaunchedEffect(s.answers) { if (s.answers > 0) scroll.animateScrollTo(0) }
         Box(Modifier.padding(inner).fillMaxSize().imePadding(), Alignment.TopCenter) {
             Column(Modifier.verticalScroll(scroll).widthIn(max = 680.dp).fillMaxWidth().padding(16.dp, 4.dp, 16.dp, 40.dp), Arrangement.spacedBy(16.dp)) {
-                if (Trial.ON) Text("This part is not finished. Try it if you like, and look closely at what comes of it.", color = MaterialTheme.colorScheme.error)
                 if (!d.isNull("done")) return@Column Putting(d.getJSONArray("done"), d.getString("name"))
                 if (d.getBoolean("half")) Text(
                     "Cardinal was stopped while this was being put in ${d.getString("name")}. Look there first: some of it may be there already.",
@@ -270,7 +263,7 @@ private fun hand(context: Context, s: Stage, d: JSONObject) {
     // the sheet hands on the right to read what is named here
     if (uris.isNotEmpty()) send.clipData = ClipData.newRawUri(null, uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
     // this app is no AI, and would bring them here once more
-    val not = arrayOf(android.content.ComponentName(context, "network.cardinal.client.MainActivity"))
+    val not = arrayOf("ShareWithSomeone", "ShareToDevices").map { android.content.ComponentName(context, "network.cardinal.client.$it") }.toTypedArray()
     runCatching { context.startActivity(Intent.createChooser(send, "Send it to").putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, not)) }
         .onFailure { s.say("No app on this device takes it. The text is copied.") }
 }

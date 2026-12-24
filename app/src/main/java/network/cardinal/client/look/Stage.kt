@@ -6,6 +6,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
+import android.view.Choreographer
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -117,6 +119,11 @@ class Stage private constructor(val context: Context) {
         private set
     var first: String? = null
         private set
+    private var begun = true
+
+    /** How many answers were read: the last may be the very same as the one before. */
+    var answers by mutableStateOf(0)
+        private set
 
     /** So many pages are being made. */
     var making by mutableStateOf(false)
@@ -135,6 +142,7 @@ class Stage private constructor(val context: Context) {
     /** Does something to it, and has how it stands then. */
     private fun does(what: String, vararg about: Any?): Boolean {
         desk = import(what, *about) as? JSONObject ?: return false
+        if (what in ANSWERS) answers++
         return true
     }
 
@@ -178,7 +186,8 @@ class Stage private constructor(val context: Context) {
                 null
             } catch (e: Pages.Not) {
                 e.message
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.w("import", "pages", e)
                 "It cannot be read."
             } catch (_: OutOfMemoryError) {
                 "That is too large for this device."
@@ -227,8 +236,9 @@ class Stage private constructor(val context: Context) {
         looking = null
         lap = null
         if (!on && !a.isNull("start")) return leave(a.getJSONObject("start"))
+        first = null
+        begun = !on
         draw(false)
-        first = opened
     }
 
     private fun pictures(gone: List<String>) = gone.forEach {
@@ -317,6 +327,8 @@ class Stage private constructor(val context: Context) {
         if (s.words("opened") != opened && !returning) pages.remove(s.words("opened"))
         returning = false
         screen = s
+        if (!begun) first = opened
+        begun = true
         change = s.getBoolean("change")
         start = null
         show(moves)
@@ -401,6 +413,7 @@ class Stage private constructor(val context: Context) {
     /** Answers whether it was taken: a second tap of a tired hand is not. */
     fun tap(n: Node): Boolean {
         val now = SystemClock.uptimeMillis()
+        if (Log.isLoggable("look", Log.DEBUG)) timed(now)
         if (n.band) {
             if (now < rested) return false
             rested = now + REST
@@ -425,6 +438,17 @@ class Stage private constructor(val context: Context) {
         act(answer)
         if (n.taps == "Do" && n.tap?.optJSONObject("Do")?.optString("does").equals("here", ignoreCase = true)) top()
         return true
+    }
+
+    /** Says how long it takes until a tap is seen, where that is asked for (`setprop log.tag.look DEBUG`). */
+    private fun timed(from: Long) {
+        main.post {
+            val done = SystemClock.uptimeMillis()
+            // the frame that draws it, and the one after, when it is out
+            Choreographer.getInstance().postFrameCallback { Choreographer.getInstance().postFrameCallback {
+                Log.d("look", "a tap: worked out in ${done - from} ms, drawn in ${SystemClock.uptimeMillis() - from}")
+            } }
+        }
     }
 
     /** The person is at this one, the [n]th time round. */
@@ -506,6 +530,7 @@ class Stage private constructor(val context: Context) {
 
         private fun waited(context: Context) = System.currentTimeMillis() - context.getSharedPreferences("import", Context.MODE_PRIVATE).getLong("at", 0) < DAY
 
+        private val ANSWERS = setOf("Given", "Sent", "Settled")
         private const val DAY = 24 * 60 * 60_000L
 
         private var one: Stage? = null
