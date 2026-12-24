@@ -16,19 +16,19 @@ class AskingTest {
 
     @Test
     fun a_program_asks_to_delete_or_to_leave() {
-        val alone = appQuestionFrom(Made.appQuestion("leave", 4, "Lists", spaceName = "Recipes", alone = true)).leaving!!
+        val alone = appQuestionFrom(Made.appQuestion("leave", 4, "Lists", spaceName = "Recipes", leaving = Made.leaving(alone = true))).leaving!!
         assertEquals("Delete Recipes?", alone.title)
         assertEquals("Delete", alone.yes)
-        assertEquals(DELETE_SAYS, alone.says)
+        assertEquals("You can bring it back for 30 days.", alone.says)
         val q = appQuestionFrom(
             Made.appQuestion(
-                "leave", 4, "Lists", spaceName = "Recipes", alone = false,
+                "leave", 4, "Lists", spaceName = "Recipes", leaving = Made.leaving(alone = false, days = 1),
                 chooseAdmins = listOf(Made.someone(ben, "Ben")), relayedFor = listOf(Made.relayed("Ben", ben, "Cy", cy)),
             ),
         )
         val l = q.leaving!!
         assertEquals("Leave Recipes?", l.title)
-        assertEquals("The others keep it.", l.says)
+        assertEquals("The others keep it. You can come back for 1 day.", l.says)
         assertEquals(listOf(Someone(Id(ben), "Ben")), l.choose)
         assertEquals(listOf("Ben and Cy may lose touch with each other here."), l.mayLoseTouch)
         // The person was told who may lose touch, and says so again with the yes.

@@ -1991,14 +1991,14 @@ def phone_setup(root, session):
         m = re.match(r"(\d+)\. (\w+)$", n["text"])
         if m:
             words[int(m[1])] = m[2]
+    # No picture here or once they are typed: pictures are kept, words are not.
     check("the 24 words are shown", len(words) == 24)
-    shot("android-2-words")
     tap("I have written them down")
     until(lambda: says("Check your words"), "the check", 10)
+    shot("android-3-check")
     asks = [int(m) for n in screen() for m in re.findall(r"Word number (\d+)", n["text"])]
     type_in(f"Word number {asks[0]}", words[asks[0]])
     type_in(f"Word number {asks[1]}", words[asks[1]])
-    shot("android-3-check")
     tap("Finish")
     until(lambda: says("Chats") and says("New chat"), "Chats", 20)
     check("setup finishes, with no command line", True)
@@ -3343,7 +3343,7 @@ def phone_review(ctx):
         shot("android-review-1-remove")
         seek_tap("It was lost or stolen", exact=True)
         if until_true(lambda: says("Your recovery words"), 8):
-            type_in("Your recovery words", phrase(ctx["words"]))
+            type_in(YOUR_WORDS, phrase(ctx["words"]))
             tap_exact("Remove")
         until(lambda: says("Removed my-laptop."), "the removal said", 30)
         check("Remove… on Your devices removes it, as lost, and says what waits for review",
@@ -3514,6 +3514,8 @@ PARTS = [
     Part("giving", ("apps", "basics"), own=True, needs=("program",), run=lambda c: phone_giving(c)),
     # The person's own name for what an app keeps (D370).
     Part("renaming", ("apps", "settings"), own=True, needs=("program",), run=lambda c: phone_renaming(c)),
+    # What was deleted, brought back or erased (D369).
+    Part("deleted", ("apps", "settings", "recovery"), own=True, needs=("program",), run=lambda c: phone_deleted(c)),
     Part("from_0_1", ("contacts", "basics"), lambda c: phone_from_0_1(c), needs=("v0_1",)),
     # Last but one of its session: it leaves the phone on setup again.
     Part("refused", ("basics",), lambda c: phone_refused()),
@@ -9069,10 +9071,10 @@ def phone_shared_spaces(ctx):
                                                        if o["name"] == "Tools"], 60))
 
     def leaving(what):
-        """Leave… beside `what` in Settings › Applications."""
+        """Leave…, or Delete… of what nobody else is in, beside `what` in Settings › Applications."""
         to_settings("Applications")
         until(lambda: seek_exact_there(what), what, 30)
-        tap_in_row(what, "Leave…")
+        tap_in_row(what, "Delete…" if what == "Seedlings" else "Leave…")
 
     def seek_exact_there(what):
         return seek(what, 8, exact=True)
@@ -9089,7 +9091,8 @@ def phone_shared_spaces(ctx):
     check("deleted, no app has it", until_true(lambda: "Seedlings" not in program_asks("hello").get("spaces", "Seedlings"), 20))
     leaving("Harvest")
     check("leaving one of Sam's says that he keeps it", until_true(lambda: says("Leave Harvest?"), 10)
-          and says("The others keep it.") and not says("Who looks after it?"))
+          and says(f"The others keep it. To come back, {name} would have to add you again.")
+          and not says("Who looks after it?"))
     shot("spaces-9-leave-sams")
     tap_exact("Leave")
     check("Sam sees it", until_true(lambda: prog.left(harvest), 60))
@@ -9121,7 +9124,8 @@ def phone_shared_spaces(ctx):
     shot("spaces-13-invite")
 
 
-DELETE_SAYS = "It disappears from all your devices, and you can't undo this. They keep a hidden copy."
+DELETE_SAYS = "You can bring it back for 30 days."
+BACK_SAYS = "The others keep it. You can come back for 30 days."
 LONG_NAME = "Everything we cook when the whole family comes to stay"
 
 
@@ -9208,7 +9212,7 @@ def phone_leaving(ctx):
     time.sleep(3)
     the_app_asks("leave", space="Tools")
     check("one that others keep is left, not deleted", until_true(lambda: says("Leave Tools?"), 40)
-          and says("The others keep it.") and not says(DELETE_SAYS))
+          and says(BACK_SAYS) and not says(DELETE_SAYS))
     check("with nobody left to look after it, the person says who", says("Who looks after it?") and says(name) and says("Lea"))
     check("and may not leave before", greyed("Leave"))
     shot("leave-3-who")
@@ -9236,7 +9240,8 @@ def phone_leaving(ctx):
     tap_exact("Join")
     until(lambda: "Harvest" in program_asks("hello").get("spaces", ""), "the app has Harvest", 30)
     the_app_asks("leave", space="Harvest")
-    check("one of Sam's asks for nobody", until_true(lambda: says("Leave Harvest?"), 40) and says("The others keep it.")
+    check("one of Sam's asks for nobody", until_true(lambda: says("Leave Harvest?"), 40)
+          and says(f"The others keep it. To come back, {name} would have to add you again.")
           and not says("Who looks after it?"))
     shot("leave-5-sams")
     # Left on another device of theirs, or by another window, meanwhile.
@@ -9250,16 +9255,16 @@ def phone_leaving(ctx):
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
     to_settings("Applications")
     until(lambda: seek("Diary", 8, exact=True), "Diary in Settings", 30)
-    tap_in_row("Diary", "Leave…")
+    tap_in_row("Diary", "Delete…")
     check("from Settings, the same question", until_true(lambda: says("Delete Diary?"), 10) and says(DELETE_SAYS)
           and not says("Asked by"))
     shot("leave-6-settings")
     tap_exact("Cancel")
     check("Cancel leaves it", not says("Delete Diary?") and seek("Diary", 8, exact=True))
-    tap_in_row("Diary", "Leave…")
+    tap_in_row("Diary", "Delete…")
     until(lambda: says("Delete Diary?"), "the question again", 10)
     tap_exact("Delete")
-    check("deleted, it says so, and the list has it no more", until_true(lambda: says("You deleted Diary."), 10)
+    check("deleted, it says so, and the list has it no more", until_true(lambda: says("You deleted Diary. It is under Recently deleted."), 10)
           and until_true(lambda: not [n for n in screen() if n["text"] == "Diary"], 15))
     shot("leave-7-settings-after")
 
@@ -9423,14 +9428,248 @@ def renames(ctx, sam, them, name, second, asks, prog):
     sizes("rename-8-list", ["What your programs keep", LONG_NAME, "Rename…", "Leave…"])
 
 
+def phone_deleted(ctx):
+    """Recently deleted (D369), a page of Settings, with a second device of
+    the phone's person on this computer. Nothing there says so. Bread, deleted
+    at the app's asking, is there with its days, and Bring back gives it to
+    the app again with what was in it; deleted from Settings, it comes back
+    when the other device brings it back. Erase now asks for the 24 words:
+    hidden, wrong ones refused with nothing erased, the right ones erase it
+    from both, and stay in no file and no log. One of Sam's names him, and has
+    no Bring back; one shared with him adds the phone to it again; one he took
+    the phone out of is deleted and brought back to read. With a day of a
+    second on the phone, its days run out, and the other device, whose days
+    are long, brings it back to it. The largest text, and a narrow phone. No
+    picture is taken while the words are typed."""
+    sam, them = ctx["sam"], ctx["them"]
+    name, doc = sam_called(), recipes()
+    asks = lambda ask, **more: the_app_asks(ask, document=doc.hex(), **more)
+    second = Person(ctx["root"], "Desk")
+    try:
+        paired_to_phone(second)
+        second.ask({"cmd": "conditions", "plugged_in": True, "metered": False})
+        deletes(ctx, sam, them, name, second, asks, SamsProgram(sam, doc, "Sam's lists"), doc)
+    finally:
+        phone_environment()
+        second.stop()
+
+
+def phone_environment(**env):
+    """The service's settings for tests on the phone, from when it next starts."""
+    lines = " ".join(f"'{k}={v}'" for k, v in env.items()) or "''"
+    adb("exec-out", f"printf '%s\\n' {lines} | run-as {PACKAGE} sh -c 'cat > files/test-environment'")
+
+
+def phone_again():
+    """The app and its service, stopped and started."""
+    adb("shell", "am", "force-stop", PACKAGE)
+    time.sleep(2)
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
+    until(lambda: says("New chat"), "Chats again", 60)
+
+
+def deletes(ctx, sam, them, name, second, asks, prog, doc):
+    deleted_at = lambda p: p({"cmd": "deleted-spaces"}).get("spaces") or []
+    called = lambda p, what: next((s["space"] for s in deleted_at(p) if s["name"] == what), None)
+    on_phone = lambda space: bool(adb("exec-out", f"run-as {PACKAGE} ls -d files/cardinal/spaces/{space} 2>/dev/null").strip())
+    there = lambda space: (second.home / "spaces" / space).exists()
+    has = lambda what: until_true(lambda: what in program_asks("hello").get("spaces", ""), 30)
+    left_line = "Recipes. 30 days left on this device."
+
+    def button(words, what):
+        """One of the page's buttons, named for a screen reader with what it is about."""
+        return next((n for n in screen() if n["desc"] == f"{words} {what}"), None)
+
+    def press(words, what):
+        until(lambda: seek(f"{words} {what}", 6, exact=True), f"{words} {what}", 40)
+        adb("shell", "input", "tap", *button(words, what)["at"])
+        time.sleep(1)
+
+    def to_deleted():
+        to_settings("Recently deleted")
+
+    def of_settings(what, words):
+        to_settings("Applications")
+        until(lambda: seek(what, 8, exact=True), f"{what} in Settings", 60)
+        tap_in_row(what, words)
+
+    adb("install", "-r", str(PROGRAM_APK), timeout=120)
+    to_deleted()
+    check("Recently deleted is a page of Settings, and says there is nothing", until_true(lambda: says("Nothing here now."), 10))
+    shot("deleted-1-none")
+    asks("new-space", space="Bread")
+    until(lambda: asks_once("Test calendar"), "the app's question", 60)
+    tap_exact("Allow")
+    until(lambda: in_front() == PROGRAM and says("Bread (change)"), "Bread", 30)
+    asks("write", space="Bread", thing="Rye")
+    until(lambda: says("Rye"), "Rye is written", 30)
+    bread = space_called("Bread")
+    until(lambda: there(bread), "the other device has it", 60)
+
+    asks("leave", space="Bread")
+    until(lambda: says("Delete Bread?"), "the question", 40)
+    tap_exact("Delete")
+    check("deleted, the app has it no more", back_with("left=yes") and not says("Bread (change)"))
+    to_deleted()
+    check("it is under Recently deleted, with its days", until_true(lambda: says("Bread") and says(left_line), 15)
+          or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
+    check("with Bring back and Erase now", bool(button("Bring back", "Bread")) and bool(button("Erase now", "Bread")))
+    shot("deleted-2-bread")
+    until(lambda: called(second.ask, "Bread"), "the other device hears", 60)
+    press("Bring back", "Bread")
+    check("Bring back says so, and the list has it no more", until_true(lambda: says("Bread is back."), 15)
+          and until_true(lambda: not button("Bring back", "Bread"), 15))
+    check("the app has it again", has("Bread"))
+    asks("write", space="Bread", thing="Spelt")
+    check("with what was in it", until_true(lambda: says("Rye") and says("Spelt"), 30))
+
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    of_settings("Bread", "Delete…")
+    check("Delete… beside it, since nobody else is in it", until_true(lambda: says("Delete Bread?") and says(DELETE_SAYS), 10))
+    tap_exact("Delete")
+    until(lambda: called(second.ask, "Bread"), "the other device hears", 60)
+    to_deleted()
+    until(lambda: button("Bring back", "Bread"), "it on the page", 20)
+    second.ask({"cmd": "space-bring-back", "space": bytes.fromhex(bread)})
+    check("brought back on the other device, it is back here", until_true(lambda: not button("Bring back", "Bread"), 60)
+          and says("Nothing here now.") and has("Bread"))
+
+    of_settings("Bread", "Delete…")
+    tap_exact("Delete")
+    until(lambda: called(second.ask, "Bread"), "the other device hears", 60)
+    to_deleted()
+    press("Erase now", "Bread")
+    check("Erase now says what it does, and asks for the words", until_true(lambda: says("Erase Bread now?"), 15)
+          and says("It can't be brought back. Your other devices erase it when they next connect.")
+          and says("Enter your recovery words.") and greyed("Erase now"))
+    shot("deleted-3-erase")
+    sizes("deleted-3-erase", ["Erase Bread now?", "Enter your recovery words.", "Erase now", "Cancel"])
+    type_in(YOUR_WORDS, "not these words")
+    check("what is typed is not shown", not says("not these words") and says("3 words of 24"))
+    keyboard_away()
+    tap_exact("Erase now")
+    check("too few words are said to be, in the dialog",
+          until_true(lambda: says("That is 3 words; there are 24."), 15) and says("Erase Bread now?"))
+    # Opened again and empty: a tap on what is typed puts the cursor in the middle of a word.
+    tap_exact("Cancel")
+    press("Erase now", "Bread")
+    type_in(YOUR_WORDS, " ".join(["abandon"] * 24))
+    keyboard_away()
+    tap_exact("Erase now")
+    check("wrong words are said to be", until_true(
+        lambda: says("The words do not fit together: one is wrong or out of place."), 15) and says("Erase Bread now?")
+          or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
+    shot("deleted-4-wrong")
+    check("and nothing is erased", on_phone(bread) and there(bread))
+    tap_exact("Cancel")
+    check("Cancel leaves it", until_true(lambda: bool(button("Erase now", "Bread")), 10))
+    press("Erase now", "Bread")
+    type_in(YOUR_WORDS, phrase(ctx["words"]))
+    keyboard_away()
+    check("the words are counted, and not shown", says("24 words of 24") and not says(ctx["words"][1] + " " + ctx["words"][2]))
+    tap_exact("Erase now")
+    check("the right ones erase it", until_true(lambda: says("Bread is erased from this device."), 30)
+          and until_true(lambda: not on_phone(bread) and not button("Erase now", "Bread"), 15))
+    shot("deleted-5-erased")
+    check("and on the other device", until_true(lambda: not there(bread), 60))
+    check("no app has it", "Bread" not in program_asks("hello").get("spaces", "Bread"))
+    kept = words_kept(phrase(ctx["words"]))
+    check("the words are in no file on the phone, and not in its log", not kept or print("  in", kept))
+
+    who = identity_at(sam, them)
+    prog.shares("Party", who)
+    to_people()
+    until(lambda: says(f"{name} shared Party with you"), "Sam's", 60)
+    tap_exact("Join")
+    of_settings("Party", "Leave…")
+    tap_exact("Leave")
+    to_deleted()
+    check("one of Sam's: he can add the phone again, and there is no Bring back",
+          until_true(lambda: says(f"{name} can add you again."), 20) and not button("Bring back", "Party"))
+    shot("deleted-6-sams")
+    press("Erase now", "Party")
+    check("erasing it says that he keeps his", until_true(lambda: says("Others who had it still do."), 15))
+    tap_exact("Cancel")
+
+    asks("new-space", space="Tools")
+    until(lambda: says("Tools (change)"), "Tools", 30)
+    program_shares("Tools", [phone_id(name)], document=doc.hex())
+    offer = until(lambda: next((o for o in sam.ask({"cmd": "app-offers"}).get("offers", []) if o["name"] == "Tools"), None),
+                  "Sam is offered Tools", 60)
+    sam.ask({"cmd": "app-join", "space": offer["space"], "reach": False})
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    time.sleep(4)
+    of_settings("Tools", "Leave…")
+    check("one the phone started, with Sam in it: it can come back", until_true(lambda: says(BACK_SAYS), 15))
+    tap_exact("Leave")
+    to_deleted()
+    check("left, Bring back would add it again", until_true(lambda: says("Bring back adds you to it again."), 20))
+    press("Bring back", "Tools")
+    check("and does", until_true(lambda: says("Tools is back."), 20) and has("Tools"))
+
+    club = prog.shares("Club", who)
+    prog.cooks(club, "Goulash")
+    to_people()
+    until(lambda: says(f"{name} shared Club with you"), "Sam's other one", 60)
+    tap_exact("Join")
+    until(lambda: has("Club"), "the app has Club", 30)
+    time.sleep(3)
+    member = next(m[1] for m in prog.ask({0: 6, 1: club}).get(2) or [] if m.get(2) == them)
+    prog.ask({0: 12, 1: club, 2: member}, {})
+    of_settings("Club", "Delete…")
+    check("one that ended says so, and what deleting it does", until_true(lambda: says(
+        "It ended for you, and this deletes what you kept to read. You can bring it back for 30 days."), 15)
+        or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
+    shot("deleted-7-ended")
+    tap_exact("Delete")
+    to_deleted()
+    check("deleted, it can be brought back to read",
+          until_true(lambda: says("It ended. Bring back lets you read what you had."), 20))
+    shot("deleted-8-three")
+    press("Bring back", "Club")
+    check("and is", until_true(lambda: says("Club is back."), 20) and not called(phone_ask, "Club"))
+
+    # A day of a second on the phone, and the other device's as they are.
+    asks("new-space", space="Soups")
+    until(lambda: says("Soups (change)"), "Soups", 30)
+    asks("write", space="Soups", thing="Borscht")
+    until(lambda: says("Borscht"), "Borscht is written", 30)
+    soups = space_called("Soups")
+    until(lambda: there(soups), "the other device has it", 60)
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    phone_environment(CARDINAL2_TEST_RETENTION_DAY_MS="2000", CARDINAL2_TEST_DELETED_MS="300")
+    phone_again()
+    of_settings("Soups", "Delete…")
+    tap_exact("Delete")
+    to_deleted()
+    days = lambda: [n["text"] for n in screen() if re.match(r"Recipes\. [12]?\d days? left on this device\.", n["text"])]
+    check("the days left go down", bool(until_true(days, 30)))
+    shot("deleted-9-days")
+    check("when they are up it is erased, and listed no more", until_true(lambda: not on_phone(soups), 90)
+          and until_true(lambda: not button("Erase now", "Soups"), 20))
+    until(lambda: called(second.ask, "Soups"), "the other device has it still", 60)
+    second.ask({"cmd": "space-bring-back", "space": bytes.fromhex(soups)})
+    check("brought back there, it is on the phone again", until_true(lambda: on_phone(soups), 90) and has("Soups"))
+    phone_environment()
+    phone_again()
+
+    asks("new-space", space=LONG_NAME)
+    until(lambda: says(f"{LONG_NAME} (change)"), "the long one", 30)
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    phone_ask({"cmd": "app-leave", "space": space_called(LONG_NAME)})
+    to_deleted()
+    until(lambda: button("Erase now", LONG_NAME), "it on the page", 20)
+    sizes("deleted-10-list", [LONG_NAME, left_line, f"Bring back {LONG_NAME}", f"Erase now {LONG_NAME}"])
+
+
 def phone_id(name):
     """Someone's identity, as the phone knows them."""
     return next(c["identity"] for c in phone_ask({"cmd": "contacts"})["contacts"] if c["name"] == name)
 
 
-def program_shares(space, people, role="writer"):
+def program_shares(space, people, role="writer", **more):
     """The test app asks to share `space`, with the person's yes given for them."""
-    the_app_asks("share", space=space)
+    the_app_asks("share", space=space, **more)
     asked = lambda: next((q for q in phone_ask({"cmd": "app-questions"}).get("questions", []) if q["asks"] == "share"), None)
     q = until(asked, "the share question", 40)
     phone_ask({"cmd": "app-answer", "id": q["id"], "yes": True, "people": people, "role": role})
@@ -9490,8 +9729,8 @@ def phone_giving(ctx):
     asks("share", space="Recipes", holds="2 recipes")
     check("asked to share, one question with two choices, each with what it means",
           until_true(lambda: says("Share Recipes"), 40) and says("2 recipes")
-          and says("Share it") and says("You both see every change from now on.")
-          and says("Send a copy") and says("Theirs to keep. Changes either of you makes later stay your own."))
+          and says("Share it") and says("Everyone in it sees every change from now on.")
+          and says("Send a copy") and says("Theirs to keep. What anyone changes later stays their own."))
     check("sharing asks with whom, and what they may do", seek("Share with:", 10) and seek("They can see and change it", 10))
     shot("give-3-share")
     sizes("give-3-share", ["Share Recipes", "Share it", "Send a copy", name, "They can see it", "Share", "Cancel"])
@@ -10280,7 +10519,7 @@ def phone_lost_groups(ctx):
         shot("lost-3b-before-removal-end")
         tap_exact("It was lost or stolen")
         if until_true(lambda: says("Your recovery words"), 8):
-            type_in("Your recovery words", phrase(ctx["words"]))
+            type_in(YOUR_WORDS, phrase(ctx["words"]))
             keyboard_away()
             seek_tap("Remove", exact=True)
         until(lambda: seek("Removed laptop.", 15), "the removal said", 40)

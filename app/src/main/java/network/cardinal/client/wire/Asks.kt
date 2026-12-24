@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node 9f1e64d9 (cardinal_node rename-a-space: one question for a program, D366; a program asks to delete or leave, D367; a copy sent and kept, D368; the person's own name for a space, D370; cardinal2, interface 5); sha-256 c36c6daca9bd9cb007a4386d3d90b64a4fe025776c05a3a823d8dc503a583ef8)
+// Generated from interface/interface.bin (node 78b54d1b (cardinal_node next-update: one question for a program, D366; a program asks to delete or leave, D367; a copy sent and kept, D368; what is deleted is erased after a wait, D369; the person's own name for a space, D370; cardinal2, interface 5); sha-256 4460fc415d3ead1bc873455a03f2c1b3a2a6094922d04e248cbf27238e9af446)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire
@@ -1891,6 +1891,34 @@ object Asks {
         @JvmField val new: Boolean? = null,
     ) : Args<Records.Replies.CopyKeep>(Descs.Q_COPY_KEEP) {
         override fun wireValues() = arrayOf<Any?>(space, message, into, new)
+    }
+
+    /** `deleted-spaces` (241); pages after through spaces */
+    class DeletedSpaces(
+        /** 1 `after` uint, optional */
+        @JvmField val after: Long? = null,
+        /** 2 `limit` uint, optional */
+        @JvmField val limit: Long? = null,
+    ) : Args<Records.Replies.DeletedSpaces>(Descs.Q_DELETED_SPACES) {
+        override fun wireValues() = arrayOf<Any?>(after, limit)
+    }
+
+    /** `space-bring-back` (242) */
+    class SpaceBringBack(
+        /** 1 `space` ref, optional */
+        @JvmField val space: Ref? = null,
+    ) : Args<Records.Replies.SpaceBringBack>(Descs.Q_SPACE_BRING_BACK) {
+        override fun wireValues() = arrayOf<Any?>(space)
+    }
+
+    /** `space-erase` (243) */
+    class SpaceErase(
+        /** 1 `space` ref, optional */
+        @JvmField val space: Ref? = null,
+        /** 2 `words` text, optional */
+        @JvmField val words: String? = null,
+    ) : Args<Records.Replies.SpaceErase>(Descs.Q_SPACE_ERASE) {
+        override fun wireValues() = arrayOf<Any?>(space, words)
     }
 
     /** `app-rename` (244) */

@@ -1087,6 +1087,7 @@ fun Pages(app: AppModel, chats: LazyListState, places: SaveableStateHolder) {
     app.appQuestions.firstOrNull()?.let { AppQuestionDialog(app, it) }
     app.leavingSpace?.let { LeaveSpaceQuestion(app, it) }
     app.renaming?.let { RenameDialog(app, it) }
+    app.erasing?.let { EraseDialog(app, it) }
     app.meantFor?.let { m ->
         AlertDialog(
             onDismissRequest = { app.meantForSeen(useTheirs = false) },
@@ -2191,7 +2192,7 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(r.said)
-                    OutlinedTextField(value = words, onValueChange = { words = it }, modifier = Modifier.fillMaxWidth())
+                    RecoveryWords(words, { words = it })
                 }
             },
             confirmButton = { TextButton(onClick = { app.removeDevice(r.device, r.lost, words) }) { Text(REMOVE) } },

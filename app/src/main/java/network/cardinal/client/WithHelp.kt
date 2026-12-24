@@ -107,10 +107,15 @@ private val TECHNICAL = Regex(
     RegexOption.IGNORE_CASE,
 )
 
+private fun mistyped(why: String) = listOf("checksum", "bip-39", "mistyped").any { it in why.lowercase() }
+
+/** Why the recovery words did not do, typed on a device that is the person's already. */
+fun wordsRefused(why: String): String = if (mistyped(why)) WORDS_WRONG else sentence(why)
+
 /** Why coming back did not go: words mistyped, the helper not reached, or what the service says of the code, which is plain. */
 fun comeBackRefused(why: String): String = when {
     why.isBlank() -> "That did not work. Try again."
-    listOf("checksum", "bip-39", "mistyped").any { it in why.lowercase() } -> WORDS_WRONG
+    mistyped(why) -> WORDS_WRONG
     TECHNICAL.containsMatchIn(why) -> HELPER_NOT_REACHED
     else -> sentence(why)
 }

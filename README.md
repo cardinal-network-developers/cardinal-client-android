@@ -627,9 +627,12 @@ or group, and `send-copy` is that choice alone. With nobody to pick it says
 so, with Invite someone in place of a Share that could not be pressed.
 `leave` (D367) is "Delete *name*?" where it is the person's alone, and
 "Leave *name*?" where others keep it, with who looks after it where that
-must be said, and whom leaving may put out of touch; the line under Delete
-is `DELETE_SAYS` and nowhere else. Leave… in Settings › Applications asks
-the same question. A copy in a conversation is a card (`CopyCard`): Keep it,
+must be said, and whom leaving may put out of touch. For how many days it can
+be brought back, whether it ended for the person, and who would have to add
+them again come from the service (*leaving*, D369), and are said by
+`deleteSays` and `leaveSays` and nowhere else. Settings › Applications asks
+the same question, by a button that says Delete… where nobody else is in it
+and Leave… otherwise. A copy in a conversation is a card (`CopyCard`): Keep it,
 Add to *name* or Keep it in…, then In *name*, which opens an app here that
 was allowed such things. Once
 answered, the app that asked comes to the front again, where it is what
@@ -654,6 +657,15 @@ beside each gives it the person's own name, on all their devices
 that whoever it is shared with later gets this one, is said before it is
 given (`RenameDialog`). Spaces are told apart by their ids, as two may have
 one name, and a question that waits is drawn afresh as the name changes.
+
+Settings › Recently deleted (D369, Deleted.kt) lists what the person deleted
+or left that this phone has not erased yet (`deleted-spaces`): the days left
+on this phone, what Bring back does (`space-bring-back`) or who can add them
+again, and Erase now… (`space-erase`), whose dialog says what it does and
+does not reach and asks for the 24 words. They are typed hidden, by a
+keyboard that does not learn them (`RecoveryWords`, which removing a device
+uses too), go to the service, and are kept nowhere, nor in the picture of
+recent apps. One left before there were deletions has Clear away alone.
 
 A program of another app reaches the service through this app, since the
 service's sockets are in the app's own folder (ApplicationBridge.kt;

@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Edit
@@ -1093,6 +1094,7 @@ fun partTitle(p: SettingsPart) = when (p) {
     SettingsPart.HELPING -> "Helping others"
     SettingsPart.NETWORK -> "Network"
     SettingsPart.APPLICATIONS -> "Applications"
+    SettingsPart.DELETED -> RECENTLY_DELETED
     SettingsPart.ABOUT -> "About $NAME" // glossary: ok (the app's About, not a panel)
 }
 
@@ -1104,6 +1106,7 @@ fun partLine(p: SettingsPart) = when (p) {
     SettingsPart.HELPING -> "Keeping messages for the people you trust"
     SettingsPart.NETWORK -> "Advanced: this network, Bluetooth"
     SettingsPart.APPLICATIONS -> "Programs you let use your things"
+    SettingsPart.DELETED -> "What you can still bring back"
     SettingsPart.ABOUT -> "Version"
 }
 
@@ -1115,6 +1118,7 @@ private fun partIcon(p: SettingsPart) = when (p) {
     SettingsPart.HELPING -> Icons.Filled.VolunteerActivism
     SettingsPart.NETWORK -> Icons.Filled.Router
     SettingsPart.APPLICATIONS -> Icons.Filled.Apps
+    SettingsPart.DELETED -> Icons.Filled.Delete
     SettingsPart.ABOUT -> Icons.Filled.Info
 }
 
@@ -1192,6 +1196,7 @@ fun SettingsPartPage(app: AppModel, part: SettingsPart, notes: SnackbarHostState
                 }
                 SettingsPart.NETWORK -> NetworkSettings(app)
                 SettingsPart.APPLICATIONS -> Applications(app)
+                SettingsPart.DELETED -> DeletedPage(app)
                 SettingsPart.ABOUT -> {
                     val context = LocalContext.current
                     val version = remember {

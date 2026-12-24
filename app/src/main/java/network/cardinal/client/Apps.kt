@@ -342,12 +342,13 @@ fun leftLast(all: List<ApprovedSpace>): List<ApprovedSpace> {
 }
 
 const val LEAVE_IT = "Leave…"
+const val DELETE_IT = "Delete…"
 const val RENAME_IT = "Rename…"
 
 /**
  * Something a program keeps, by its id, since two may have one name: what
- * it is, and beside it, or under it where there is no room, Rename…, Leave…
- * and [more]. No buttons without a [space] the person is in.
+ * it is, and beside it, or under it where there is no room, Rename…, Leave…,
+ * or Delete… where nobody else is in it, and [more]. No buttons without a [space] the person is in.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -368,12 +369,12 @@ private fun SpaceRow(
         TextButton(
             onClick = { app.askToLeaveSpace(space, name) },
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-        ) { Text(LEAVE_IT) }
+        ) { Text(if (space in app.aloneIn) DELETE_IT else LEAVE_IT) }
         more()
     }
 }
 
-/** What the person's programs keep, each with Rename… and Leave…. */
+/** What the person's programs keep, each with Rename… and Leave… or Delete…. */
 @Composable
 private fun YourSpaces(app: AppModel, yours: List<Tick>) {
     if (yours.isEmpty()) return
