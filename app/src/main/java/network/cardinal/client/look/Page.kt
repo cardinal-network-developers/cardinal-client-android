@@ -139,7 +139,8 @@ fun SpacePage(s: Stage, around: Around, strip: Boolean) {
             val up by animateDpAsState(if (messages.currentSnackbarData != null) 68.dp else 0.dp)
             if (s.trial) OnTrial(s, Modifier.align(Alignment.BottomCenter))
             else if (screen != null) Waits(screen, foot.padding(bottom = up))
-            screen?.optJSONObject("add")?.let { New(s, screen, it, foot.padding(bottom = up)) }
+            // where a hand rests and ticks, it is in the menu
+            screen?.optJSONObject("add")?.takeIf { !s.work }?.let { New(s, screen, it, foot.padding(bottom = up)) }
         }
         s.sheet?.let { Sheet(it, s) }
         s.lap?.let { WhichTime(it, s) }
@@ -279,6 +280,7 @@ private fun More(s: Stage, screen: JSONObject, around: Around, close: () -> Unit
     val (space, name) = screen.words("whole") to screen.getString("name")
     if (s.change && screen.getInt("finished") > 0) Item("Clear finished", close) { s.act(s.look.ask("Clear")) }
     if (can("undo")) Item("Undo", close) { s.act(s.look.ask("Undo")) }
+    if (s.work && !screen.isNull("add")) Item("${screen.getString("new")}…", close) { s.open(null) }
     if (s.change && can("ticked")) Item("Start again", close) { s.act(s.look.ask("Afresh")) }
     if (s.change && s.work && can("whole_of_it")) Item("Another one", close) { s.look.ask("Another") }
     if (opened != null && s.change) Item("Delete this", close) { s.delete(opened) }

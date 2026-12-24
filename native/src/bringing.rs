@@ -13,7 +13,7 @@ use std::sync::Arc;
 pub enum Import {
     /// How it stands.
     Look,
-    /// Begins one for the space that is open, in place of any there was.
+    /// Begins one for the space that is open, or goes on with one for the same application.
     Begin,
     /// Into this space, or into a new one of this name.
     To(Option<Id>, String),
@@ -78,8 +78,11 @@ impl Window {
         match what {
             Import::Begin => {
                 let Some((p, app)) = self.open.as_ref().and_then(|p| Some((p, p.app.clone()?))) else { return Ok(Json::Null) };
-                let goal = Goal { space: Some(p.id.clone()), new: false, name: p.name.clone() };
-                self.bringing.desk = Some(Desk::begin(&self.dir(), app, goal)?);
+                // one under way for the same is gone on with
+                if !self.bringing.desk.as_ref().is_some_and(|d| d.fits(p)) {
+                    let goal = Goal { space: Some(p.id.clone()), new: false, name: p.name.clone() };
+                    self.bringing.desk = Some(Desk::begin(&self.dir(), app, goal)?);
+                }
             }
             Import::Sent(text, now) => {
                 let waits = self.bringing.desk.as_ref().is_some_and(|d| d.takes(&text));
