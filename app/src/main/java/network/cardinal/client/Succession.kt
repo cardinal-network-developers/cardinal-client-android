@@ -57,8 +57,10 @@ data class Moves(
     val ended: String? = null,
     /** What this person wrote on this device that the group it moved on to did not carry, to send again (D106). */
     val heldBack: Long = 0,
-    /** What was not carried, which this person's role no longer lets them send again. */
+    /** What was not carried and cannot be sent again ([notPostedLine]). */
     val notPosted: Long = 0,
+    /** Whether this person may write here, where the service says it. */
+    val writes: Boolean = false,
     /** How it moved here, until the person has seen it (`group-moved-seen`) or a week has gone. */
     val moved: Moved? = null,
     /** Successors this person's devices made that another took the place of, by id. */
@@ -106,6 +108,7 @@ fun movesFrom(g: Records.Group) = Moves(
     ended = g.ended?.ifEmpty { null },
     heldBack = g.heldBack,
     notPosted = g.notPosted,
+    writes = g.role != null && g.role != "reader",
     moved = g.moved?.let(::movedFrom),
     didNotStand = g.didNotStand.map(::Id),
     didNotStandChanges = g.didNotStandChanges.map(::changeFrom),
@@ -288,14 +291,21 @@ fun heldBackLine(group: String, m: Moves): String? {
 /** Sends again what was not carried ([heldBackLine]), as new messages written now (`group-post-again`). */
 const val POST_AGAIN = "Send again"
 
-/** What was not carried, which this person's role there no longer lets them send again. */
+/**
+ * What was not carried and cannot be sent again: this person's role there no
+ * longer lets them, or it changed what the group does not have and is not theirs.
+ */
 fun notPostedLine(group: String, m: Moves): String? {
     val n = m.notPosted
     if (n <= 0 || !m.open) return null
     val was = if (n == 1L) "was" else "were"
     val them = if (n == 1L) "it" else "them"
-    return "${things(n)} you wrote $was not carried into $group when it moved on, and your role in it no " +
-        "longer lets you send $them again."
+    val why = when {
+        !m.writes -> "your role in it no longer lets you send $them again"
+        n == 1L -> "can't be sent again: it changed something of somebody else's that isn't there"
+        else -> "can't be sent again: they changed things of somebody else's that aren't there"
+    }
+    return "${things(n)} you wrote $was not carried into $group when it moved on, and $why."
 }
 
 /**

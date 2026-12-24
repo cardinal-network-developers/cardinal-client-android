@@ -210,6 +210,7 @@ fun movesFrom(g: Rec) = Moves(
     ended = g.textOrNull("ended"),
     heldBack = g.optLong("held_back"),
     notPosted = g.optLong("not_posted"),
+    writes = g.textOrNull("role").let { it != null && it != "reader" },
     moved = g.optRec("moved")?.let(::movedFrom),
     didNotStand = strings(g.optList("did_not_stand")).map(::anId),
     didNotStandChanges = objects(g.optList("did_not_stand_changes")).map(::changeFrom),

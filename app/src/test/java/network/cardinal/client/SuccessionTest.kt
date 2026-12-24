@@ -36,6 +36,12 @@ class SuccessionTest {
                 "send it again.",
             notPostedLine(choir.name, choir.moves),
         )
+        // One who may write there: it is what they changed that is missing.
+        assertEquals(
+            "2 things you wrote were not carried into Choir when it moved on, and can't be sent again: they changed " +
+                "things of somebody else's that aren't there.",
+            notPostedLine(choir.name, choir.moves.copy(notPosted = 2, writes = true)),
+        )
         assertEquals(
             "A change you made to who is in Choir, taking Cy out, did not take: another change was made at the " +
                 "same time, and that one stands. Look at who is in it now, and make it again if you still want to.",
