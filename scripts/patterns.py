@@ -6,6 +6,7 @@ kept; a page by itself; the screen on. Pictures go to $OUT/row-*.png.
 
 LOOK_PHOTOS has the pages of the patterns in data/patterns.json, by their names."""
 import os
+import signal
 import tempfile
 import time
 
@@ -173,13 +174,52 @@ def main():
             assert p.find("Stitches"), had
             p.shot("row-5-again")
 
-            step("a page by itself, and larger")
+            step("pages that are on a device which can't be reached now")
+            away = "can't be reached now."
+
+            def there():
+                return [n for n in p.nodes() if n["name"].startswith("Picture of Page")]
+
+            def said(n):
+                return n["name"].endswith(away)
+
+            ben.proc.send_signal(signal.SIGSTOP)
+            sh("am", "force-stop", APP)
+            # fetched as soon as they were known of, so they are taken from it again
+            sh("run-as", APP, "find", "files/cardinal/blobs", "-type", "f", "-delete")
+            again(p)
             p.down_to("The pages")
             p.tap("The pages")
             time.sleep(1)
             p.down_to("Page 1")
             p.finger((540, 1700), (540, 1000), way=0.3)()
-            time.sleep(1)
+            until(lambda: any(said(n) for n in there()), "it says so in its place")
+            p.shot("row-5-away")
+            # two beside each other, down to where there is little room
+            for name, shape in (("wide", (2560, 1600, 320)), ("high", (1600, 2560, 320)), ("narrow", (1200, 2000, 320))):
+                p.shape(*shape)
+                time.sleep(1.5)
+                p.shot(f"row-5-away-{name}")
+                print("   ", name, [(n["box"][2] - n["box"][0]) * 160 // shape[2] for n in there()], flush=True)
+            p.shape()
+            ben.proc.send_signal(signal.SIGCONT)
+            for _ in range(30):
+                pages = there()
+                gone = next((n for n in pages if said(n)), None)
+                if pages and not gone:
+                    break
+                if gone:
+                    sh("input", "tap", *gone["at"])
+                else:
+                    p.down_to("Page 1")
+                    p.finger((540, 1700), (540, 1000), way=0.3)()
+                time.sleep(2)
+            else:
+                raise SystemExit("it did not come when it was tried again")
+            assert not p.has("Close"), "it is looked for, and not looked at"
+            p.shot("row-5-here")
+
+            step("a page by itself, and larger")
             p.tap("Picture of Page 1")
             time.sleep(1.5)
             assert not p.has("Delete"), "not what is asked of a thing"

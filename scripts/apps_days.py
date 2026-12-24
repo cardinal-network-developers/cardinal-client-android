@@ -7,7 +7,7 @@ import os
 import tempfile
 import time
 
-from apps_phone import APP, Phone, adb, front, set_up, sh, step, until
+from apps_phone import APP, LIB, Phone, adb, front, set_up, sh, step, until
 from people import Person, share
 from unknown import HOUSE
 
@@ -54,14 +54,13 @@ def main():
             time.sleep(1)
             p.shot("days-2-day")
             p.tap("Choose")
+            assert not p.has("There is nothing in it yet."), "it is not said once there is"
             p.tap("Cash")
             p.tap("Card")
             p.tap("Every month", "CheckBox" if p.has("Every month", "CheckBox") else None, nth=1 if not p.has("Every month", "CheckBox") else 0)
             sh("rm", "-f", "/sdcard/Download/*")
-            with tempfile.NamedTemporaryFile(suffix=".pdf") as f:
-                f.write(b"%PDF-1.4\n% made up\n")
-                f.flush()
-                adb("push", f.name, f"/sdcard/Download/{PAPER}")
+            # a whole one, since the phone's own app is to open it
+            adb("push", LIB.parent / "import/trial/dishcloth.pdf", f"/sdcard/Download/{PAPER}")
             sh("content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary")
             p.down_to("Choose a file…")
             p.tap("Choose a file…")

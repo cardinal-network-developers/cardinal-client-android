@@ -135,6 +135,12 @@ private fun Lines(what: JSONObject, kind: JSONObject, s: Stage, close: () -> Uni
     val now = remember { mutableStateMapOf<Long, String>().apply { lines.forEach { put(it.getLong("key"), it.getString("text")) } } }
     var title by remember { mutableStateOf(kind.getString("title")) }
     var said by remember { mutableStateOf("") }
+    // why it was not taken, which is said until something is changed
+    var refused by remember { mutableStateOf(false) }
+    LaunchedEffect(title, now.toMap()) {
+        if (refused) said = ""
+        refused = false
+    }
     val first = remember { FocusRequester() }
     // what it is called is written, or one of its choices, or there is nothing of the kind
     val called = kind.words("called")
@@ -152,7 +158,10 @@ private fun Lines(what: JSONObject, kind: JSONObject, s: Stage, close: () -> Uni
         words = answer?.optJSONArray("words")?.map { if (isNull(it)) null else getLong(it) }.orEmpty()
         when {
             words.isNotEmpty() -> {}
-            not != null -> said = not
+            not != null -> {
+                said = not
+                refused = true
+            }
             thing != null -> { s.act(answer); close() }
             else -> {
                 said = s.act(answer, quiet = true)
