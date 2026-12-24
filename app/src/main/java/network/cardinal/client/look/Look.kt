@@ -26,6 +26,9 @@ import org.json.JSONTokener
 class Look(context: Context, private val words: Words, private val told: () -> Unit) {
     val pictures = mutableStateMapOf<String, ImageBitmap>()
 
+    /** Those that could not be had, with what is said in their place: nothing while they are looked for once more. */
+    val away = mutableStateMapOf<String, String>()
+
     /** The one that is looked at by itself, as large as it is, and its name. */
     var large by mutableStateOf<Pair<String, ImageBitmap>?>(null)
         private set
@@ -49,6 +52,13 @@ class Look(context: Context, private val words: Words, private val told: () -> U
         if (large?.first == file) return
         large = null
         wanted = file
+        ask("Large", file)
+    }
+
+    /** Looks once more for a picture that could not be had. */
+    fun again(file: String) {
+        if (away[file].isNullOrEmpty()) return
+        away[file] = ""
         ask("Large", file)
     }
 
@@ -79,7 +89,12 @@ class Look(context: Context, private val words: Words, private val told: () -> U
                 d.allocator = ImageDecoder.ALLOCATOR_HARDWARE
             }
         }.getOrNull() ?: Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
-        main.post { if (read && wanted == file) large = file to picture.asImageBitmap() else pictures[file] = picture.asImageBitmap() }
+        main.post {
+            if (read && wanted == file) large = file to picture.asImageBitmap()
+            if (!read || file !in pictures) pictures[file] = picture.asImageBitmap()
+            // where one can be had now, the others may be too
+            if (away.remove(file) != null) away.filterValues { it.isNotEmpty() }.keys.forEach(::again)
+        }
     }
 
     companion object {

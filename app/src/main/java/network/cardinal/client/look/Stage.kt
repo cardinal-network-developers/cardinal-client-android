@@ -323,7 +323,10 @@ class Stage private constructor(val context: Context) {
         val zone = TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000
         val s = look.ask("Draw", "width" to r.width, "height" to r.height, "bar" to r.bar, "dots" to r.dots, "text" to r.text, "zone" to zone, "dark" to r.dark) as? JSONObject ?: return
         s.words("said")?.let { say(it) }
-        if (s.getInt("visit") != screen?.getInt("visit")) pages.clear()
+        if (s.getInt("visit") != screen?.getInt("visit")) {
+            pages.clear()
+            look.away.clear()
+        }
         if (s.words("opened") != opened && !returning) pages.remove(s.words("opened"))
         returning = false
         screen = s
@@ -355,10 +358,15 @@ class Stage private constructor(val context: Context) {
     private fun hear() {
         val h = look.ask("Hear", sheet != null || finding != null) as JSONObject
         h.getJSONArray("put").map { getJSONArray(it) }.forEach { tickets.remove(it.getLong(0))?.invoke(if (it.isNull(1)) null else it.getString(1)) }
+        h.getJSONArray("away").map { getJSONArray(it) }.filter { it.getString(0) !in look.pictures }.forEach { look.away[it.getString(0)] = it.getString(1) }
         h.getJSONArray("gone").map { getString(it) }.takeIf { it.isNotEmpty() }
             ?.let { ShortcutManagerCompat.disableShortcuts(context, it, "It is no longer among your apps") }
         // the window says so itself, and starts it again
-        if (h.getBoolean("lost")) main.postDelayed({ look.ask("Dial") }, 3000)
+        if (h.getBoolean("lost")) main.postDelayed({
+            look.ask("Dial")
+            // what was asked for is asked for anew
+            look.away.clear()
+        }, 3000)
         h.optJSONObject("import")?.let { desk = it }
         // it was not taken
         if (laying && desk?.isNull("done") == true) laying = false
@@ -420,7 +428,9 @@ class Stage private constructor(val context: Context) {
         }
         if (n.taps == "Tick" && ticked == n.tap.toString()) return false
         if (n.kind == "Picture" && n.taps == "Change") {
-            looking = n.body.getString("file").also(look::large)
+            val file = n.body.getString("file")
+            // what is not there is looked for, and not looked at
+            if (file in look.away) look.again(file) else looking = file.also(look::large)
             return true
         }
         val answer = look.ask("Tap", n.tap) as? JSONObject

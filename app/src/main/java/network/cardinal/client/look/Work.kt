@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,6 +53,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -126,7 +129,13 @@ fun Large(file: String, s: Stage) {
         BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).stirred(s), Alignment.Center) {
             val (w, h) = constraints.maxWidth.toFloat() to constraints.maxHeight.toFloat()
             val picture = s.look.large?.takeIf { it.first == file }?.second ?: s.look.pictures[file]
-            if (picture == null) CircularProgressIndicator() else {
+            val away = s.look.away[file].orEmpty()
+            if (picture == null && away.isNotEmpty()) {
+                Column(Modifier.widthIn(max = 420.dp).padding(24.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
+                    Text(away, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = Color.White, textAlign = TextAlign.Center)
+                    FilledTonalButton({ s.look.again(file) }) { Text(AGAIN) }
+                }
+            } else if (picture == null) CircularProgressIndicator() else {
                 val part = minOf(w / picture.width, h / picture.height)
                 // no further aside than its own edge
                 fun set(by: Float, off: Offset) {
