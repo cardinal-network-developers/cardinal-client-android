@@ -121,6 +121,8 @@ class ReviewTest {
         assertEquals(emptyList<Id>(), notMeMarked(null, marks, emptyList()))
         assertEquals("This wasn't me", lastNotMe(conversation = true))
         assertEquals("The last change wasn't me", lastNotMe(conversation = false))
+        assertEquals("Everything before it is kept.", restKept(1))
+        assertEquals("Everything else is kept.", restKept(2))
         assertEquals("1 more marked as not you in the conversation.", markedThereLine(1))
         assertEquals("2 more marked as not you in the conversation.", markedThereLine(2))
     }

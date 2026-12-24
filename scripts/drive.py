@@ -3398,9 +3398,11 @@ def phone_review(ctx):
         shot("android-review-3-review")
         check("the review lists what the laptop wrote", bool(seek("from the lost laptop", 15)))
         # The list, in the service's words; at the largest text too.
-        listed = f"Deleted “{gone}”", f'Deleted "{gone}"'
-        said_there = until_true(lambda: any(seek(x, 6) for x in listed), 60)
-        check("and what it did to the list, by the things' names, the last change first", said_there
+        # What the device wrote by itself may be newer: then it is behind "Before that:".
+        listed = f'eleted "{gone}"'
+        said_there = until_true(lambda: seek(listed, 6), 60)
+        print("  the list:", [n["text"] for n in screen() if listed in n["text"]], flush=True)
+        check("and what it did to the list, by the things' names", said_there
               or print("  ", [n["text"] for n in screen() if n["text"]], phone_ask({"cmd": "review"})))
         check("with The last change wasn't me under it", seek("The last change wasn't me", 10)
               and seek("Everything before it is kept.", 10))
@@ -3408,7 +3410,8 @@ def phone_review(ctx):
         adb("shell", "settings", "put", "system", "font_scale", "2.0")
         try:
             time.sleep(3)
-            any(seek(x, 6) for x in listed)
+            check("at the largest text the whole of it is there, with the tick under it",
+                  seek(listed, 10) and seek("Everything before it is kept.", 10))
             shot("android-review-3c-list-large-text")
         finally:
             adb("shell", "settings", "put", "system", "font_scale", "1.0")
@@ -10803,6 +10806,15 @@ def phone_words_help(ctx):
               until_true(lambda: seek(old, 5) and seek("Remove…", 5), 60)
               or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
         shot("words-3-other-devices")
+        adb("shell", "settings", "put", "system", "font_scale", "2.0")
+        try:
+            time.sleep(3)
+            check("at the largest text too, each way is there",
+                  bool(seek("I still have it", 10) and seek("Remove…", 10) and seek("Later", 10)))
+            shot("words-3-other-devices-large-text")
+        finally:
+            adb("shell", "settings", "put", "system", "font_scale", "1.0")
+            time.sleep(3)
         seek_tap("Later", exact=True)
         check("Later goes to Chats, which asks on", until_true(lambda: says("New chat")
               and says("Is one of your other devices lost?"), 30))
@@ -10828,6 +10840,7 @@ def phone_words_help(ctx):
               or print("  devices:", called(phone_ask), [n["text"] for n in screen() if n["text"]]))
         shot("words-3-removed")
         tap_exact("OK")
+        check("the page says this is her only device now", until_true(lambda: says("this is your only device now"), 15))
         seek_tap("Done", exact=True)
         check("then Chats asks no more", until_true(lambda: says("New chat"), 20)
               and until_true(lambda: not says("Is one of your other devices lost?"), 20))

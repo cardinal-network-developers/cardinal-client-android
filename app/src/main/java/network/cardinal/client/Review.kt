@@ -49,8 +49,8 @@ const val NOT_ME = "Not me, from this one on"
  */
 fun lastNotMe(conversation: Boolean) = if (conversation) "This wasn't me" else "The last change wasn't me"
 
-/** Under that. */
-const val BEFORE_KEPT = "Everything before it is kept."
+/** Under that, with [lines] of them in the place: what is kept there, which with more than one device's work is the others' too. */
+fun restKept(lines: Int) = if (lines > 1) "Everything else is kept." else "Everything before it is kept."
 
 /** Keep all, but what is marked not to be theirs and what came after. */
 const val KEEP_THE_REST = "Keep the rest"
@@ -364,7 +364,7 @@ private fun ReviewCard(app: AppModel, r: ReviewShown) {
             for ((id, line) in r.latest) {
                 Text(line)
                 Check(lastNotMe(r.chat != null), id in marked) { on -> marked = if (on) marked + id else marked - id }
-                Text(BEFORE_KEPT, Modifier.padding(start = 36.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Text(restKept(r.latest.size), Modifier.padding(start = 36.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
             val there = notMeMarked(r.chat, app.notMe, emptyList()).filter { id -> r.latest.none { it.first == id } }
             if (there.isNotEmpty()) Text(markedThereLine(there.size))
