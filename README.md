@@ -631,35 +631,52 @@ must be said, and whom leaving may put out of touch. For how many days it can
 be brought back, whether it ended for the person, and who would have to add
 them again come from the service (*leaving*, D369), and are said by
 `deleteSays` and `leaveSays` and nowhere else. Settings › Applications asks
-the same question, by a button that says Delete… where nobody else is in it
+the same question, by a row that says Delete… where nobody else is in it
 and Leave… otherwise. A copy in a conversation is a card (`CopyCard`): Keep it,
 Add to *name* or Keep it in…, then In *name*, which opens an app here that
 was allowed such things. Once
 answered, the app that asked comes to the front again, where it is what
 brought this window up, as Android names it (`Activity.getReferrer`), and
 nothing else ever does.
-Settings › Applications lists every program the person was asked about, on
-each device of theirs, and how much it has of each application: All, Only
-those chosen, or Off (`approvals`, `approval-set`, `approval-revoke`), and
-what was refused until it is asked no more (`refused`). Approvals from
-before, for one space each, are listed apart, with Revoke.
+
+Settings › Applications (Allowed.kt, AllowedPages.kt) is a page for each
+question, a step at a time, as Android shows what apps may have. The first
+page only opens others:
+
+- **Programs you allowed**: each program, on which device only where it is
+  on another too, and what it has (`approvals`). Its page has a row for each
+  application, with All, Some or None; that row's page is the one place to
+  choose (`approval-set`, `approval-revoke`), also for what was refused.
+  *Take everything back* is at the foot, and the package under Details. An
+  approval of one space, from before D366, has Take back on the program's
+  page.
+- **Your things**: the spaces, by application, with how many. A thing's page
+  has who is in it (`app-members`), a switch for each program that may see
+  it, Rename… and Leave… or Delete…. What was joined and no program was given
+  (`app-taken`) is among them: a thing whose programs are None.
+- **Recently deleted**, with how many; it is not in Settings' own list.
+
+A change shows at once and is sent after those before it (`allow`); what the
+service then says is drawn, and a page whose subject is gone closes. A switch
+turned off on a thing's page, for a program that has All, leaves it the
+others as chosen, which the window says: new ones only if chosen. The drive's
+part `allowed` walks it all with much in it.
 
 A space of an application that someone shares (`app-offers`) is told of
 once in a notification, and is a card on Chats: who shares what, in which
 application, and Join or No thanks (`app-join`, `app-decline`; SharedSpaces.kt),
 asking of the always-on device as a group does. Where no app on this phone
 uses Cardinal the card says so, and where none has the space once joined
-(`app-taken` `programs`) a card says what to do. Settings › Applications
-lists what was joined too, and has Leave… (`app-leave`) beside it and beside
-what a program started, saying what happens for the others in it. Rename…
-beside each gives it the person's own name, on all their devices
+(`app-taken` `programs`) a card says what to do. Leave… (`app-leave`), on a
+thing's page, says what happens for the others in it. Rename… there gives it
+the person's own name, on all their devices
 (`app-rename`, D370); where others are in it, that they keep theirs, and
 that whoever it is shared with later gets this one, is said before it is
 given (`RenameDialog`). Spaces are told apart by their ids, as two may have
 one name, and a question that waits is drawn afresh as the name changes.
 
-Settings › Recently deleted (D369, Deleted.kt) lists what the person deleted
-or left that this phone has not erased yet (`deleted-spaces`): the days left
+Recently deleted, there (D369, Deleted.kt), lists what the person deleted or
+left that this phone has not erased yet (`deleted-spaces`): the days left
 on this phone, what Bring back does (`space-bring-back`) or who can add them
 again, and Erase now… (`space-erase`), whose dialog says what it does and
 does not reach and asks for the 24 words. They are typed hidden, by a

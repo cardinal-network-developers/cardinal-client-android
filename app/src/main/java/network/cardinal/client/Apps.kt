@@ -2,19 +2,10 @@ package network.cardinal.client
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -22,7 +13,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import network.cardinal.client.wire.Asks
@@ -36,10 +26,9 @@ import network.cardinal.client.wire.Records
  * program is asked about once (D366, OneQuestion.kt). A service from before
  * asks for one space at a time (D105): asked to see one of the person's
  * spaces of an application, the window shows the service's picker, the
- * spaces it lists (`spaces`), and names the one picked (`space`). Settings ›
- * Applications lists each program and what it has, and the approvals from
- * before, by the space each covers, with Revoke. Only words and what may be
- * done here, and the pages that draw them.
+ * spaces it lists (`spaces`), and names the one picked (`space`). What each
+ * program has is in Settings › Applications (Allowed.kt). Only words and
+ * what may be done here, and the dialogs that draw them.
  */
 
 /** One of the person's spaces a program asks to see, as the picker lists it; or where a copy may go, or is kept. */
@@ -172,75 +161,6 @@ fun canAllow(q: AppQuestion, space: Id?, people: List<Id>) = when (q.asks) {
     else -> true
 }
 
-/** An approval of the person's, made on one of their devices. */
-data class Approval(
-    val id: Id,
-    /** The name the program gave itself. */
-    val name: String,
-    /** How the device it is on names the program. */
-    val program: String,
-    /** The person's name for the space it covers, or that it covers nothing. */
-    val covers: String,
-    /** The space it covers, where one held has that id. */
-    val space: Id?,
-    val change: Boolean,
-    /** The device it was made on, by name; none where the service cannot say. */
-    val device: String?,
-    val thisDevice: Boolean,
-    val revoked: Boolean,
-)
-
-fun approvalFrom(a: Records.Approval) = Approval(
-    id = Id(a.id),
-    name = a.name.ifBlank { "A program" },
-    program = a.program,
-    covers = a.covers,
-    space = a.space?.let(::Id),
-    change = a.change,
-    device = a.device?.ifBlank { null },
-    thisDevice = a.thisDevice,
-    revoked = a.revoked,
-)
-
-/** The approvals of one space: what Settings › Applications shows under the space's name. */
-data class ApprovedSpace(
-    val covers: String,
-    val space: Id?,
-    val approvals: List<Approval>,
-    /** The person is in it still, and may leave it. */
-    val mine: Boolean = false,
-)
-
-/**
- * Approvals by the space they cover, the spaces by name; those that cover
- * nothing (made before an approval was for one space) together, last. In
- * each, those in force first, then the revoked.
- */
-fun approvalsBySpace(all: List<Approval>): List<ApprovedSpace> {
-    val (some, none) = all.partition { it.space != null }
-    val spaces = some.groupBy { it.space }.map { (space, list) ->
-        ApprovedSpace(list.first().covers, space, list.sortedWith(compareBy({ it.revoked }, { it.name })))
-    }.sortedBy { it.covers.lowercase() }
-    val nothing = none.groupBy { it.covers }.map { (covers, list) ->
-        ApprovedSpace(covers, null, list.sortedWith(compareBy({ it.revoked }, { it.name })))
-    }
-    return spaces + nothing
-}
-
-/** Under a program in Settings › Applications: what it may do, where, and whether it was revoked. */
-fun approvalLine(a: Approval): String {
-    val may = if (a.change) "Can see and change it" else "Can see it"
-    val where = when {
-        a.thisDevice -> "on this phone"
-        a.device != null -> "on ${a.device}"
-        else -> null
-    }
-    return listOfNotNull(if (a.revoked) "Revoked" else may, where).joinToString(" · ")
-}
-
-/** Settings › Applications with nothing to show. */
-const val NO_APPROVALS = "No program may use your things. A program on this phone that asks is asked about here first."
-
 /** Which program asks, under its question: the name in the question is what it calls itself. */
 @Composable
 fun ProgramLine(q: AppQuestion) {
@@ -288,124 +208,4 @@ fun AppQuestionDialog(app: AppModel, q: AppQuestion) {
             TextButton(onClick = { app.answerApp(appAnswer(q, false)) }) { Text(DONT_ALLOW) }
         },
     )
-}
-
-/** Settings › Applications: every approval in the account, by the space it covers, with Revoke. */
-@Composable
-fun Applications(app: AppModel) {
-    val all = app.approvals ?: return Text("Cardinal Contact on this phone cannot say which programs may use your things.")
-    val taken = app.taken.filter { !it.left }
-    val programs = app.programs
-    if (all.isEmpty() && taken.isEmpty() && programs.isNullOrEmpty()) Text(NO_APPROVALS, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    if (programs != null) ProgramsAllowed(app, programs)
-    if (taken.isNotEmpty()) TakenSpaces(app, taken)
-    if (programs != null) {
-        YourSpaces(app, yoursOf(programs, taken))
-        if (all.isNotEmpty()) Text(OLDER_TITLE, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
-    }
-    for (s in leftLast(all)) {
-        // One joined has its own buttons, above.
-        val here = s.space?.takeIf { s.mine && taken.none { t -> t.space == it } }
-        SpaceRow(app, here, s.covers, Modifier.padding(top = 12.dp)) {
-            Text(heading(s), style = MaterialTheme.typography.titleMedium)
-        }
-        for (a in s.approvals) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(a.name)
-                    Text(
-                        approvalLine(a),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (!a.revoked) {
-                    OutlinedButton(onClick = { app.revokeApproval(a.id) }) { Text("Revoke") }
-                }
-            }
-        }
-        HorizontalDivider(Modifier.padding(top = 8.dp))
-    }
-}
-
-/** Over the approvals of a space: its name, or, where the person is in it no more and it has none, that. */
-fun heading(s: ApprovedSpace) =
-    if (!s.mine && s.space != null && s.space.hex.startsWith(s.covers)) NOT_IN_IT else s.covers
-
-const val NOT_IN_IT = "Something you are no longer in"
-
-/** The approvals of what the person has left, which has no name any more, together and last. */
-fun leftLast(all: List<ApprovedSpace>): List<ApprovedSpace> {
-    val (left, rest) = all.partition { heading(it) == NOT_IN_IT }
-    return if (left.size < 2) rest + left else rest + left[0].copy(approvals = left.flatMap { it.approvals })
-}
-
-const val LEAVE_IT = "Leave…"
-const val DELETE_IT = "Delete…"
-const val RENAME_IT = "Rename…"
-const val ENDED_HERE = "It ended. You can still read it."
-
-/**
- * Something a program keeps, by its id, since two may have one name: what
- * it is, and beside it, or under it where there is no room, Rename…, Leave…,
- * or Delete… where nobody else is in it, and [more]. No buttons without a [space] the person is in.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SpaceRow(
-    app: AppModel,
-    space: Id?,
-    name: String,
-    modifier: Modifier = Modifier,
-    more: @Composable () -> Unit = {},
-    what: @Composable () -> Unit,
-) = FlowRow(
-    modifier.fillMaxWidth().heightIn(min = 48.dp),
-    horizontalArrangement = Arrangement.SpaceBetween,
-) {
-    Column(Modifier.align(Alignment.CenterVertically)) {
-        what()
-        if (space in app.endedIn) {
-            Text(ENDED_HERE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-    if (space != null) FlowRow(Modifier.align(Alignment.CenterVertically)) {
-        TextButton(onClick = { app.askToRename(space, name) }) { Text(RENAME_IT) }
-        TextButton(
-            onClick = { app.askToLeaveSpace(space, name) },
-            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-        ) { Text(if (space in app.aloneIn) DELETE_IT else LEAVE_IT) }
-        more()
-    }
-}
-
-/** What the person's programs keep, each with Rename… and Leave… or Delete…. */
-@Composable
-private fun YourSpaces(app: AppModel, yours: List<Tick>) {
-    if (yours.isEmpty()) return
-    Text(YOURS_TITLE, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
-    Text(YOURS_WHY, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    for (s in yours) {
-        SpaceRow(app, s.space, s.name) { Text(s.name) }
-    }
-    HorizontalDivider(Modifier.padding(top = 8.dp))
-}
-
-/** What the person joined for their apps, each with Rename…, Leave… and Revoke, above the approvals. */
-@Composable
-private fun TakenSpaces(app: AppModel, taken: List<TakenSpace>) {
-    Text(TAKEN_TITLE, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
-    Text(TAKEN_WHY, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    for (t in taken) {
-        SpaceRow(
-            app, t.space, t.name,
-            more = { if (!t.revoked) OutlinedButton(onClick = { app.revokeTaken(t.id) }) { Text("Revoke") } },
-        ) {
-            Column {
-                Text(t.name)
-                Text(takenLine(t), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-    HorizontalDivider(Modifier.padding(top = 8.dp))
 }
