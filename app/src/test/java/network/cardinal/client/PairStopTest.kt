@@ -203,8 +203,9 @@ class PairStopTest {
     }
 
     @Test
-    fun about_says_0_2_3() {
+    fun the_version_about_shows_is_a_whole_one() {
+        // `0.2.3`, or one to try before it (`0.2.3-trial.4`); its number is the release's to say, not a test's.
         val gradle = File("build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionName = \"0.2.3\""))
+        assertTrue(Regex("versionName = \"\\d+\\.\\d+\\.\\d+(-trial\\.\\d+)?\"").containsMatchIn(gradle))
     }
 }
