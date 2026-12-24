@@ -693,8 +693,30 @@ said at the foot of the page (`members`' `waiting`).
     CARDINAL2_BIN=…/cardinal2 LOOK_EMULATOR=5596 scripts/apps.py           # Join to a recipe, timed, and the rest by finger
     CARDINAL2_BIN=…/cardinal2 LOOK_EMULATOR=5596 scripts/apps_pictures.py  # a phone and a tablet, light, dark, small and large words
 
+    … scripts/patterns.py   # a pattern ticked by finger: one large target, one back, the screen on
+    … scripts/apart.py      # the same pattern on two devices that cannot reach each other for a while
+    … scripts/bring.py      # a PDF and photos brought in with an AI's answer; needs :sharer:assembleDebug
+    LOOK_MEMORY=2048 LOOK_CORES=2 … scripts/many.py     # 600 rows on a slow phone, timed
+    CARDINAL_TRIAL=…/app-trial.apk … scripts/beside.py  # the trial beside the app itself
+
 drive it on an emulator of their own (`apps_phone.py`), with people of
 `node/crates/look/scripts/people.py`.
+
+**Pages are brought in** (D373; `look/ImportPage.kt`, `look/Pages.kt`, `native/src/bringing.rs`)
+by the node's `crates/import`. What was picked is kept in files at every step, so
+that Android may stop this while the person is in an AI's app. There is one import
+at a time, and Apps shows it until it is put in or given up. Pages of a PDF are
+drawn here at 2400 dots, and photos are turned upright and made no larger than that.
+
+**A trial that stands beside the app** is a build type of its own:
+
+    ./gradlew assembleTrial
+
+It has its own id (`network.cardinal.patterns.trial`), name and icon, and none of
+the app's links, share targets, permissions or port (`src/trial`). It has only Apps,
+an identity made for trying, and examples in it. It reaches nobody: its service
+listens on this phone alone. Never hand out the debug build for trying: it has the
+app's own id, and goes in over it.
 
 Recently deleted, there (D369, Deleted.kt), lists what the person deleted or
 left that this phone has not erased yet (`deleted-spaces`): the days left
