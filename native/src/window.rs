@@ -27,6 +27,8 @@ pub enum Ask {
     /// A new one of an application, by its place among them, and its name.
     New(usize, String),
     Share,
+    /// The person is asked about leaving the open one, or deleting it: that it is gone then is said there.
+    Leaving,
     /// Someone gets a copy of it, or of the one thing that is open.
     Send,
     /// Another with what is in this one now.
@@ -77,6 +79,8 @@ pub struct Window {
     known: bool,
     can: Can,
     pub want: Option<(Id, String)>,
+    /// The one the person was last asked about leaving.
+    leaving: Option<Id>,
     pub open: Option<Place>,
     /// Whom what was written in it has not reached yet, in words.
     waits: String,
@@ -89,7 +93,7 @@ pub struct Window {
 
 impl Window {
     pub fn new(way: Way, heard: Receiver<News>) -> Window {
-        Window { way, heard, service: None, places: vec![], known: false, can: Can::default(), want: None, open: None, waits: String::new(), visit: 0, session: Session::default(), asked: HashSet::new(), bringing: Bringing::default() }
+        Window { way, heard, service: None, places: vec![], known: false, can: Can::default(), want: None, leaving: None, open: None, waits: String::new(), visit: 0, session: Session::default(), asked: HashSet::new(), bringing: Bringing::default() }
     }
 
     pub fn tell(&self, what: Do) {
@@ -148,6 +152,10 @@ impl Window {
                 let mut said = Vec::new();
                 let start = self.choose(&mut said);
                 return json!({ "said": said, "open": self.open.is_some(), "start": start });
+            }
+            Ask::Leaving => {
+                self.leaving = self.open.as_ref().map(|p| p.id.clone());
+                return Json::Null;
             }
             Ask::With(who) => {
                 return self.places.iter().filter(|p| p.who.iter().any(|w| w.starts_with(&who))).map(line).collect();
@@ -341,7 +349,7 @@ impl Window {
                     }
                     self.open = open.as_ref().and_then(|o| self.places.iter().find(|p| p.id == o.id).cloned());
                     if let Some(p) = open.filter(|_| self.open.is_none()) {
-                        said.push(self.lost_it(&p));
+                        said.extend(self.lost_it(&p));
                     }
                     if self.open.is_none() {
                         start = self.choose(&mut said);
@@ -363,7 +371,7 @@ impl Window {
                         (Some(p), None) if p.id == space => {
                             let p = p.clone();
                             self.open = None;
-                            said.push(self.lost_it(&p));
+                            said.extend(self.lost_it(&p));
                             start = self.choose(&mut said);
                         }
                         (None, _) => start = self.choose(&mut said),
@@ -415,10 +423,11 @@ impl Window {
     }
 
     /// What to say of the one that was open, which is no longer the person's to
-    /// see: they left it, here or on another device.
-    fn lost_it(&mut self, p: &Place) -> String {
+    /// see: they left it on another device. Left here, it was said already.
+    fn lost_it(&mut self, p: &Place) -> Option<String> {
         self.want = None;
-        format!("“{}” is no longer among your apps.", p.name)
+        let here = self.leaving.take().is_some_and(|id| id == p.id);
+        (!here).then(|| format!("“{}” is no longer among your apps.", p.name))
     }
 
     /// The page before one is open.
@@ -567,6 +576,12 @@ mod tests {
         let h = w.hear(false);
         assert_eq!(h["said"], json!(["“Suppers” is no longer among your apps."]));
         assert_eq!((&h["start"]["places"][0]["id"], &h["start"]["places"][0]["under"]), (&json!("0b"), &json!("Shopping list")));
+
+        ask(&mut w, Ask::Go("0b".into(), String::new()));
+        ask(&mut w, Ask::Leaving);
+        news.send(News::Gone { space: "0b".into(), now: None }).unwrap();
+        let h = w.hear(false);
+        assert_eq!((&h["said"], &h["open"]), (&json!([]), &json!(false)));
     }
 
     #[test]

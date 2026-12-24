@@ -88,7 +88,7 @@ fun AppsPage(app: AppModel, notes: SnackbarHostState, strip: Boolean) {
     when {
         s.bringing && !s.trial -> ImportPage(s)
         start == null || s.trial -> SpacePage(s, around(app), strip)
-        else -> Tabs(app) { AppsList(s, start, notes) }
+        else -> Tabs(app) { AppsList(app, s, start, notes) }
     }
     // over what is laid out meanwhile
     if (!Trial.ready) {
@@ -141,7 +141,7 @@ fun handedLooks(context: Context, intent: Intent) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AppsList(s: Stage, start: JSONObject, notes: SnackbarHostState) {
+private fun AppsList(app: AppModel, s: Stage, start: JSONObject, notes: SnackbarHostState) {
     LaunchedEffect(Unit) { s.shown() }
     val messages = remember { SnackbarHostState() }
     Say(s, messages)
@@ -173,6 +173,8 @@ private fun AppsList(s: Stage, start: JSONObject, notes: SnackbarHostState) {
         }
         Column(Modifier.padding(inner).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 88.dp)) {
             s.desk?.let { AppRow(it.getJSONObject("icon"), "Pages for ${it.getString("name")}", "They are not in it yet. Go on with it here.", lines = 2) { s.bringing = true } }
+            // what friends share waits here as well as in Chats, for this is where it will be
+            app.waiting.filter { it.offersSpace }.forEach { RequestRow(app, it) }
             for (p in places) {
                 val name = p.getString("name")
                 AppRow(p.getJSONObject("icon"), name, p.getString("under")) { s.go(p.getString("id"), opensSoon(name)) }

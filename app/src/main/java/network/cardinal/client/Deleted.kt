@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.dp
 import network.cardinal.client.wire.Records
 
 /*
- * Recently deleted (D369), a page of Settings: what the person deleted or
+ * Recently deleted (D369), under Settings › Applications: what the person deleted or
  * left that this phone has not erased yet, how long it keeps each, what
  * bringing it back does, and erasing one now, which asks for the recovery
  * words. The words are the GTK window's (its `deleted.rs`).
@@ -128,16 +128,16 @@ fun erasedLine(name: String) = "$name is erased from this device."
 /** What the person erases now, what it says of it, and how it goes. */
 data class Erasing(val of: DeletedThing, val says: String, val answering: Answering = Answering())
 
-/** Settings › Recently deleted. */
+/** Settings › Applications › Recently deleted. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DeletedPage(app: AppModel) {
-    val all = app.deleted ?: return Text("This phone cannot say what you deleted.")
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
-    Text(DELETED_WHY, color = quiet)
-    if (all.isEmpty()) Text(NOTHING_DELETED, Modifier.padding(top = 8.dp), color = quiet)
-    for (t in all) {
-        Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+    val all = app.deleted
+    val says = if (all == null) "This phone cannot say what you deleted." else if (all.isEmpty()) NOTHING_DELETED else DELETED_WHY
+    Text(says, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), color = quiet)
+    for (t in all.orEmpty()) {
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, end = 4.dp)) {
             Text(t.name, style = MaterialTheme.typography.titleMedium)
             Text(t.line, style = MaterialTheme.typography.bodySmall, color = quiet)
             t.back?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = quiet) }

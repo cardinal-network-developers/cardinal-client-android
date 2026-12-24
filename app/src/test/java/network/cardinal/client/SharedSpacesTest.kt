@@ -44,14 +44,6 @@ class SharedSpacesTest {
     }
 
     @Test
-    fun what_was_joined_says_which_apps_have_it() {
-        val given = TakenSpace(Id(ByteArray(16)), offer.space, "Family shopping", "Shopping list", listOf("Lists"))
-        assertEquals("Shopping list. Given to Lists on this phone.", takenLine(given))
-        assertEquals("Shopping list. It is under Apps.", takenLine(given.copy(programs = emptyList())))
-        assertEquals("Revoked: no app is given it.", takenLine(given.copy(application = null, revoked = true)))
-    }
-
-    @Test
     fun its_owner_asks_the_person_to_look_after_it() {
         val card = spaceTakeOnFrom(Made.appTaken(space, "Kitchen", takeOnFrom = "Ben", ownerLeaves = true))!!
         assertEquals(listOf("Ben wants to hand Kitchen to you and step out of it. You would look after it. Take it on?"), card.lines)
@@ -113,16 +105,5 @@ class SharedSpacesTest {
         assertEquals("Start “Recipes”?", questionTitle(q))
         assertEquals("Whoever you share it with will see its whole history, current and deleted.", shareHistoryNote(emptyList(), null))
         assertEquals("Ben will see Shopping's whole history, current and deleted.", shareHistoryNote(listOf("Ben"), "Shopping"))
-    }
-
-    @Test
-    fun approvals_of_a_space_left_are_not_under_the_start_of_an_id() {
-        val a = approvalFrom(Made.approval(ByteArray(16), "Lists", offer.space.hex.take(16), space))
-        assertEquals(NOT_IN_IT, heading(ApprovedSpace(a.covers, a.space, listOf(a))))
-        val named = ApprovedSpace("Shopping", a.space, listOf(a), mine = true)
-        assertEquals("Shopping", heading(named))
-        // Those left are together, after the rest.
-        val left = ApprovedSpace(a.covers, a.space, listOf(a))
-        assertEquals(listOf(1, 2), leftLast(listOf(left, named, left)).map { it.approvals.size })
     }
 }

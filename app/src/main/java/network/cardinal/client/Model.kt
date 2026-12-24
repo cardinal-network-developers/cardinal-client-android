@@ -422,6 +422,9 @@ data class Waiting(
 ) {
     val line: String get() = lines.first()
     val yes: String get() = answers.first().words
+
+    /** Whether it is a space of an application, for the taking. */
+    val offersSpace: Boolean get() = answers.any { a -> a.requests.any { it.ask is Asks.AppJoin } }
 }
 
 /** A group offered, typed: as [offerFrom] reads it by name. */

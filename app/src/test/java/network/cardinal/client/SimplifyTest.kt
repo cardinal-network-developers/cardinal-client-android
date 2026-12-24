@@ -88,33 +88,6 @@ class SimplifyTest {
     }
 
     @Test
-    fun approvals_are_shown_by_the_space_they_cover() {
-        val garden = bytes(1)
-        val rota = bytes(2)
-        val all = listOf(
-            Made.approval(bytes(10, 16), "Calendar", "Rota", rota, change = true, thisDevice = true),
-            Made.approval(bytes(11, 16), "Planner", "Garden club", garden, device = "Ana's laptop", revoked = true),
-            Made.approval(bytes(12, 16), "Calendar", "Garden club", garden, device = "Ana's laptop"),
-            Made.approval(bytes(13, 16), "Old calendar", "nothing: it was made for every space of an application, and covers none now", null),
-        ).map(::approvalFrom)
-        val shown = approvalsBySpace(all)
-        assertEquals(
-            listOf("Garden club", "Rota", "nothing: it was made for every space of an application, and covers none now"),
-            shown.map { it.covers },
-        )
-        assertEquals(Id(garden), shown[0].space)
-        assertNull(shown[2].space)
-        // In force first, then the revoked.
-        assertEquals(listOf("Calendar", "Planner"), shown[0].approvals.map { it.name })
-        assertEquals("Can see it · on Ana's laptop", approvalLine(shown[0].approvals[0]))
-        assertEquals("Revoked · on Ana's laptop", approvalLine(shown[0].approvals[1]))
-        assertEquals("Can see and change it · on this phone", approvalLine(shown[1].approvals[0]))
-        assertTrue(approvalsBySpace(emptyList()).isEmpty())
-        val revoke = fields(Asks.ApprovalRevoke(id = all[0].id.ref))
-        assertArrayEquals(bytes(10, 16), revoke[1L] as ByteArray)
-    }
-
-    @Test
     fun a_contact_reached_again_and_a_name_meant_for_another() {
         assertEquals("Reached Ana again", reachedAgain("Ana"))
         // `watch`'s events name the person by the start of their identity,

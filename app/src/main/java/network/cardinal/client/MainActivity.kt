@@ -1091,6 +1091,7 @@ fun Pages(app: AppModel, chats: LazyListState, places: SaveableStateHolder) {
                 is Screen.Add -> if (s.invite) InvitePage(app, notes) else UseInvitationPage(app, notes)
                 Screen.Settings -> keptPage(s) { SettingsPage(app, notes) }
                 is Screen.Part -> keptPage(s) { SettingsPartPage(app, s.part, notes) }
+                is AllowedPage -> keptPage(s) { AllowedScreen(app, s, notes) }
                 Screen.Review -> ReviewPage(app, notes)
                 Screen.ReachPeople -> ReachPeoplePage(app, notes)
                 Screen.Seen -> PeopleSeenPage(app, notes)
