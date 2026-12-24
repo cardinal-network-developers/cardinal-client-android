@@ -28,7 +28,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** The parts of Settings, in the order they are listed. */
-enum class SettingsPart { CONVERSATIONS, NOTIFICATIONS, RECOVERY, STORAGE, HELPING, NETWORK, APPLICATIONS, ABOUT }
+enum class SettingsPart { CONVERSATIONS, NOTIFICATIONS, RECOVERY, STORAGE, HELPING, NETWORK, APPLICATIONS, DELETED, ABOUT }
 
 sealed interface Screen {
     /** Chats: the list of conversations. */
@@ -1070,22 +1070,28 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                             null
                         }
                     }
+                    if (s == Screen.Part(SettingsPart.DELETED)) loadDeleted((status.reviewsWaiting ?: 0) > 0)
                     if (s == Screen.Part(SettingsPart.APPLICATIONS)) {
                         taken = try {
                             service.ask(Asks.AppTaken()).taken.map(::takenFrom)
                         } catch (_: ServiceError) {
                             emptyList()
                         }
+                        // Each is asked about once: whether the person is in it still, and what leaving it does.
+                        val asked = mutableMapOf<Id, Records.Replies.AppMembers?>()
+                        suspend fun inIt(space: Id) = asked.getOrPut(space) { spaceMembers(space) }
                         approvals = try {
                             val reply = service.ask(Asks.Approvals())
                             programs = if (asksOnce(reply)) programsShown(reply) else null
                             approvalsBySpace(oneAtATime(reply).map(::approvalFrom)).map { s ->
                                 // Which are still the person's: the service gives the members of those alone.
-                                s.copy(mine = s.space != null && spaceMembers(s.space) != null)
+                                s.copy(mine = s.space != null && inIt(s.space) != null)
                             }.filter { programs == null || heading(it) != NOT_IN_IT }
                         } catch (_: ServiceError) {
                             null
                         }
+                        for (s in taken.filter { !it.left }.map { it.space } + yoursOf(programs.orEmpty(), taken).map { it.space }) inIt(s)
+                        aloneIn = asked.filterValues { it?.leaving?.alone == true }.keys.toSet()
                     }
                     // A service that cannot count them shows no figures.
                     usage = try {
@@ -3193,17 +3199,17 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var leavingSpace by mutableStateOf<LeavingSpace?>(null)
         private set
 
-    /** Who is in an application's space of the person's; null where they are in it no more. */
-    private suspend fun spaceMembers(space: Id): List<Member>? = try {
-        service.ask(Asks.AppMembers(space = space.ref)).members.map(::memberFrom)
+    /** Who is in an application's space of the person's, and what leaving it does; null where they are in it no more. */
+    private suspend fun spaceMembers(space: Id): Records.Replies.AppMembers? = try {
+        service.ask(Asks.AppMembers(space = space.ref))
     } catch (_: ServiceError) {
         null
     }
 
     /** Leave…, of an application's space: asks first what leaving would do. */
     fun askToLeaveSpace(space: Id, name: String) = act {
-        val members = service.ask(Asks.AppMembers(space = space.ref)).members.map(::memberFrom)
-        leavingSpace = LeavingSpace(space, leavingOf(name, members))
+        val r = service.ask(Asks.AppMembers(space = space.ref))
+        leavingSpace = LeavingSpace(space, leavingOf(name, r.members.map(::memberFrom), r.leaving))
     }
 
     fun stopLeavingSpace() {
@@ -3241,6 +3247,85 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     fun askWhoIsIn(space: Id, name: String) = act {
         whoIsIn = WhoIsIn(name, service.ask(Asks.AppMembers(space = space.ref)).members.map(::memberFrom))
+    }
+
+    /** Those of the person's application spaces nobody else is in, for Settings › Applications. */
+    var aloneIn by mutableStateOf(emptySet<Id>())
+        private set
+
+    /** What the person deleted that this phone has still (D369), on its page; null where the service cannot say. */
+    var deleted by mutableStateOf<List<DeletedThing>?>(emptyList())
+        private set
+
+    /** Those whose button was pressed, until the service has answered. */
+    var deletedBusy by mutableStateOf(emptySet<Id>())
+        private set
+
+    /** What the person is erasing now, on show; its words are the dialog's alone. */
+    var erasing by mutableStateOf<Erasing?>(null)
+        private set
+
+    private suspend fun loadDeleted(reviewing: Boolean) {
+        deleted = try {
+            service.ask(Asks.DeletedSpaces()).spaces.map { deletedFrom(it, reviewing) }
+        } catch (_: ServiceError) {
+            null
+        }
+    }
+
+    private fun withDeleted(t: DeletedThing, work: suspend () -> Unit) {
+        if (t.space in deletedBusy) return
+        deletedBusy = deletedBusy + t.space
+        act {
+            try {
+                work()
+            } finally {
+                deletedBusy = deletedBusy - t.space
+            }
+        }
+    }
+
+    fun bringBack(t: DeletedThing) = withDeleted(t) {
+        service.ask(Asks.SpaceBringBack(space = t.space.ref))
+        note = backLine(t.name)
+    }
+
+    /** One left before there were deletions. */
+    fun clearAway(t: DeletedThing) = withDeleted(t) {
+        service.ask(Asks.AppLeave(space = t.space.ref))
+    }
+
+    /** Erase now…: asks first, saying who stores for the person. */
+    fun askToErase(t: DeletedThing) = act {
+        val with = try {
+            service.ask(Asks.Storing()).storing
+        } catch (_: ServiceError) {
+            emptyList()
+        }
+        erasing = Erasing(t, eraseSays(t, with))
+    }
+
+    fun stopErasing() {
+        erasing = null
+    }
+
+    /** With the recovery [words], which go to the service and are kept nowhere. */
+    fun erase(words: String) {
+        val e = erasing ?: return
+        if (e.answering.doing != null) return
+        erasing = e.copy(answering = Answering(ERASING))
+        viewModelScope.launch {
+            try {
+                service.ask(Asks.SpaceErase(space = e.of.space.ref, words = wordsTyped(words)))
+                erasing = null
+                note = erasedLine(e.of.name)
+            } catch (why: ServiceError) {
+                erasing = e.copy(answering = Answering(why = wordsRefused(why.message.orEmpty())))
+            } catch (_: java.io.IOException) {
+                erasing = e.copy(answering = Answering(why = "Cardinal Contact is not running."))
+            }
+            load()
+        }
     }
 
     /** What the person is renaming, on show. */

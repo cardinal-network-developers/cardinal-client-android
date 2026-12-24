@@ -33,14 +33,23 @@ object Made {
         spaces: List<Records.AppSpace>? = null,
         spaceName: String? = null,
         applications: List<Records.AskedApplication>? = null,
-        alone: Boolean? = null,
+        leaving: Records.Leaving? = null,
         chooseAdmins: List<Records.Someone>? = null,
         relayedFor: List<Records.RelayedFor>? = null,
         copy: Records.CopyAsked? = null,
     ) = Records.AppQuestion(
         asks, id, name, program, role, what, spaces, spaceName, null, null, null, null, null, applications, applications?.let { true },
-        alone, chooseAdmins, relayedFor, copy,
+        leaving, chooseAdmins, relayedFor, copy,
     )
+
+    /** What leaving something does (D369). */
+    fun leaving(alone: Boolean, ended: Boolean = false, days: Long? = 30, ask: List<String>? = null) = Records.Leaving(alone, ended, days, ask)
+
+    fun deleted(name: String, days: Long?, back: String, who: List<String>? = null, application: String? = "Recipes", waits: Boolean? = null) =
+        Records.DeletedSpace(ByteArray(32) { 5 }, name, application, days, waits, back, who)
+
+    fun storing(name: String, days: Long?, mine: Boolean = false) =
+        Records.Storing(ByteArray(32) { 6 }, name, mine, true, false, false, null, days, null, emptyList(), "", "", null, null, null, null, null)
 
     fun someone(id: ByteArray, name: String) = Records.Someone(id, name)
 

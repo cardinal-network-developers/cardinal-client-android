@@ -144,7 +144,7 @@ fun programsShown(r: Records.Replies.Approvals): List<ProgramShown> {
 fun oneAtATime(r: Records.Replies.Approvals): List<Records.Approval> =
     r.approvals.filter { it.all == null && it.under == null }
 
-/** What the person's programs keep that they did not join from somebody, each to leave. */
+/** What the person's programs keep that they did not join from somebody, each to delete or to leave. */
 fun yoursOf(programs: List<ProgramShown>, taken: List<TakenSpace>): List<Tick> {
     val joined = taken.filter { !it.left }.map { it.space }
     return programs.flatMap { p -> p.apps.flatMap { it.spaces } }.distinctBy { it.space }.filter { it.space !in joined }
@@ -173,7 +173,7 @@ const val ALLOWED_TITLE = "Programs you allowed"
 const val ALLOWED_WHY = "What each program may have of yours. Change it here at any time."
 const val OLDER_TITLE = "Allowed one at a time"
 const val YOURS_TITLE = "What your programs keep"
-const val YOURS_WHY = "Things of yours that programs started or were given, and that you can leave."
+const val YOURS_WHY = "Things of yours that programs started or were given."
 
 /**
  * A program's one question, over whatever is shown: the service's sentence

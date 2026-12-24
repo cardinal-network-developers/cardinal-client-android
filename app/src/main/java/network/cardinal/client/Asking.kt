@@ -72,11 +72,22 @@ data class Answering(val doing: String? = null, val why: String? = null)
 
 // Deleting and leaving (D367).
 
-/** Under "Delete Bread?": what deleting does, and whether it can be undone. Said here alone. */
-const val DELETE_SAYS = "It disappears from all your devices, and you can't undo this. They keep a hidden copy."
+/**
+ * Under "Delete Bread?", said here alone: that it [ended] for the person, who
+ * has it to read, and for how many days it can be brought back, as the
+ * service counts them (D369). One that does not say has nothing said of it.
+ */
+fun deleteSays(ended: Boolean, days: Long?) = listOfNotNull(
+    if (ended) "It ended for you, and this deletes what you kept to read." else null,
+    days?.let { "You can bring it back for ${daysCount(it)}." },
+).joinToString(" ")
 
-/** Under "Leave Bread?". */
-const val LEAVE_SAYS = "The others keep it."
+/** Under "Leave Bread?": for how many days the person can come back by themselves, or who ([ask]) would have to add them. */
+fun leaveSays(days: Long?, ask: List<String>?) = "The others keep it." + when {
+    ask != null -> " To come back, ${orList(ask).ifEmpty { "one of them" }} would have to add you again."
+    days != null -> " You can come back for ${daysCount(days)}."
+    else -> ""
+}
 
 /** Over the others in it, where the person owns it and no admin stays. */
 const val WHO_LOOKS_AFTER_IT = "Who looks after it?"
@@ -86,6 +97,12 @@ data class Leaving(
     val name: String,
     /** Nobody else is in it: it is deleted, not left. */
     val alone: Boolean,
+    /** It ended for the person, who has it to read. */
+    val ended: Boolean = false,
+    /** For how many days it can be brought back. */
+    val days: Long? = null,
+    /** Who would have to add the person again, where they could not come back by themselves. */
+    val ask: List<String>? = null,
     /** Who may look after it, where somebody must be chosen. */
     val choose: List<Someone> = emptyList(),
     /** Whom the person's devices have been passing messages between. */
@@ -94,7 +111,7 @@ data class Leaving(
     val yes get() = if (alone) "Delete" else "Leave"
     val doing get() = if (alone) "Deleting…" else "Leaving…"
     val title get() = "$yes ${named(name)}?"
-    val says get() = if (alone) DELETE_SAYS else LEAVE_SAYS
+    val says get() = if (alone) deleteSays(ended, days) else leaveSays(days, ask)
 
     /** Who may lose touch with whom here once the person has left. */
     val mayLoseTouch get() = relayed.map { "${it.a} and ${it.b} may lose touch with each other here." }
@@ -108,6 +125,7 @@ data class Leaving(
         // Someone else is in it, whatever it was when it was asked.
         return copy(
             alone = false,
+            ended = false,
             choose = e.chooseAdmins.ifEmpty { choose },
             relayed = e.relayedFor.ifEmpty { relayed },
         ).takeIf { it != this }
@@ -124,22 +142,25 @@ fun someoneFrom(s: Records.Someone) = Someone(Id(s.id), s.name)
 /** As a program asks. */
 fun leavingAsked(q: Records.AppQuestion) = Leaving(
     name = q.spaceName.orEmpty(),
-    alone = q.alone == true,
+    alone = q.leaving?.alone == true,
+    ended = q.leaving?.ended == true,
+    days = q.leaving?.days,
+    ask = q.leaving?.ask,
     choose = q.chooseAdmins.orEmpty().map(::someoneFrom),
     relayed = q.relayedFor.orEmpty().map(::relayedForFrom),
 )
 
 /**
- * From Settings, by who is in it. Whom the person's devices passed messages
- * between only the service knows, and says when it is left.
+ * From Settings, by who is in it, and what the service says leaving does
+ * ([does]). Whom the person's devices passed messages between it says when it
+ * is left.
  */
-fun leavingOf(name: String, members: List<Member>): Leaving {
+fun leavingOf(name: String, members: List<Member>, does: Records.Leaving): Leaving {
     val others = mayLookAfter(members)
     val mine = members.any { it.you && it.role == Records.Member.ROLE_OWNER }
     return Leaving(
-        name,
-        alone = others.isEmpty(),
-        choose = if (mine && others.none { it.admin }) others.map { Someone(it.id, it.name) } else emptyList(),
+        name, does.alone, does.ended, does.days, does.ask,
+        choose = if (mine && !does.alone && others.none { it.admin }) others.map { Someone(it.id, it.name) } else emptyList(),
     )
 }
 
@@ -155,11 +176,9 @@ fun leaveAnswer(q: AppQuestion, l: Leaving, admins: List<Id>) = Asks.AppAnswer(
 )
 
 /** Said once it is done, from Settings. */
-fun leftLine(l: Leaving, admins: List<String>) = when {
-    admins.isNotEmpty() -> lookAfterLine(admins)
-    l.alone -> "You deleted ${named(l.name)}."
-    else -> "You left ${named(l.name)}."
-}
+fun leftLine(l: Leaving, admins: List<String>) =
+    if (admins.isNotEmpty()) lookAfterLine(admins)
+    else "You ${if (l.alone) "deleted" else "left"} ${named(l.name)}. It is under $RECENTLY_DELETED."
 
 // The person's own name for something a program keeps (D370).
 
@@ -187,9 +206,9 @@ data class Renaming(val space: Id, val name: String, val others: Boolean, val an
 // Sharing, and sending a copy (D368).
 
 const val SHARE_IT = "Share it"
-const val SHARE_IT_SAYS = "You both see every change from now on."
+const val SHARE_IT_SAYS = "Everyone in it sees every change from now on."
 const val SEND_A_COPY = "Send a copy"
-const val SEND_A_COPY_SAYS = "Theirs to keep. Changes either of you makes later stay your own."
+const val SEND_A_COPY_SAYS = "Theirs to keep. What anyone changes later stays their own."
 const val SHARE_WITH = "Share with:"
 
 /** Over the conversations and groups a copy may go to. */
@@ -330,7 +349,7 @@ fun copyCardSaid(c: CopySent, keeping: Keeping?): String? = when {
  * two answers. It is not dismissed by a tap beside it.
  */
 @Composable
-private fun AskingDialog(
+fun AskingDialog(
     title: String,
     answering: Answering,
     yes: String,

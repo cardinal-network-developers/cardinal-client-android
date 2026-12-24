@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node 93a55cc4 (cardinal_node opens-lists: Cardinal opens an application's space itself, D372; cardinal2, interface 5); sha-256 efc420438beac83a9388fb0a2ab58d247f781f78f0d8c7f9d6f03684267f8689)
+// Generated from interface/interface.bin (node e86fd103 with next-update (cardinal_node opens-lists: Cardinal opens an application's space itself, D372; what is deleted is erased after a wait, D369; cardinal2, interface 5); sha-256 7baee8fa4b298fb6ca2d1bbc7e3e4fc27287cd575f11139c8c1e31a0691ab391)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire
@@ -1891,6 +1891,34 @@ object Asks {
         @JvmField val new: Boolean? = null,
     ) : Args<Records.Replies.CopyKeep>(Descs.Q_COPY_KEEP) {
         override fun wireValues() = arrayOf<Any?>(space, message, into, new)
+    }
+
+    /** `deleted-spaces` (241); pages after through spaces */
+    class DeletedSpaces(
+        /** 1 `after` uint, optional */
+        @JvmField val after: Long? = null,
+        /** 2 `limit` uint, optional */
+        @JvmField val limit: Long? = null,
+    ) : Args<Records.Replies.DeletedSpaces>(Descs.Q_DELETED_SPACES) {
+        override fun wireValues() = arrayOf<Any?>(after, limit)
+    }
+
+    /** `space-bring-back` (242) */
+    class SpaceBringBack(
+        /** 1 `space` ref, optional */
+        @JvmField val space: Ref? = null,
+    ) : Args<Records.Replies.SpaceBringBack>(Descs.Q_SPACE_BRING_BACK) {
+        override fun wireValues() = arrayOf<Any?>(space)
+    }
+
+    /** `space-erase` (243) */
+    class SpaceErase(
+        /** 1 `space` ref, optional */
+        @JvmField val space: Ref? = null,
+        /** 2 `words` text, optional */
+        @JvmField val words: String? = null,
+    ) : Args<Records.Replies.SpaceErase>(Descs.Q_SPACE_ERASE) {
+        override fun wireValues() = arrayOf<Any?>(space, words)
     }
 
     /** `app-rename` (244) */

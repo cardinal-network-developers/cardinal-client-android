@@ -147,6 +147,7 @@ impl Window {
                 let Some(p) = &self.open else { return Json::Null };
                 (s.view.text, s.view.zone, s.view.dark) = (text, zone, dark);
                 (s.change, s.name) = (p.change && p.ended.is_none(), p.name.clone());
+                s.view.says = p.says();
                 let trouble = s.draw(Room { width, height, bar }, by);
                 let Some(x) = &s.screen else { return Json::Null };
                 let opened = s.view.opened.as_ref();
@@ -161,7 +162,7 @@ impl Window {
                     "looks": looks.iter().map(|l| json!([l.0, l.1 == s.wears()])).collect::<Vec<_>>(),
                     "everyone": s.for_everyone(), "people": !p.with.is_empty(),
                     "new": new.map_or("Add to this".into(), |k| format!("New {}", k.name)), "finished": x.finished.len(),
-                    "send": send, "leave": self.can.leave, "alone": s.alone(),
+                    "send": send, "leave": self.can.leave, "alone": s.alone() || p.ended.is_some(),
                 });
             }
             Ask::Near(from, to) => {
