@@ -124,11 +124,13 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -2171,27 +2173,43 @@ fun TitleBar(title: String, actions: @Composable () -> Unit = {}) {
     TopAppBar(title = { Text(title) }, actions = { actions() })
 }
 
+/** An answer to a question in a dialog, with what follows from it under it. */
+@Composable
+private fun Answer(words: String, says: String, onClick: () -> Unit) {
+    OutlinedCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(words, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            Text(says, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
 /** What a removal asks and says, over whichever page began it: what it leaves, the recovery words where only they do, and what became of it. */
 @Composable
 fun RemovalDialogs(app: AppModel) {
-    app.removalAsked?.let { (d, says) ->
+    app.removalAsked?.let { asked ->
+        val d = asked.device
+        val dismiss = { app.removalAsked = null }
+        val goes = { gone: Gone -> { app.removalAsked = null; app.removeDevice(d, gone); Unit } }
+        // Two pages, each with its answers and what follows from them; none is chosen, and closing removes nothing.
         AlertDialog(
-            onDismissRequest = { app.removalAsked = null },
-            title = { Text(removeDeviceTitle(d.name)) },
+            onDismissRequest = dismiss,
+            title = { Text(if (asked.lost) COULD_SOMEBODY else removeDeviceTitle(d.name)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (l in says) Text(l)
-                }
-            },
-            confirmButton = {
-                Column(horizontalAlignment = Alignment.End) {
-                    TextButton(onClick = { app.removalAsked = null; app.removeDevice(d, lost = true) }) {
-                        Text(REMOVE_LOST, color = MaterialTheme.colorScheme.error)
+                    if (asked.lost) {
+                        Text(USED_MEANS)
+                        Answer(NOBODY, NOBODY_SAYS, goes(Gone.Unused))
+                        Answer(SOMEBODY, SOMEBODY_SAYS, goes(Gone.MaybeUsed))
+                        for (l in asked.ifSomebody) Text(l, style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        for (l in asked.says) Text(l)
+                        Answer(REMOVE_RETIRED, RETIRED_SAYS, goes(Gone.Retired))
+                        Answer(REMOVE_LOST, LOST_SAYS) { app.removalAsked = asked.copy(lost = true) }
                     }
-                    TextButton(onClick = { app.removalAsked = null; app.removeDevice(d, lost = false) }) { Text(REMOVE_RETIRED) }
-                    TextButton(onClick = { app.removalAsked = null }) { Text("Cancel") }
                 }
             },
+            confirmButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
         )
     }
     app.removing?.let { r ->
@@ -2205,8 +2223,21 @@ fun RemovalDialogs(app: AppModel) {
                     RecoveryWords(words, { words = it })
                 }
             },
-            confirmButton = { TextButton(onClick = { app.removeDevice(r.device, r.lost, words) }) { Text(REMOVE) } },
+            confirmButton = { TextButton(onClick = { app.removeDevice(r.device, r.gone, words) }) { Text(REMOVE) } },
             dismissButton = { TextButton(onClick = { app.removing = null }) { Text("Cancel") } },
+        )
+    }
+    app.removingNow?.let { (name, gone) ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text(removingLine(name)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(removingSays(gone))
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {},
         )
     }
     app.removed?.let { lines ->

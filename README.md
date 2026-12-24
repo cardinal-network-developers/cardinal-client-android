@@ -26,8 +26,10 @@ locked-out spaces with Let everyone in again; `Told.kt`); the device's key
 for its secrets from the Android Keystore, given on standard input
 (`DeviceKey.kt`, D147); after a loss, the count of reviews waiting, Review
 your spaces, the marks on what a removed device wrote, “Not me, from this one on”,
-Remove… on Your devices, with what the removal leaves previewed before it
-is confirmed (D305; `Review.kt`); recovery's new words proved before
+Keep everything above them; Remove… on Your devices, with what the removal
+leaves previewed before it is confirmed (D305; `Review.kt`), and of a lost one
+"Could somebody else have used it?", each answer with what follows under it,
+where only "Yes, or I'm not sure" is sent as `lost` (D374); recovery's new words proved before
 the device forgets them, the ways back on a new phone (I lost my devices:
 the 24 words with a contact's code, D341, the recovery sheet with its key
 sent as typed, D312, or guardians; `WithHelp.kt`), Reach your people,
@@ -576,6 +578,8 @@ shows at once where the desktop portal cannot start, and clicks Answer where the
 window says it is (`CARDINAL_UI_BUTTONS`).
 `CARDINAL_TMP` says where the daemons' homes are made (`/tmp` if not given),
 and `DRIVE_ONLY=groups,d89` drives groups and leaving one and coming back (D89).
+`DRIVE_ONLY=could_somebody` drives a lost laptop nobody else could have used,
+and a tablet somebody might have, with Keep everything (D374).
 `DRIVE_ONLY=far_away,words_help,lost_groups,taken_down` drives people far
 apart, back with the 24 words, what a lost device did to groups, and a
 message the owner takes down; `storage`, `kept_back` and `full` copies of each

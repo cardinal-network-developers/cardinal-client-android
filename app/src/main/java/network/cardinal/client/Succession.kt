@@ -249,7 +249,8 @@ const val NO = "No"
 /** After No: what to do about a device that did what the person did not. */
 fun notYouTitle(device: String?) = "Then someone else may have ${device?.let { "your ${ownDevice(it)}" } ?: "one of your devices"}"
 
-const val NOT_YOU_SAYS = "Remove it from your devices, as lost or stolen. What it did here is undone with that."
+const val NOT_YOU_SAYS = "Remove it from your devices: say it was lost or stolen, and that somebody else could have " +
+    "used it. What it did here is undone with that."
 const val TO_YOUR_DEVICES = "Your devices"
 
 /** Clears [movedLine]: the person has seen it. */
