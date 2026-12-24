@@ -985,7 +985,7 @@ private fun MessageRow(
                 setAsideMark(m, m.from ?: name)?.let {
                     Text(it, color = fg, style = MaterialTheme.typography.bodySmall, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
                 }
-                // D281: one of the person's own awaiting review may be marked Not me from here, for the review's keep.
+                // D281: one of the person's own awaiting review may be marked [NOT_ME], for the review's keep.
                 if (awaitsReview(m)) {
                     val on = app.notMe[m.id] == id
                     Row(

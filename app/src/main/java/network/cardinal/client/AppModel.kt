@@ -51,6 +51,8 @@ sealed interface Screen {
     data object Review : Screen
     /** Reach your people, after a recovery (step 6). */
     data object ReachPeople : Screen
+    /** Their other devices, after coming back with the 24 words: is one lost (step 5). */
+    data object OtherDevices : Screen
     /** People you have seen (D148), from Settings. */
     data object Seen : Screen
     /** Invite someone, or (not [invite]) use an invitation. */
@@ -195,6 +197,47 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             groups.groups.filter { it.forCall != true }.map(::groupFrom).filter { it.open }.map { g -> g to membersOf(g.id.id, asked = null) },
         )
     }
+
+    /** Back with the words on this phone, and a device of theirs not answered for yet ([OtherDevicesPage]). */
+    var lostOne by mutableStateOf(false)
+        private set
+    /** Each was kept or removed: nothing more is asked. */
+    var othersAnswered by mutableStateOf(false)
+        private set
+    var otherDevices by mutableStateOf(emptyList<OtherDevice>())
+        private set
+
+    private val kept get() = getApplication<Application>().getSharedPreferences("cardinal", 0)
+
+    private suspend fun loadOtherDevices(status: Records.Replies.Status) {
+        val asks = status.identity?.let { Id(it).hex } == kept.getString(CAME_BACK, null)
+        if (!asks && screen != Screen.OtherDevices) return
+        val had = service.ask(Asks.Recover()).stillHad.orEmpty().map(::Id)
+        val listed = otherDevices.isNotEmpty()
+        otherDevices = otherDevices(status.devices.map(::deviceFrom), had)
+        lostOne = asks && otherDevices.any { !it.kept }
+        // None listed yet is an account still arriving; none left, once some were, is all removed.
+        if (asks && !lostOne && (listed || otherDevices.isNotEmpty())) {
+            othersAnswered = true
+            kept.edit().remove(CAME_BACK).apply()
+        }
+    }
+
+    /** Back as someone with other devices: those come next, before the chats. */
+    private suspend fun askOfOthers() {
+        val me = runCatching { service.ask(Asks.Status()).identity }.getOrNull()
+        if (me == null) {
+            note = YOU_ARE_BACK
+            return
+        }
+        kept.edit().putString(CAME_BACK, Id(me).hex).apply()
+        otherDevices = emptyList()
+        othersAnswered = false
+        show(Screen.OtherDevices)
+    }
+
+    /** The person has this one in hand (`recover-steps`, D296): their account holds it, for all their devices. */
+    fun stillHave(d: Device) = act { service.ask(Asks.RecoverSteps(device = d.key.bytes, had = true)) }
 
     /** Their people are found, or not to be looked for here any more. */
     fun peopleFound() {
@@ -873,7 +916,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         is Screen.OfKind -> Screen.OfProgram(at.key)
         is Screen.OneThing -> Screen.Things(at.kind)
         is Screen.Part, Screen.Seen -> Screen.Settings
-        is Screen.Chat, is Screen.Add, Screen.Settings, Screen.Files, Screen.Apps, Screen.Review, Screen.ReachPeople -> Screen.People
+        is Screen.Chat, is Screen.Add, Screen.Settings, Screen.Files, Screen.Apps, Screen.Review, Screen.ReachPeople, Screen.OtherDevices -> Screen.People
     }
 
     /** The page on show and those that Back leads to from it, each in turn: these keep their place. */
@@ -952,6 +995,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             rejoin = groups.rejoin.orEmpty().map(::rejoinFrom)
             groupRoles = groupRolesFrom(groups)
             loadFromGroups(status.identity, groups)
+            loadOtherDevices(status)
             // Groups made for a call are listed under Calls, and shown by
             // their members' names as this person names them.
             calls = loadCalls(groups, made, them)
@@ -1048,7 +1092,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     files = reply.files.map(::fileFrom)
                     place = placeFrom(reply.place)
                 }
-                Screen.ReachPeople, Screen.Apps -> {}
+                Screen.ReachPeople, Screen.OtherDevices, Screen.Apps -> {}
                 Screen.Seen -> seen = service.ask(Asks.Contacts(seen = true)).contacts.map { seenShown(it) }
                 Screen.Review -> {
                     val journals = status.spaces.filter { it.kind == "journal" }.map { Id(it.id) }
@@ -2000,7 +2044,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
      * Takes someone out of a group: its owner's, and the group moves on
      * without them. The page follows it to its new id when it is listed.
      */
-    /** Messages of the person's own marked Not me from here in their conversation (D281), each to its conversation. */
+    /** Messages of the person's own marked [NOT_ME] in their conversation (D281), each to its conversation. */
     var notMe by mutableStateOf(emptyMap<Id, ConversationId>())
         private set
 
@@ -2008,7 +2052,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         notMe = if (on) notMe + (m to chat) else notMe - m
     }
 
-    /** Keeps what was the person's in a space of the review, leaving out what they marked Not me from here and after. */
+    /** Keeps what was the person's in a space of the review, leaving out what they marked [NOT_ME] and after. */
     fun keepReviewed(r: ReviewShown, notMe: List<Id>) = act {
         service.ask(reviewKeep(r.space, notMe))
         note = reviewKeptLine(r.name, notMe.size)
@@ -2448,9 +2492,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 is CameBack.NobodyHas -> setup = SetupStep.NobodyHas(r)
                 is CameBack.Yes -> {
                     nameThisPhone()
-                    if (r.startedAgain) startedAgain()
+                    if (r.startedAgain) startedAgain() else askOfOthers()
                     r.card?.let { told = told + toldCard(it) }
-                    note = r.note
                     setup = SetupStep.Start
                 }
             }
@@ -2684,10 +2727,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun restoreFromSheet(words: String, at: String, key: String) = viewModelScope.launch {
         sheetSaid = "Restoring…"
         try {
-            val r = service.ask(restoreAsk(words, at, key))
+            service.ask(restoreAsk(words, at, key))
             sheetSaid = ""
             nameThisPhone()
-            note = restoredLine(r.at)
+            askOfOthers()
             backToStart()
         } catch (e: ServiceError) {
             sheetSaid = e.message.orEmpty()

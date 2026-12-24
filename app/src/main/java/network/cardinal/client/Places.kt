@@ -297,7 +297,7 @@ fun ChatsPage(app: AppModel, notes: SnackbarHostState, list: LazyListState, chos
     ) { inner ->
         val n = app.network
         val asking = n.ask && app.networkPutAside != n.line + (n.router ?: "")
-        if (app.people.isEmpty() && app.calls.isEmpty() && app.waiting.isEmpty() && app.rejoin.isEmpty() && app.notSaved == null && app.recoveredFiles == null && (app.full == null || app.fullSeen) && app.wordsUnreadable == null && app.told.isEmpty() && !asking) {
+        if (app.people.isEmpty() && app.calls.isEmpty() && app.waiting.isEmpty() && app.rejoin.isEmpty() && app.notSaved == null && app.recoveredFiles == null && (app.full == null || app.fullSeen) && app.wordsUnreadable == null && app.told.isEmpty() && !app.lostOne && !asking) {
             Column(
                 Modifier.padding(inner).fillMaxSize().padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -328,6 +328,19 @@ fun ChatsPage(app: AppModel, notes: SnackbarHostState, list: LazyListState, chos
                         color = MaterialTheme.colorScheme.secondaryContainer,
                     ) {
                         Text(gettingBackLine(app.toReach.size + app.fromGroups.orEmpty().size), Modifier.padding(14.dp))
+                    }
+                }
+            }
+            // Back with the words, until each of their other devices is answered for (step 5).
+            if (app.lostOne) {
+                item(key = "other devices") {
+                    Surface(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+                            .clickable { app.show(Screen.OtherDevices) },
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.errorContainer,
+                    ) {
+                        Text(IS_ONE_LOST, Modifier.padding(14.dp), color = MaterialTheme.colorScheme.onErrorContainer)
                     }
                 }
             }

@@ -386,14 +386,16 @@ fun asksWhom(error: String?, status: Long? = null) =
 
 // The new device's side: the welcome page's way back.
 
-const val ASK_FOR_INVITATION = "Ask one of your guardians for a recovery invitation. They make it in " +
-    "Cardinal Contact, under People you guard, and send it to you or show it to you. Paste or type it here."
+const val ASK_FOR_INVITATION = "Ask one of your guardians to open Cardinal Contact and choose \u201cRecovery " +
+    "invitation\u2026\u201d beside your name, under People you guard. Paste what they send you here, or scan it."
+const val GUARDIAN_SENT = "What your guardian sent you"
+const val OTHER_GUARDIAN_SENT = "What the other guardian sent you"
 
 const val READ_HOW = "Out loud, face to face or by voice, so they know it is you. Each of them types " +
     "these five words before agreeing, and again before confirming, after the wait you chose."
 
-const val ANOTHER_HOW = "Paste another guardian's recovery invitation, or, if they are here with you, " +
-    "make one for them to take up in Cardinal Contact."
+const val ANOTHER_HOW = "Paste what they sent you, or, if they are here with you, make an invitation for " +
+    "them to use in Cardinal Contact."
 
 const val HERE_SAYS = "They take it up in Cardinal Contact, under New chat › Use an invitation, or by scanning it, and choose " +
     "whom it is for. Only someone who guards you can use it; anyone else's device tells them so, and " +
@@ -418,7 +420,7 @@ const val NEW_WORDS_SAY = "Your old 24 words no longer work. These are the only 
 
 const val PAIR_AGAIN_HOW = "The recovery kept none of your old devices, always-on ones included, since " +
     "nobody could tell which of them someone else might hold. Pair each one you still have again, as " +
-    "a new device, from Your devices. Forget any that was lost."
+    "a new device, from Your devices. For each one you no longer have, say so here."
 
 const val NO_ACCOUNT_YET = "It comes back once a guardian who holds it and this device are in touch, so " +
     "waiting a little may be enough. Going on without it starts you with an empty account, for good: no " +
@@ -500,7 +502,7 @@ private fun back(words: String?, pairAgain: List<Records.PairAgain>?, lost: List
         PairAgain(it.name?.ifEmpty { null } ?: "A device whose name is not remembered", Id(it.key))
     },
     setAside = lost.orEmpty().filter { (it.setAside ?: 0L) > 0 }.map {
-        val name = it.name?.ifEmpty { null } ?: "the device ${it.key.toHex()}"
+        val name = it.name?.ifEmpty { null } ?: "a device whose name is not remembered"
         // D212: what they wrote waits for the person's review.
         setAsideLine(it.setAside ?: 0L, name)
     },
@@ -590,9 +592,6 @@ fun restoreAsk(words: String, at: String, key: String) =
 /** The words as typed, one space between each. */
 fun plainWords(typed: String) = typed.trim().split(Regex("\\s+")).joinToString(" ")
 
-/** Said once the sheet's way back took. */
-fun restoredLine(at: String) = "You are back, from your always-on device at $at."
-
 /** On a device the person's log removed (D268): what it is, and the way on. */
 const val REMOVED_TITLE = "This device was removed"
 const val REMOVED_SAYS = "It is no longer one of your devices, so it can't read or change anything of yours. Pair it " +
@@ -600,5 +599,7 @@ const val REMOVED_SAYS = "It is no longer one of your devices, so it can't read 
 const val PAIR_IT_AGAIN = "Pair it again"
 
 /** Step 5, beside a device to pair again, and for the step (D296). */
+/** What closes over the devices' keys, for whoever has to tell two of one name apart. */
+const val DEVICE_KEYS = "Details"
 const val NO_LONGER_HAVE = "I no longer have it"
 const val SET_ASIDE_STEP = "Set this aside"

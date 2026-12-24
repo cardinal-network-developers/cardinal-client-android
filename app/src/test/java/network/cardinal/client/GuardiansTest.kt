@@ -192,7 +192,7 @@ class GuardiansTest {
         assertEquals(listOf("one", "two", "three"), back.words)
         assertEquals(listOf("Laptop", "A device whose name is not remembered"), back.pairAgain.map { it.name })
         assertEquals(
-            listOf("3 things written with Laptop wait for your review, and are shown marked until then."),
+            listOf("3 things written with Laptop are set aside until you say they were yours."),
             back.setAside,
         )
     }
@@ -311,6 +311,5 @@ class GuardiansTest {
         val no = Base.encode(Record().with(0, Api.FAILED).with(1, slip))
         val e = org.junit.Assert.assertThrows(ServiceError::class.java) { ServiceLink.replyTo(ask, no) }
         assertEquals(slip, e.message)
-        assertEquals("You are back, from your always-on device at 192.168.1.20:7172.", restoredLine("192.168.1.20:7172"))
     }
 }

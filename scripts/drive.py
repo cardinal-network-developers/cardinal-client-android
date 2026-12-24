@@ -3308,9 +3308,9 @@ def phone_dials():
 
 def phone_review(ctx):
     """After a loss, the review (clients.md: "The count of reviews waiting
-    shows on a device that survived a removal, and Keep all and Not me from
-    here bring it to none"). A second device of the phone's person, on this
-    computer, writes to Sam and is lost; the phone removes it as lost
+    shows on a device that survived a removal, and Keep all and This wasn't
+    me bring it to none"). A second device of the phone's person, on this
+    computer, writes to Sam, makes a shopping list and is lost; the phone removes it as lost
     (Remove… on Your devices); the count shows above the chats and in the
     service; Sam sees the message marked not confirmed; the review lists
     Sam's conversation; Keep all brings the count to none, and Sam's mark
@@ -3344,6 +3344,10 @@ def phone_review(ctx):
         # the conversation with him comes after it: until it has, the
         # laptop's service refuses to write there ("that space is not open
         # yet"). Written once it takes it, not taken as written.
+        # And makes a list, deleting one thing again.
+        sys.path.insert(0, str(CLIENT_GTK / "scripts"))
+        from a_list import a_list
+        gone = a_list(second)
         refused = []
 
         def written():
@@ -3362,6 +3366,10 @@ def phone_review(ctx):
         until(lambda: any(m["text"] == "from the lost laptop"
                           for m in phone_ask({"cmd": "messages", "who": bytes.fromhex(sam_at)}).get("messages", [])),
               "the phone has it too", 60)
+        to_people()
+        tap_exact("Apps")
+        until(lambda: says("Shopping"), "the phone has the list", 60)
+        to_people()
         second.stop()
         # The laptop is lost: the phone removes it, as lost.
         to_devices()
@@ -3374,7 +3382,7 @@ def phone_review(ctx):
             tap_exact("Remove")
         until(lambda: says("Removed my-laptop."), "the removal said", 30)
         check("Remove… on Your devices removes it, as lost, and says what waits for review",
-              bool(says("waits for your review")))
+              bool(says("are set aside, here and for the people you share with, until you say it was you.")))
         tap_exact("OK")
         waiting = until(lambda: phone_ask({"cmd": "status"}).get("reviews_waiting"), "reviews waiting", 60)
         check("the service counts spaces waiting for review", waiting >= 1)
@@ -3389,15 +3397,27 @@ def phone_review(ctx):
         until(lambda: says("Review your spaces"), "the review", 15)
         shot("android-review-3-review")
         check("the review lists what the laptop wrote", bool(seek("from the lost laptop", 15)))
+        # The list, in the service's words; at the largest text too.
+        listed = f"Deleted “{gone}”", f'Deleted "{gone}"'
+        said_there = until_true(lambda: any(seek(x, 6) for x in listed), 60)
+        check("and what it did to the list, by the things' names, the last change first", said_there
+              or print("  ", [n["text"] for n in screen() if n["text"]], phone_ask({"cmd": "review"})))
+        check("with The last change wasn't me under it", seek("The last change wasn't me", 10)
+              and seek("Everything before it is kept.", 10))
+        shot("android-review-3b-list")
+        adb("shell", "settings", "put", "system", "font_scale", "2.0")
+        try:
+            time.sleep(3)
+            any(seek(x, 6) for x in listed)
+            shot("android-review-3c-list-large-text")
+        finally:
+            adb("shell", "settings", "put", "system", "font_scale", "1.0")
+            time.sleep(3)
         # The button, not the words above that name it: scrolled to where it is.
-        keep = lambda: [n for n in screen() if n["text"] == "Keep all"]
-        for _ in range(8):
-            if not keep():
-                adb("shell", "input", "swipe", "540", "1700", "540", "900", "300")
-                time.sleep(0.8)
-                if not keep():
-                    break
-            tap_exact("Keep all")
+        for _ in range(12):
+            if not phone_ask({"cmd": "review"}).get("spaces"):
+                break
+            seek_tap("Keep all", exact=True)
             time.sleep(2)
         check("Keep all brings the count to none",
               until_true(lambda: not phone_ask({"cmd": "status"}).get("reviews_waiting"), 60))
@@ -5902,7 +5922,7 @@ def recovering_on_phone(root):
         until(lambda: says("Back with your guardians' help"), "the way back", 15)
         shot("android-recovering-1-asking")
         code = bo.ask({"cmd": "guarding-invite", "who": "Ana", "at": f"10.0.2.2:{persona_port(bo, 'Ana')}"})["code"]
-        type_in("A guardian's recovery invitation", code)
+        type_in("What your guardian sent you", code)
         keyboard_away()
         tap_exact("Start")
         check("the welcome page starts a recovery with Bo's invitation",
@@ -5927,8 +5947,8 @@ def recovering_on_phone(root):
         tap_exact("Done")
 
         code = eve.ask({"cmd": "guarding-invite", "who": "Ana", "at": f"10.0.2.2:{persona_port(eve, 'Ana')}"})["code"]
-        seek("Another guardian's recovery invitation")
-        type_in("Another guardian's recovery invitation", code)
+        seek("What the other guardian sent you")
+        type_in("What the other guardian sent you", code)
         keyboard_away()
         tap_exact("Add")
         check("another guardian's invitation brings Eve in",
@@ -10724,7 +10744,8 @@ def words_kept(words):
 def phone_words_help(ctx):
     """Back with the 24 words and a contact's code, in first setup (D341).
     Cy's own device is on, and Ben's code leads there: the phone is hers,
-    with everything. Then the phone, new again, comes back as Ana, whose only
+    with everything; her other device is shown, still hers, and removed there
+    as lost. Then the phone, new again, comes back as Ana, whose only
     device is gone: Ben's device does not answer at first; then nobody has her
     files and people, which the page says before it does anything; a device
     that still works is to add this one; Cancel and Try again later change
@@ -10774,13 +10795,42 @@ def phone_words_help(ctx):
         seek_tap("Come back", exact=True)
         check("Ben's code finds Cy's own device, and the phone is one of hers",
               until_true(lambda: phone_id() == cy_id, 90) or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
-        check("with nothing more to answer, on Chats", until_true(lambda: says("New chat"), 30))
-        shot("words-3-back-with-everything")
+        check("it says her other devices are still hers, and go on receiving everything",
+              until_true(lambda: says("You are back. Your other devices are still yours too, and each goes on receiving "
+                                      "everything"), 30))
+        old = next(d["name"] for d in cy.ask({"cmd": "status"})["devices"] if d.get("this"))
+        check("the lost one among them, by its name, with Remove there",
+              until_true(lambda: seek(old, 5) and seek("Remove…", 5), 60)
+              or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
+        shot("words-3-other-devices")
+        seek_tap("Later", exact=True)
+        check("Later goes to Chats, which asks on", until_true(lambda: says("New chat")
+              and says("Is one of your other devices lost?"), 30))
+        shot("words-3-chats-ask-on")
         check("her people are there", until_true(lambda: any(c["name"] == "Ben" for c in
               phone_ask({"cmd": "contacts"}).get("contacts", [])), 40))
         called = lambda ask: sorted(d["name"] for d in ask({"cmd": "devices"}).get("devices", []))
         check("and the phone goes by its own name among her devices",
               until_true(lambda: ctx["phone_name"] in called(phone_ask), 70) or print("  devices:", called(phone_ask)))
+        tap("Is one of your other devices lost?")
+        seek_tap("Remove…", exact=True)
+        until(lambda: says(f"Remove {old}?"), "asked first", 15)
+        check("it says what is set aside if it was lost, and that nothing is lost",
+              says("the last things it wrote") and says("Nothing is lost."))
+        shot("words-3-remove")
+        seek_tap("It was lost or stolen", exact=True)
+        if until_true(lambda: says("Your recovery words"), 8):
+            type_in(YOUR_WORDS, phrase(cy_words))
+            tap_exact("Remove")
+        check("the lost one is removed right there",
+              until_true(lambda: says(f"Removed {old}."), 40)
+              and until_true(lambda: called(phone_ask) == [ctx["phone_name"]], 30)
+              or print("  devices:", called(phone_ask), [n["text"] for n in screen() if n["text"]]))
+        shot("words-3-removed")
+        tap_exact("OK")
+        seek_tap("Done", exact=True)
+        check("then Chats asks no more", until_true(lambda: says("New chat"), 20)
+              and until_true(lambda: not says("Is one of your other devices lost?"), 20))
         kept = words_kept(phrase(cy_words))
         check("her words are in no file and no log on the phone", not kept or print("  found in", kept))
 
