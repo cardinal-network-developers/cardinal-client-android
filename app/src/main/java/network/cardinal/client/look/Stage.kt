@@ -118,6 +118,9 @@ class Stage private constructor(val context: Context) {
     private var near = 0 to 0
     private var linger = 0L
     private var dialled = false
+
+    /** So many times in a row the service was not there. */
+    private var lost = 0
     private var returning = false
 
     /** Counts what was heard, which may have changed who is in what. */
@@ -451,8 +454,8 @@ class Stage private constructor(val context: Context) {
         h.getJSONArray("put").map { getJSONArray(it) }.forEach { tickets.remove(it.getLong(0))?.invoke(if (it.isNull(1)) null else it.getString(1)) }
         h.getJSONArray("gone").map { getString(it) }.takeIf { it.isNotEmpty() }
             ?.let { ShortcutManagerCompat.disableShortcuts(context, it, "It is no longer among your apps") }
-        // the window says so itself, and starts it again
-        if (h.getBoolean("lost")) main.postDelayed({ look.ask("Dial") }, 3000)
+        // the window says so itself, and starts it again: soon where both have only just been started
+        if (h.getBoolean("lost")) main.postDelayed({ look.ask("Dial") }, if (++lost <= SOON) 150 else 3000) else lost = 0
         h.optJSONObject("import")?.let { desk = it }
         // it was not taken
         if (laying && desk?.isNull("done") == true) laying = false
@@ -622,6 +625,9 @@ class Stage private constructor(val context: Context) {
     companion object {
         /** How long a tick is seen before its line goes. */
         const val LINGER = 280L
+
+        /** So many times the service is looked for at once, some five seconds, and then now and then. */
+        const val SOON = 30
 
         /** So soon after a band was tapped it is not tapped again. */
         const val REST = 450L
