@@ -446,7 +446,7 @@ fun RecoverySteps(app: AppModel, step: SetupStep) {
                 value = code,
                 onValueChange = { code = it },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("A guardian's recovery invitation") },
+                label = { Text(GUARDIAN_SENT) },
                 placeholder = { Text("cardinal:…") },
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -525,7 +525,7 @@ fun RecoverySteps(app: AppModel, step: SetupStep) {
                     onValueChange = { another = it },
                     modifier = Modifier.weight(1f),
                     enabled = !now.inEffect,
-                    label = { Text("Another guardian's recovery invitation") },
+                    label = { Text(OTHER_GUARDIAN_SENT) },
                     placeholder = { Text("cardinal:…") },
                 )
                 Button(
@@ -564,8 +564,8 @@ fun RecoverySteps(app: AppModel, step: SetupStep) {
             Text(SHEET_HOW)
             Text(WORDS_BRING)
             WordsField(app)
-            OutlinedTextField(at, { at = it }, Modifier.fillMaxWidth(), label = { Text("An always-on device's address") }, singleLine = true)
-            OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text("Its key, as the sheet prints it") })
+            OutlinedTextField(at, { at = it }, Modifier.fillMaxWidth(), label = { Text("The address on your sheet") }, singleLine = true)
+            OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text("The key on your sheet") })
             if (app.sheetSaid.isNotEmpty()) Text(app.sheetSaid, color = MaterialTheme.colorScheme.error)
             Button(
                 onClick = { app.restoreFromSheet(app.backWords, at, key) },
@@ -606,6 +606,11 @@ fun RecoverySteps(app: AppModel, step: SetupStep) {
                         // One the person no longer has is left off (clients.md step 5, D296).
                         TextButton(onClick = { app.noLongerHave(step.back, p) }) { Text(NO_LONGER_HAVE) }
                     }
+                }
+            }
+            if (step.back.pairAgain.isNotEmpty()) Expander(DEVICE_KEYS) {
+                for (p in step.back.pairAgain) {
+                    Text(p.name)
                     Text(
                         p.key.hex,
                         fontFamily = FontFamily.Monospace,

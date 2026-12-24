@@ -1029,9 +1029,11 @@ fun placeFrom(p: Records.Place) = Place(kind = p.kind, who = p.who?.let(::Id), n
 /** What a contact says of their devices it cannot read, typed: as [unreadableLine] reads it by name. */
 fun unreadableLine(c: Records.Contact): String? = c.unreadable?.trim()?.ifEmpty { null }
 
+const val THIS_DEVICE = "This device"
+
 fun deviceFrom(d: Records.Device): Device {
     val note = when {
-        d.this_ -> "This device"
+        d.this_ -> THIS_DEVICE
         d.power == Records.Device.POWER_ADMIN || d.power == Records.Device.POWER_ROOT -> "Manages your other devices"
         else -> "One of your devices"
     }

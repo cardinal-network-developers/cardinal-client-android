@@ -53,7 +53,7 @@ class ReviewTest {
         assertEquals("You haven't confirmed this yet: the device it came from was removed.", setAsideMark(un.copy(mine = true), "Ana"))
         assertEquals("Ana says they didn't write this.", setAsideMark(m.copy(notTheirs = true), "Ana"))
         assertEquals("You said this wasn't you.", setAsideMark(m.copy(notTheirs = true, mine = true), "Ana"))
-        assertEquals("3 things written with Laptop wait for your review, and are shown marked until then.", setAsideLine(3, "Laptop"))
+        assertEquals("3 things written with Laptop are set aside until you say they were yours.", setAsideLine(3, "Laptop"))
     }
 
     @Test
@@ -74,7 +74,8 @@ class ReviewTest {
         )
         assertEquals(
             listOf(
-                "Removed Phone. What it wrote that your other devices had not seen waits for your review.",
+                "Removed Phone. The last things it wrote, and whatever of its still arrives, are set aside, here and for " +
+                    "the people you share with, until you say it was you. Nothing is lost.",
                 "Phone added Tablet, which stay your devices until you remove them too.",
                 "Phone added Eve to Choir; they stay until its owner takes them out.",
             ),
@@ -84,6 +85,16 @@ class ReviewTest {
             listOf("Removed Phone. What it wrote that reached your other devices is kept."),
             removedLines(Made.removed("Phone"), lost = false),
         )
+    }
+
+    @Test
+    fun back_with_the_words_each_other_device_is_asked_of() {
+        fun one(n: Int, name: String, here: Boolean = false) =
+            Device(key = Id(bytes(n)), name = name, note = if (here) THIS_DEVICE else "", online = false)
+        val all = listOf(one(1, "New phone", here = true), one(2, "Old phone"), one(3, "Tablet"))
+        val others = otherDevices(all, listOf(Id(bytes(3).copyOf(8))))
+        assertEquals(listOf("Old phone" to false, "Tablet" to true), others.map { it.device.name to it.kept })
+        assertEquals(emptyList<OtherDevice>(), otherDevices(all.take(1), emptyList()))
     }
 
     @Test
@@ -108,8 +119,12 @@ class ReviewTest {
         )
         assertEquals(listOf(Id(bytes(9, 16)), Id(bytes(7, 16))), notMeMarked(chat, marks, listOf(Id(bytes(9, 16)))))
         assertEquals(emptyList<Id>(), notMeMarked(null, marks, emptyList()))
-        assertEquals("1 more marked Not me from here in the conversation.", markedThereLine(1))
-        assertEquals("2 more marked Not me from here in the conversation.", markedThereLine(2))
+        assertEquals("This wasn't me", lastNotMe(conversation = true))
+        assertEquals("The last change wasn't me", lastNotMe(conversation = false))
+        assertEquals("Everything before it is kept.", restKept(1))
+        assertEquals("Everything else is kept.", restKept(2))
+        assertEquals("1 more marked as not you in the conversation.", markedThereLine(1))
+        assertEquals("2 more marked as not you in the conversation.", markedThereLine(2))
     }
 
     @Test

@@ -78,7 +78,7 @@ class LineTest {
         assertEquals("About Cardinal Contact", partTitle(SettingsPart.ABOUT))
         assertEquals("Files" to "Your Cardinal Dev folder, the same on every device you own", Place(kind = "folder").heading(""))
         // The guardians' help names this app's screens.
-        assertTrue(ASK_FOR_INVITATION.contains("in Cardinal Contact, under People you guard"))
+        assertTrue(ASK_FOR_INVITATION.contains("open Cardinal Contact and choose “Recovery invitation…” beside your name, under People you guard"))
         // Where it means the network, it stays.
         assertTrue(source("src/main/java/network/cardinal/client/AppModel.kt").contains("\"This isn't a Cardinal invitation."))
     }

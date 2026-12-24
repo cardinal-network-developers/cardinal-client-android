@@ -54,8 +54,8 @@ const val GUARDIANS_HELP = "My guardians can help"
 
 const val YOUR_WORDS = "Your 24 recovery words"
 const val GET_HELP = "Get help from someone you know"
-const val GET_HELP_HOW = "Ask them to open your name in Cardinal and choose \u201cHelp you come back\u201d. Then scan " +
-    "their code, or paste it here."
+const val GET_HELP_HOW = "Ask them to open your name in Cardinal and choose \u201cHelp (your name) come back\u2026\u201d. " +
+    "Then scan their code, or paste it here."
 const val THEIR_CODE = "Their code"
 const val WORDS_WANTED = 24
 
@@ -76,8 +76,8 @@ fun helpAsk(words: String, code: String, allGone: String? = null) = Asks.Restore
 
 /** How coming back with a contact's code went. */
 sealed interface CameBack {
-    /** The person is back: [note] in passing, or, where they started again, [card] until seen. */
-    data class Yes(val note: String? = null, val card: String? = null) : CameBack {
+    /** The person is back, their other devices still theirs; or, where they started again, [card] until seen. */
+    data class Yes(val card: String? = null) : CameBack {
         /** With a new account, and so no list of their people. */
         val startedAgain get() = card != null
     }
@@ -89,7 +89,7 @@ sealed interface CameBack {
 fun cameBack(r: Records.Replies.RestoreWithHelp): CameBack {
     val who = r.name?.trim()?.ifEmpty { null }
     return when {
-        r.account -> CameBack.Yes(note = YOU_ARE_BACK)
+        r.account -> CameBack.Yes()
         !r.started -> CameBack.NobodyHas(who, r.others)
         r.reached -> CameBack.Yes(card = if (who == null) YOU_ARE_BACK else "You are back, and in touch with $who.")
         else -> CameBack.Yes(card = notReachedAgain(who, r.why))

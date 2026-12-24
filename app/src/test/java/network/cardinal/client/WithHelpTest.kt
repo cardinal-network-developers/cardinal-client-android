@@ -33,7 +33,7 @@ class WithHelpTest {
 
     @Test
     fun every_answer_has_its_screen() {
-        assertEquals(CameBack.Yes(note = "You are back."), cameBack(Made.restoredWithHelp(account = true, name = "Bo")))
+        assertEquals(CameBack.Yes(), cameBack(Made.restoredWithHelp(account = true, name = "Bo")))
         assertEquals(CameBack.NobodyHas("Bo", 2), cameBack(Made.restoredWithHelp(others = 2, name = "Bo")))
         assertEquals(
             CameBack.Yes(card = "You are back, and in touch with Bo."),

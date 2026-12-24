@@ -1094,6 +1094,7 @@ fun Pages(app: AppModel, chats: LazyListState, places: SaveableStateHolder) {
                 is AllowedPage -> keptPage(s) { AllowedScreen(app, s, notes) }
                 Screen.Review -> ReviewPage(app, notes)
                 Screen.ReachPeople -> ReachPeoplePage(app, notes)
+                Screen.OtherDevices -> OtherDevicesPage(app, notes)
                 Screen.Seen -> PeopleSeenPage(app, notes)
             }
         }
@@ -2170,19 +2171,9 @@ fun TitleBar(title: String, actions: @Composable () -> Unit = {}) {
     TopAppBar(title = { Text(title) }, actions = { actions() })
 }
 
-/** Settings › Devices: this person's devices, each renamed here, and Add a device. */
+/** What a removal asks and says, over whichever page began it: what it leaves, the recovery words where only they do, and what became of it. */
 @Composable
-fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
-    var code by remember { mutableStateOf("") }
-    var admin by remember { mutableStateOf(false) }
-    var at by remember { mutableStateOf("") }
-    var renaming by remember { mutableStateOf<Device?>(null) }
-    renaming?.let { d ->
-        NameDialog("Rename device", d.name, "Rename", { renaming = null }) {
-            renaming = null
-            if (it.trim() != d.name) app.renameDevice(d.key, it)
-        }
-    }
+fun RemovalDialogs(app: AppModel) {
     app.removalAsked?.let { (d, says) ->
         AlertDialog(
             onDismissRequest = { app.removalAsked = null },
@@ -2229,6 +2220,22 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
             confirmButton = { TextButton(onClick = { app.removed = null }) { Text(SEEN) } },
         )
     }
+}
+
+/** Settings › Devices: this person's devices, each renamed here, and Add a device. */
+@Composable
+fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
+    var code by remember { mutableStateOf("") }
+    var admin by remember { mutableStateOf(false) }
+    var at by remember { mutableStateOf("") }
+    var renaming by remember { mutableStateOf<Device?>(null) }
+    renaming?.let { d ->
+        NameDialog("Rename device", d.name, "Rename", { renaming = null }) {
+            renaming = null
+            if (it.trim() != d.name) app.renameDevice(d.key, it)
+        }
+    }
+    RemovalDialogs(app)
     Scaffold(
         topBar = { BackBar(app, "Your devices") },
         snackbarHost = { SnackbarHost(notes) },
@@ -2268,7 +2275,7 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
                         Row {
                             IconButton(onClick = { renaming = d }) { Icon(Icons.Filled.Edit, "Rename ${d.name}") }
                             // Every device but this one may be removed, lost or no longer used.
-                            if (d.note != "This device") TextButton(onClick = { app.askRemoval(d) }) { Text(REMOVE_DEVICE) }
+                            if (d.note != THIS_DEVICE) TextButton(onClick = { app.askRemoval(d) }) { Text(REMOVE_DEVICE) }
                         }
                     },
                 )

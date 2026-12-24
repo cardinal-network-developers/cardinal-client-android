@@ -25,7 +25,7 @@ with Take them out, refused people added, carried work, a group handed on,
 locked-out spaces with Let everyone in again; `Told.kt`); the device's key
 for its secrets from the Android Keystore, given on standard input
 (`DeviceKey.kt`, D147); after a loss, the count of reviews waiting, Review
-your spaces, the marks on what a removed device wrote, Not me from here,
+your spaces, the marks on what a removed device wrote, “Not me, from this one on”,
 Remove… on Your devices, with what the removal leaves previewed before it
 is confirmed (D305; `Review.kt`); recovery's new words proved before
 the device forgets them, the ways back on a new phone (I lost my devices:
@@ -381,7 +381,12 @@ sends `all_gone`. The service makes the new device's name up, so the app
 renames it as this phone afterwards. Their list of people did not come back
 then, so Chats says "Getting back: Reach your people", which lists those in
 the groups that come back who are not contacts, each with Invite… and Ask to
-meet, until Done. The one who helps shows the code from
+meet, until Done. Back with everything, by a code or by the sheet, "Your other devices" comes
+first (`OtherDevices.kt`): each by its name, still theirs and receiving
+everything, with Remove… and "I still have it" (`recover-steps`, D296), and
+a line above the chats leads there until each is answered.
+
+The one who helps shows the code from
 Details, "Help Ana come back…" (`help-back`, D338, D343; `FarAway.kt`): a
 page and no dialog, since the code ends when it is closed
 (`cancel-invitation`), by Back or by the window going.

@@ -40,9 +40,19 @@ const val REVIEW_TITLE = "Review your spaces"
 const val REVIEW_KEEP_ALL = "Keep all"
 
 /** clients.md: leaves out an entry and what the removed key wrote after it. */
-const val NOT_ME = "Not me from here"
+const val NOT_ME = "Not me, from this one on"
 
-/** Keep all, but what is marked Not me from here and what came after. */
+/**
+ * Beside what a removed device wrote last in a place of the review: that
+ * alone is left out. In a conversation it is a message; elsewhere what the
+ * service says the device did, last thing first.
+ */
+fun lastNotMe(conversation: Boolean) = if (conversation) "This wasn't me" else "The last change wasn't me"
+
+/** Under that, with [lines] of them in the place: what is kept there, which with more than one device's work is the others' too. */
+fun restKept(lines: Int) = if (lines > 1) "Everything else is kept." else "Everything before it is kept."
+
+/** Keep all, but what is marked not to be theirs and what came after. */
 const val KEEP_THE_REST = "Keep the rest"
 
 /**
@@ -56,11 +66,10 @@ fun reviewsWaitingLine(n: Long?): String? = when {
 }
 
 /** What the review is, above it. */
-const val REVIEW_WHY = "A device of yours was removed. Here is each place it wrote in that your other devices " +
-    "had not seen: until you review it, the others there see what it wrote marked as not confirmed. Keep all " +
-    "keeps it. Not me from here leaves out that message and what the device wrote after it. Where it changed a " +
-    "group, the group waits for your answer. Nothing is kept " +
-    "until you say so, and what you keep cannot be taken back."
+const val REVIEW_WHY = "A device of yours was removed. Here is each place where it wrote something last, with nothing " +
+    "of yours from another device after it. That is set aside, here and for the others there, until you say it was " +
+    "you; messages are shown, marked as not confirmed. Nothing is lost.\n\nKeep all says it was you, and cannot be " +
+    "taken back. If the last of it wasn't you, tick that: it alone is left out, and everything before it is kept."
 
 /** What a person's old devices noted, in the journal, and how far they had read (D258). */
 const val JOURNAL_NOTE = "The people your old devices noted, and how far you had read. Until you keep them, " +
@@ -119,17 +128,17 @@ fun reviewShown(r: Records.Review, journal: Boolean = false, now: java.util.Date
 /**
  * Whether a message is one of the person's own that awaits their review
  * (D281): written with a device of theirs since removed, not confirmed
- * yet, and not said already not to be theirs. Each offers Not me from here
+ * yet, and not said already not to be theirs. Each offers [NOT_ME]
  * where the conversation shows it.
  */
 fun awaitsReview(m: Message) = m.mine && m.unconfirmed && !m.notTheirs
 
-/** Beside a space of the review: its conversation, where each message awaiting review offers Not me from here. */
+/** Beside a space of the review: its conversation, where each message awaiting review offers [NOT_ME]. */
 const val REVIEW_SEE_ALL = "See them in the conversation"
 
 /**
  * What `review-keep` leaves out of a space: each message ticked in the
- * review, then each marked Not me from here in its conversation ([marked]:
+ * review, then each marked [NOT_ME] in its conversation ([marked]:
  * a message's id to its conversation), once each.
  */
 fun notMeMarked(chat: ConversationId?, marked: Map<Id, ConversationId>, ticked: List<Id>): List<Id> =
@@ -137,7 +146,7 @@ fun notMeMarked(chat: ConversationId?, marked: Map<Id, ConversationId>, ticked: 
 
 /** In the review, of a space's messages marked in its conversation and not among those shown. */
 fun markedThereLine(n: Int) =
-    if (n == 1) "1 more marked Not me from here in the conversation." else "$n more marked Not me from here in the conversation."
+    if (n == 1) "1 more marked as not you in the conversation." else "$n more marked as not you in the conversation."
 
 /** A group change of a removed device's, in the review: the person's, or not. */
 const val KEEP_CHANGE = "Keep"
@@ -185,7 +194,7 @@ fun setAsideMark(m: Message, who: String, recovered: Boolean? = null): String? =
 }
 
 /** What was set aside of a device a recovery removed: it waits for the person's review (D212). */
-fun setAsideLine(n: Long, name: String) = "$n things written with $name wait for your review, and are shown marked until then."
+fun setAsideLine(n: Long, name: String) = "$n things written with $name are set aside until you say they were yours."
 
 /**
  * Whom the person guards whose guardian keys a lost device held, on the
@@ -208,8 +217,9 @@ const val REMOVE = "Remove"
 fun removeDeviceTitle(name: String) = "Remove $name?"
 
 fun removeDeviceSays(name: String) =
-    "$name will no longer be one of your devices: from now on it can't read or change anything of yours. If it " +
-        "was lost or stolen, what it wrote that your other devices had not seen waits for your review. If you no " +
+    "$name will no longer be one of your devices: from now on it can't read or change anything of yours.\n\nIf it " +
+        "was lost or stolen, the last things it wrote, with nothing of yours from another device after them, are set " +
+        "aside, here and for the people you share with, until you say it was you. Nothing is lost.\n\nIf you no " +
         "longer use it, what it wrote is kept."
 
 /** The service says only the recovery words can (error 5): its words, and what to do. */
@@ -227,8 +237,12 @@ fun removedLines(
 ): List<String> {
     val name = r.name
     return listOf(
-        if (lost) "Removed $name. What it wrote that your other devices had not seen waits for your review."
-        else "Removed $name. What it wrote that reached your other devices is kept.",
+        if (lost) {
+            "Removed $name. The last things it wrote, and whatever of its still arrives, are set aside, here and for " +
+                "the people you share with, until you say it was you. Nothing is lost."
+        } else {
+            "Removed $name. What it wrote that reached your other devices is kept."
+        },
     ) + removalShown(name, r, done = true, owns) + changesLeft(r, done = true)
 }
 
@@ -318,7 +332,7 @@ const val IF_LOST = "If it was lost or stolen:"
  */
 fun previewTaken(e: ServiceError): String? = if (e.status == Records.STATUS_FAILED) e.message.orEmpty() else null
 
-/** Review your spaces: each space, its latest messages with Not me from here, and Keep all. */
+/** Review your spaces: each space, what was written last with [lastNotMe], and Keep all. */
 @Composable
 fun ReviewPage(app: AppModel, notes: SnackbarHostState) {
     Scaffold(
@@ -349,7 +363,8 @@ private fun ReviewCard(app: AppModel, r: ReviewShown) {
             }
             for ((id, line) in r.latest) {
                 Text(line)
-                Check(NOT_ME, id in marked) { on -> marked = if (on) marked + id else marked - id }
+                Check(lastNotMe(r.chat != null), id in marked) { on -> marked = if (on) marked + id else marked - id }
+                Text(restKept(r.latest.size), Modifier.padding(start = 36.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
             val there = notMeMarked(r.chat, app.notMe, emptyList()).filter { id -> r.latest.none { it.first == id } }
             if (there.isNotEmpty()) Text(markedThereLine(there.size))
