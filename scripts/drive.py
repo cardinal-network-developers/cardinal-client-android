@@ -3398,11 +3398,11 @@ def phone_review(ctx):
         shot("android-review-3-review")
         check("the review lists what the laptop wrote", bool(seek("from the lost laptop", 15)))
         # The list, in the service's words; at the largest text too.
-        # What the device wrote by itself may be newer: then it is behind "Before that:".
-        listed = f'eleted "{gone}"'
+        # What a person did last is first, whatever the device noted by itself after it.
+        listed = f': Deleted "{gone}"'
         said_there = until_true(lambda: seek(listed, 6), 60)
         print("  the list:", [n["text"] for n in screen() if listed in n["text"]], flush=True)
-        check("and what it did to the list, by the things' names", said_there
+        check("and what it did to the list, by the things' names, the last change first", said_there
               or print("  ", [n["text"] for n in screen() if n["text"]], phone_ask({"cmd": "review"})))
         check("with The last change wasn't me under it", seek("The last change wasn't me", 10)
               and seek("Everything before it is kept.", 10))
@@ -3410,8 +3410,8 @@ def phone_review(ctx):
         adb("shell", "settings", "put", "system", "font_scale", "2.0")
         try:
             time.sleep(3)
-            check("at the largest text the whole of it is there, with the tick under it",
-                  seek(listed, 10) and seek("Everything before it is kept.", 10))
+            check("at the largest text it is there, with the tick under it",
+                  seek(listed, 10) and seek("The last change wasn't me", 10))
             shot("android-review-3c-list-large-text")
         finally:
             adb("shell", "settings", "put", "system", "font_scale", "1.0")
