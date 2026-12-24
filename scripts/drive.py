@@ -3406,6 +3406,7 @@ def phone_review(ctx):
               or print("  ", [n["text"] for n in screen() if n["text"]], phone_ask({"cmd": "review"})))
         check("with The last change wasn't me under it", seek("The last change wasn't me", 10)
               and seek("Everything before it is kept.", 10))
+        check("the list goes by the name she gave it", seek("Shopping", 10, exact=True))
         shot("android-review-3b-list")
         adb("shell", "settings", "put", "system", "font_scale", "2.0")
         try:
