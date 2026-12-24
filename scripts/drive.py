@@ -152,6 +152,9 @@ V0_1_BIN = os.environ.get("CARDINAL_0_1_BIN")
 FROM_0_1 = "That is from Cardinal 0.1. Both devices need Cardinal Contact."
 SHARER = str(Path(__file__).resolve().parent.parent / "sharer/build/outputs/apk/debug/sharer-debug.apk")
 APK = HERE / "app/build/outputs/apk/debug/app-debug.apk"
+# What it calls itself, as built here; DRIVE_APP_VERSION for a file built elsewhere.
+APP_VERSION = os.environ.get("DRIVE_APP_VERSION") or re.search(
+    r'versionName = "(.*)"', (HERE / "app/build.gradle.kts").read_text())[1]
 # Reads QR codes off a screenshot as a camera would: the GTK client's
 # `read_qr` example, built there by the drive where it is not built yet
 # (READ_QR names one built elsewhere; CLIENT_GTK, the GTK client's folder).
@@ -8617,7 +8620,8 @@ def phone_pair_stop(ctx):
         if phone_ask({"cmd": "status"}).get("identity") is not None or not says("Welcome to Cardinal Contact"):
             phone_afresh()
         package = adb("shell", "dumpsys", "package", PACKAGE)
-        check("the app says 0.2.3 (versionName, as About shows it)", "versionName=0.2.3" in package)
+        check(f"the app says {APP_VERSION} (versionName, as About shows it)",
+              re.search(r"versionName=(\S+)", package)[1] == APP_VERSION)
         desk.cli("init", "--yes", "--name", "Pat", "--device-name", "pat-desk")
         desk_id = desk.ask({"cmd": "status"})["identity"]
         adb("forward", f"tcp:{PHONE_PORT}", f"tcp:{PHONE_PORT}")
@@ -9317,7 +9321,7 @@ def phone_leaving(ctx):
     the_app_asks("new-space", space="Diary")
     until(lambda: says("Diary (change)"), "Diary", 30)
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
-    on_its_page("Recipes", "Diary", "Delete…")
+    on_its_page("Calendar", "Diary", "Delete…")
     check("from Settings, the same question", until_true(lambda: says("Delete Diary?"), 10) and says(DELETE_SAYS)
           and not says("Asked by"))
     shot("leave-6-settings")
@@ -9713,7 +9717,10 @@ def deletes(ctx, sam, them, name, second, asks, prog, doc):
     check("the days left go down", bool(until_true(days, 30)))
     shot("deleted-9-days")
     check("when they are up it is erased, and listed no more", until_true(lambda: not on_phone(soups), 90)
-          and until_true(lambda: not button("Erase now", "Soups"), 20))
+          and until_true(lambda: not button("Erase now", "Soups"), 20)
+          # Where its clock was set back, if only a little, nothing ends for half an hour.
+          or print("  what it counts the days by:",
+                   adb("exec-out", "run-as", PACKAGE, "cat", "files/cardinal/elapsed.json").strip()))
     until(lambda: called(second.ask, "Soups"), "the other device has it still", 60)
     second.ask({"cmd": "space-bring-back", "space": bytes.fromhex(soups)})
     check("brought back there, it is on the phone again", until_true(lambda: on_phone(soups), 90) and has("Soups"))
