@@ -111,7 +111,7 @@ const val TAKEN_WHY =
 fun takenLine(t: TakenSpace): String {
     val given = when {
         t.revoked -> "Revoked: no app is given it"
-        t.programs.isEmpty() -> "No app on this phone has it yet"
+        t.programs.isEmpty() -> "It is under Apps"
         else -> "Given to ${andList(t.programs)} on this phone"
     }
     return listOfNotNull(t.application, given).joinToString(". ") + "."

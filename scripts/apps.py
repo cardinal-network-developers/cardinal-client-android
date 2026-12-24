@@ -178,6 +178,18 @@ def main():
             got = offers(p)
             assert LEAVE not in got or DELETE not in got, got
 
+            step("Ben's device is off: whom a tick waits for is said, and no longer once he has it")
+            ben.stop()
+            p.tap("Bananas", "CheckBox")
+            p.find("Waiting to reach Ben", secs=40)
+            time.sleep(0.5)
+            p.shot("phone-13-waiting")
+            ben.serve()
+            until(lambda: not p.has("Waiting to reach Ben"), "he has it", 120)
+            # and it is not finished after all, for what comes
+            pick(p, "Undo")
+            p.line("Bananas")
+
             step("a copy of one recipe for Ben")
             p.tap("All apps")
             p.tap("Family recipes")

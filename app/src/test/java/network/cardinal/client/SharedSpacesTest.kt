@@ -47,7 +47,7 @@ class SharedSpacesTest {
     fun what_was_joined_says_which_apps_have_it() {
         val given = TakenSpace(Id(ByteArray(16)), offer.space, "Family shopping", "Shopping list", listOf("Lists"))
         assertEquals("Shopping list. Given to Lists on this phone.", takenLine(given))
-        assertEquals("Shopping list. No app on this phone has it yet.", takenLine(given.copy(programs = emptyList())))
+        assertEquals("Shopping list. It is under Apps.", takenLine(given.copy(programs = emptyList())))
         assertEquals("Revoked: no app is given it.", takenLine(given.copy(application = null, revoked = true)))
     }
 

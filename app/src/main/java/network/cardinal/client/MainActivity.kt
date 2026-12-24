@@ -328,7 +328,10 @@ class MainActivity : ComponentActivity() {
         model.broughtBy = referrer?.takeIf { it.scheme == "android-app" }?.host
         when (intent?.action) {
             Notices.OPEN_CHATS -> model.show(Screen.People)
-            OPEN_SPACE -> intent.getStringExtra(SPACE)?.let { model.openSpace(it, "It opens here as soon as it is found.") }
+            OPEN_SPACE -> {
+                handedLooks(this, intent)
+                intent.getStringExtra(SPACE)?.let { model.openSpace(it, "It opens here as soon as it is found.") } ?: model.show(Screen.Apps)
+            }
             CardinalService.RING -> overLock(true)
             CardinalService.ANSWER -> {
                 overLock(true)

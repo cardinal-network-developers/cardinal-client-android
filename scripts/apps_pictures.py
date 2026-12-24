@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Pictures of Apps (D372) on a phone and on a tablet, upright and on its
+side: the list, one of each application by its first look, one opened, a
+sheet, and two applications Cardinal does not know; light and dark, small and
+large words. They go to $OUT/apps-*.png, to be looked at."""
+import json
+import os
+import sys
+import tempfile
+import time
+
+from apps_phone import LIB, Phone, front, set_up, step
+from people import Person, share
+from unknown import EATEN, EATING, TRAVELLED, TRIPS
+
+KNOWN = [("shopping", "shopping", "shopping-1", None), ("chores", "chores", "chores-1", None), ("recipes", "recipes", "recipes-1", "Sunday roast"),
+         (EATING, EATEN, None, "The Brass Ladle"), (TRIPS, TRAVELLED, None, "The lake house")]
+TABLET = (1600, 2560, 320)
+ON_ITS_SIDE = (2560, 1600, 320)
+SHAPES = {"light": {}, "dark": {"dark": True}, "small": {"text": 0.85}, "large": {"text": 1.6},
+          "tablet": {"shape": TABLET}, "side": {"shape": ON_ITS_SIDE}, "tablet-dark": {"shape": TABLET, "dark": True}, "side-large": {"shape": ON_ITS_SIDE, "text": 1.4}}
+
+
+def main(only):
+    with tempfile.TemporaryDirectory(prefix="lk", dir=os.environ.get("LOOK_TMP", "/tmp")) as root, Phone() as p:
+        ben = Person(root, "Ben")
+        try:
+            set_up(p, ben)
+            names = []
+            for app, data, look, _ in KNOWN:
+                prog, space = share(ben, [], app, data, look=look)
+                prog.send({0: 11, 1: space})
+                ben.answer("--with", "Ana", "--role", "writer")
+                prog.recv()
+                names.append(data["name"] if isinstance(data, dict) else json.loads((LIB / f"data/{data}.json").read_text())["name"])
+                front()
+                p.tap("Join", secs=60)
+                p.tap("All apps", secs=60)
+                p.find(names[-1])
+            for tag, how in SHAPES.items():
+                if only and tag not in only:
+                    continue
+                step(tag)
+                p.shape(*how.get("shape", ()))
+                p.size(how.get("text", 1.0))
+                p.dark(how.get("dark", False))
+                front()
+                p.find(names[0], secs=60)
+                time.sleep(1)
+                p.shot(f"apps-{tag}-list")
+                for i, (name, (*_, one)) in enumerate(zip(names, KNOWN)):
+                    p.tap(name)
+                    p.find("More")
+                    time.sleep(2)
+                    p.shot(f"apps-{tag}-{i}")
+                    if one:
+                        p.down_to(one)
+                        p.tap(one)
+                        p.find("Change")
+                        time.sleep(1.2)
+                        p.shot(f"apps-{tag}-{i}-one")
+                        if i == 2:
+                            p.tap("Change")
+                            time.sleep(1.5)
+                            p.shot(f"apps-{tag}-{i}-sheet")
+                            p.back()
+                            if not p.has("More"):
+                                p.back()
+                        p.back()
+                    p.tap("All apps")
+                    p.find(name)
+            print("all of it", flush=True)
+        except BaseException:
+            p.shot("failed")
+            raise
+        finally:
+            ben.stop()
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

@@ -112,6 +112,22 @@ private fun pin(context: Context, screen: JSONObject) {
 const val OPEN_SPACE = "network.cardinal.client.OPEN_SPACE"
 const val SPACE = "space"
 
+/**
+ * The looks picked in the app for lists, from before Cardinal opened lists
+ * itself, which it hands over as it steps aside. Any app can send this: all
+ * that comes of it is which of the looks that come with Cardinal a list has here.
+ */
+fun handedLooks(context: Context, intent: Intent) {
+    val looks = intent.getStringExtra("looks").orEmpty()
+    intent.removeExtra("looks")
+    if (looks.isEmpty() || looks.length > 64 * 1024) return
+    val kept = context.filesDir.resolve("looks")
+    runCatching {
+        kept.mkdirs()
+        kept.resolve("from-lists").writeText(looks)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AppsList(s: Stage, start: JSONObject, notes: SnackbarHostState) {

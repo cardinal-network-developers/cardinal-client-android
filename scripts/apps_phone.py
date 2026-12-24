@@ -64,6 +64,8 @@ class Phone:
 
     def __exit__(self, *_):
         self.size(1.0)
+        self.shape()
+        self.dark(False)
         if self.proc and not os.environ.get("KEEP"):
             adb("emu", "kill")
             try:
@@ -78,6 +80,12 @@ class Phone:
     def size(self, text):
         """How large its words are."""
         sh("settings", "put", "system", "font_scale", text)
+
+    def shape(self, w=None, h=None, dpi=None):
+        """How large its screen is, in dots, and how close they are: as made, with none."""
+        sh("wm", "size", f"{w}x{h}" if w else "reset")
+        sh("wm", "density", dpi or "reset")
+        time.sleep(3)
 
     # ---- What is on it ----
 
@@ -157,7 +165,7 @@ class Phone:
         for _ in range(12):
             if self.has(words):
                 return
-            self.finger((540, 1500), (540, 900))()
+            self.finger((540, 1200), (540, 650))()
         self.find(words, secs=2)
 
 

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -89,9 +91,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -133,6 +137,7 @@ fun SpacePage(s: Stage, around: Around, strip: Boolean) {
             val foot = Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding()
             SnackbarHost(messages, foot)
             val up by animateDpAsState(if (messages.currentSnackbarData != null) 68.dp else 0.dp)
+            if (screen != null) Waits(screen, foot.padding(bottom = up))
             screen?.optJSONObject("add")?.let { New(s, screen, it, foot.padding(bottom = up)) }
         }
         s.sheet?.let { Sheet(it, s) }
@@ -305,6 +310,25 @@ private fun Item(words: String, close: () -> Unit, now: Boolean? = null, does: (
     now?.let { Modifier.semantics { selected = it } } ?: Modifier,
     trailingIcon = if (now == true) ({ Icon(Icons.Default.Check, null) }) else null,
 )
+
+/** Whom a change has not reached yet: at the foot, beside the button for a new one, where nothing moves as it comes and goes. */
+@Composable
+private fun Waits(screen: JSONObject, m: Modifier) {
+    val whom = screen.getString("waits").ifEmpty { return }
+    val at = screen.optJSONObject("add")?.getString("at")
+    val theme = screen.getJSONObject("theme")
+    // clear of the button: over it where that is as wide as the page
+    val room = if (at == "Bar") PaddingValues(18.dp, 18.dp, 18.dp, 86.dp) else if (at == "Left") PaddingValues(92.dp, 18.dp, 18.dp, 26.dp) else PaddingValues(18.dp, 18.dp, 92.dp, 26.dp)
+    Box(m.fillMaxWidth().padding(room), if (at == "Left") Alignment.CenterEnd else Alignment.CenterStart) {
+        Row(
+            Modifier.background(screen.paint("paper"), CircleShape).background(theme.paint("tint"), CircleShape).padding(14.dp, 9.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+            Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Default.Schedule, null, Modifier.size(16.dp), theme.paint("soft"))
+            Text(whom, color = theme.paint("ink"), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
 
 /** The button for a new one, where the look has it. */
 @Composable

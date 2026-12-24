@@ -67,6 +67,8 @@ pub struct Window {
     can: Can,
     want: Option<(Id, String)>,
     open: Option<Place>,
+    /// Whom what was written in it has not reached yet, in words.
+    waits: String,
     /// Counts the times a space was opened.
     visit: u32,
     session: Session,
@@ -75,7 +77,7 @@ pub struct Window {
 
 impl Window {
     pub fn new(way: Way, heard: Receiver<News>) -> Window {
-        Window { way, heard, service: None, places: vec![], known: false, can: Can::default(), want: None, open: None, visit: 0, session: Session::default(), asked: HashSet::new() }
+        Window { way, heard, service: None, places: vec![], known: false, can: Can::default(), want: None, open: None, waits: String::new(), visit: 0, session: Session::default(), asked: HashSet::new() }
     }
 
     fn tell(&self, what: Do) {
@@ -155,7 +157,7 @@ impl Window {
                 let new = x.add.as_ref().and_then(|a| s.doc.kind(a.kinds[0]).filter(|_| a.kinds.len() == 1));
                 let looks = p.app.as_ref().map_or(&[][..], |a| a.looks);
                 return json!({
-                    "said": trouble, "space": p.id, "whole": p.whole.map(|w| hex(&w)), "visit": self.visit, "name": s.name, "under": p.under(),
+                    "said": trouble, "space": p.id, "whole": p.whole.map(|w| hex(&w)), "visit": self.visit, "name": s.name, "under": p.under(), "waits": self.waits,
                     "icon": icon(p.app.as_deref()),
                     "change": s.change, "undo": s.can_undo(), "opened": s.view.opened,
                     "down": x.down, "high": x.root.at.h, "paper": x.paper, "theme": x.theme, "corners": x.corners, "add": x.add,
@@ -301,6 +303,7 @@ impl Window {
                     }
                 }
                 News::Members(all) => self.session.members = all,
+                News::Waits(whom) => self.waits = whom,
                 News::Look { look, mine } => {
                     self.session.brings(look);
                     self.session.mine = mine;
