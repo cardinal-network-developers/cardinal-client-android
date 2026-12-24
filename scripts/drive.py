@@ -400,6 +400,7 @@ PHONE_PORT = int(os.environ.get("DRIVE_PHONE_PORT") or 17272)
 # they would: how soon copies are made, looked at and counted.
 SOONER = {
     "own_picture": {"CARDINAL2_TEST_CARD_MS": "300"},
+    "names": {"CARDINAL2_TEST_CARD_MS": "300"},
     "storage": {"CARDINAL2_TEST_FILL_GAP_MS": "200", "CARDINAL2_TEST_FILL_WHOLE_MS": "1500",
                 "CARDINAL2_TEST_PULL_SECS": "2", "CARDINAL2_TEST_CHECK_INTERVAL_MS": "1000",
                 # A file is new, and not judged, for ten seconds.
@@ -6600,7 +6601,12 @@ def phone_names(sam, them, root, phone_name):
     picture = Path(root) / "sam.jpg"
     subprocess.run(["convert", "-size", "320x320", "gradient:#d13b2a-#2a6fdb", str(picture)],
                    check=True, timeout=20)
-    sam.ask({"cmd": "say", "who": them, "text": "me", "attach": [str(picture)]})
+    # A changed name is given to each contact after a while (D371), and from
+    # then on the old one finds nobody: wait for it, and send to the new one.
+    until(lambda: sam.ask({"cmd": "contacts"})["contacts"][0]["name"] == "Mia", "the new name at Sam's", 60)
+    said = sam.ask({"cmd": "say", "who": "Mia", "text": "me", "attach": [str(picture)]})
+    check("Sam, who gave no name of his own, sees the new one, and his picture is sent to it",
+          said.get("ok") is not False)
     tap("Sammy")
     until(lambda: [n for n in screen() if n["desc"] == "sam.jpg"], "the picture shown", 30)
     details("Sammy")
