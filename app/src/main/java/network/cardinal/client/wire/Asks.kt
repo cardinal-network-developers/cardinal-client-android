@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node 9f1e64d9 (cardinal_node rename-a-space: one question for a program, D366; a program asks to delete or leave, D367; a copy sent and kept, D368; the person's own name for a space, D370; cardinal2, interface 5); sha-256 c36c6daca9bd9cb007a4386d3d90b64a4fe025776c05a3a823d8dc503a583ef8)
+// Generated from interface/interface.bin (node 93a55cc4 (cardinal_node opens-lists: Cardinal opens an application's space itself, D372; cardinal2, interface 5); sha-256 efc420438beac83a9388fb0a2ab58d247f781f78f0d8c7f9d6f03684267f8689)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire
@@ -1901,5 +1901,20 @@ object Asks {
         @JvmField val name: String? = null,
     ) : Args<Records.Replies.AppRename>(Descs.Q_APP_RENAME) {
         override fun wireValues() = arrayOf<Any?>(space, name)
+    }
+
+    /** `app-window` (246); a stream follows */
+    class AppWindow : Args<Done>(Descs.Q_APP_WINDOW) {
+        override fun wireValues() = arrayOf<Any?>()
+    }
+
+    /** `app-check` (247) */
+    class AppCheck(
+        /** 1 `document` bytes, optional */
+        @JvmField val document: ByteArray? = null,
+        /** 2 `look` bytes, optional */
+        @JvmField val look: ByteArray? = null,
+    ) : Args<Records.Replies.AppCheck>(Descs.Q_APP_CHECK) {
+        override fun wireValues() = arrayOf<Any?>(document, look)
     }
 }
