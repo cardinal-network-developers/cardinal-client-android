@@ -18,43 +18,29 @@ class SharedSpacesTest {
     @Test
     fun an_offer_says_who_shares_what_and_in_which_application() {
         assertEquals(
-            listOf("Ben shared Family shopping with you, in Shopping list.", "What to buy, ticked off by whoever gets it."),
+            listOf("Ben wants to share Family shopping with you.", "Shopping list: What to buy, ticked off by whoever gets it."),
             spaceOfferLines(offer),
         )
-        assertEquals("Ben shared Family shopping with you, in Shopping list", spaceOfferNotice(offer))
+        assertEquals("Ben wants to share Family shopping with you", spaceOfferNotice(offer))
         val plain = spaceOfferFrom(Made.appOffer(space, "Choir dates", "Ben", " "))
-        assertEquals(listOf("Ben shared Choir dates with you."), spaceOfferLines(plain))
+        assertEquals(listOf("Ben wants to share Choir dates with you."), spaceOfferLines(plain))
         // Named as its application is, it is said once.
         val same = spaceOfferFrom(Made.appOffer(space, "Shopping list", "Ben", "Shopping List"))
-        assertEquals(listOf("Ben shared Shopping list with you."), spaceOfferLines(same))
+        assertEquals(listOf("Ben wants to share Shopping list with you."), spaceOfferLines(same))
         val handed = spaceOfferFrom(Made.appOffer(space, "Choir dates", "Ben", "Calendar", handedOn = "Ben handed Choir dates to you"))
         assertEquals(listOf("Ben handed Choir dates to you. In Calendar."), spaceOfferLines(handed))
     }
 
     @Test
     fun it_is_joined_or_not_and_asks_of_an_always_on_device_only_where_there_is_one() {
-        val card = spaceOfferCard(offer, emptyList(), appHere = true)
+        val card = spaceOfferCard(offer, emptyList())
         assertEquals(listOf("Join", "No thanks"), card.answers.map { it.words })
         assertNull((card.answers[0].ask as Asks.AppJoin).reach)
         assertTrue(card.answers[1].ask is Asks.AppDecline)
-        val asked = spaceOfferCard(offer, listOf("203.0.113.7:4433"), appHere = true)
+        val asked = spaceOfferCard(offer, listOf("203.0.113.7:4433"))
         assertEquals(listOf(JOIN_SHARING, JOIN_NOT_SHARING, "No thanks"), asked.answers.map { it.words })
         assertEquals(listOf(true, false), asked.answers.take(2).map { (it.ask as Asks.AppJoin).reach })
         assertTrue(asked.lines.last().endsWith("can see its address, 203.0.113.7:4433."))
-    }
-
-    @Test
-    fun with_no_app_for_it_here_the_card_says_so_and_still_joins() {
-        val card = spaceOfferCard(offer, emptyList(), appHere = false)
-        assertTrue(card.lines.last().startsWith("No app on this phone shows things like this (Shopping list) yet. You can join now"))
-        assertEquals("Join", card.yes)
-        assertEquals("You joined Family shopping. It is in Lists now.", joinedLine("Family shopping", listOf("Lists")))
-        assertEquals(
-            "You joined Family shopping, on all your devices. To see it, open the app Ben uses for it, putting it on this phone first if it is not here. " +
-                "Family shopping is there already, so there is nothing to start.",
-            joinedNoApp("Family shopping", "Ben"),
-        )
-        assertTrue(joinedNoApp("Family shopping", null).contains("open the app it was shared from, putting it"))
     }
 
     @Test

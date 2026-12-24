@@ -328,6 +328,7 @@ class MainActivity : ComponentActivity() {
         model.broughtBy = referrer?.takeIf { it.scheme == "android-app" }?.host
         when (intent?.action) {
             Notices.OPEN_CHATS -> model.show(Screen.People)
+            OPEN_SPACE -> intent.getStringExtra(SPACE)?.let { model.openSpace(it, "It opens here as soon as it is found.") }
             CardinalService.RING -> overLock(true)
             CardinalService.ANSWER -> {
                 overLock(true)
@@ -1069,6 +1070,7 @@ fun Pages(app: AppModel, chats: LazyListState, places: SaveableStateHolder) {
                 is Screen.About -> keptPage(s) { DetailsPage(app, s.id, notes) }
                 is Screen.Connection -> ConnectionPage(app, s.id, notes)
                 Screen.Files -> Tabs(app) { FilesPage(app, notes) }
+                Screen.Apps -> AppsPage(app, notes, strip = name != null)
                 Screen.Devices -> keptPage(s) { DevicesPage(app, notes) }
                 is Screen.HelpBack -> HelpBackPage(app, s.id, notes)
                 is Screen.Keeping -> KeepingPage(app, s.id, notes)
@@ -1087,6 +1089,7 @@ fun Pages(app: AppModel, chats: LazyListState, places: SaveableStateHolder) {
     app.appQuestions.firstOrNull()?.let { AppQuestionDialog(app, it) }
     app.leavingSpace?.let { LeaveSpaceQuestion(app, it) }
     app.renaming?.let { RenameDialog(app, it) }
+    app.whoIsIn?.let { WhoIsInDialog(it) { app.whoIsIn = null } }
     app.meantFor?.let { m ->
         AlertDialog(
             onDismissRequest = { app.meantForSeen(useTheirs = false) },

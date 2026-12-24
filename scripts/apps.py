@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""Apps on the phone (D372), by finger: with only this app there, Join opens
+what is shared, with nothing asked about programs; the ways back; one of a
+person's own from the first thing in it to its end; the 24 recovery words; an
+icon of its own on the home screen. Pictures go to $OUT/phone-*.png."""
+import os
+import re
+import subprocess
+import tempfile
+import time
+
+from apps_phone import APP, Phone, front, set_up, sh, step, until
+from people import Person, Program, share
+
+RENAME, SEND, COPY, DELETE, LEAVE, WHO, ICON = "Rename…", "Send someone a copy…", "Make my own copy", "Delete it…", "Leave it…", "Who is in it", "Put it on the home screen"
+# the usual ones for a test, of nobody's
+WORDS = "abandon " * 23 + "art"
+
+
+def offers(p, shot=None):
+    """What the menu of an open space offers."""
+    p.tap("More")
+    p.find("Look")
+    time.sleep(0.5)
+    if shot:
+        p.shot(shot)
+    got = [n["text"] for n in p.nodes()]
+    p.back()
+    return [w for w in ("Share…", SEND, COPY, WHO, ICON, RENAME, DELETE, LEAVE, "Use this look for everyone") if w in got]
+
+
+def pick(p, what):
+    p.tap("More")
+    p.tap(what)
+
+
+def spaces(p, name):
+    return [x[1] for x in p.ask({0: 5}).get(2, []) if x[2] == name]
+
+
+def add(p, *names):
+    for n in names:
+        p.type(n)
+        p.tap("Add")
+        time.sleep(0.8)
+    p.tap("Done")
+
+
+def in_front(app):
+    return app in "".join(l for l in sh("dumpsys", "window").splitlines() if "mCurrentFocus" in l)
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="lk", dir=os.environ.get("LOOK_TMP", "/tmp")) as root, Phone() as p:
+        ben = Person(root, "Ben")
+        try:
+            step("a new phone, with this app and no other of Cardinal's")
+            set_up(p, ben)
+            others = [l for l in sh("pm", "list", "packages").split() if "cardinal" in l]
+            assert others == [f"package:{APP}"], others
+            recipes, space = share(ben, [], "recipes", "recipes", look="recipes-1")
+            recipes.send({0: 11, 1: space})
+            ben.answer("--with", "Ana", "--role", "writer")
+            recipes.recv()
+
+            step("Join, and there is a recipe on the screen, with nothing asked")
+            front()
+            p.find("Join", secs=60)
+            p.shot("phone-1-offered")
+            x, y = p.find("Join")["at"]
+            began = time.time()
+            sh("input", "tap", x, y)
+            p.find("Sunday roast")
+            took = time.time() - began
+            print(f"    {took:.2f} s, with up to 3 of them for looking", flush=True)
+            assert took < 10, took
+            time.sleep(1.5)
+            p.shot("phone-2-joined")
+
+            step("a tap opens one with all of it, and every page has its way back in sight")
+            p.tap("Buttermilk pancakes")
+            p.find("Change")
+            time.sleep(1)
+            p.shot("phone-3-one")
+            p.tap("Family recipes")
+            p.find("Sunday roast")
+            got = offers(p, "phone-4-menu")
+            assert got == ["Share…", SEND, COPY, WHO, ICON, RENAME, LEAVE], got
+            pick(p, WHO)
+            p.find("Who is in Family recipes")
+            p.find("Ben")
+            time.sleep(0.5)
+            p.shot("phone-5-who")
+            p.tap("Close")
+            p.tap("All apps")
+            p.find("Family recipes")
+            time.sleep(0.5)
+            p.shot("phone-6-list")
+            assert p.has("Chats") and p.has("Files"), "the other places are in sight"
+
+            step("on the page of the one it is shared with, to open")
+            p.tap("Chats")
+            # who only says their own name stands in quotes
+            p.tap("“Ben”")
+            p.tap("Details for Ben")
+            p.down_to("Family recipes")
+            p.shot("phone-7-person")
+            p.tap("Family recipes")
+            p.find("Sunday roast")
+            p.tap("All apps")
+
+            step("one of her own, begun here")
+            p.tap("New")
+            p.find("Shopping list")
+            time.sleep(0.5)
+            p.shot("phone-8-new")
+            p.tap("Shopping list")
+            p.find("New: Shopping list")
+            time.sleep(0.5)
+            p.shot("phone-9-name")
+            p.type("Groceries")
+            p.tap("Start it")
+            p.find("Groceries", secs=40)
+            p.tap("New item")
+            time.sleep(0.8)
+            add(p, "Bananas", "Rye flour")
+            p.find("Bananas")
+            time.sleep(0.5)
+            p.shot("phone-10-begun")
+
+            step("the 24 recovery words are not kept, and what they are is said")
+            p.tap("New item")
+            time.sleep(0.8)
+            p.type(WORDS)
+            p.tap("Add")
+            p.find("These look like your 24 recovery words")
+            time.sleep(0.5)
+            p.shot("phone-11-words")
+            p.tap("Take them out")
+            time.sleep(0.8)
+            assert not any("abandon" in n["text"] for n in p.nodes()), "the field is empty"
+            p.tap("Done")
+            assert not any("abandon" in n["text"] for n in p.nodes())
+            log = subprocess.run([os.path.expandvars("$ANDROID_HOME/platform-tools/adb"), "-s", f"emulator-{os.environ['LOOK_EMULATOR']}", "logcat", "-d"], capture_output=True, text=True, errors="replace").stdout
+            # what `adb shell input` was told to type is the drive's own
+            told = [l for l in log.splitlines() if "abandon" in l and "input" not in l.lower() and "adbd" not in l]
+            assert not told, told[:3]
+
+            step("another name, asked as everywhere in Cardinal")
+            got = offers(p)
+            assert got == ["Share…", SEND, COPY, ICON, RENAME, DELETE], got
+            pick(p, RENAME)
+            time.sleep(1)
+            p.shot("phone-12-rename")
+            p.tap("Groceries", "EditText")
+            sh("input", "keycombination", 113, 29)
+            p.type("Saturday")
+            p.tap("Rename")
+            p.find("Saturday", secs=20)
+            p.find("Bananas")
+
+            step("shared from here, and Ben takes it")
+            pick(p, "Share…")
+            p.find("Ben", secs=20)
+            time.sleep(0.8)
+            p.shot("phone-13-share")
+            asked = " ".join(n["text"] for n in p.nodes())
+            assert "Saturday" in asked and "wants" not in asked, asked
+            p.tap("Ben")
+            p.tap("Share")
+            until(lambda: "Saturday" in ben.cli("apps", "offers"), "Ben is offered it", 60)
+            ben.cli("apps", "join", "Saturday")
+            b = Program(ben, "shopping")
+            his = until(lambda: spaces(b, "Saturday"), "Ben has it", 60)[0]
+            until(lambda: len(b.things(his, "item")) == 2, "with what is in it", 60)
+            b.write(his, [b.make(his, "item", what="Oats")])
+            p.line("Oats", 60)
+            got = offers(p)
+            assert LEAVE not in got or DELETE not in got, got
+
+            step("a copy of one recipe for Ben")
+            p.tap("All apps")
+            p.tap("Family recipes")
+            p.tap("Buttermilk pancakes")
+            p.find("Change")
+            pick(p, SEND)
+            p.find("Ben", secs=20)
+            time.sleep(0.8)
+            p.shot("phone-14-send")
+            p.tap("Ben")
+            p.tap("Send")
+            until(lambda: re.search(r"cardinal2 keep Ana ([0-9a-f]+)", ben.cli("messages", "Ana")), "a copy came to Ben", 60)
+            p.find("Buttermilk pancakes")
+            p.tap("Family recipes")
+
+            step("a copy of her own of all of it, which is only hers, and is deleted")
+            pick(p, COPY)
+            time.sleep(4)
+            p.shot("phone-15-copied")
+            got = offers(p)
+            assert DELETE in got and WHO not in got, got
+            pick(p, DELETE)
+            p.find("Delete", secs=20)
+            time.sleep(0.8)
+            p.shot("phone-16-delete")
+            p.tap("Delete")
+            p.find("Apps", secs=20)
+            time.sleep(1)
+            p.shot("phone-17-deleted")
+            assert sum(n["text"] == "Family recipes" for n in p.nodes()) == 1
+
+            step("an icon of its own on the home screen, that opens it")
+            p.tap("Saturday")
+            p.find("Bananas")
+            pick(p, ICON)
+            time.sleep(2)
+            p.shot("phone-18-icon-asked")
+            p.tap(next(w for w in ("Add to home screen", "Add to Home screen", "Add automatically", "Add") if p.has(w)))
+            time.sleep(1.5)
+            front()
+            if p.has("All apps"):
+                p.tap("All apps")
+            sh("input", "keyevent", 3)
+            time.sleep(2)
+            p.shot("phone-19-home")
+            p.tap("Saturday")
+            p.line("Bananas")
+            time.sleep(0.5)
+            assert in_front(APP)
+
+            step("and when the app was not running")
+            sh("am", "force-stop", APP)
+            sh("input", "keyevent", 3)
+            time.sleep(2)
+            began = time.time()
+            p.tap("Saturday")
+            p.line("Bananas", 60)
+            print(f"    {time.time() - began:.2f} s", flush=True)
+
+            step("left: it is gone here, and Ben keeps his")
+            pick(p, LEAVE)
+            p.find("Leave", secs=20)
+            time.sleep(0.8)
+            p.shot("phone-20-leave")
+            p.tap("Leave")
+            time.sleep(3)
+            p.shot("phone-21-left")
+            print("all of it", flush=True)
+        except BaseException:
+            p.shot("failed")
+            raise
+        finally:
+            ben.stop()
+
+
+if __name__ == "__main__":
+    main()

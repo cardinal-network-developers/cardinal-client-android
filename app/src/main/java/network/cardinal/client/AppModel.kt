@@ -1,5 +1,6 @@
 package network.cardinal.client
 
+import network.cardinal.client.look.Stage
 import network.cardinal.client.wire.Asks
 import network.cardinal.client.wire.Records
 import network.cardinal.client.wire.Ref
@@ -42,6 +43,8 @@ sealed interface Screen {
     /** Keeping copies of each other's things, with one person (D331): opened from Details, or [from] elsewhere. */
     data class Keeping(val id: ConversationId, val from: Screen = About(id), val offering: Boolean = false) : Screen
     data object Files : Screen
+    /** Apps: those there are, or the one that is open (`look.Stage`). */
+    data object Apps : Screen
     /** Settings › Devices: this person's devices, and adding one. */
     data object Devices : Screen
     /** Review your spaces, after a loss (D212, D243). */
@@ -851,7 +854,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         is Screen.Keeping -> at.from
         Screen.Devices -> devicesFrom ?: Screen.Settings
         is Screen.Part, Screen.Seen -> Screen.Settings
-        is Screen.Chat, is Screen.Add, Screen.Settings, Screen.Files, Screen.Review, Screen.ReachPeople -> Screen.People
+        is Screen.Chat, is Screen.Add, Screen.Settings, Screen.Files, Screen.Apps, Screen.Review, Screen.ReachPeople -> Screen.People
     }
 
     /** The page on show and those that Back leads to from it, each in turn: these keep their place. */
@@ -1024,7 +1027,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     files = reply.files.map(::fileFrom)
                     place = placeFrom(reply.place)
                 }
-                Screen.ReachPeople -> {}
+                Screen.ReachPeople, Screen.Apps -> {}
                 Screen.Seen -> seen = service.ask(Asks.Contacts(seen = true)).contacts.map { seenShown(it) }
                 Screen.Review -> {
                     val journals = status.spaces.filter { it.kind == "journal" }.map { Id(it.id) }
@@ -1611,7 +1614,6 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val gone = Copies.gone(messages, all, whole = !more)
         messages = all
         earlier = more
-        loadOpeners()
         if (gone.isNotEmpty()) withContext(Dispatchers.IO) { inCache.forget(id, gone) }
         if (id.group) {
             loadMembers(id)
@@ -1661,7 +1663,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             try {
                 val reply = service.ask(r.ask!!)
                 tellIfWaiting(reply, r.group)
-                if (reply is Records.Replies.AppJoin) saidOfJoining(reply)
+                if (reply is Records.Replies.AppJoin) Id(reply.space).let { openSpace(it.hex, onItsWay(reply.name, sharedBy[it])) }
                 (r.ask as? Asks.AppTakeOn)?.let { note = tookOnLine(about.subject ?: "it", it.yes == true) }
                 if (reply is Records.Replies.Refresh) note = letInLine(about.subject ?: "it", reply.leftOut)
             } catch (e: ServiceError) {
@@ -1670,7 +1672,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Who shared each space offered, for what is said once it is joined. */
+    /** Who shared each space offered, for what is said until it is here. */
     private var sharedBy = emptyMap<Id, String>()
 
     /** The spaces of applications offered to this person, each a card with its answers. */
@@ -1680,8 +1682,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         if (offers.isEmpty()) {
             emptyList()
         } else {
-            val appHere = service.ask(Asks.Approvals()).approvals.any { it.thisDevice && !it.revoked }
-            offers.map { spaceOfferCard(it, alwaysOnAt, appHere) }
+            offers.map { spaceOfferCard(it, alwaysOnAt) }
         }
     } catch (_: ServiceError) {
         emptyList()
@@ -1694,15 +1695,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         emptyList()
     }
 
-    /** What is said once a space offered is joined: which app here has it now, or that none has. */
-    private suspend fun saidOfJoining(reply: Records.Replies.AppJoin) {
-        val space = Id(reply.space)
-        val taken = service.ask(Asks.AppTaken()).taken.map(::takenFrom).lastOrNull { it.space == space && !it.revoked }
-        if (taken == null || taken.programs.isEmpty()) {
-            told = told + toldCard(joinedNoApp(reply.name, sharedBy[space]))
-        } else if (reply.waiting != true) {
-            note = joinedLine(reply.name, taken.programs)
-        }
+    /** Opens a space of an application, at once or as it arrives, with [until] said for as long. */
+    fun openSpace(space: String, until: String) {
+        show(Screen.Apps)
+        Stage.of(getApplication()).go(space, until)
     }
 
     /** Says, where the service answered that a yes waits for the always-on device, that it does. */
@@ -3170,10 +3166,6 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var keeping by mutableStateOf(emptyMap<Id, Keeping>())
         private set
 
-    /** The programs on this phone that open each application's things, while a copy that is kept is on show. */
-    var openers by mutableStateOf(emptyMap<Id, List<String>>())
-        private set
-
     /** Keeps a copy: on its own, with the person's others in [into], or in a [new] one. Its card says how it goes. */
     fun keepCopy(id: ConversationId, message: Id, into: Id?, new: Boolean, from: String) {
         if (keeping[message] == Keeping.Fetching) return
@@ -3190,15 +3182,6 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             // Kept, the card says so before the fetching goes from it.
             load()
             keeping = if (wrong == null) keeping - message else keeping + (message to wrong)
-        }
-    }
-
-    private suspend fun loadOpeners() {
-        if (messages.none { it.copy?.kept != null }) return
-        openers = try {
-            programsOf(service.ask(Asks.Approvals()).approvals)
-        } catch (_: ServiceError) {
-            return
         }
     }
 
@@ -3251,6 +3234,13 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             }
             load()
         }
+    }
+
+    /** Who is in something, on show. */
+    var whoIsIn by mutableStateOf<WhoIsIn?>(null)
+
+    fun askWhoIsIn(space: Id, name: String) = act {
+        whoIsIn = WhoIsIn(name, service.ask(Asks.AppMembers(space = space.ref)).members.map(::memberFrom))
     }
 
     /** What the person is renaming, on show. */

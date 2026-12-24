@@ -23,7 +23,7 @@ import network.cardinal.client.wire.Records
  * Spaces of applications: a shopping list, a calendar. One that somebody
  * shares with the person is offered in Cardinal's own window (`app-offers`),
  * and Join takes it for every device of theirs and every program they let
- * see others like it (D320). Those joined (`app-taken`) and those a program
+ * see others like it (D320), and opens it (D372, AppsPage.kt). Those joined (`app-taken`) and those a program
  * started here are left from Settings › Applications (`app-leave`, D321).
  * The words are the GTK window's. Only words and what may be done here, and
  * the question on leaving.
@@ -50,38 +50,26 @@ fun spaceOfferFrom(o: Records.AppOffer) = SpaceOffer(
     application = said(o.application), sentence = said(o.sentence), handedOn = said(o.handedOn),
 )
 
-/** Who shares what, with which application, and that application's own sentence. */
+/** Who wants to share what; and what it is, by its application's name, where it has another itself, and that one's own sentence. */
 fun spaceOfferLines(o: SpaceOffer): List<String> {
     val how = o.handedOn?.let { it.replaceFirstChar(Char::uppercase).trimEnd('.') + "." }
-    // Named as its application is, the application says nothing more.
     val application = o.application?.takeIf { !it.equals(o.name.trim(), ignoreCase = true) }
-    val first = when {
-        how != null && application != null -> "$how In $application."
-        how != null -> how
-        application != null -> "${o.from} shared ${o.name} with you, in $application."
-        else -> "${o.from} shared ${o.name} with you."
-    }
-    return listOfNotNull(first, o.sentence)
+    if (how != null) return listOfNotNull(if (application != null) "$how In $application." else how, o.sentence)
+    val what = if (application != null) o.sentence?.let { "$application: $it" } ?: "$application." else o.sentence
+    return listOfNotNull("${o.from} wants to share ${o.name} with you.", what)
 }
-
-/** On the card, where no app on this phone uses Cardinal yet: Join is still theirs to give. */
-fun noAppHere(o: SpaceOffer) =
-    "No app on this phone shows ${what(o)} yet. You can join now, and it is there once you have the app ${o.from} uses for it."
-
-private fun what(o: SpaceOffer) = o.application?.let { "things like this ($it)" } ?: "things like this"
 
 const val JOIN = "Join"
 
 /**
  * The card of a space offered. Where the person has an always-on device,
  * whose addresses are [at], they are asked whether the space may see it, as
- * a group offered asks (D166). [appHere] is whether an app on this phone
- * uses Cardinal at all.
+ * a group offered asks (D166).
  */
-fun spaceOfferCard(o: SpaceOffer, at: List<String>, appHere: Boolean): Waiting {
+fun spaceOfferCard(o: SpaceOffer, at: List<String>): Waiting {
     val space = o.space.ref
     val no = Answer("No thanks", Asks.AppDecline(space = space))
-    val lines = spaceOfferLines(o) + listOfNotNull(if (appHere) null else noAppHere(o))
+    val lines = spaceOfferLines(o)
     if (at.isEmpty()) return Waiting(lines, listOf(Answer(JOIN, Asks.AppJoin(space = space)), no), subject = o.name)
     return Waiting(
         lines + notConnected(emptyList(), at, o.name),
@@ -128,19 +116,6 @@ fun takenLine(t: TakenSpace): String {
     }
     return listOfNotNull(t.application, given).joinToString(". ") + "."
 }
-
-/** Said once it is joined, where an app on this phone has it now. */
-fun joinedLine(name: String, programs: List<String>) = "You joined $name. It is in ${andList(programs)} now."
-
-/**
- * Said once it is joined, and kept until the person has read it, where no
- * app on this phone has it: what to do next, for any app, with what [from]
- * uses for it. It is there when they open it, so that nobody starts a new,
- * empty one instead.
- */
-fun joinedNoApp(name: String, from: String?) =
-    "You joined $name, on all your devices. To see it, open the app ${from ?: "it was shared from"}${if (from != null) " uses for it" else ""}, " +
-        "putting it on this phone first if it is not here. $name is there already, so there is nothing to start."
 
 /**
  * The card of a space whose owner asks this person to look after it

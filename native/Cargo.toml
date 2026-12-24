@@ -1,0 +1,24 @@
+[package]
+name = "cardinal-window"
+description = "The applications Cardinal opens itself, for the Android window: node/crates/opens and look, asked one thing at a time in JSON"
+version = "0.2.3"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+name = "cardinal_window"
+crate-type = ["cdylib"]
+
+[dependencies]
+look = { package = "cardinal-look", path = "../../node/crates/look" }
+opens = { package = "cardinal-opens", path = "../../node/crates/opens" }
+jni = "0.21"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
