@@ -61,15 +61,15 @@ def main():
                 was = photo()
                 p.tap("Change")
                 p.find("Save")
-                words = "Choose another…" if p.has("Choose another…") else "Choose a picture…"
+                words = "Another picture…" if p.has("Another picture…") else "Choose a picture…"
                 p.down_to(words)
                 p.tap(words)
                 time.sleep(2)
                 one = until(lambda: next((n for n in p.nodes() if n["name"].startswith(("Photo taken", "Photo,"))), None), "the photo", 40)
                 sh("input", "tap", *one["at"])
-                came = until(lambda: next((w for w in ("Chosen. Another…", "It could not be read") if p.has(w)), None), "what came of it", 40)
+                came = until(lambda: next((w for w in ("A picture", "It could not be read") if p.has(w)), None), "what came of it", 40)
                 p.shot(f"photo-{name}")
-                if name == "photo.heic" and came != "Chosen. Another…":
+                if name == "photo.heic" and came != "A picture":
                     # an emulator may decode none, whoever wrote it: then it is
                     # refused in words, and not put there as it is
                     print("    this phone opens no HEIC, and says so", flush=True)
@@ -78,7 +78,7 @@ def main():
                     time.sleep(3)
                     assert photo() == was
                     continue
-                assert came == "Chosen. Another…", came
+                assert came == "A picture", came
                 p.down_to("Save")
                 p.tap("Save")
                 until(lambda: photo() not in (None, was), "Ben has it")

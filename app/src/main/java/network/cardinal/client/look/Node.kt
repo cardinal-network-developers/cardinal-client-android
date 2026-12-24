@@ -7,6 +7,9 @@ import org.json.JSONObject
 /** Where a box stands in the box it is in, in dp. */
 data class Place(val x: Int, val y: Int, val w: Int, val h: Int)
 
+/** An address or a number in some words, and what the phone is to open for it. */
+data class Link(val from: Int, val to: Int, val opens: String)
+
 /** A box of the screen, as `screen.rs` says it, with those in it. Every number is final. */
 class Node private constructor(o: JSONObject, val boxes: List<Node>, private val own: String) {
     val key: String = o.getString("key")
@@ -40,6 +43,14 @@ class Node private constructor(o: JSONObject, val boxes: List<Node>, private val
 
     /** Something in it is read and is not itself tapped. */
     fun reads(): Boolean = boxes.any { it.tap == null && (it.kind == "Words" || it.kind != "Box" && it.says.isNotEmpty() || it.reads()) }
+
+    /** What in its words can be opened: from and to, and as what. */
+    val links: List<Link> = body.optJSONArray("links")?.takeIf { it.length() > 0 }?.let { all ->
+        // it counts bytes, as they are written
+        val bytes = body.getString("text").encodeToByteArray()
+        val at = { n: Int -> String(bytes, 0, n.coerceIn(0, bytes.size)).length }
+        all.map { getJSONObject(it) }.map { Link(at(it.getInt("from")), at(it.getInt("to")), it.getString("opens")) }
+    }.orEmpty()
 
     companion object {
         /** Reads one. What is as it `was` stays the very same, and so is not composed again. */

@@ -87,8 +87,9 @@ class Copies(private val cache: File, private val log: (String) -> Unit) {
 
     companion object {
         const val DOCUMENTS = "documents"
+        const val OPENED = "open"
         private val PASSING = listOf(
-            "open", "conversations", "camera", "outgoing", "adding", "sharing", "saving", "incoming", "thumbs-from",
+            OPENED, "conversations", "camera", "outgoing", "adding", "sharing", "saving", "incoming", "thumbs-from",
         )
         private val PICTURES = listOf("pictures", "thumbs")
 

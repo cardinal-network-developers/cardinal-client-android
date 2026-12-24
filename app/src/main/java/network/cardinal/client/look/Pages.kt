@@ -105,6 +105,13 @@ class Pages(private val context: Context) {
     }
 
     companion object {
+        /** Whether it is one by its bytes, whatever it was said to be. */
+        fun isPicture(file: File): Boolean {
+            val says = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.path, says)
+            return says.outMimeType != null
+        }
+
         private val AS_THEY_ARE = setOf("image/jpeg", "image/png", "image/webp", "image/gif")
 
         /** The longer side of one that has to be drawn again. */
