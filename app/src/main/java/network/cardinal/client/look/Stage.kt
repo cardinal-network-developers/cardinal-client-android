@@ -1,22 +1,34 @@
 package network.cardinal.client.look
 
+import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.format.DateFormat
 import android.util.Log
 import android.view.Choreographer
+import android.webkit.MimeTypeMap
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.content.pm.ShortcutManagerCompat
 import java.io.File
-import java.util.TimeZone
+import java.time.Instant
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.util.concurrent.Executors
+import network.cardinal.client.CardinalDocuments
+import network.cardinal.client.Copies
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -289,6 +301,17 @@ class Stage private constructor(val context: Context) {
         onIt = waited(context)
     }
 
+    init {
+        // what is today is another then, and an hour may be
+        val other = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                if (screen != null) draw(false)
+            }
+        }
+        val changes = IntentFilter().apply { listOf(Intent.ACTION_DATE_CHANGED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED).forEach(::addAction) }
+        ContextCompat.registerReceiver(context, other, changes, ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
+
     /** The list is on the screen. */
     fun shown() {
         wake()
@@ -320,8 +343,8 @@ class Stage private constructor(val context: Context) {
         val r = room ?: return
         if (SystemClock.uptimeMillis() < linger) return
         ticked = null
-        val zone = TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000
-        val s = look.ask("Draw", "width" to r.width, "height" to r.height, "bar" to r.bar, "dots" to r.dots, "text" to r.text, "zone" to zone, "dark" to r.dark) as? JSONObject ?: return
+        clock()
+        val s = look.ask("Draw", "width" to r.width, "height" to r.height, "bar" to r.bar, "dots" to r.dots, "text" to r.text, "dark" to r.dark, "now" to now()) as? JSONObject ?: return
         s.words("said")?.let { say(it) }
         if (s.getInt("visit") != screen?.getInt("visit")) pages.clear()
         if (s.words("opened") != opened && !returning) pages.remove(s.words("opened"))
@@ -332,6 +355,21 @@ class Stage private constructor(val context: Context) {
         change = s.getBoolean("change")
         start = null
         show(moves)
+    }
+
+    private var place: Pair<ZoneId, Boolean>? = null
+
+    /** Says where the phone is and how it writes an hour, once for each: its clocks since 1970, and for the next ten years. */
+    private fun clock() {
+        val here = ZoneId.systemDefault() to DateFormat.is24HourFormat(context)
+        if (place == here) return
+        place = here
+        val rules = here.first.rules
+        val from = JSONArray(listOf(Long.MIN_VALUE, rules.getOffset(Instant.EPOCH).totalSeconds / 60))
+        val until = Instant.now().plus(3653, ChronoUnit.DAYS)
+        val changes = generateSequence(rules.nextTransition(Instant.EPOCH)) { rules.nextTransition(it.instant) }.takeWhile { it.instant < until }
+        val zone = changes.fold(JSONArray(listOf(from))) { all, c -> all.put(JSONArray(listOf(c.instant.toEpochMilli(), c.offsetAfter.totalSeconds / 60))) }
+        look.ask("Clock", "zone" to zone, "twelve" to !here.second)
     }
 
     /** Has boxes for what is near the part of the screen that is seen. */
@@ -357,6 +395,7 @@ class Stage private constructor(val context: Context) {
         h.getJSONArray("put").map { getJSONArray(it) }.forEach { tickets.remove(it.getLong(0))?.invoke(if (it.isNull(1)) null else it.getString(1)) }
         h.getJSONArray("gone").map { getString(it) }.takeIf { it.isNotEmpty() }
             ?.let { ShortcutManagerCompat.disableShortcuts(context, it, "It is no longer among your apps") }
+        h.getJSONArray("files").map { getJSONArray(it) }.forEach { opens(File(it.getString(0)), if (it.isNull(1)) null else it.getString(1)) }
         // the window says so itself, and starts it again
         if (h.getBoolean("lost")) main.postDelayed({ look.ask("Dial") }, 3000)
         h.optJSONObject("import")?.let { desk = it }
@@ -425,6 +464,13 @@ class Stage private constructor(val context: Context) {
         }
         val answer = look.ask("Tap", n.tap) as? JSONObject
         answer?.words("sheet")?.let { open(it); return true }
+        answer?.words("file")?.let {
+            // in a folder of its own, by the name it has there
+            val name = File(answer.getString("called")).name.takeIf { n -> n == answer.getString("called") } ?: "file"
+            val dir = File(File(context.cacheDir, Copies.OPENED), "app-${System.nanoTime()}").apply { mkdirs() }
+            look.ask("File", JSONArray(listOf(it, File(dir, name).path)))
+            return true
+        }
         answer?.optJSONObject("lap")?.let {
             lap = Lap(it.getString("thing"), it.getLong("field"), it.getLong("lap"), if (it.isNull("laps")) null else it.getLong("laps"))
             return true
@@ -438,6 +484,34 @@ class Stage private constructor(val context: Context) {
         act(answer)
         if (n.taps == "Do" && n.tap?.optJSONObject("Do")?.optString("does").equals("here", ignoreCase = true)) top()
         return true
+    }
+
+    /** Hands a copy of a file to the app this phone opens such files with. */
+    private fun opens(file: File, media: String?) {
+        val type = media ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"
+        val uri = FileProvider.getUriForFile(context, CardinalDocuments.filesAuthority(context), file)
+        give(Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "No app on this phone opens ${file.name}.")
+    }
+
+    /** An address or a number somebody wrote goes to the phone's own app for it, when it is tapped. */
+    fun follow(link: String) {
+        val uri = Uri.parse(link)
+        val (does, what) = when (uri.scheme) {
+            "https", "http" -> Intent.ACTION_VIEW to "web addresses"
+            "mailto" -> Intent.ACTION_SENDTO to "email addresses"
+            // it is shown there, and rings only when the person says so
+            "tel" -> Intent.ACTION_DIAL to "telephone numbers"
+            else -> return
+        }
+        give(Intent(does, uri), "This phone has no app for $what.")
+    }
+
+    private fun give(what: Intent, none: String) = try {
+        context.startActivity(what.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: ActivityNotFoundException) {
+        say(none)
+    } catch (_: SecurityException) {
+        say(none)
     }
 
     /** Says how long it takes until a tap is seen, where that is asked for (`setprop log.tag.look DEBUG`). */
@@ -495,11 +569,11 @@ class Stage private constructor(val context: Context) {
         sheet = (look.ask("Sheet", thing) as JSONObject).takeIf { it.getJSONArray("kinds").length() > 0 }
     }
 
-    /** Puts a picture in the space, and hands on what it is there: none where it could not be, which is said. */
-    fun put(path: String, then: (String?) -> Unit) {
+    /** Puts a file in the space, by [name] where it is no picture, and hands on what it is there: none where it could not be, which is said. */
+    fun put(path: String, name: String? = null, media: String? = null, then: (String?) -> Unit) {
         val ticket = SystemClock.elapsedRealtimeNanos()
         tickets[ticket] = then
-        look.ask("Put", "ticket" to ticket, "path" to path)
+        look.ask("Put", "ticket" to ticket, "path" to path, "called" to name?.let { JSONArray(listOf(it, media ?: JSONObject.NULL)) })
     }
 
     // ---- Moving ----

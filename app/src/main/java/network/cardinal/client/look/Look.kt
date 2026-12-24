@@ -1,7 +1,6 @@
 package network.cardinal.client.look
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.os.Handler
 import android.os.Looper
@@ -78,8 +77,16 @@ class Look(context: Context, private val words: Words, private val told: () -> U
                 if (part < 1) d.setTargetSize((info.size.width * part).toInt(), (info.size.height * part).toInt())
                 d.allocator = ImageDecoder.ALLOCATOR_HARDWARE
             }
-        }.getOrNull() ?: Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
-        main.post { if (read && wanted == file) large = file to picture.asImageBitmap() else pictures[file] = picture.asImageBitmap() }
+        }.getOrNull()
+        main.post {
+            // then it is a file, to be opened by what knows it
+            if (picture == null) {
+                if (wanted == file) wanted = null
+                if (ask("NoPicture", file) == true) told()
+                return@post
+            }
+            if (read && wanted == file) large = file to picture.asImageBitmap() else pictures[file] = picture.asImageBitmap()
+        }
     }
 
     companion object {

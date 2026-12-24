@@ -1,8 +1,9 @@
 //! What the window can ask, and what is answered.
 
 use crate::bringing::{Bringing, Import};
-use look::{Did, Document, Does, Id, Kind, Measure, Room, Session, Tap, Type, Value};
-use opens::{App, Bring, Can, Do, News, Place, Question, Service, Way};
+use look::when::Zone;
+use look::{About, Did, Document, Does, Id, Kind, Measure, Room, Session, Tap, Type, Value};
+use opens::{App, Bring, Called, Can, Do, News, Place, Question, Service, Way};
 use serde::Deserialize;
 use serde_json::{json, Value as Json};
 use std::collections::{HashMap, HashSet};
@@ -33,7 +34,9 @@ pub enum Ask {
     Send,
     /// Another with what is in this one now.
     Copy,
-    Draw { width: i32, height: i32, bar: i32, dots: f32, text: f32, zone: i32, dark: bool },
+    Draw { width: i32, height: i32, bar: i32, dots: f32, text: f32, dark: bool, now: i64 },
+    /// Where the phone is, and whether it writes hours up to twelve.
+    Clock { zone: Zone, twelve: bool },
     /// The boxes between two heights.
     Near(i32, i32),
     Tap(Tap),
@@ -57,7 +60,12 @@ pub enum Ask {
     /// What stands on the sheet; `sure`, that what looks like recovery words is meant to.
     Keep { thing: Option<Id>, kind: u64, within: Id, title: String, fields: Vec<(u64, String)>, now: i64, sure: bool },
     Picture(Id),
-    Put { ticket: u64, path: PathBuf },
+    /// It could not be shown as a picture: it is a file.
+    NoPicture(Id),
+    /// A file of the phone's, with its name and its type where it is no picture.
+    Put { ticket: u64, path: PathBuf, called: Option<(String, Option<String>)> },
+    /// A file is wanted at a path of the window's, for another app to open.
+    File(Id, PathBuf),
     /// The person is at this one, and this time round where it goes round.
     Here { thing: Id, field: u64, lap: Option<i64> },
     /// The thing that is open is begun again, with nothing in it ticked.
@@ -88,12 +96,16 @@ pub struct Window {
     pub visit: u32,
     pub session: Session,
     asked: HashSet<Id>,
+    /// What is known of files on their way into the space.
+    putting: HashMap<u64, About>,
+    zone: Zone,
+    twelve: bool,
     pub bringing: Bringing,
 }
 
 impl Window {
     pub fn new(way: Way, heard: Receiver<News>) -> Window {
-        Window { way, heard, service: None, places: vec![], known: false, can: Can::default(), want: None, leaving: None, open: None, waits: String::new(), visit: 0, session: Session::default(), asked: HashSet::new(), bringing: Bringing::default() }
+        Window { way, heard, service: None, places: vec![], known: false, can: Can::default(), want: None, leaving: None, open: None, waits: String::new(), visit: 0, session: Session::default(), asked: HashSet::new(), putting: HashMap::new(), zone: Zone::default(), twelve: false, bringing: Bringing::default() }
     }
 
     pub fn tell(&self, what: Do) {
@@ -181,9 +193,11 @@ impl Window {
                     self.tell(Do::Ask(Question::Send { space: p.id.clone(), thing, holds }));
                 }
             }
-            Ask::Draw { width, height, bar, dots, text, zone, dark } => {
+            Ask::Clock { zone, twelve } => (self.zone, self.twelve) = (zone, twelve),
+            Ask::Draw { width, height, bar, dots, text, dark, now } => {
                 let Some(p) = &self.open else { return Json::Null };
-                (s.view.text, s.view.zone, s.view.dark) = (text, zone, dark);
+                (s.view.text, s.view.dark, s.view.now) = (text, dark, now);
+                (s.view.zone, s.view.twelve) = (self.zone.clone(), self.twelve);
                 s.dots(dots);
                 (s.change, s.name) = (p.change && p.ended.is_none(), p.name.clone());
                 s.view.says = p.says();
@@ -211,6 +225,15 @@ impl Window {
                 return s.screen.as_ref().map_or(Json::Null, |x| json!(x.root.near(from - x.down, to - x.down, &keep)));
             }
             Ask::Tap(Tap::Change { thing }) => return json!({ "sheet": thing }),
+            Ask::Tap(Tap::File { file }) => {
+                let about = s.files.get(&file).cloned().unwrap_or_default();
+                return json!({ "file": file, "called": about.called(), "media": about.media });
+            }
+            Ask::File(file, path) => {
+                if let (Some(s), Some(p)) = (&self.service, &self.open) {
+                    s.file(&p.id, &file, path);
+                }
+            }
             // which time round it is only the person can say
             Ask::Tap(Tap::Do { thing, field, does: Does::Here }) if s.laps(&thing).is_some() => {
                 let (lap, laps) = s.laps(&thing).unwrap_or_default();
@@ -313,9 +336,15 @@ impl Window {
                         None => {}
                     }
                 }
-                let did = match (thing, k.title()) {
-                    (Some(t), Some(name)) => {
-                        all.push((name.key, Some(Value::Text(title.trim().into()))));
+                if !Session::enough(&k, &title, &all) {
+                    return json!({ "not": "There is nothing in it yet." });
+                }
+                let did = match thing {
+                    Some(t) => {
+                        if let Some(name) = k.title() {
+                            let title = title.trim();
+                            all.push((name.key, (!title.is_empty()).then(|| Value::Text(title.into()))));
+                        }
                         s.save(&t, all)
                     }
                     _ => s.add(&k, &within, &title, all, now),
@@ -329,7 +358,14 @@ impl Window {
                     }
                 }
             }
-            Ask::Put { ticket, path } => self.tell(Do::Put { ticket, path }),
+            Ask::NoPicture(file) => return json!(s.saw(&file, false)),
+            Ask::Put { ticket, path, called } => {
+                let called = called.map(|(name, media)| Called { name, media });
+                if let Some(c) = &called {
+                    self.putting.insert(ticket, About { name: Some(c.name.clone()), media: c.media.clone(), picture: Some(false) });
+                }
+                self.tell(Do::Put { ticket, path, called })
+            }
         }
         Json::Null
     }
@@ -338,7 +374,7 @@ impl Window {
 
     /// Answers what is to be said, whether to draw, and what else there is.
     fn hear(&mut self, busy: bool) -> Json {
-        let (mut said, mut put, mut left, mut lost, mut here, mut start) = (Vec::new(), Vec::new(), Vec::new(), false, false, None);
+        let (mut said, mut put, mut files, mut left, mut lost, mut here, mut start) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), false, false, None);
         while let Ok(n) = self.heard.try_recv() {
             match n {
                 News::Spaces { all, can, .. } => {
@@ -385,7 +421,8 @@ impl Window {
                     self.session.brings(look);
                     self.session.mine = mine;
                 }
-                News::Things { whole, now, gone, done } => {
+                News::Things { whole, now, gone, done, files } => {
+                    self.session.told_of(files);
                     self.session.told(whole, now, gone, done);
                     self.seen();
                 }
@@ -393,7 +430,13 @@ impl Window {
                     self.session.refused(write);
                     said.push(format!("That could not be changed: {why}"));
                 }
-                News::Put { ticket, file } => put.push(json!([ticket, file])),
+                News::Put { ticket, file } => {
+                    if let (Some(about), Some(file)) = (self.putting.remove(&ticket), &file) {
+                        self.session.told_of(vec![(file.clone(), about)]);
+                    }
+                    put.push(json!([ticket, file]));
+                }
+                News::File { file, path: Some(path) } => files.push(json!([path, self.session.files.get(&file).and_then(|a| a.media.clone())])),
                 News::Answered { said: words, space } => {
                     said.extend(words);
                     if let Some(space) = space.filter(|_| self.open.is_none()) {
@@ -410,14 +453,14 @@ impl Window {
                 News::Said(words) => said.push(words),
                 // the window says so itself
                 News::Lost(_) => lost = true,
-                News::Refused { .. } | News::Picture { .. } => {}
+                News::Refused { .. } | News::Picture { .. } | News::File { .. } => {}
                 n @ (News::Bringing(..) | News::Brought { .. } | News::NotBrought(_)) => {
                     said.extend(self.told(n));
                     here = true;
                 }
             }
         }
-        json!({ "said": said, "put": put, "gone": left, "lost": lost, "open": self.open.is_some(), "start": start.filter(|_| self.open.is_none()),
+        json!({ "said": said, "put": put, "files": files, "gone": left, "lost": lost, "open": self.open.is_some(), "start": start.filter(|_| self.open.is_none()),
             "import": here.then(|| self.import()), "brought": here && self.bringing.is_over() })
     }
 
@@ -474,23 +517,32 @@ impl Window {
         let kinds = was.map_or(add.map(|a| a.kinds.clone()).unwrap_or_default(), |t| vec![t.kind]);
         let text = |key| match was.and_then(|t| t.get(key)) {
             Some(Value::Member(id) | Value::File(id)) => id.clone(),
+            Some(Value::Yes(on)) => if *on { "yes" } else { "no" }.into(),
             v => v.map(Value::written).unwrap_or_default(),
         };
+        // what a file that is no picture is called
+        let named = |key| match was.and_then(|t| t.get(key)) {
+            Some(Value::File(f)) => s.files.get(f).filter(|a| !a.is_picture()).map(|a| a.called().to_owned()),
+            _ => None,
+        };
         let kind = |k: &Kind| {
-            let title = k.title()?;
+            let title = k.title();
             let lines: Vec<Json> = s
                 .lines(k)
                 .iter()
-                .map(|f| json!({ "key": f.key, "name": f.name, "type": f.ty, "text": text(f.key), "groups": s.groups(k.kind, f.key) }))
+                .map(|f| json!({ "key": f.key, "name": f.name, "type": f.ty, "text": text(f.key), "groups": s.groups(k.kind, f.key), "choices": f.choices, "file": named(f.key) }))
                 .collect();
-            Some(json!({ "kind": k.kind, "name": k.name, "called": title.name, "title": text(title.key), "lines": lines }))
+            json!({
+                "kind": k.kind, "name": k.name, "called": title.map(|t| &t.name), "choices": title.map(|t| &t.choices),
+                "title": title.map(|t| text(t.key)).unwrap_or_default(), "lines": lines,
+            })
         };
-        let of = |doc: &Document, k: &u64| kind(doc.kind(*k)?);
+        let of = |doc: &Document, k: &u64| doc.kind(*k).map(kind);
         json!({
             "thing": was.map(|t| &t.id),
             "within": was.map(|t| t.within.clone()).or(add.map(|a| a.within.clone())),
             "kinds": kinds.iter().filter_map(|k| of(&s.doc, k)).collect::<Vec<_>>(),
-            "members": s.members.iter().filter(|m| !m.left).collect::<Vec<_>>(),
+            "members": s.members.iter().filter(|m| !m.left || was.is_some_and(|t| t.fields.iter().any(|(_, v)| *v == Value::Member(m.id.clone())))).collect::<Vec<_>>(),
         })
     }
 }
@@ -516,7 +568,8 @@ fn given(ty: Type, text: String) -> Result<Option<Value>, &'static str> {
         _ if text.is_empty() => Ok(None),
         Type::Member => Ok(Some(Value::Member(text))),
         Type::File => Ok(Some(Value::File(text))),
-        Type::Time => Ok(text.parse().ok().map(Value::Number)),
+        Type::Time | Type::Day => Ok(text.parse().ok().map(Value::Number)),
+        Type::Boolean => Ok(Some(Value::Yes(text == "yes"))),
         _ => look::value(ty, &text),
     }
 }
@@ -547,7 +600,7 @@ mod tests {
     }
 
     fn draw(w: &mut Window) -> Json {
-        ask(w, Ask::Draw { width: 390, height: 800, bar: 46, dots: 2.0, text: 1.0, zone: 0, dark: false })
+        ask(w, Ask::Draw { width: 390, height: 800, bar: 46, dots: 2.0, text: 1.0, dark: false, now: 0 })
     }
 
     #[test]
@@ -562,7 +615,7 @@ mod tests {
                 n += all.len();
                 all.iter().map(|_| Size { width: 40, word: 40, height: 20, base: 15 }).collect()
             };
-            w.ask(Ask::Draw { width: 390, height: 800, bar: 46, dots, text: 1.0, zone: 0, dark: false }, &mut by);
+            w.ask(Ask::Draw { width: 390, height: 800, bar: 46, dots, text: 1.0, dark: false, now: 0 }, &mut by);
             n
         };
         let first = asked(2.0);
@@ -626,5 +679,37 @@ mod tests {
         assert_eq!(keep(&words, false), json!({ "words": [null] }));
         assert!(keep(&words, true)["words"].is_null());
         assert!(keep("Milk", false)["words"].is_null());
+    }
+
+    /// Things of a made-up kind with a day, a choice, a yes and a paper.
+    #[test]
+    fn a_sheet_asks_for_each_kind_of_field_and_keeps_what_is_said() {
+        let (news, mut w) = window();
+        ask(&mut w, Ask::Go("0a".into(), String::new()));
+        news.send(all(vec![place("0a", "Food")])).unwrap();
+        w.hear(false);
+        let field = |key, name: &str, ty, choices: &[&str]| look::Field { key, name: name.into(), ty, list: false, choices: choices.iter().map(|c| c.to_string()).collect() };
+        w.session.doc.kinds = vec![Kind {
+            kind: 1,
+            name: "bill".into(),
+            within: vec![0],
+            fields: vec![field(1, "due", Type::Day, &[]), field(2, "how", Type::Text, &["Card", "Cash"]), field(3, "paid", Type::Boolean, &[]), field(4, "paper", Type::File, &[])],
+        }];
+        let mut keep = |title: &str, fields: &[(u64, &str)]| {
+            let fields = fields.iter().map(|(k, v)| (*k, v.to_string())).collect();
+            ask(&mut w, Ask::Keep { thing: None, kind: 1, within: String::new(), title: title.into(), fields, now: 5, sure: false })
+        };
+        assert!(keep("", &[(1, "soon")])["not"].is_string());
+        assert!(keep("Card", &[(1, "0"), (3, "yes"), (4, "0f")])["not"].is_null());
+        let id = w.session.things().last().unwrap().id.clone();
+        news.send(News::Things { whole: false, now: vec![], gone: vec![], done: None, files: vec![("0f".into(), About { name: Some("bill.pdf".into()), media: Some("application/pdf".into()), picture: None })] }).unwrap();
+        w.hear(false);
+        let s = ask(&mut w, Ask::Sheet(Some(id)));
+        let k = &s["kinds"][0];
+        // what it is called is one of two
+        assert_eq!((&k["called"], &k["choices"], &k["title"]), (&json!("how"), &json!(["Card", "Cash"]), &json!("Card")));
+        let says = |i: usize| (k["lines"][i]["type"].as_str().unwrap(), k["lines"][i]["text"].as_str().unwrap());
+        assert_eq!([says(0), says(1), says(2)], [("day", "0"), ("boolean", "yes"), ("file", "0f")]);
+        assert_eq!(k["lines"][2]["file"], json!("bill.pdf"));
     }
 }

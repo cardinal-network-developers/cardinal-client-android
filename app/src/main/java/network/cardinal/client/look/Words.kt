@@ -10,6 +10,7 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import android.text.style.LineHeightSpan
+import android.text.style.UnderlineSpan
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
@@ -78,10 +79,11 @@ class Words(private val assets: AssetManager) {
     fun wide(dp: Float) = ceil((dp + SLACK) * density).toInt().coerceAtLeast(1)
 
     /** `words` as they are drawn in a place so many pixels wide. */
-    fun lay(words: JSONObject, wide: Int): StaticLayout {
+    fun lay(words: JSONObject, wide: Int, links: List<Link> = emptyList()): StaticLayout {
         val font = Font(words.getJSONObject("font"))
         val text = SpannableString(words.getString("text"))
         text.setSpan(Pitch((font.line * density).roundToInt()), 0, text.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+        links.forEach { text.setSpan(UnderlineSpan(), it.from, it.to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
         val lines = words.getInt("lines")
         return StaticLayout.Builder.obtain(text, 0, text.length, paint(font, words.getBoolean("strike")), wide)
             .setAlignment(if (words.getBoolean("centre")) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL)

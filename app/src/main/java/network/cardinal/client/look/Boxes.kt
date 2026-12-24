@@ -1,5 +1,6 @@
 package network.cardinal.client.look
 
+import android.text.StaticLayout
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
@@ -82,7 +83,7 @@ fun Bx(n: Node, s: Stage, line: Node? = null, beside: Boolean = false, going: Mo
     val own = if (n.thing != null) n else line
     val gone = going(n, s)
     val wide = s.words.wide(n.at.w - n.pad[1] - n.pad[3])
-    val laid = if (n.kind == "Words") remember(n.body.toString(), wide, density) { s.words.lay(n.body, wide) } else null
+    val laid = if (n.kind == "Words") remember(n.body.toString(), wide, density) { s.words.lay(n.body, wide, n.links) } else null
     Layout(
         content = {
             for (k in n.boxes) key(k.key) {
@@ -100,6 +101,7 @@ fun Bx(n: Node, s: Stage, line: Node? = null, beside: Boolean = false, going: Mo
             .drawBehind { if (n.lift) shadow(n) }
             .then(if (n.corner > 0) Modifier.clip(RoundedCornerShape(n.corner.dp)) else Modifier)
             .drawWithContent { drawBox(n, s, laid) }
+            .then(if (n.links.isEmpty() || laid == null) Modifier else Modifier.links(n, laid, s))
             .then(if (n.kind == "Tick" && under.does(n)) Modifier else Modifier.said(n, s, own, LocalHapticFeedback.current)),
     ) { all, _ ->
         val placed = all.map { it.measure(Constraints()) }
@@ -254,19 +256,50 @@ private fun Menu(thing: String, s: Stage) {
 
 // ---- For a tap, and for a screen reader ----
 
+/** A tap on a link in some words opens it; one beside it is as any other on them. */
+private fun Modifier.links(n: Node, laid: StaticLayout, s: Stage) = pointerInput(n, laid) {
+    val at = { p: Offset ->
+        val (x, y) = p.x - n.pad[3] * density to p.y - n.pad[0] * density
+        val line = laid.getLineForVertical(y.toInt())
+        val on = y >= 0 && y < laid.height && x >= laid.getLineLeft(line) && x < laid.getLineRight(line)
+        // the letter it is on, and not the gap it is nearest to
+        val gap = laid.getOffsetForHorizontal(line, x)
+        val letter = if (laid.getPrimaryHorizontal(gap) > x) gap - 1 else gap
+        n.links.firstOrNull { on && letter >= it.from && letter < it.to }
+    }
+    awaitEachGesture {
+        val down = awaitFirstDown(false, PointerEventPass.Initial)
+        val link = at(down.position) ?: return@awaitEachGesture
+        while (true) {
+            val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+            if (c.isConsumed || (c.position - down.position).getDistance() > viewConfiguration.touchSlop) return@awaitEachGesture
+            if (c.pressed) continue
+            // held on longer, it is for more about the line
+            if (c.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) return@awaitEachGesture
+            c.consume()
+            s.follow(link.opens)
+            return@awaitEachGesture
+        }
+    }
+}
+
 private fun Modifier.said(n: Node, s: Stage, line: Node?, feel: HapticFeedback): Modifier {
     // felt, by whoever looks at their needles
     val tap = { if (s.tap(n) && n.band) feel.performHapticFeedback(HapticFeedbackType.LongPress) }
     val more: SemanticsPropertyReceiver.() -> Unit = {
         val thing = line?.thing
+        val open = n.links.map { l -> CustomAccessibilityAction("Open ${n.body.getString("text").substring(l.from, l.to)}") { s.follow(l.opens); true } }
         if (thing != null && s.change) {
             val step = { by: Int -> { s.act(s.look.ask("Step", org.json.JSONArray(listOf(thing, by)))); true } }
-            val all = mutableListOf(
+            val all = open.toMutableList()
+            all += listOf(
                 CustomAccessibilityAction("Change") { s.open(thing); true },
                 CustomAccessibilityAction("Delete") { s.delete(thing); true },
             )
             if (line.moves) all += listOf(CustomAccessibilityAction("Move up", step(-1)), CustomAccessibilityAction("Move down", step(1)))
             customActions = all
+        } else if (open.isNotEmpty()) {
+            customActions = open
         }
     }
     val own: SemanticsPropertyReceiver.() -> Unit = {
@@ -296,5 +329,5 @@ private fun Modifier.said(n: Node, s: Stage, line: Node?, feel: HapticFeedback):
     }
     // the words of a line are read as one, but for those that are tapped by themselves
     if (n.thing != null && n.reads()) return semantics(mergeDescendants = true) { more() }
-    return if (n.kind == "Box") this else semantics { own() }
+    return if (n.kind == "Box") this else semantics { own(); if (n.links.isNotEmpty()) more() }
 }
