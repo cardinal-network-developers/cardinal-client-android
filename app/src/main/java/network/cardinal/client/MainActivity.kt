@@ -203,7 +203,7 @@ class MainActivity : ComponentActivity() {
         val asks = mutableListOf(Manifest.permission.RECORD_AUDIO)
         if (Build.VERSION.SDK_INT >= 33) asks += Manifest.permission.POST_NOTIFICATIONS
         val missing = asks.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-        if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 1)
+        if (missing.isNotEmpty() && !Trial.ON) requestPermissions(missing.toTypedArray(), 1)
         setContent {
             Theme {
                 Surface(Modifier.fillMaxSize()) {
@@ -495,6 +495,7 @@ fun Root(app: AppModel) {
         refused != null -> RefusedPage(app, refused)
         away != null -> Centered(away)
         app.removedHere && !app.needsSetup -> RemovedPage(app)
+        Trial.ON && app.needsSetup -> Centered(GETTING_READY)
         app.needsSetup -> Setup(app)
         app.callName != null && !app.callAside -> CallPage(app)
         else -> Pages(app, chats, places)
@@ -1026,7 +1027,7 @@ fun Pages(app: AppModel, chats: LazyListState, places: SaveableStateHolder) {
     val keptPage: @Composable (Screen, @Composable () -> Unit) -> Unit = { at, page ->
         places.SaveableStateProvider(at.toString()) { page() }
     }
-    BackHandler(enabled = app.screen !is Screen.People) { app.back() }
+    BackHandler(enabled = app.screen !is Screen.People && !Trial.ON) { app.back() }
     val notes = remember { SnackbarHostState() }
     LaunchedEffect(app.note) {
         app.note?.let {

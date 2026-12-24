@@ -28,6 +28,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -89,6 +90,11 @@ fun AppsPage(app: AppModel, notes: SnackbarHostState, strip: Boolean) {
         start == null -> SpacePage(s, around(app), strip)
         else -> Tabs(app) { AppsList(s, start, notes) }
     }
+    // over what is laid out meanwhile
+    if (!Trial.ready) {
+        LaunchedEffect(Unit) { Trial.fill(s) }
+        Surface(Modifier.fillMaxSize()) { Centered(GETTING_READY) }
+    }
 }
 
 @Composable
@@ -145,7 +151,7 @@ private fun AppsList(s: Stage, start: JSONObject, notes: SnackbarHostState) {
     val apps = start.getJSONArray("apps").map { getJSONObject(it) }
     val until = start.words("until")
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Apps") }) },
+        topBar = { TopAppBar(title = { Text(if (Trial.ON) NAME else "Apps") }) },
         snackbarHost = {
             SnackbarHost(notes)
             SnackbarHost(messages)

@@ -82,6 +82,8 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import network.cardinal.client.CardinalDocuments
+import network.cardinal.client.NAME
+import network.cardinal.client.Trial
 import network.cardinal.client.hasCamera
 import org.json.JSONArray
 import org.json.JSONObject
@@ -102,12 +104,12 @@ fun ImportPage(s: Stage) {
     val d = s.desk ?: return
     val messages = remember { SnackbarHostState() }
     Say(s, messages)
-    BackHandler { s.bringing = false }
+    BackHandler { s.aside() }
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Bring in from a PDF or photos") },
-                navigationIcon = { IconButton({ s.bringing = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back. It is kept as it is now.") } },
+                navigationIcon = { IconButton({ s.aside() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back. It is kept as it is now.") } },
             )
         },
         snackbarHost = { SnackbarHost(messages) },
@@ -124,6 +126,7 @@ fun ImportPage(s: Stage) {
         }
         Box(Modifier.padding(inner).fillMaxSize().imePadding(), Alignment.TopCenter) {
             Column(Modifier.verticalScroll(scroll).widthIn(max = 680.dp).fillMaxWidth().padding(16.dp, 4.dp, 16.dp, 40.dp), Arrangement.spacedBy(16.dp)) {
+                if (Trial.ON) Text("This part is not finished. Try it if you like, and look closely at what comes of it.", color = MaterialTheme.colorScheme.error)
                 if (!d.isNull("done")) return@Column Putting(d.getJSONArray("done"), d.getString("name"))
                 if (d.getBoolean("half")) Text(
                     "Cardinal was stopped while this was being put in ${d.getString("name")}. Look there first: some of it may be there already.",
@@ -189,7 +192,7 @@ private fun ThePages(s: Stage, d: JSONObject, steps: Int) {
     }
     // a camera that is declared needs saying yes to before another app may use it for this one
     val mayTake = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
-        if (yes) take() else s.say("Cardinal Contact may not use the camera. You can allow it in Settings.")
+        if (yes) take() else s.say("$NAME may not use the camera. You can allow it in Settings.")
     }
     Part(titled(steps, 1, "Your pages")) {
         if (pages.isEmpty()) Soft("A PDF, or photos of the pages, in their order. They stay with what comes of them, so that each row can be checked on its page.")

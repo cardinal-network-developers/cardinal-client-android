@@ -40,7 +40,7 @@ class Held(val thing: String, val stood: Place, val grid: Boolean, val from: Off
  * Apps, and the one that is open: what is shown, and everything a person can
  * do to it. What a thing does is the library's; this only hands it on.
  */
-class Stage private constructor(private val context: Context) {
+class Stage private constructor(val context: Context) {
     val words = Words(context.assets)
     val look = Look(context, words, ::hear)
     private val main = Handler(Looper.getMainLooper())
@@ -121,7 +121,7 @@ class Stage private constructor(private val context: Context) {
     /** So many pages are being made. */
     var making by mutableStateOf(false)
         private set
-    private val aside = Executors.newSingleThreadExecutor()
+    private val apart = Executors.newSingleThreadExecutor()
 
     /** Asks the library about it. What it will not have is said, and none is the answer. */
     private fun import(what: String, vararg about: Any?): Any? {
@@ -170,7 +170,7 @@ class Stage private constructor(private val context: Context) {
         val had = desk?.getJSONArray("pages")?.length() ?: return
         val source = desk!!.getString("source")
         making = true
-        aside.execute {
+        apart.execute {
             val said = try {
                 val pdf = Pages(context).of(all, desk!!.getInt("most") - had) { f -> main.post { does("Page", f.path) } }
                 if (pdf != null && had == 0) pdf.renameTo(File(source)) else File(source).delete()
@@ -193,7 +193,7 @@ class Stage private constructor(private val context: Context) {
     /** A file an AI made: its answer as text, or an archive with that and pictures. */
     fun file(uri: Uri) {
         making = true
-        aside.execute {
+        apart.execute {
             val at = File.createTempFile("given", null, context.cacheDir)
             val bytes = runCatching {
                 context.contentResolver.openInputStream(uri)!!.use { i -> at.outputStream().use { i.copyTo(it) } }
@@ -204,7 +204,7 @@ class Stage private constructor(private val context: Context) {
                     bytes == null -> say("It cannot be read.")
                     String(bytes, Charsets.ISO_8859_1) == "PK\u0003\u0004" -> {
                         val pictures = (import("Package", at.path, now()) as? JSONArray)?.map { File(getString(it)) }.orEmpty()
-                        aside.execute {
+                        apart.execute {
                             pictures.forEach(Pages(context)::anew)
                             main.post { does("Settled", now()) }
                         }
@@ -240,6 +240,23 @@ class Stage private constructor(private val context: Context) {
     fun keep() {
         if (trial) tryOn(false)
         does("Keep")
+    }
+
+    /** What is put in with nobody asked is not in yet. */
+    var laying = false
+        private set
+
+    /** Puts in an answer and its pages, which are taken: what comes with a trial. */
+    fun lay(answer: String, pages: List<File>): Boolean {
+        laying = does("Sent", answer, now()) && pages.all { does("Page", it.path) } && does("Settled", now()) && does("Keep")
+        return laying
+    }
+
+    /** The person goes on with something else: it is kept as it is, unless nothing was done yet. */
+    fun aside() {
+        val d = desk ?: return
+        val any = d.getJSONArray("pages").length() > 0 || d.getString("note").isNotBlank() || !d.isNull("came") || !d.isNull("wrong") || making
+        if (any) bringing = false else giveUp()
     }
 
     fun giveUp() {
@@ -331,8 +348,11 @@ class Stage private constructor(private val context: Context) {
         // the window says so itself, and starts it again
         if (h.getBoolean("lost")) main.postDelayed({ look.ask("Dial") }, 3000)
         h.optJSONObject("import")?.let { desk = it }
+        // it was not taken
+        if (laying && desk?.isNull("done") == true) laying = false
         if (h.getBoolean("brought")) {
-            desk?.let { say("It is in ${it.getString("name")}.") }
+            if (!laying) desk?.let { say("It is in ${it.getString("name")}.") }
+            laying = false
             desk = null
             bringing = false
             trial = false
@@ -403,14 +423,21 @@ class Stage private constructor(private val context: Context) {
         }
         if (n.taps == "Open") finding = null
         act(answer)
+        if (n.taps == "Do" && n.tap?.optJSONObject("Do")?.optString("does").equals("here", ignoreCase = true)) top()
         return true
     }
 
     /** The person is at this one, the [n]th time round. */
     fun here(l: Lap, n: Long) {
         lap = null
-        returning = true
         act(look.ask("Here", "thing" to l.thing, "field" to l.field, "lap" to n))
+        top()
+    }
+
+    /** Where the person is now stands at the top. */
+    private fun top() {
+        pages.remove(opened.orEmpty())
+        show()
     }
 
     fun zoom(file: String) = zooms.getOrPut(file) { Zoom() }

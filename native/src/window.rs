@@ -209,12 +209,12 @@ impl Window {
             }
             Ask::Tap(Tap::Do { thing, field, does: Does::Here }) => {
                 let did = s.here(&thing, field, None);
-                s.view.opened = s.up();
+                s.view.opened = s.after(&thing);
                 return self.did(did);
             }
             Ask::Here { thing, field, lap } => {
                 let did = s.here(&thing, field, lap);
-                s.view.opened = s.up();
+                s.view.opened = s.after(&thing);
                 return self.did(did);
             }
             Ask::Tap(tap) => {

@@ -38,6 +38,26 @@ class LineTest {
         assertTrue(source("../sharer/src/main/java/network/cardinal/sharer/Share.kt").contains("ComponentName(\"network.cardinal.client2\""))
     }
 
+    /** What two apps on one phone may not both hold, or would both answer to, a trial leaves to the app itself. */
+    @Test
+    fun a_trial_stands_beside_the_app_and_takes_nothing_of_it() {
+        assertFalse(Trial.ON)
+        assertTrue(source("build.gradle.kts").contains("applicationId.set(\"network.cardinal.patterns.trial\")"))
+        val main = source("src/main/AndroidManifest.xml")
+        val trial = source("src/trial/AndroidManifest.xml")
+        // Each part of the app that another app can come in by is taken out, but for the window, which only its icon opens.
+        val open = Regex("<(activity|activity-alias|provider|service|receiver)\\s[^>]*?android:name=\"([^\"]+)\"[^>]*?android:exported=\"true\"")
+            .findAll(main).map { it.groupValues[2] }.toSet()
+        assertEquals(setOf(".MainActivity", ".CardinalDocuments", ".ShareWithSomeone", ".ShareToDevices", ".ApplicationBridge"), open)
+        for (part in open - ".MainActivity") assertTrue(part, Regex("android:name=\"${Regex.escape(part)}\"[^>]*tools:node=\"remove\"").containsMatchIn(trial))
+        assertTrue(Regex("android:name=\"\\.MainActivity\"[^>]*tools:node=\"replace\"").containsMatchIn(trial))
+        assertEquals(listOf("android.intent.action.MAIN"), Regex("<action android:name=\"([^\"]+)\"").findAll(trial).map { it.groupValues[1] }.toList())
+        assertFalse(trial.contains("<data"))
+        // Its service is found by nobody, and is not in the way of the app's.
+        val its = source("src/trial/java/network/cardinal/client/Trial.kt")
+        for (line in listOf("listen = \"127.0.0.1:47172\"", "discovery = false", "port_mapping = false", "bluetooth = \"off\"", "auto_check = false")) assertTrue(line, its.contains(line))
+    }
+
     /**
      * The app is "Cardinal Contact" wherever a person sees its name, never
      * "Cardinal 2"; "Cardinal" alone is the network, and the shared folder

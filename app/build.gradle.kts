@@ -23,6 +23,14 @@ android {
         release {
             isMinifyEnabled = false
         }
+        // A thing to try alone, beside the app itself on one phone and taking
+        // nothing of it (src/trial): `assembleTrial`. Not debuggable, so that
+        // it is as quick as what it is a trial of.
+        create("trial") {
+            signingConfig = signingConfigs.getByName("debug")
+            versionNameSuffix = "-patterns.1"
+            matchingFallbacks += "release"
+        }
     }
 
     compileOptions {
@@ -40,6 +48,9 @@ android {
         aidl = true
     }
 
+    // Every build but the trial is the app itself.
+    for (real in listOf("debug", "release")) sourceSets[real].java.srcDir("src/real/java")
+
     // What looks are drawn with, beside the library that lays them out.
     sourceSets["main"].assets.srcDir(System.getenv("CARDINAL_NODE")?.let { "$it/crates/look/fonts" } ?: "../../node/crates/look/fonts")
 
@@ -50,6 +61,11 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+}
+
+// Its own id, and so its own data, keys, settings and providers.
+androidComponents {
+    onVariants(selector().withBuildType("trial")) { it.applicationId.set("network.cardinal.patterns.trial") }
 }
 
 // The typed records are what the node's export gives, or nothing builds.

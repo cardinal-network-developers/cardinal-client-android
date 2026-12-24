@@ -179,14 +179,14 @@ def step(name):
     print("-", name, flush=True)
 
 
-def set_up(p, ben):
+def set_up(p, ben, listen="0.0.0.0:17273"):
     """The app on a new phone, whose person knows Ben: through its own screens."""
     # and nothing of Cardinal's an earlier drive left there: the phone is only read, so its own picture keeps it
     for old in re.findall(r"package:(network\.cardinal\S*)", sh("pm", "list", "packages")):
         adb("uninstall", old)
     p.install(APK, "-g")
     # nothing told to the network round it, and no looking for a newer one
-    conf = b'[daemon]\nlisten = "0.0.0.0:17273"\ndiscovery = false\n[update]\nauto_check = false\n'
+    conf = f'[daemon]\nlisten = "{listen}"\ndiscovery = false\n[update]\nauto_check = false\n'.encode()
     sh("run-as", APP, "mkdir", "-p", "files/cardinal")
     adb("exec-in", f"run-as {APP} sh -c 'cat > files/cardinal/config.toml'", data=conf)
     until(lambda: "auto_check" in sh("run-as", APP, "cat", "files/cardinal/config.toml"), "its settings")

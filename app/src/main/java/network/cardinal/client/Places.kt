@@ -125,6 +125,8 @@ import java.io.File
 /** Chats, Files and Apps: a bar on a phone, a rail from 600 dp wide. */
 @Composable
 fun Tabs(app: AppModel, content: @Composable () -> Unit) {
+    // a trial is of Apps alone
+    if (Trial.ON) return content()
     // A rail from 600 dp wide, a phone on its side too (the library's own
     // choice keeps the bar wherever the window is short).
     val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600

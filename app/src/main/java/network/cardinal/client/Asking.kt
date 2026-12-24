@@ -215,6 +215,9 @@ const val SHARE_WITH = "Share with:"
 const val SEND_TO = "Send to:"
 const val NOBODY_TO_SEND_TO =
     "You have no contacts yet, so there is nobody to send it to. Invite someone, and send it once they are here."
+
+/** In place of both, in a trial. */
+const val TRIAL_STAYS = "This is only for trying: what is in it stays on this device, and nobody else can be in it."
 const val SEND = "Send"
 const val SENDING = "Sending…"
 const val SHARING = "Sharing…"
@@ -516,14 +519,14 @@ fun ShareDialog(app: AppModel, q: AppQuestion) {
     // With nobody at all there is one thing to do first.
     if (nobody && q.spaces.isEmpty()) {
         AskingDialog(
-            shareTitle(q), answering, stringResource(R.string.invite_someone), ready = true,
+            shareTitle(q), answering, if (Trial.ON) "OK" else stringResource(R.string.invite_someone), ready = true,
             onYes = {
                 app.answerApp(appAnswer(q, false), stay = true)
-                app.show(Screen.Add(invite = true))
+                if (!Trial.ON) app.show(Screen.Add(invite = true))
             },
             onNo = no, no = NOT_NOW,
         ) {
-            Text(if (mayShare) NOBODY_TO_SHARE_WITH else NOBODY_TO_SEND_TO)
+            Text(if (Trial.ON) TRIAL_STAYS else if (mayShare) NOBODY_TO_SHARE_WITH else NOBODY_TO_SEND_TO)
             AskedBy(q)
         }
         return
