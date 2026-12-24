@@ -11657,7 +11657,8 @@ def phone_kept_back(ctx):
     for Dee, whose device is lost: its page for that leads to the code, and
     says that everything it keeps comes with it; her new device takes a code
     of the phone's, and her file is there. Then the phone, new again, comes back as Ana
-    with the code of Ben, who kept a copy for her: her file is there."""
+    with the code of Ben, who kept a copy for her: her lost device is
+    shown, and her file is there."""
     root = ctx["root"]
     people, near = [], free_port()
     photo = os.urandom(300_000)
@@ -11731,9 +11732,11 @@ def phone_kept_back(ctx):
         code = ben.ask({"cmd": "help-back", "who": name_for(ben, "Ana"), "at": f"10.0.2.2:{ben.port}"})["code"]
         words_page(phrase(ana_words), code)
         seek_tap("Come back", exact=True)
-        check("Ben's code brings Ana back on the phone, and nobody is asked for anything more",
-              until_true(lambda: phone_id() == ana_id, 60) and until_true(lambda: says("New chat"), 30)
+        check("Ben's code brings Ana back on the phone, and nobody is asked for anything more: her other device is shown",
+              until_true(lambda: phone_id() == ana_id, 60) and until_true(lambda: says("You are back. Your other devices"), 30)
               or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
+        seek_tap("Later", exact=True)
+        until(lambda: says("New chat"), "Chats", 30)
         tap("Files")
         check("Files has her file", until_true(lambda: says("Boat.jpg"), 60))
         check("of its size", any(f["name"] == "Boat.jpg" and f["size"] == len(photo)
