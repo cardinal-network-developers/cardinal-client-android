@@ -924,7 +924,7 @@ private fun MessageRow(
     val quote = m.replyTo?.let { replyingTo(original, original?.from ?: name) }
     val scale = LocalChatScale.current
     val sender = (if (person.isGroup) writerName(m, app.members) else null) ?: name
-    val copySaid = m.copy?.takeIf { !m.mine }?.let { copyCardSaid(it, app.keeping[m.id], app.openers[it.application] != null, sender) }
+    val copySaid = m.copy?.takeIf { !m.mine }?.let { copyCardSaid(it, app.keeping[m.id]) }
     val actions = buildList {
         add(CustomAccessibilityAction("Reply") { onReply(); true })
         add(CustomAccessibilityAction("React") { acting = true; true })

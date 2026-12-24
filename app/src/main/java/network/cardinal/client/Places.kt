@@ -59,6 +59,7 @@ import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VolunteerActivism
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -121,7 +122,7 @@ import java.io.File
  * Settings in parts, Devices among them.
  */
 
-/** Chats and Files: a bar on a phone, a rail from 600 dp wide. */
+/** Chats, Files and Apps: a bar on a phone, a rail from 600 dp wide. */
 @Composable
 fun Tabs(app: AppModel, content: @Composable () -> Unit) {
     // A rail from 600 dp wide, a phone on its side too (the library's own
@@ -135,7 +136,7 @@ fun Tabs(app: AppModel, content: @Composable () -> Unit) {
         },
         navigationSuiteItems = {
             item(
-                selected = app.screen !is Screen.Files,
+                selected = app.screen !is Screen.Files && app.screen !is Screen.Apps,
                 onClick = { app.show(Screen.People) },
                 icon = {
                     Icon(if (app.screen is Screen.People) Icons.AutoMirrored.Filled.Chat else Icons.AutoMirrored.Outlined.Chat, null)
@@ -147,6 +148,12 @@ fun Tabs(app: AppModel, content: @Composable () -> Unit) {
                 onClick = { app.show(Screen.Files) },
                 icon = { Icon(if (app.screen is Screen.Files) Icons.Filled.Folder else Icons.Outlined.Folder, null) },
                 label = { Text(stringResource(R.string.files)) },
+            )
+            item(
+                selected = app.screen is Screen.Apps,
+                onClick = { app.show(Screen.Apps) },
+                icon = { Icon(if (app.screen is Screen.Apps) Icons.Filled.Apps else Icons.Outlined.Apps, null) },
+                label = { Text("Apps") },
             )
         },
     ) { content() }
@@ -540,9 +547,9 @@ private fun ChatRow(app: AppModel, person: Person, chosen: Boolean = false) {
     )
 }
 
-/** A request waiting in Chats (a group's invitation, an introduction): what it is, and its answers. */
+/** A request waiting in Chats (a group's invitation, an introduction), or in Apps: what it is, and its answers. */
 @Composable
-private fun RequestRow(app: AppModel, w: Waiting) {
+fun RequestRow(app: AppModel, w: Waiting) {
     Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (line in w.lines) Text(line)
@@ -689,6 +696,8 @@ fun DetailsPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
                     HeroButton(Icons.Filled.FolderShared, "Files", "Files shared with ${person.name}") { app.openShared(id) }
                 }
             }
+            // What the person shares with them, or they with the person, to open.
+            SharedApps(app, id)
             // 2. Notifications for this chat, on this phone.
             GoRow(Icons.Filled.Notifications, "Notifications", "On this phone: sound, quiet or off") {
                 openNotifications(context, id)

@@ -40,6 +40,9 @@ android {
         aidl = true
     }
 
+    // What looks are drawn with, beside the library that lays them out.
+    sourceSets["main"].assets.srcDir(System.getenv("CARDINAL_NODE")?.let { "$it/crates/look/fonts" } ?: "../../node/crates/look/fonts")
+
     packaging {
         // The service is a program, run from where Android unpacks libraries.
         jniLibs.useLegacyPackaging = true

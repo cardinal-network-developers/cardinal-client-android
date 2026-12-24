@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node 8227732e (cardinal_node own-picture, joined with next-update: one question for a program, D366; a program asks to delete or leave, D367; a copy sent and kept, D368; what is deleted is erased after a wait, D369; the person's own name for a space, D370; a person's own picture, D371; cardinal2, interface 5); sha-256 a8c8b5b7733f0224d4490a6986724c895ba3961b237b870b3be413fdc1426d3f)
+// Generated from interface/interface.bin (node e86fd103 with next-update (cardinal_node opens-lists: Cardinal opens an application's space itself, D372; what is deleted is erased after a wait, D369; cardinal2, interface 5); sha-256 7baee8fa4b298fb6ca2d1bbc7e3e4fc27287cd575f11139c8c1e31a0691ab391)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire
@@ -1931,11 +1931,18 @@ object Asks {
         override fun wireValues() = arrayOf<Any?>(space, name)
     }
 
-    /** `my-picture` (245) */
-    class MyPicture(
-        /** 1 `picture` text, optional */
-        @JvmField val picture: String? = null,
-    ) : Args<Records.Replies.MyPicture>(Descs.Q_MY_PICTURE) {
-        override fun wireValues() = arrayOf<Any?>(picture)
+    /** `app-window` (246); a stream follows */
+    class AppWindow : Args<Done>(Descs.Q_APP_WINDOW) {
+        override fun wireValues() = arrayOf<Any?>()
+    }
+
+    /** `app-check` (247) */
+    class AppCheck(
+        /** 1 `document` bytes, optional */
+        @JvmField val document: ByteArray? = null,
+        /** 2 `look` bytes, optional */
+        @JvmField val look: ByteArray? = null,
+    ) : Args<Records.Replies.AppCheck>(Descs.Q_APP_CHECK) {
+        override fun wireValues() = arrayOf<Any?>(document, look)
     }
 }

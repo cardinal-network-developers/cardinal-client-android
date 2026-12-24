@@ -1,8 +1,5 @@
 package network.cardinal.client
 
-import android.content.ActivityNotFoundException
-import android.content.Context
-import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -338,37 +335,11 @@ fun notKept(why: String, from: String): Keeping = when {
     else -> Keeping.Failed(sentence(why))
 }
 
-/**
- * Under a copy that is kept, where no app here opens such things: what the
- * person needs, once, and not as a fault.
- */
-fun opensWith(from: String) = "It opens in the app $from uses for it, once you have that app here."
-
-/** The programs on this phone that have what is the person's in each application, which open a copy that is kept. */
-fun programsOf(approvals: List<Records.Approval>): Map<Id, List<String>> =
-    approvals.filter { it.thisDevice && !it.revoked && it.application != null }
-        .groupBy({ Id(it.application!!) }, { it.program }).mapValues { (_, all) -> all.distinct() }
-
 /** What a copy's card says beside its message, for a screen reader; null where the message says it all. */
-fun copyCardSaid(c: CopySent, keeping: Keeping?, opens: Boolean, from: String): String? = when {
-    c.kept != null -> "In ${c.kept.name}." + if (opens) "" else " " + opensWith(from)
+fun copyCardSaid(c: CopySent, keeping: Keeping?): String? = when {
+    c.kept != null -> "In ${c.kept.name}."
     else -> keeping?.line
 }
-
-/** Opens an app of this phone as its icon would; whether it is there. */
-fun openApp(context: Context, pkg: String): Boolean {
-    // An app that has not used Cardinal since the phone started is hidden from it, and is opened all the same.
-    val open = context.packageManager.getLaunchIntentForPackage(pkg)
-        ?: Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    return try {
-        context.startActivity(open)
-        true
-    } catch (_: ActivityNotFoundException) {
-        false
-    }
-}
-
-const val APP_GONE = "That app is not on this phone any more."
 
 // Drawn.
 
@@ -496,6 +467,8 @@ fun LeaveAskedDialog(app: AppModel, q: AppQuestion) {
 /** Which program asks, last and small: what the phone calls it, and its package. */
 @Composable
 private fun AskedBy(q: AppQuestion) {
+    // What the person asked of this window themselves.
+    if (q.program.isEmpty()) return
     val context = LocalContext.current
     Text(
         askedBy(q) { appLabel(context, it) },
@@ -613,9 +586,7 @@ fun ShareDialog(app: AppModel, q: AppQuestion) {
  */
 @Composable
 fun CopyCard(app: AppModel, id: ConversationId, m: Message, c: CopySent, from: String, fg: Color) {
-    val context = LocalContext.current
     val keeping = app.keeping[m.id]
-    val programs = app.openers[c.application]
     val dim = fg.copy(alpha = 0.78f)
     val small = chat(MaterialTheme.typography.bodySmall)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -640,10 +611,7 @@ fun CopyCard(app: AppModel, id: ConversationId, m: Message, c: CopySent, from: S
         when {
             offer is CopyOffer.Nothing -> {}
             offer is CopyOffer.In -> {
-                val words = "In ${offer.at.name}"
-                val pkg = programs?.firstNotNullOfOrNull(::packageOf)
-                if (pkg != null) button(words) { if (!openApp(context, pkg)) app.say(APP_GONE) } else Text(words, color = fg)
-                if (programs == null) Text(opensWith(from), color = dim, style = small)
+                button("In ${offer.at.name}") { app.openSpace(offer.at.space.hex, opensSoon(offer.at.name)) }
             }
             keeping is Keeping.Fetching -> Row(
                 verticalAlignment = Alignment.CenterVertically,

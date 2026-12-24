@@ -120,13 +120,9 @@ class AskingTest {
         val kept = copy("", Made.copySent("Bread", null, thing = true, kept = baking, places = listOf(dinners)))
         assertEquals("Baking", (copyOffer(kept, false) as CopyOffer.In).at.name)
         // Said to a screen reader too.
-        assertEquals("In Baking.", copyCardSaid(kept, null, opens = true, from = "Ana"))
-        assertEquals(
-            "In Baking. It opens in the app Ana uses for it, once you have that app here.",
-            copyCardSaid(kept, null, opens = false, from = "Ana"),
-        )
-        assertEquals("Fetching…", copyCardSaid(whole, Keeping.Fetching, opens = false, from = "Ana"))
-        assertNull(copyCardSaid(whole, null, opens = false, from = "Ana"))
+        assertEquals("In Baking.", copyCardSaid(kept, null))
+        assertEquals("Fetching…", copyCardSaid(whole, Keeping.Fetching))
+        assertNull(copyCardSaid(whole, null))
     }
 
     @Test

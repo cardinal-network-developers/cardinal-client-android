@@ -665,15 +665,36 @@ part `allowed` walks it all with much in it.
 A space of an application that someone shares (`app-offers`) is told of
 once in a notification, and is a card on Chats: who shares what, in which
 application, and Join or No thanks (`app-join`, `app-decline`; SharedSpaces.kt),
-asking of the always-on device as a group does. Where no app on this phone
-uses Cardinal the card says so, and where none has the space once joined
-(`app-taken` `programs`) a card says what to do. Leave… (`app-leave`), on a
+asking of the always-on device as a group does. Join opens it, under Apps.
+Leave… (`app-leave`), on a
 thing's page, says what happens for the others in it. Rename… there gives it
 the person's own name, on all their devices
 (`app-rename`, D370); where others are in it, that they keep theirs, and
 that whoever it is shared with later gets this one, is said before it is
 given (`RenameDialog`). Spaces are told apart by their ids, as two may have
 one name, and a question that waits is drawn afresh as the name changes.
+
+**Apps** (D372; AppsPage.kt, `look/` and the library in `native/`) opens the
+space of any application itself: lists, chores and recipes by the looks that
+come with this, any other by the look in the space, or by an arrangement made
+of its document. The library is the node's `crates/opens` and `crates/look`,
+which the Linux window uses too: `opens` speaks the application interface over
+`app-window`, as a window that needs no approval, and `look` says where each
+box of a page goes. Kotlin measures the words, draws the boxes and hands over
+what is tapped (`Look.ask`, one JSON question at a time). The look picked for a
+space on this phone is a file in `files/looks`, named by the start of its id;
+`from-lists` beside them holds what the app for lists had, as it steps aside.
+Sharing, copying, renaming, leaving and deleting are asked by the dialogs
+below, with no program named. What is typed into the sheet and looks like the
+24 recovery words is not saved until the person says so again; it is kept in
+no log and no state of the activity. A change that waits to reach somebody is
+said at the foot of the page (`members`' `waiting`).
+
+    CARDINAL2_BIN=…/cardinal2 LOOK_EMULATOR=5596 scripts/apps.py           # Join to a recipe, timed, and the rest by finger
+    CARDINAL2_BIN=…/cardinal2 LOOK_EMULATOR=5596 scripts/apps_pictures.py  # a phone and a tablet, light, dark, small and large words
+
+drive it on an emulator of their own (`apps_phone.py`), with people of
+`node/crates/look/scripts/people.py`.
 
 Recently deleted, there (D369, Deleted.kt), lists what the person deleted or
 left that this phone has not erased yet (`deleted-spaces`): the days left

@@ -9037,8 +9037,8 @@ def phone_shared_spaces(ctx):
     """Spaces of applications that somebody shares (D320, D321), and the way
     back to the app that asked. Sam's program shares Harvest with the phone,
     where no app uses Cardinal: a notification says so, its card on Chats
-    says who shares what and in which application, and that no app here shows
-    it, and Join takes it all the same. The test app asks to start Seedlings:
+    says who shares what and in which application, and Join opens it here,
+    under Apps (D372). The test app asks to start Seedlings:
     Cardinal comes up, and once answered the app is in front again, which is
     given Harvest too; asked while the person opened Cardinal themselves,
     Cardinal stays. A second one Sam shares is joined and is in that app; Sam
@@ -9056,7 +9056,7 @@ def phone_shared_spaces(ctx):
     adb("install", "-r", str(PROGRAM_APK), timeout=120)
     offers = lambda: [o["name"] for o in phone_ask({"cmd": "app-offers"}).get("offers", [])]
     taken = lambda n: next((t for t in phone_ask({"cmd": "app-taken"}).get("taken", []) if t["name"] == n), None)
-    told = lambda n: any(f"{name} shared {n} with you" in x["body"] for x in notices())
+    told = lambda n: any(f"{name} wants to share {n} with you" in x["body"] for x in notices())
 
     to_people()
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
@@ -9066,22 +9066,21 @@ def phone_shared_spaces(ctx):
     adb("shell", "cmd", "statusbar", "expand-notifications")
     time.sleep(1.5)
     shot("spaces-1-notification")
-    tap(f"{name} shared Harvest with you")
-    line = f"{name} shared Harvest with you, in Calendar."
+    tap(f"{name} wants to share Harvest with you")
+    line = f"{name} wants to share Harvest with you."
     check("which opens Chats, where its card says who shares what, and in which application",
           until_true(lambda: says(line) and says("New chat"), 20))
-    check("and the application's own sentence", says("Events, shared with the people you choose"))
-    check("with no app on this phone for it, the card says so, and offers Join and No thanks",
-          says("No app on this phone shows things like this (Calendar) yet") and says("Join") and says("No thanks"))
+    check("and the application's own sentence", says("Calendar: Events, shared with the people you choose"))
+    check("and it offers Join and No thanks, with nothing of an app to find",
+          says("Join") and says("No thanks") and not says("No app on this phone"))
     check("its notification is gone, the card being on the screen", until_true(lambda: not told("Harvest"), 15))
     shot("spaces-2-card")
     tap_exact("Join")
     check("Join takes it, for every device (app-taken)", until_true(lambda: taken("Harvest"), 20))
-    check("and says what to do to see it here", until_true(lambda: says("You joined Harvest, on all your devices."), 15)
-          and says(f"open the app {name} uses for it") and says("Harvest is there already, so there is nothing to start."))
-    check("the card is gone", until_true(lambda: not says(line), 10) and not offers())
+    check("and it is open, under Apps", until_true(lambda: says("All apps") and says("Harvest"), 20))
+    check("the card is gone", not offers())
     shot("spaces-3-joined")
-    tap_exact("OK")
+    tap("All apps")
     to_thing("Calendar", "Harvest")
     check("Settings › Applications has it among the person's things, and no program that may see it",
           says(f"{name} · Owner") and says("Programs that may see it") and says("None") and says("Leave…"))
@@ -9120,11 +9119,12 @@ def phone_shared_spaces(ctx):
     check("asked while the person had opened Cardinal, Cardinal stays in front", in_front() == PACKAGE)
 
     pruning = prog.shares("Pruning", who)
-    until(lambda: says(f"{name} shared Pruning with you, in Calendar."), "the second one's card", 60)
-    check("with an app here that uses Cardinal, the card says nothing of one missing", not says("No app on this phone"))
+    until(lambda: says(f"{name} wants to share Pruning with you."), "the second one's card", 60)
     tap_exact("Join")
-    check("joined, it is in that app at once", until_true(lambda: says("It is in Test calendar now."), 15)
-          and (taken("Pruning") or {}).get("programs") == ["Test calendar"] or print("  taken:", taken("Pruning")))
+    check("joined, it is open here, and in that app at once", until_true(lambda: says("All apps") and says("Pruning"), 20)
+          and until_true(lambda: (taken("Pruning") or {}).get("programs") == ["Test calendar"], 15) or print("  taken:", taken("Pruning")))
+    tap("All apps")
+    to_people()
     # Sam asks the phone to look after it, and steps out of it by that.
     asks = f"{name} wants to hand Pruning to you and step out of it. You would look after it. Take it on?"
     until(lambda: any(m.get(2) == them for m in prog.ask({0: 6, 1: pruning}).get(2) or []), "Sam's program sees the phone in it", 60)
@@ -9143,7 +9143,7 @@ def phone_shared_spaces(ctx):
           and until_true(lambda: not says(asks), 30))
     check("Sam's program is told that his ended", until_true(lambda: prog.ended(pruning), 120))
     prog.shares("Frost dates", who)
-    until(lambda: says(f"{name} shared Frost dates with you, in Calendar."), "the third one's card", 60)
+    until(lambda: says(f"{name} wants to share Frost dates with you."), "the third one's card", 60)
     tap_exact("No thanks")
     check("No thanks puts it away", until_true(lambda: not offers() and not says("Frost dates"), 20) and not taken("Frost dates"))
 
@@ -9319,7 +9319,7 @@ def phone_leaving(ctx):
     who = identity_at(sam, them)
     harvest = prog.shares("Harvest", who)
     to_people()
-    until(lambda: says(f"{name} shared Harvest with you"), "Sam's", 60)
+    until(lambda: says(f"{name} wants to share Harvest with you"), "Sam's", 60)
     tap_exact("Join")
     until(lambda: "Harvest" in program_asks("hello").get("spaces", ""), "the app has Harvest", 30)
     the_app_asks("leave", space="Harvest")
@@ -9894,7 +9894,7 @@ def deletes(ctx, sam, them, name, second, asks, prog, doc):
     who = identity_at(sam, them)
     prog.shares("Party", who)
     to_people()
-    until(lambda: says(f"{name} shared Party with you"), "Sam's", 60)
+    until(lambda: says(f"{name} wants to share Party with you"), "Sam's", 60)
     tap_exact("Join")
     of_settings("Party", "Leave…")
     tap_exact("Leave")
@@ -9925,7 +9925,7 @@ def deletes(ctx, sam, them, name, second, asks, prog, doc):
     club = prog.shares("Club", who)
     prog.cooks(club, "Goulash")
     to_people()
-    until(lambda: says(f"{name} shared Club with you"), "Sam's other one", 60)
+    until(lambda: says(f"{name} wants to share Club with you"), "Sam's other one", 60)
     tap_exact("Join")
     until(lambda: has("Club"), "the app has Club", 30)
     time.sleep(3)
@@ -10201,13 +10201,13 @@ def copies_at(p, who=None):
 
 def phone_giving(ctx):
     """Sharing or a copy, and a copy that comes (D368). Before any app here
-    uses Cardinal, Sam's copy of Suppers is a card: Keep it keeps it, and one
-    line says what opens it. The test app asks to share Recipes, holding 2
+    uses Cardinal, Sam's copy of Suppers is a card: Keep it keeps it, and In
+    Suppers opens it here. The test app asks to share Recipes, holding 2
     recipes: Share it or Send a copy, each with what it means; a copy goes to
     Sam, and nothing is shared; then it is shared. One recipe goes to a
     group. The phone's own card has no button. One recipe that comes is
     added by name where there is one place, or to one of several, or to a new
-    one; In Recipes opens the app. One with a photo whose sender is gone says
+    one. One with a photo whose sender is gone says
     so, and is kept once he is back. The largest text, and a narrow phone."""
     sam, them = ctx["sam"], ctx["them"]
     name, lea = sam_called(), with_lea(ctx)
@@ -10223,10 +10223,10 @@ def phone_giving(ctx):
           until_true(lambda: says("A copy of Suppers, 3 recipes") and says("Keep it"), 40))
     shot("give-1-card")
     tap_exact("Keep it")
-    opens = f"It opens in the app {name} uses for it, once you have that app here."
-    check("Keep it keeps it, and one line says what opens it, with no app here",
-          until_true(lambda: says("In Suppers.") and says(opens), 40))
+    check("Keep it keeps it, and says where", until_true(lambda: says("In Suppers"), 40))
     shot("give-2-kept-no-app")
+    tap_exact("In Suppers")
+    check("which opens it, with no app here", until_true(lambda: says("All apps") and says("Bread"), 20))
 
     # An app that has the person's recipes, and starts a list of its own.
     adb("install", "-r", str(PROGRAM_APK), timeout=120)
@@ -10288,9 +10288,9 @@ def phone_giving(ctx):
     check("one's own copy has no button", until_true(lambda: says("A copy of Recipes, 2 recipes"), 20)
           and not says("Keep it") and not says("In Recipes"))
     shot("give-6-own")
-    check("the one kept before opens now", says("In Suppers") and not says(opens))
     tap_exact("In Suppers")
-    check("In Suppers opens the app", until_true(lambda: in_front() == PROGRAM, 15))
+    check("the one kept before opens in Cardinal, with an app for it here too",
+          until_true(lambda: says("All apps") and says("Bread"), 15) and in_front() == PACKAGE)
 
     # One recipe: with one place, by its name.
     phone_ask({"cmd": "app-leave", "space": space_called("Suppers")})
