@@ -170,8 +170,8 @@ private fun Lines(what: JSONObject, kind: JSONObject, s: Stage, close: () -> Uni
             Text("again", color = soft, style = small)
         }
     }
-    // room for a line's name grows with the words, so that none breaks within one
-    val broad = with(LocalDensity.current) { 76.sp.toDp() }.coerceIn(76.dp, 120.dp)
+    // room for a line's name grows as its words do, which large ones do less, so that none breaks within one
+    val broad = 76.dp * with(LocalDensity.current) { 12.sp.toDp() / 12.dp }.coerceIn(1f, 1.6f)
     lines.forEach { l ->
         val key = l.getLong("key")
         val here = remember { FocusRequester() }
