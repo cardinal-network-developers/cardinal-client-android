@@ -3531,6 +3531,8 @@ PARTS = [
     Part("giving", ("apps", "basics"), own=True, needs=("program",), run=lambda c: phone_giving(c)),
     # The person's own name for what an app keeps (D370).
     Part("renaming", ("apps", "settings"), own=True, needs=("program",), run=lambda c: phone_renaming(c)),
+    # What programs may have, with much of it.
+    Part("allowed", ("apps", "settings"), own=True, needs=("program",), run=lambda c: phone_allowed(c)),
     # What was deleted, brought back or erased (D369).
     Part("deleted", ("apps", "settings", "recovery"), own=True, needs=("program",), run=lambda c: phone_deleted(c)),
     # The person's own picture, and what contacts have of it (D371).
@@ -7596,9 +7598,52 @@ def app_question():
     return (phone_ask({"cmd": "app-questions"}).get("questions") or [{}])[0]
 
 
-def allowed_row(application, program, word):
-    """An application's button in Settings › Applications, by what it says."""
-    return f"{application} for {program} on this phone: {word}"
+def to_program(name, nth=0):
+    """Settings › Applications, and the page of the program on the row that is the `nth` to say `name`."""
+    to_settings("Applications")
+    until(lambda: len([n for n in screen() if n["text"] == name]) > nth, f"the program {name}", 30)
+    at = sorted((n for n in screen() if n["text"] == name), key=lambda n: n["at"][1])[nth]
+    adb("shell", "input", "tap", *at["at"])
+    until(lambda: says("Details"), f"{name}'s page", 10)
+    time.sleep(0.5)
+
+
+def to_kind(kind):
+    """Settings › Applications, and the person's things of one kind: under the programs, one of which may be called so too."""
+    to_settings("Applications")
+    until(lambda: seek("Recently deleted", 8, exact=True), "Settings › Applications", 30)
+
+    def last():
+        return max((n for n in screen() if n["text"] == kind), key=lambda n: n["at"][1], default=None)
+    found = until(lambda: last() or (seek(kind, 8, exact=True) and last()), f"the kind {kind}", 30)
+    adb("shell", "input", "tap", *found["at"])
+    until(lambda: not says(ALLOWED_TITLE) and not says("Your things"), f"the {kind}", 10)
+    time.sleep(0.5)
+
+
+def to_thing(kind, name, secs=30):
+    """The page of one thing of the person's: who is in it, which programs may see it, Rename… and Leave…."""
+    to_kind(kind)
+    until(lambda: seek(name, 6, exact=True), f"{name} among {kind}", secs)
+    tap_exact(name)
+    until(lambda: says("Who is in it"), f"{name}'s page", 10)
+
+
+def on_its_page(kind, name, words):
+    """Rename…, Leave… or Delete… of a thing."""
+    to_thing(kind, name)
+    seek_tap(words, exact=True)
+
+
+def end_of(title):
+    """The word at the end of a row: All, Some or None, or how many."""
+    nodes = screen()
+    rows = [n["at"][1] for n in nodes if n["text"] == title]
+    return next((n["text"] for n in nodes for y in rows if abs(n["at"][1] - y) < 60
+                 and (n["text"] in ("All", "Some", "None") or n["text"].isdigit())), None)
+
+
+ALLOWED_TITLE = "Programs you allowed"
 
 
 def sizes(name, words):
@@ -7617,24 +7662,14 @@ def sizes(name, words):
             time.sleep(3)
 
 
-def tap_in_row(line, words):
-    """Taps `words` on the row whose line says `line` (a button beside it, or under it where the two do not fit)."""
-    nodes = screen()
-    at = next(n for n in nodes if n["text"] == line)
-    top, bottom = at["box"][1] - 80, at["box"][3] + 200
-    there = [n for n in nodes if n["text"] == words and top <= n["at"][1] <= bottom]
-    button = min(there, key=lambda n: abs(n["at"][1] - at["at"][1]))
-    adb("shell", "input", "tap", *button["at"])
-    time.sleep(1.5)
-
-
 def phone_apps(ctx):
     """Programs on the phone: the command-line calendar asks through the
     application interface, and the window puts its question over whatever is
     shown, once for the program (D366). Allowed, it starts two calendars; a
     second program asks for the same, and Choose which… ticks both: it gets
-    the one left ticked. Settings › Applications says what each program has,
-    and changes it: off, all, and only those chosen. Then a share, with whom
+    the one left ticked. Settings › Applications has a page for each program
+    and for each thing, and changes what is given on either: none, all, and
+    only those chosen. Then a share, with whom
     chosen. A question left waiting is answered no at the end, so that no
     dialog stays over the parts after."""
     try:
@@ -7690,36 +7725,53 @@ def apps_driven(ctx):
     check("the first has all, now and later", any(a["change"] and a["all"] for a in rows()))
 
     to_settings("Applications")
-    all_, chosen, off = (allowed_row("Calendar", "Calendar", w) for w in ("All", "Only those chosen", "Off"))
-    until(lambda: says(chosen), "Settings › Applications", 20)
-    check("Settings › Applications says what each program has", says(all_)
-          and says("Can see and change everything of yours in it, now and later.")
-          and says("Can see Rota, and what it starts itself."))
-    check("nothing is said to be public, nor listed one at a time",
-          not says("Anyone can read") and not says("Allowed one at a time"))
+    until(lambda: says(ALLOWED_TITLE), "Settings › Applications", 20)
+    check("Settings › Applications has a row for each program and each kind of thing, and no more",
+          len([n for n in screen() if n["text"] == "Calendar"]) == 5 and end_of("Calendar") == "2"
+          and not says("Garden club") and not says("None") and says("Recently deleted"))
     shot("one-5-settings")
-    sizes("one-5-settings", [chosen, all_, "What your programs keep", "Garden club"])
-    seek_tap(chosen, exact=True)
-    check("its menu has the three", until_true(lambda: says("All, now and later") and says("Only those chosen…") and says("Off"), 10))
-    shot("one-6-menu")
-    tap_exact("Off")
-    check("Off turns it off, on the service", until_true(lambda: second().get("revoked"), 20))
-    check("and the page says so", until_true(lambda: says(off) and says("Has nothing of yours in it."), 15))
-    shot("one-7-off")
+    sizes("one-5-settings", [ALLOWED_TITLE, "Your things", "Calendar", "Recently deleted"])
+    # Both call themselves Calendar: the second is the one that only sees.
+    for nth in (0, 2):
+        to_program("Calendar", nth)
+        if [n for n in screen() if n["text"] == "Can see"]:
+            break
+    check("a program's page says how much it has, in a word, and what it may do", end_of("Calendar") == "Some"
+          and says("Take everything back") and not says("Rota"))
+    shot("one-6-program")
+    tap_exact("Some")
+    check("the row opens the one question", until_true(lambda: says("What may Calendar see?"), 10)
+          and all(says(w) for w in ("All, now and later", "Only those you choose", "None", "Garden club", "Rota",
+                                    "It also has what it starts itself.")))
+    shot("one-7-choice")
+    sizes("one-7-choice", ["What may Calendar see?", "All, now and later", "Only those you choose", "None", "Rota"])
+    seek("What may Calendar see?")
+    tap_exact("None")
+    check("None takes it back, on the service", until_true(lambda: second().get("revoked"), 20))
+    check("and there is nothing to choose then", not says("Rota"))
     out, ok = finished(calendar("cal-b", "approve"))
     check("the program is told no, and nobody is asked", not ok and "you said no" in out and not app_question())
-    seek_tap(off, exact=True)
-    tap_exact("Only those chosen…")
-    until(lambda: says("Save"), "the choice", 10)
-    shot("one-8-choose-again")
+    tap_exact("Only those you choose")
+    check("those it had are ticked again", until_true(lambda: given(second()) == ["Rota"] and not second()["revoked"], 20)
+          or print("  ", second()))
+    # Two quickly: each is shown at once, and both are sent.
     tap_exact("Rota")
     tap_exact("Garden club")
-    tap_exact("Save")
-    check("Only those chosen… gives it the one ticked now",
-          until_true(lambda: given(second()) == ["Garden club"] and not second()["revoked"], 20) or print("  ", second()))
-    seek_tap(chosen, exact=True)
+    check("Only those you choose gives it the one ticked now",
+          until_true(lambda: given(second()) == ["Garden club"], 20) or print("  ", second()))
+    shot("one-8-chosen")
     tap_exact("All, now and later")
     check("and All gives it all", until_true(lambda: second()["all"] and given(second()) == ["Garden club", "Rota"], 20))
+    tap("Back")
+    check("Back goes to its page, which says so", until_true(lambda: end_of("Calendar") == "All", 10))
+    to_thing("Calendar", "Rota")
+    check("a thing's page has who is in it, and the programs that may see it", says("Only you")
+          and says("Programs that may see it") and says("Can see it, and change nothing"))
+    shot("one-9-thing")
+    tap_exact("Can see it, and change nothing")
+    check("turned off there, the program has the others, and is said to have no new ones",
+          until_true(lambda: says("Calendar still has your other Calendar. New ones only if you choose them."), 10)
+          and until_true(lambda: given(second()) == ["Garden club"] and not second()["all"], 20))
     with_lea(ctx)
     lea = name_for_phone("Lea")
     p = calendar("cal-a", "share", "Garden club")
@@ -8869,17 +8921,19 @@ def more_applications(program):
         check("no", result.get("approved") == "nothing" or print("  ", result))
     check("after a second no, it is told no and nobody is asked",
           program_asks("approve", document=documents, name="Lists").get("approved") == "nothing" and not app_question())
-    to_settings("Applications")
-    refused = lambda t: f"{t} for Lists on this phone: Not allowed"
-    check("Settings › Applications lists the calendar it has, and what was refused",
-          seek("Can see and change Bridge club, and what it starts itself.", 30) and seek(refused("Chores"), 30)
-          and seek(refused("Recipes"), 30) and says("You said no, and it does not ask any more."))
+    to_program("Test calendar")
+    check("what it was allowed is on its page", end_of("Calendar") == "Some")
+    to_program("Lists")
+    check("and what it asked for by another name on that one's, refused, as none",
+          end_of("Chores") == "None" and end_of("Recipes") == "None" and not says("Take everything back"))
     shot("bridge-3-settings")
-    seek_tap(refused("Recipes"), exact=True)
+    tap_exact("Recipes")
+    check("the refused one says why", until_true(lambda: says("You said no, and it does not ask any more."), 10))
     tap_exact("All, now and later")
-    check("and allows it there", until_true(lambda: any(
+    check("and is allowed there", until_true(lambda: any(
         a["program"] == program and a.get("title") == "Recipes" and a.get("all") and not a["revoked"]
-        for a in phone_ask({"cmd": "approvals"})["approvals"]), 20) and seek("Recipes for Lists on this phone: All", 20))
+        for a in phone_ask({"cmd": "approvals"})["approvals"]), 20)
+        and until_true(lambda: not says("You said no, and it does not ask any more."), 10))
     documents = ",".join(reversed(documents.split(",")))
     check("as the program is told", program_asks("approve", document=documents, name="Lists").get("approved") == "yes")
 
@@ -9012,9 +9066,9 @@ def phone_shared_spaces(ctx):
     check("the card is gone", until_true(lambda: not says(line), 10) and not offers())
     shot("spaces-3-joined")
     tap_exact("OK")
-    to_settings("Applications")
-    check("Settings › Applications lists it, and that no app here has it",
-          until_true(lambda: says("Harvest") and says("Calendar. No app on this phone has it yet."), 20))
+    to_thing("Calendar", "Harvest")
+    check("Settings › Applications has it among the person's things, and no program that may see it",
+          says(f"{name} · Owner") and says("Programs that may see it") and says("None") and says("Leave…"))
     shot("spaces-4-settings")
 
     to_people()
@@ -9090,16 +9144,10 @@ def phone_shared_spaces(ctx):
                                                        if o["name"] == "Tools"], 60))
 
     def leaving(what):
-        """Leave…, or Delete… of what nobody else is in, beside `what` in Settings › Applications."""
-        to_settings("Applications")
-        until(lambda: seek_exact_there(what), what, 30)
-        tap_in_row(what, "Delete…" if what == "Seedlings" else "Leave…")
+        """Leave…, or Delete… of what nobody else is in, on its page in Settings › Applications."""
+        on_its_page("Calendar", what, "Delete…" if what == "Seedlings" else "Leave…")
 
-    def seek_exact_there(what):
-        return seek(what, 8, exact=True)
-
-    to_settings("Applications")
-    until(lambda: says("What your programs keep"), "Settings › Applications", 20)
+    to_kind("Calendar")
     check("the one taken on is listed once, by the id it has now",
           len([n for n in screen() if n["text"] == "Pruning"]) == 1)
     leaving("Seedlings")
@@ -9272,18 +9320,16 @@ def phone_leaving(ctx):
     the_app_asks("new-space", space="Diary")
     until(lambda: says("Diary (change)"), "Diary", 30)
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
-    to_settings("Applications")
-    until(lambda: seek("Diary", 8, exact=True), "Diary in Settings", 30)
-    tap_in_row("Diary", "Delete…")
+    on_its_page("Calendar", "Diary", "Delete…")
     check("from Settings, the same question", until_true(lambda: says("Delete Diary?"), 10) and says(DELETE_SAYS)
           and not says("Asked by"))
     shot("leave-6-settings")
     tap_exact("Cancel")
-    check("Cancel leaves it", not says("Delete Diary?") and seek("Diary", 8, exact=True))
-    tap_in_row("Diary", "Delete…")
+    check("Cancel leaves it", not says("Delete Diary?") and says("Diary"))
+    tap_exact("Delete…")
     until(lambda: says("Delete Diary?"), "the question again", 10)
     tap_exact("Delete")
-    check("deleted, it says so, and the list has it no more", until_true(lambda: says("You deleted Diary. It is under Recently deleted."), 10)
+    check("deleted, it says so, and its page closes", until_true(lambda: says("You deleted Diary. It is under Recently deleted."), 10)
           and until_true(lambda: not [n for n in screen() if n["text"] == "Diary"], 15))
     shot("leave-7-settings-after")
 
@@ -9357,11 +9403,10 @@ def renames(ctx, sam, them, name, second, asks, prog):
         time.sleep(0.6)
 
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
-    to_settings("Applications")
-    until(lambda: seek("Diary", 8, exact=True), "Diary in Settings", 30)
+    to_thing("Recipes", "Diary")
     shot("rename-1-list")
-    tap_in_row("Diary", "Rename…")
-    check("Rename… beside Leave… asks for the person's name for it",
+    seek_tap("Rename…", exact=True)
+    check("Rename… beside Delete… asks for the person's name for it",
           until_true(lambda: says("Rename Diary") and says(YOUR_NAME), 10))
     check("nobody else in it, nothing is said of others", not says(RENAME_SAYS))
     adb("shell", "input", "keyevent", "67")
@@ -9371,17 +9416,16 @@ def renames(ctx, sam, them, name, second, asks, prog):
     typed("Journal")
     shot("rename-3-typed")
     tap_exact("Rename")
-    check("renamed, and the list says so", until_true(lambda: says("Journal") and not says("Rename Diary"), 15)
+    check("renamed, and its page says so", until_true(lambda: says("Journal") and not says("Rename Diary"), 15)
           and not [n for n in screen() if n["text"] == "Diary"])
-    until(lambda: seek("Tools", 8, exact=True), "Tools in Settings", 30)
-    tap_in_row("Tools", "Rename…")
+    on_its_page("Recipes", "Tools", "Rename…")
     check("of one Sam is in, whom the name reaches is said before it is given",
           until_true(lambda: says("Rename Tools") and says(RENAME_SAYS) and says("Rename"), 10))
     shot("rename-4-others")
     sizes("rename-4-others", ["Rename Tools", RENAME_SAYS, "Rename", "Cancel"])
     tap_exact("Cancel")
-    check("Cancel leaves it", until_true(lambda: not says("Rename Tools"), 10) and bool(seek("Tools", 8, exact=True)))
-    tap_in_row("Tools", "Rename…")
+    check("Cancel leaves it", until_true(lambda: not says("Rename Tools"), 10) and bool(says("Tools")))
+    seek_tap("Rename…", exact=True)
     until(lambda: says("Rename Tools"), "the question again", 10)
     typed("For the party")
     tap_exact("Rename")
@@ -9391,6 +9435,7 @@ def renames(ctx, sam, them, name, second, asks, prog):
     second.ask({"cmd": "conditions", "plugged_in": True, "metered": False})
     saw = until_true(lambda: on_second(diary) == "Journal" and on_second(tools) == "For the party", 90)
     check("the person's other device has both names", saw or print("  there:", second.ask({"cmd": "approvals"})))
+    to_kind("Recipes")
     second.ask({"cmd": "app-rename", "space": diary, "name": "Notes"})
     check("renamed there, the phone has it, as it is looked at", until_true(lambda: says("Notes") and not says("Journal"), 60))
     shot("rename-5-from-the-other")
@@ -9420,23 +9465,22 @@ def renames(ctx, sam, them, name, second, asks, prog):
                     for x in a.get("spaces") or [] if x["name"] == "Lists"]
     ids = until(lambda: len(set(both())) == 2 and set(both()), "two called Lists", 30)
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
-    to_settings("Applications")
-    until(lambda: seek("Lists", 8, exact=True), "Lists in Settings", 30)
-    row = [n for n in screen() if n["text"] == "Lists"][0]
-    beside = min((n for n in screen() if n["text"] == "Rename…"), key=lambda n: abs(n["at"][1] - row["at"][1]))
-    adb("shell", "input", "tap", *beside["at"])
+    on_its_page("Recipes", "Lists", "Rename…")
     until(lambda: says("Rename Lists"), "the question", 10)
     typed("Second")
     tap_exact("Rename")
+    until(lambda: len(set(both())) == 1, "one renamed", 20)
+    tap("Back")
     check("one of two called the same is renamed, and one is not",
-          until_true(lambda: len(set(both())) == 1 and seek("Second", 8, exact=True) and seek("Lists", 8, exact=True), 20))
+          until_true(lambda: seek("Second", 8, exact=True) and seek("Lists", 8, exact=True), 20))
     renamed = (ids - set(both())).pop()
-    seek("Second", 8, exact=True)
-    tap_in_row("Second", "Rename…")
+    seek_tap("Second", exact=True)
+    seek_tap("Rename…", exact=True)
     until(lambda: says("Rename Second"), "the question", 10)
     typed("Lists")
     tap_exact("Rename")
     until(lambda: len(set(both())) == 2, "one name again", 20)
+    tap("Back")
     second.ask({"cmd": "app-rename", "space": renamed, "name": "Kept"})
     check("and the one renamed is the one the other device renames", until_true(lambda: seek("Kept", 4, exact=True), 60)
           and set(both()) == ids - {renamed})
@@ -9444,11 +9488,13 @@ def renames(ctx, sam, them, name, second, asks, prog):
 
     second.ask({"cmd": "app-rename", "space": tools, "name": LONG_NAME})
     until(lambda: seek(LONG_NAME, 8, exact=True), "the long name", 60)
-    sizes("rename-8-list", ["What your programs keep", LONG_NAME, "Rename…", "Leave…"])
+    sizes("rename-8-list", [LONG_NAME])
+    seek_tap(LONG_NAME, exact=True)
+    sizes("rename-9-thing", ["Who is in it", "Programs that may see it", "Rename…", "Leave…"])
 
 
 def phone_deleted(ctx):
-    """Recently deleted (D369), a page of Settings, with a second device of
+    """Recently deleted (D369), in Settings › Applications, with a second device of
     the phone's person on this computer. Nothing there says so. Bread, deleted
     at the app's asking, is there with its days, and Bring back gives it to
     the app again with what was in it; deleted from Settings, it comes back
@@ -9738,16 +9784,17 @@ def deletes(ctx, sam, them, name, second, asks, prog, doc):
         time.sleep(1)
 
     def to_deleted():
-        to_settings("Recently deleted")
+        to_settings("Applications")
+        seek_tap("Recently deleted", exact=True)
+        until(lambda: not says(ALLOWED_TITLE), "the page", 10)
 
     def of_settings(what, words):
-        to_settings("Applications")
-        until(lambda: seek(what, 8, exact=True), f"{what} in Settings", 60)
-        tap_in_row(what, words)
+        to_thing("Recipes", what, 60)
+        seek_tap(words, exact=True)
 
     adb("install", "-r", str(PROGRAM_APK), timeout=120)
     to_deleted()
-    check("Recently deleted is a page of Settings, and says there is nothing", until_true(lambda: says("Nothing here now."), 10))
+    check("Recently deleted is a page of Applications, and says there is nothing", until_true(lambda: says("Nothing here now."), 10))
     shot("deleted-1-none")
     asks("new-space", space="Bread")
     until(lambda: asks_once("Test calendar"), "the app's question", 60)
@@ -9777,7 +9824,7 @@ def deletes(ctx, sam, them, name, second, asks, prog, doc):
 
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
     of_settings("Bread", "Delete…")
-    check("Delete… beside it, since nobody else is in it", until_true(lambda: says("Delete Bread?") and says(DELETE_SAYS), 10))
+    check("Delete… on its page, since nobody else is in it", until_true(lambda: says("Delete Bread?") and says(DELETE_SAYS), 10))
     tap_exact("Delete")
     until(lambda: called(second.ask, "Bread"), "the other device hears", 60)
     to_deleted()
@@ -9868,9 +9915,10 @@ def deletes(ctx, sam, them, name, second, asks, prog, doc):
     time.sleep(3)
     member = next(m[1] for m in prog.ask({0: 6, 1: club}).get(2) or [] if m.get(2) == them)
     prog.ask({0: 12, 1: club, 2: member}, {})
-    to_settings("Applications")
-    until(lambda: seek("Club", 8, exact=True), "Club in Settings", 60)
-    check("under what ended, Settings says so", until_true(lambda: seek("It ended. You can still read it.", 8), 30))
+    to_kind("Recipes")
+    check("beside what ended, its kind's page says so", until_true(lambda: says("Club") and says("It ended"), 60))
+    tap_exact("Club")
+    check("and its own, that it can be read still", until_true(lambda: says("It ended. You can still read it."), 10))
     of_settings("Club", "Delete…")
     check("one that ended says so, and what deleting it does", until_true(lambda: says(
         "It ended for you, and this deletes what you kept to read. You can bring it back for 30 days."), 15)
@@ -9915,6 +9963,196 @@ def deletes(ctx, sam, them, name, second, asks, prog, doc):
     to_deleted()
     until(lambda: button("Erase now", LONG_NAME), "it on the page", 20)
     sizes("deleted-10-list", [LONG_NAME, left_line, f"Bring back {LONG_NAME}", f"Erase now {LONG_NAME}"])
+
+
+OTHER_PROGRAM = """
+import sys
+sys.path.insert(0, {scripts!r})
+import cardinal_api
+s = cardinal_api.connect({sock!r}, 60)
+def ask(rec):
+    s.send(cardinal_api.encode(cardinal_api.Record(rec)))
+    r = cardinal_api.decode(cardinal_api.receive(s))
+    if r[0] != 0:
+        raise SystemExit(repr(r))
+    return r
+apps = ask({{0: 1, 1: {name!r}, 2: [bytes.fromhex(d) for d in {documents!r}]}})[4]
+for app, called in {things!r}:
+    ask({{0: 4, 1: apps[app], 2: called}})
+"""
+
+
+def other_program(root, p, name, documents, things):
+    """A program of `p`'s on this computer (a copy of this interpreter, since
+    a program is known by its file), allowed everything, which starts
+    `things`: each by its application's place in `documents`, and its name."""
+    at = Path(root) / "bin" / name.lower().replace(" ", "-")
+    at.parent.mkdir(exist_ok=True)
+    shutil.copy2(os.path.realpath(sys.executable), at)
+    says_ = OTHER_PROGRAM.format(scripts=str(HERE / "scripts"), sock=str(p.sock.with_name(p.sock.name + "-apps")),
+                                 name=name, documents=documents, things=things)
+    run = subprocess.Popen([at, "-c", says_], env={**os.environ, "PYTHONHOME": sys.base_prefix},
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    end = time.time() + 60
+    while run.poll() is None and time.time() < end:
+        for q in p.ask({"cmd": "app-questions"}).get("questions") or []:
+            p.ask({"cmd": "app-answer", "id": q["id"], "yes": True})
+        time.sleep(0.2)
+    if run.poll() is None:
+        run.kill()
+    if run.wait() != 0:
+        raise SystemExit(f"{name}: {run.stdout.read()}")
+
+
+FEW_RECIPES = ["Baking", "Soups and everything else that takes a whole afternoon", "Breakfasts", "Sauces"]
+MORE_RECIPES = ["Grandmother's Christmas cakes, as she wrote them down", "Things to bring to a neighbour",
+                "What the children will eat without a word", "Zucchini, for when there is too much of it"]
+PLANNER = "Household planner for large families"
+
+
+def phone_allowed(ctx):
+    """Settings › Applications with much in it: six programs, one of them on
+    the phone and on another device of the person's, five kinds of things and
+    twenty things with long names, some shared, one that ended, three
+    deleted. Every page is walked, and Back goes a step up, to where the page
+    before was scrolled. What is changed on a thing's page is so on the
+    program's. Then all pages in the dark, in the largest text, on a narrow
+    phone and on a tablet, on both its sides."""
+    second = Person(ctx["root"], "Desk")
+    try:
+        paired_to_phone(second)
+        second.ask({"cmd": "conditions", "plugged_in": True, "metered": False})
+        much_allowed(ctx, second)
+        allowed_walked(second)
+    finally:
+        second.stop()
+
+
+def much_allowed(ctx, second):
+    sam, them = ctx["sam"], ctx["them"]
+    name = sam_called()
+    of = {"Recipes": recipes().hex(), "Shopping": document("Shopping", "What to buy, and who buys it."),
+          "Chores": document("Chores", "What is to be done, by whom, and when."),
+          "Patterns": document("Patterns", "What you knit, and which row you are at."),
+          "Trips": document("Trips", "Where you are going, and what to take.")}
+    docs = lambda *kinds: [of[k] for k in kinds]
+    start = lambda program, kinds, things: other_program(ctx["root"], second, program, docs(*kinds), things)
+    start("Meals", ("Recipes", "Shopping"), [(0, n) for n in MORE_RECIPES] + [(1, "Pharmacy"), (1, "For the garden, once it is warm enough")])
+    start(PLANNER, ("Chores", "Shopping"), [(0, "The house by the lake, before anyone arrives in June")])
+    start("Stitches", ("Patterns",), [(0, "Blankets"), (0, "Mittens and hats for the winter market")])
+    start("Travel", ("Trips", "Shopping"), [(0, "Lisbon")])
+    start("Lists", ("Recipes", "Shopping", "Chores"), [(1, "Weekly"), (1, "Hardware store"), (2, "House")]
+          + [(0, n) for n in ("Old list", "Things we never cooked and never will", "Test")])
+    there = lambda n: next((x["space"] for a in phone_ask({"cmd": "approvals"}).get("approvals", [])
+                            for x in a.get("spaces") or [] if x["name"] == n), None)
+    for n in ("Old list", "Things we never cooked and never will", "Test"):
+        second.ask({"cmd": "app-leave", "space": until(lambda: there(n), f"{n} on the phone", 90)})
+    until(lambda: len(phone_ask({"cmd": "deleted-spaces"}).get("spaces") or []) == 3, "three deleted", 60)
+
+    adb("install", "-r", str(PROGRAM_APK), timeout=120)
+    the_app_asks("new-space", space=FEW_RECIPES[0], document=of["Recipes"], name="Lists")
+    until(lambda: asks_once("Lists"), "the app's question", 60)
+    tap_exact("Allow")
+    until(lambda: says(f"{FEW_RECIPES[0]} (change)"), FEW_RECIPES[0], 30)
+    for n in FEW_RECIPES[1:] + ["Camping food"]:
+        the_app_asks("new-space", space=n, document=of["Recipes"], name="Lists")
+        until(lambda: there(n), n, 30)
+        time.sleep(1)
+    program_shares("Camping food", [phone_id(name)], document=of["Recipes"])
+    until(lambda: any(o["name"] == "Camping food" for o in sam.ask({"cmd": "app-offers"}).get("offers", [])), "Sam's offer", 60)
+    offer = next(o for o in sam.ask({"cmd": "app-offers"})["offers"] if o["name"] == "Camping food")
+    sam.ask({"cmd": "app-join", "space": offer["space"], "reach": False})
+    # Two of Sam's, one of which he takes the phone out of.
+    prog, who = SamsProgram(sam, recipes(), "Sam's lists"), identity_at(sam, them)
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    for n in ("Birthday dinner", "Cooking club of the old street"):
+        space = prog.shares(n, who)
+        offer = until(lambda: next((o for o in phone_ask({"cmd": "app-offers"}).get("offers", []) if o["name"] == n), None), n, 60)
+        phone_ask({"cmd": "app-join", "space": offer["space"], "reach": False})
+        until(lambda: any(m.get(2) == them for m in prog.ask({0: 6, 1: space}).get(2) or []), "Sam's program sees the phone", 60)
+    prog.ask({0: 12, 1: space, 2: next(m[1] for m in prog.ask({0: 6, 1: space})[2] if m.get(2) == them)}, {})
+    until(lambda: phone_ask({"cmd": "app-members", "space": there("Cooking club of the old street")})["leaving"]["ended"], "it ended", 90)
+
+
+def allowed_walked(second):
+    to_settings("Applications")
+    until(lambda: says(ALLOWED_TITLE) and says("On desk. Chores, Recipes, Shopping"), "all of it", 90)
+    check("Settings › Applications: a program that is there twice says where, and another does not",
+          until_true(lambda: says("On this phone. Recipes") and says("Recipes, Shopping") and says("Chores, Shopping"), 10)
+          or print("  ", [n["text"] for n in screen()]))
+    seek("Recently deleted", 8, exact=True)
+    check("each kind of thing has how many, and so has Recently deleted",
+          {w: end_of(w) for w in ("Recipes", "Chores", "Patterns", "Shopping", "Trips", "Recently deleted")}
+          == {"Recipes": "11", "Chores": "2", "Patterns": "2", "Shopping": "4", "Trips": "1", "Recently deleted": "3"}
+          or print("  ", [n["text"] for n in screen()]))
+    check("no thing is there by its name, nor anything to decide",
+          not any([n for n in screen() if n["text"] == w] for w in ("Weekly", "Leave…", "Delete…", "Take everything back")))
+
+    to_kind("Recipes")
+    check("a kind's page has each thing, with who else is in it, or that it ended", until_true(
+        lambda: says("Baking") and says("With “Sam”") and says("It ended"), 10))
+    last = MORE_RECIPES[-1]
+    seek(last, 8, exact=True)
+    for _ in range(3):
+        adb("shell", "input", "swipe", "540", "1500", "540", "700", "300")
+    time.sleep(1.5)
+    at = lambda: [n["box"] for n in screen() if n["text"] == last]
+    before = at()
+    tap_exact(last)
+    until(lambda: says("Who is in it"), "its page", 10)
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    check("Back is where the page was", until_true(lambda: at() == before, 10) or print("  ", before, at()))
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    check("and once more, the first page", until_true(lambda: says("Your things"), 10))
+
+    to_thing("Trips", "Lisbon")
+    check("a thing's page has the programs that use its kind, and no other", says("Travel") and says("Only you")
+          and not says("Stitches") and not says("Meals"))
+    travel = lambda: next(a for a in second.ask({"cmd": "approvals"})["approvals"] if a.get("title") == "Trips" and a.get("spaces") is not None)
+    tap_exact("Travel")
+    check("turned off here for a program on the other device, it is off there", until_true(
+        lambda: not any(s.get("given") for s in travel()["spaces"]) and not travel()["all"], 60))
+    to_program("Travel")
+    check("the program's page has it", end_of("Trips") == "Some" and end_of("Shopping") == "All")
+    tap_exact("Take everything back")
+    check("everything is taken back at once", until_true(lambda: says("Travel has nothing of yours now."), 10)
+          and until_true(lambda: travel()["revoked"], 60) and end_of("Shopping") == "None")
+    check("and there is nothing more to take back", not says("Take everything back"))
+    tap_exact("Details")
+    check("which program it is, is under Details", until_true(lambda: says("/bin/travel") and says("On desk"), 5))
+
+    pages = [("1-first", lambda: to_settings("Applications"), ["Household planner for large families", "Your things", "Recently deleted"]),
+             ("2-program", lambda: to_program("Meals"), ["Recipes", "Take everything back", "Details"]),
+             ("3-choice", lambda: (to_program(PLANNER), tap_exact("Chores"), tap_exact("Only those you choose")),
+              ["What may Household planner for large families see and change?", "The house by the lake, before anyone arrives in June"]),
+             ("4-things", lambda: to_kind("Recipes"), [FEW_RECIPES[1], MORE_RECIPES[-1]]),
+             ("5-thing", lambda: to_thing("Recipes", "Camping food"), ["Who is in it", "Programs that may see it", "Rename…", "Leave…"]),
+             ("6-ended", lambda: to_thing("Recipes", "Cooking club of the old street"), ["It ended. You can still read it.", "Delete…"]),
+             ("7-deleted", lambda: (to_settings("Applications"), seek_tap("Recently deleted", exact=True)),
+              ["Things we never cooked and never will", "Erase now Old list"])]
+    looks = [("", [], []),
+             ("dark", [("cmd", "uimode", "night", "yes")], [("cmd", "uimode", "night", "no")]),
+             ("large", [("settings", "put", "system", "font_scale", "2.0")], [("settings", "put", "system", "font_scale", "1.0")]),
+             ("narrow", [("wm", "density", "540")], [("wm", "density", "reset")]),
+             ("tablet", [("wm", "size", "1600x2560"), ("wm", "density", "320")], [("wm", "size", "reset"), ("wm", "density", "reset")]),
+             ("tablet-wide", [("wm", "size", "2560x1600"), ("wm", "density", "320")], [("wm", "size", "reset"), ("wm", "density", "reset")])]
+    for look, there, back in looks:
+        for c in there:
+            adb("shell", *c)
+        time.sleep(4 if there else 0)
+        try:
+            for name, to, words in pages:
+                if look == "dark" and name not in ("1-first", "3-choice", "5-thing"):
+                    continue
+                to()
+                time.sleep(1)
+                shot(f"allowed-{name}{look and '-' + look}")
+                missing = [w for w in words if not seek(w, 12)]
+                check(f"{look or 'plain'} {name}: {', '.join(words)}", not missing or print("  missing:", missing))
+        finally:
+            for c in back:
+                adb("shell", *c)
+            time.sleep(3)
 
 
 def phone_id(name):

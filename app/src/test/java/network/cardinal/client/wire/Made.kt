@@ -65,13 +65,13 @@ object Made {
 
     /** An application's row of `approvals` (D366). */
     fun allowed(id: ByteArray, title: String, all: Boolean, vararg spaces: Records.AppSpace, revoked: Boolean = false, device: String? = null) =
-        Records.Approval(true, "only what you chose in $title", device, id, "Lists", "org.example.lists 03", revoked, device == null, null, ByteArray(32), title, all, spaces.toList(), null)
+        Records.Approval(true, "only what you chose in $title", device, id, "Lists", "org.example.lists 03", revoked, device == null, null, title.toByteArray().copyOf(32), title, all, spaces.toList(), null)
 
     fun approvals(refused: List<Records.RefusedProgram>?, vararg rows: Records.Approval) =
         Records.Replies.Approvals(rows.toList(), false, null, refused)
 
     fun refused(id: ByteArray, title: String) =
-        Records.RefusedProgram(id, "org.example.lists 03", "Lists", ByteArray(32), title, true, emptyList())
+        Records.RefusedProgram(id, "org.example.lists 03", "Lists", title.toByteArray().copyOf(32), title, true, emptyList())
 
     fun appOffer(space: ByteArray, name: String, from: String, application: String? = null, sentence: String? = null, handedOn: String? = null) =
         Records.AppOffer(application, from, name, sentence, space, handedOn)
