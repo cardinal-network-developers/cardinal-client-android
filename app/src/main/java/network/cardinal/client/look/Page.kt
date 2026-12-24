@@ -285,7 +285,10 @@ private fun More(s: Stage, screen: JSONObject, around: Around, close: () -> Unit
             HorizontalDivider()
             around.pin?.let { Item("Put it on the home screen", close) { it(screen) } }
             Item("Rename…", close) { around.rename(space, name) }
-            if (can("leave")) Item(if (can("alone")) "Delete it…" else "Leave it…", close) { around.leave(space, name) }
+            if (can("leave")) Item(if (can("alone")) "Delete it…" else "Leave it…", close) {
+                s.look.ask("Leaving")
+                around.leave(space, name)
+            }
         }
     }
     val looks = screen.getJSONArray("looks").map { getJSONArray(it) }
