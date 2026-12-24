@@ -217,9 +217,18 @@ impl Window {
                     (self.open, self.want) = (None, Some((space, String::new())));
                     self.tell(Do::Spaces);
                 }
+                self.seen();
             }
             _ => {}
         }
         None
+    }
+
+    /// Opens what was just brought in, once it is there: it may be read before
+    /// it is said to be all in, and after.
+    pub fn seen(&mut self) {
+        if let Some(id) = self.bringing.then.take_if(|id| self.session.thing(id).is_some()) {
+            self.session.view.opened = Some(id);
+        }
     }
 }

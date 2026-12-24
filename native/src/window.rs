@@ -386,9 +386,7 @@ impl Window {
                 }
                 News::Things { whole, now, gone, done } => {
                     self.session.told(whole, now, gone, done);
-                    if let Some(id) = self.bringing.then.take_if(|id| self.session.thing(id).is_some()) {
-                        self.session.view.opened = Some(id);
-                    }
+                    self.seen();
                 }
                 News::Refused { write, why } if self.open.is_some() => {
                     self.session.refused(write);
