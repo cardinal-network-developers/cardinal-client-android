@@ -705,6 +705,7 @@ said at the foot of the page (`members`' `waiting`).
     … scripts/patterns.py   # a pattern ticked by finger: one large target, one back, the screen on
     … scripts/apart.py      # the same pattern on two devices that cannot reach each other for a while
     … scripts/bring.py      # a PDF and photos brought in with an AI's answer; needs :sharer:assembleDebug
+    … scripts/apps_photo.py # a photo chosen for a recipe says nothing to the others of where and when it was taken; needs Pillow
     LOOK_MEMORY=2048 LOOK_CORES=2 … scripts/many.py     # 600 rows on a slow phone, timed
     CARDINAL_TRIAL=…/app-trial.apk … scripts/beside.py  # the trial beside the app itself
 

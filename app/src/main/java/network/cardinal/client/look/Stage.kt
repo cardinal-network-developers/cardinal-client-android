@@ -96,7 +96,7 @@ class Stage private constructor(val context: Context) {
 
     /** Counts what was heard, which may have changed who is in what. */
     private var places by mutableStateOf(0)
-    private var tickets = HashMap<Long, (String) -> Unit>()
+    private var tickets = HashMap<Long, (String?) -> Unit>()
 
     // ---- Pages on their way into a space ----
 
@@ -354,7 +354,7 @@ class Stage private constructor(val context: Context) {
 
     private fun hear() {
         val h = look.ask("Hear", sheet != null || finding != null) as JSONObject
-        h.getJSONArray("put").map { getJSONArray(it) }.forEach { tickets.remove(it.getLong(0))?.invoke(it.getString(1)) }
+        h.getJSONArray("put").map { getJSONArray(it) }.forEach { tickets.remove(it.getLong(0))?.invoke(if (it.isNull(1)) null else it.getString(1)) }
         h.getJSONArray("gone").map { getString(it) }.takeIf { it.isNotEmpty() }
             ?.let { ShortcutManagerCompat.disableShortcuts(context, it, "It is no longer among your apps") }
         // the window says so itself, and starts it again
@@ -495,7 +495,8 @@ class Stage private constructor(val context: Context) {
         sheet = (look.ask("Sheet", thing) as JSONObject).takeIf { it.getJSONArray("kinds").length() > 0 }
     }
 
-    fun put(path: String, then: (String) -> Unit) {
+    /** Puts a picture in the space, and hands on what it is there: none where it could not be, which is said. */
+    fun put(path: String, then: (String?) -> Unit) {
         val ticket = SystemClock.elapsedRealtimeNanos()
         tickets[ticket] = then
         look.ask("Put", "ticket" to ticket, "path" to path)
