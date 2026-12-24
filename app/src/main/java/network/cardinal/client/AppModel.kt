@@ -27,7 +27,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** The parts of Settings, in the order they are listed. */
+/** The parts of Settings, in the order they are listed; Recently deleted under Applications. */
 enum class SettingsPart { CONVERSATIONS, NOTIFICATIONS, RECOVERY, STORAGE, HELPING, NETWORK, APPLICATIONS, DELETED, ABOUT }
 
 sealed interface Screen {
@@ -58,7 +58,19 @@ sealed interface Screen {
     /** Settings: the profile, and the list of its parts. */
     data object Settings : Screen
     data class Part(val part: SettingsPart) : Screen
+
+    /** Settings › Applications: what one program may have. */
+    data class OfProgram(val key: ProgramKey) : AllowedPage
+    /** How much of one kind of thing it has: by the kind's application, since the approval's id is another once a no is changed. */
+    data class OfKind(val key: ProgramKey, val application: Id) : AllowedPage
+    /** The person's things of one kind, by its name. */
+    data class Things(val kind: String) : AllowedPage
+    /** One of them, opened among its [kind]. */
+    data class OneThing(val space: Id, val kind: String) : AllowedPage
 }
+
+/** A page over Settings › Applications (Allowed.kt). */
+sealed interface AllowedPage : Screen
 
 sealed interface SetupStep {
     data object Start : SetupStep
@@ -468,17 +480,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var inviteRefused by mutableStateOf<String?>(null)
         private set
 
-    /** What each program may have (D366), for Settings › Applications; null of a service that asks for one space at a time. */
-    var programs by mutableStateOf<List<ProgramShown>?>(null)
-        private set
-
     /** What programs on this phone ask of the person, waiting for their answer (`app-questions`). */
     var appQuestions by mutableStateOf(emptyList<AppQuestion>())
         private set
-    /** Every approval in the account, by the space it covers; null where the service cannot say. */
-    var approvals by mutableStateOf<List<ApprovedSpace>?>(emptyList())
-        private set
-
     /**
      * Someone who used an invitation made for another name than the one
      * they give themselves (D110): "You meant this for Bob. They call
@@ -853,6 +857,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         is Screen.HelpBack -> at.from
         is Screen.Keeping -> at.from
         Screen.Devices -> devicesFrom ?: Screen.Settings
+        Screen.Part(SettingsPart.DELETED), is Screen.OfProgram, is Screen.Things -> Screen.Part(SettingsPart.APPLICATIONS)
+        is Screen.OfKind -> Screen.OfProgram(at.key)
+        is Screen.OneThing -> Screen.Things(at.kind)
         is Screen.Part, Screen.Seen -> Screen.Settings
         is Screen.Chat, is Screen.Add, Screen.Settings, Screen.Files, Screen.Apps, Screen.Review, Screen.ReachPeople -> Screen.People
     }
@@ -1043,6 +1050,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     copies = (listOfNotNull(counted) + holderLines(status)).joinToString("\n")
                     loadGuardians()
                 }
+                is AllowedPage -> {
+                    loadDeleted((status.reviewsWaiting ?: 0) > 0)
+                    loadAllowed()
+                }
                 Screen.Settings, is Screen.Part -> {
                     myName = service.ask(Asks.Me()).name
                     if (showsGuardians(s)) loadGuardians()
@@ -1070,28 +1081,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                             null
                         }
                     }
-                    if (s == Screen.Part(SettingsPart.DELETED)) loadDeleted((status.reviewsWaiting ?: 0) > 0)
-                    if (s == Screen.Part(SettingsPart.APPLICATIONS)) {
-                        taken = try {
-                            service.ask(Asks.AppTaken()).taken.map(::takenFrom)
-                        } catch (_: ServiceError) {
-                            emptyList()
-                        }
-                        // Each is asked about once: whether the person is in it still, and what leaving it does.
-                        val asked = mutableMapOf<Id, Records.Replies.AppMembers?>()
-                        suspend fun inIt(space: Id) = asked.getOrPut(space) { spaceMembers(space) }
-                        approvals = try {
-                            val reply = service.ask(Asks.Approvals())
-                            programs = if (asksOnce(reply)) programsShown(reply) else null
-                            approvalsBySpace(oneAtATime(reply).map(::approvalFrom)).map { s ->
-                                // Which are still the person's: the service gives the members of those alone.
-                                s.copy(mine = s.space != null && inIt(s.space) != null)
-                            }.filter { programs == null || heading(it) != NOT_IN_IT }
-                        } catch (_: ServiceError) {
-                            null
-                        }
-                        for (s in taken.filter { !it.left }.map { it.space } + yoursOf(programs.orEmpty(), taken).map { it.space }) inIt(s)
-                        aloneIn = asked.filterValues { it?.leaving?.alone == true }.keys.toSet()
+                    if (s == Screen.Part(SettingsPart.DELETED) || s == Screen.Part(SettingsPart.APPLICATIONS)) {
+                        loadDeleted((status.reviewsWaiting ?: 0) > 0)
+                        loadAllowed()
                     }
                     // A service that cannot count them shows no figures.
                     usage = try {
@@ -3191,9 +3183,108 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** What the person joined for their apps (`app-taken`), for Settings › Applications. */
-    var taken by mutableStateOf(emptyList<TakenSpace>())
+    /** What each program may have, and what the person has (D366), for Settings › Applications; null where the service cannot say. */
+    var allowed by mutableStateOf<AllowedHeld?>(AllowedHeld())
         private set
+
+    /** What the person changed there, sent one after another, and how often they did: what was asked before is not drawn after. */
+    private val allowing = ArrayDeque<GivenBy>()
+    private var allowingNow = false
+    private var allowedChanges = 0
+
+    private suspend fun loadAllowed() {
+        val seen = allowedChanges
+        val reply = try {
+            service.ask(Asks.Approvals())
+        } catch (_: ServiceError) {
+            allowed = null
+            return
+        }
+        val taken = try {
+            service.ask(Asks.AppTaken()).taken.map(::takenFrom)
+        } catch (_: ServiceError) {
+            emptyList()
+        }
+        // Who is in each, and whether it ended: each asked about once.
+        val asked = (spacesIn(reply) + taken.filter { !it.left }.map { it.space }).distinct().associateWith { spaceMembers(it) }
+        val programs = programsShown(reply) { asked[it] != null }
+        val now = AllowedHeld(programs, thingsOf(programs, taken) { asked[it] })
+        if (seen != allowedChanges || allowingNow) return
+        allowed = now
+        closeGone()
+    }
+
+    /** A page over Settings › Applications whose program or thing is gone closes. */
+    private fun closeGone() {
+        while (true) {
+            val at = screen as? AllowedPage ?: return
+            if (allowed?.shows(at) == true) return
+            screen = leadsBackTo(at) ?: return
+        }
+    }
+
+    /** How much of a kind a program has: shown at once, and sent after what was changed before it. */
+    fun allow(key: ProgramKey, application: Id, want: Want) {
+        val held = allowed ?: return
+        val k = held.kind(key, application) ?: return
+        if (want is Want.Take && k.allowed == Allowed.ALL) note = noNewOnes(key.name, k.title)
+        allowed = held.set(key, application, want)
+        sendAllowed(GivenBy.Kind(key, application))
+    }
+
+    /** What a program was given one at a time, or for having been joined. */
+    fun takeBack(by: GivenBy) {
+        allowed = allowed?.without(by)
+        sendAllowed(by)
+    }
+
+    fun takeAllBack(key: ProgramKey) {
+        val p = allowed?.program(key) ?: return
+        for (k in p.kinds.filter { it.allowed.any }) allow(key, k.application, Want.None)
+        for (s in p.singles) takeBack(GivenBy.Single(s.id))
+        note = tookAll(key.name)
+    }
+
+    private fun sendAllowed(what: GivenBy) {
+        allowedChanges++
+        closeGone()
+        if (what !in allowing) allowing += what
+        if (allowingNow) return
+        allowingNow = true
+        viewModelScope.launch {
+            try {
+                while (true) sendOne(allowing.removeFirstOrNull() ?: break)
+            } finally {
+                allowingNow = false
+            }
+            load()
+        }
+    }
+
+    private suspend fun sendOne(what: GivenBy) = try {
+        when (what) {
+            is GivenBy.Single -> service.ask(Asks.ApprovalRevoke(id = what.id.ref))
+            is GivenBy.Taken -> service.ask(Asks.AppTakenRevoke(id = what.id.ref))
+            is GivenBy.Kind -> {
+                val k = allowed?.kind(what.key, what.application)
+                when (k?.allowed) {
+                    null, Allowed.REFUSED -> {}
+                    Allowed.NONE -> service.ask(Asks.ApprovalRevoke(id = k.id.ref))
+                    else -> service.ask(Asks.ApprovalSet(id = k.id.ref, all = if (k.chosen == null) true else null, spaces = k.chosen?.map { it.ref }))
+                }
+                // Allowed after all, it has an approval, with an id of its own.
+                if (k != null && k.askedNoMore && k.allowed.any) {
+                    val now = AllowedHeld(programsShown(service.ask(Asks.Approvals())) { true }).kind(what.key, what.application)
+                    if (now != null && !now.askedNoMore) allowed = allowed?.nowAllowed(what.key, what.application, now.id)
+                }
+                Unit
+            }
+        }
+    } catch (e: ServiceError) {
+        note = e.message
+    } catch (_: java.io.IOException) {
+        note = "Cardinal Contact is not running"
+    }
 
     /** The question on leaving an application's space, on show. */
     var leavingSpace by mutableStateOf<LeavingSpace?>(null)
@@ -3248,10 +3339,6 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun askWhoIsIn(space: Id, name: String) = act {
         whoIsIn = WhoIsIn(name, service.ask(Asks.AppMembers(space = space.ref)).members.map(::memberFrom))
     }
-
-    /** Those of the person's application spaces nobody else is in, for Settings › Applications. */
-    var aloneIn by mutableStateOf(emptySet<Id>())
-        private set
 
     /** What the person deleted that this phone has still (D369), on its page; null where the service cannot say. */
     var deleted by mutableStateOf<List<DeletedThing>?>(emptyList())
@@ -3357,21 +3444,6 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             }
             load()
         }
-    }
-
-    /** Takes a space joined back from the person's apps, on every device of theirs; they stay in it. */
-    fun revokeTaken(id: Id) = act {
-        service.ask(Asks.AppTakenRevoke(id = id.ref))
-    }
-
-    /** What a program has of one application, by its row: all, now and later, or only [spaces], which may be none. */
-    fun setAllowed(id: Id, spaces: List<Id>?) = act {
-        service.ask(Asks.ApprovalSet(id = id.ref, all = if (spaces == null) true else null, spaces = spaces?.map { it.ref }))
-    }
-
-    /** Takes back what a program was allowed, on every device of the person's. */
-    fun revokeApproval(id: Id) = act {
-        service.ask(Asks.ApprovalRevoke(id = id.ref))
     }
 
     /** When [sayOnce] last said something, and what, so that the reply and the event say it once. */

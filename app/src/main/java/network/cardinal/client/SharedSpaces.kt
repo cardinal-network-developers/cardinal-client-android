@@ -85,7 +85,7 @@ fun spaceOfferCard(o: SpaceOffer, at: List<String>): Waiting {
 /** Of its notification: who shares what. */
 fun spaceOfferNotice(o: SpaceOffer) = spaceOfferLines(o.copy(sentence = null)).first().trimEnd('.')
 
-/** A space the person joined for their apps (`app-taken`). */
+/** A space the person joined for their apps (`app-taken`): among their things, in Settings › Applications. */
 data class TakenSpace(
     val id: Id,
     val space: Id,
@@ -102,20 +102,6 @@ fun takenFrom(t: Records.AppTaken) = TakenSpace(
     programs = t.programs, revoked = t.revoked, left = t.left == true,
 )
 
-const val TAKEN_TITLE = "Joined for your apps"
-const val TAKEN_WHY =
-    "What you joined when someone shared it with you. Your apps that may see others of the same kind are given it on " +
-        "every device of yours, without being asked again."
-
-/** What a space joined is, and which apps here have it. */
-fun takenLine(t: TakenSpace): String {
-    val given = when {
-        t.revoked -> "Revoked: no app is given it"
-        t.programs.isEmpty() -> "It is under Apps"
-        else -> "Given to ${andList(t.programs)} on this phone"
-    }
-    return listOfNotNull(t.application, given).joinToString(". ") + "."
-}
 
 /**
  * The card of a space whose owner asks this person to look after it

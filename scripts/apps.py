@@ -17,6 +17,15 @@ RENAME, SEND, COPY, DELETE, LEAVE, WHO, ICON = "Rename…", "Send someone a copy
 WORDS = "abandon " * 23 + "art"
 
 
+def home(p):
+    """The home screen, at the page of it where the icon is."""
+    sh("input", "keyevent", 3)
+    time.sleep(2)
+    if not p.has("Saturday"):
+        sh("input", "swipe", 900, 1200, 150, 1200, 200)
+        time.sleep(1)
+
+
 def offers(p, shot=None):
     """What the menu of an open space offers."""
     p.tap("More")
@@ -131,9 +140,10 @@ def main():
             step("the 24 recovery words are not kept, and what they are is said")
             p.tap("New item")
             time.sleep(0.8)
-            p.type(WORDS)
-            # a tap is not held until the letters before it are written
-            until(lambda: p.has(WORDS), "all 24 of them")
+            # in pieces, as a phone that is busy drops keys from one long one
+            for at in range(0, len(WORDS), 32):
+                p.type(WORDS[at:at + 32])
+            until(lambda: any(len(n["text"].split()) == 24 for n in p.nodes()), "all 24 of them")
             p.tap("Add")
             p.find("These look like your 24 recovery words")
             time.sleep(0.5)
@@ -234,8 +244,7 @@ def main():
             front()
             if p.has("All apps"):
                 p.tap("All apps")
-            sh("input", "keyevent", 3)
-            time.sleep(2)
+            home(p)
             p.shot("phone-19-home")
             p.tap("Saturday")
             p.line("Bananas")
@@ -244,8 +253,7 @@ def main():
 
             step("and when the app was not running")
             sh("am", "force-stop", APP)
-            sh("input", "keyevent", 3)
-            time.sleep(2)
+            home(p)
             began = time.time()
             p.tap("Saturday")
             p.line("Bananas", 60)

@@ -1114,7 +1114,7 @@ fun partLine(p: SettingsPart) = when (p) {
     SettingsPart.STORAGE -> "Copies of your files, and what this phone keeps"
     SettingsPart.HELPING -> "Keeping messages for the people you trust"
     SettingsPart.NETWORK -> "Advanced: this network, Bluetooth"
-    SettingsPart.APPLICATIONS -> "Programs you let use your things"
+    SettingsPart.APPLICATIONS -> "What programs may see, and what you deleted"
     SettingsPart.DELETED -> "What you can still bring back"
     SettingsPart.ABOUT -> "Version"
 }
@@ -1159,7 +1159,7 @@ fun SettingsPage(app: AppModel, notes: SnackbarHostState) {
             item { HorizontalDivider() }
             item { GoRow(Icons.Filled.Devices, "Devices", "Your devices, and adding one") { app.showDevices(from = Screen.Settings) } }
             item { GoRow(Icons.Filled.People, PEOPLE_SEEN, "To tell who is who") { app.show(Screen.Seen) } }
-            items(SettingsPart.entries.toList(), key = { it.name }) { p ->
+            items(SettingsPart.entries - SettingsPart.DELETED, key = { it.name }) { p ->
                 GoRow(partIcon(p), partTitle(p), partLine(p)) { app.show(Screen.Part(p)) }
             }
         }
@@ -1169,6 +1169,7 @@ fun SettingsPage(app: AppModel, notes: SnackbarHostState) {
 /** One part of Settings. */
 @Composable
 fun SettingsPartPage(app: AppModel, part: SettingsPart, notes: SnackbarHostState) {
+    if (part == SettingsPart.APPLICATIONS || part == SettingsPart.DELETED) return AllowedScreen(app, Screen.Part(part), notes)
     app.shownInvitation?.takeIf { part == SettingsPart.RECOVERY }?.let { InvitationDialog(it) { app.shownInvitation = null } }
     Scaffold(
         topBar = { BackBar(app, partTitle(part)) },
@@ -1204,8 +1205,6 @@ fun SettingsPartPage(app: AppModel, part: SettingsPart, notes: SnackbarHostState
                     HostingList(app)
                 }
                 SettingsPart.NETWORK -> NetworkSettings(app)
-                SettingsPart.APPLICATIONS -> Applications(app)
-                SettingsPart.DELETED -> DeletedPage(app)
                 SettingsPart.ABOUT -> {
                     val context = LocalContext.current
                     val version = remember {
@@ -1214,7 +1213,8 @@ fun SettingsPartPage(app: AppModel, part: SettingsPart, notes: SnackbarHostState
                     Text("$NAME ${version.orEmpty()}", style = MaterialTheme.typography.titleMedium)
                     Text("There is no account and no server. Your conversations and files stay on your own devices.")
                 }
-                SettingsPart.RECOVERY -> {}
+                // Pages of their own.
+                SettingsPart.RECOVERY, SettingsPart.APPLICATIONS, SettingsPart.DELETED -> {}
             }
         }
     }
