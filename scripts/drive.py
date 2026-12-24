@@ -9317,7 +9317,7 @@ def phone_leaving(ctx):
     the_app_asks("new-space", space="Diary")
     until(lambda: says("Diary (change)"), "Diary", 30)
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
-    on_its_page("Recipes", "Diary", "Delete…")
+    on_its_page("Calendar", "Diary", "Delete…")
     check("from Settings, the same question", until_true(lambda: says("Delete Diary?"), 10) and says(DELETE_SAYS)
           and not says("Asked by"))
     shot("leave-6-settings")
