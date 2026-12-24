@@ -9717,7 +9717,10 @@ def deletes(ctx, sam, them, name, second, asks, prog, doc):
     check("the days left go down", bool(until_true(days, 30)))
     shot("deleted-9-days")
     check("when they are up it is erased, and listed no more", until_true(lambda: not on_phone(soups), 90)
-          and until_true(lambda: not button("Erase now", "Soups"), 20))
+          and until_true(lambda: not button("Erase now", "Soups"), 20)
+          # Where its clock was set back, if only a little, nothing ends for half an hour.
+          or print("  what it counts the days by:",
+                   adb("exec-out", "run-as", PACKAGE, "cat", "files/cardinal/elapsed.json").strip()))
     until(lambda: called(second.ask, "Soups"), "the other device has it still", 60)
     second.ask({"cmd": "space-bring-back", "space": bytes.fromhex(soups)})
     check("brought back there, it is on the phone again", until_true(lambda: on_phone(soups), 90) and has("Soups"))
