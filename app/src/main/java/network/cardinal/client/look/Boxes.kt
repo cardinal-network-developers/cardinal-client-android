@@ -304,6 +304,7 @@ private fun Modifier.said(n: Node, s: Stage, line: Node?, feel: HapticFeedback):
     }
     val own: SemanticsPropertyReceiver.() -> Unit = {
         if (n.kind == "Words") text = AnnotatedString(n.body.getString("text")) else if (n.kind != "Box" && n.says.isNotEmpty()) contentDescription = n.says
+        if (n.kind == "Picture") s.look.away[n.body.getString("file")]?.let { contentDescription = "${n.says} ${it.ifEmpty { LOOKING }}".trim() }
         if (n.kind == "Picture" || n.kind == "Faces") role = Role.Image
     }
     if (n.taps == "Tick") {
@@ -312,7 +313,7 @@ private fun Modifier.said(n: Node, s: Stage, line: Node?, feel: HapticFeedback):
     }
     if (n.tap != null) {
         val does = when (n.taps) {
-            "Change" -> "change"
+            "Change" -> if (n.kind == "Picture" && n.body.getString("file") in s.look.away) AGAIN else "change"
             "Open" -> "open"
             "Do" -> null
             "Pick" -> if (n.tap.getJSONObject("Pick").isNull("group")) "show all" else "show only these"
@@ -321,8 +322,8 @@ private fun Modifier.said(n: Node, s: Stage, line: Node?, feel: HapticFeedback):
         }
         val arrow = n.boxes.firstOrNull { it.kind == "Arrow" }
         return clickable(onClickLabel = does, role = if (does == "change") null else Role.Button) { tap() }.semantics {
-            own()
             if (n.says.isNotEmpty()) contentDescription = n.says
+            own()
             if (arrow != null && n.taps in listOf("Fold", "Choose")) stateDescription = if (arrow.body.getBoolean("open")) "open" else "closed"
             more()
         }

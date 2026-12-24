@@ -61,7 +61,7 @@ pub enum Ask {
     Keep { thing: Option<Id>, kind: u64, within: Id, title: String, fields: Vec<(u64, String)>, now: i64, sure: bool },
     Picture(Id),
     /// It could not be shown as a picture: it is a file.
-    NoPicture(Id),
+    NotAPicture(Id),
     /// A file of the phone's, with its name and its type where it is no picture.
     Put { ticket: u64, path: PathBuf, called: Option<(String, Option<String>)> },
     /// A file is wanted at a path of the window's, for another app to open.
@@ -72,7 +72,8 @@ pub enum Ask {
     Afresh,
     /// One more of the thing that is open, with nothing in it ticked.
     Another,
-    /// A picture is wanted once more, as large as it is.
+    /// A picture is wanted once more, as large as it is, or because it could not
+    /// be had before.
     Large(Id),
     /// Pages on their way into a space.
     Import(Import),
@@ -144,6 +145,7 @@ impl Window {
             Ask::Hear(busy) => return self.hear(busy),
             Ask::Dial => {
                 self.service = Some(Service::start(self.way.clone()));
+                self.asked.clear();
                 if let Some((space, app)) = self.open.as_ref().and_then(|p| Some((p.id.clone(), p.app.clone()?))) {
                     self.tell(Do::Open { space, app });
                 }
@@ -358,7 +360,7 @@ impl Window {
                     }
                 }
             }
-            Ask::NoPicture(file) => return json!(s.saw(&file, false)),
+            Ask::NotAPicture(file) => return json!(s.saw(&file, false)),
             Ask::Put { ticket, path, called } => {
                 let called = called.map(|(name, media)| Called { name, media });
                 if let Some(c) = &called {
@@ -375,6 +377,7 @@ impl Window {
     /// Answers what is to be said, whether to draw, and what else there is.
     fn hear(&mut self, busy: bool) -> Json {
         let (mut said, mut put, mut files, mut left, mut lost, mut here, mut start) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), false, false, None);
+        let mut away = Vec::new();
         while let Ok(n) = self.heard.try_recv() {
             match n {
                 News::Spaces { all, can, .. } => {
@@ -451,6 +454,11 @@ impl Window {
                 }
                 News::Copied { name, short, .. } => said.push([format!("“{name}” is there."), short.unwrap_or_default()].join(" ").trim().to_owned()),
                 News::Said(words) => said.push(words),
+                News::NoPicture { file, why } => {
+                    if let Some(p) = &self.open {
+                        away.push(json!([file, p.not_had(&why)]));
+                    }
+                }
                 // the window says so itself
                 News::Lost(_) => lost = true,
                 News::Refused { .. } | News::Picture { .. } | News::File { .. } => {}
@@ -460,7 +468,7 @@ impl Window {
                 }
             }
         }
-        json!({ "said": said, "put": put, "files": files, "gone": left, "lost": lost, "open": self.open.is_some(), "start": start.filter(|_| self.open.is_none()),
+        json!({ "said": said, "put": put, "files": files, "away": away, "gone": left, "lost": lost, "open": self.open.is_some(), "start": start.filter(|_| self.open.is_none()),
             "import": here.then(|| self.import()), "brought": here && self.bringing.is_over() })
     }
 

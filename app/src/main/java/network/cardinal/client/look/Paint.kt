@@ -1,7 +1,13 @@
 package network.cardinal.client.look
 
 import android.graphics.Paint
+import android.graphics.Typeface
+import android.text.Layout
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.style.StyleSpan
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -18,6 +24,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.IntOffset
@@ -48,6 +55,7 @@ fun ContentDrawScope.drawBox(n: Node, s: Stage, laid: StaticLayout?) {
             clipPath(Path().apply { addOval(all) }) { picture(s, b.getString("file"), all, n.fill) }
         } else {
             picture(s, b.getString("file"), all, n.fill)
+            away(s, b.getString("file"), all, n)
         }
         "Words" -> if (laid != null) {
             laid.paint.color = b.paint("colour").toArgb()
@@ -141,6 +149,40 @@ private fun DrawScope.picture(s: Stage, file: String, r: Rect, wait: Color?) {
     val w = IntSize((p.width * part).roundToInt(), (p.height * part).roundToInt())
     val at = IntOffset((r.center.x - w.width / 2).roundToInt(), (r.center.y - w.height / 2).roundToInt())
     clipRect(r.left, r.top, r.right, r.bottom) { drawImage(p, dstOffset = at, dstSize = w, filterQuality = FilterQuality.Medium) }
+}
+
+/** Said in the place of a picture that could not be had, and why: the button of the page of it does the same. */
+const val AGAIN = "Try again"
+const val LOOKING = "Looking for it…"
+
+/** All that is said where the picture is small. */
+private const val SHORT = "Not here now"
+
+/** In the place of a picture that could not be had: that, and that a tap looks once more; in short where there is little room, and not at all where there is none. */
+private fun DrawScope.away(s: Stage, file: String, r: Rect, n: Node) {
+    val why = s.look.away[file] ?: return
+    if (file in s.look.pictures || r.width < px(100f)) return
+    val small = r.width < px(240f)
+    val p = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = px((if (small) 13f else 16f) * (s.room?.text ?: 1f))
+        color = (if ((n.fill ?: s.screen?.paint("paper") ?: Color.White).luminance() > 0.4f) Color.Black else Color.White).copy(alpha = 0.8f).toArgb()
+    }
+    val wide = minOf(r.width - px(if (small) 16f else 40f), px(420f)).toInt()
+    val said = if (why.isEmpty()) listOf(LOOKING) else listOf(why, SHORT)
+    val laid = said.firstNotNullOfOrNull {
+        val words = SpannableStringBuilder(it)
+        if (why.isNotEmpty() && n.taps == "Change") {
+            words.append("\n\n")
+            words.append(AGAIN, StyleSpan(Typeface.BOLD), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        StaticLayout.Builder.obtain(words, 0, words.length, p, wide).setAlignment(Layout.Alignment.ALIGN_CENTER).build().takeIf { l -> l.height <= r.height - px(12f) }
+    } ?: return
+    val c = drawContext.canvas.nativeCanvas
+    c.save()
+    // a page is taller than the screen: not in its middle, but where it is seen
+    c.translate(r.center.x - wide / 2f, r.top + minOf((r.height - laid.height) / 2, px(120f)))
+    laid.draw(c)
+    c.restore()
 }
 
 private fun DrawScope.shade(r: Rect, corner: Float, down: Float, soft: Float, dark: Float) {
