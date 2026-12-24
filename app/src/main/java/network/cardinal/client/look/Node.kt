@@ -30,6 +30,12 @@ class Node private constructor(o: JSONObject, val boxes: List<Node>, private val
     val kind: String = o.getJSONObject("is").keys().next()
     val body: JSONObject = o.getJSONObject("is").getJSONObject(kind)
 
+    /** A whole box that ticks, for whoever has their hands full. */
+    val band = kind == "Box" && (taps == "Tick" || taps == "Do")
+
+    /** There is one in it. */
+    val hasBand: Boolean = band || boxes.any { it.hasBand }
+
     val grid get() = body.optJSONObject("lay") != null
 
     /** Something in it is read and is not itself tapped. */

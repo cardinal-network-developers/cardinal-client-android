@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
@@ -73,10 +74,10 @@ private val MOVE = tween<Float>(200, easing = FastOutSlowInEasing)
 /**
  * The one composable everything of a look is drawn with: a box, with those in
  * it each in its place. `line` is the thing it belongs to, and `beside` is whether
- * its list has others beside it; `going`, that it is on its way out.
+ * its list has others beside it; `going`, that it is on its way out; `under`, the box it is in.
  */
 @Composable
-fun Bx(n: Node, s: Stage, line: Node? = null, beside: Boolean = false, going: Modifier? = null) {
+fun Bx(n: Node, s: Stage, line: Node? = null, beside: Boolean = false, going: Modifier? = null, under: Node? = null) {
     val density = LocalDensity.current.density
     val own = if (n.thing != null) n else line
     val gone = going(n, s)
@@ -85,7 +86,7 @@ fun Bx(n: Node, s: Stage, line: Node? = null, beside: Boolean = false, going: Mo
     Layout(
         content = {
             for (k in n.boxes) key(k.key) {
-                if (k.taps == "Tick") Thumb { Bx(k, s, own, n.grid) } else Bx(k, s, own, n.grid)
+                if (k.kind == "Tick" && k.taps != null) Thumb { Bx(k, s, own, n.grid, under = n) } else Bx(k, s, own, n.grid, under = n)
             }
             gone?.let { (all, part) ->
                 for (k in all) key("gone ${k.key}") {
@@ -99,12 +100,15 @@ fun Bx(n: Node, s: Stage, line: Node? = null, beside: Boolean = false, going: Mo
             .drawBehind { if (n.lift) shadow(n) }
             .then(if (n.corner > 0) Modifier.clip(RoundedCornerShape(n.corner.dp)) else Modifier)
             .drawWithContent { drawBox(n, s, laid) }
-            .then(Modifier.said(n, s, own)),
+            .then(if (n.kind == "Tick" && under.does(n)) Modifier else Modifier.said(n, s, own, LocalHapticFeedback.current)),
     ) { all, _ ->
         val placed = all.map { it.measure(Constraints()) }
         layout((n.at.w * density).roundToInt(), (n.at.h * density).roundToInt()) { placed.forEach { it.place(0, 0) } }
     }
 }
+
+/** A tick in a band that is tapped for the same is a mark, and no more. */
+private fun Node?.does(n: Node) = this != null && band && tap.toString() == n.tap.toString()
 
 /** A tick is small, and a thumb is not: it is tapped from round it too, as Android has it. */
 @Composable
@@ -154,7 +158,8 @@ private fun Modifier.placed(n: Node, beside: Boolean, s: Stage) = composed {
     LaunchedEffect(n.at.x, n.at.y) { if (off > 0) animate(1f, 0f, animationSpec = MOVE) { now, _ -> off = now } }
     val held = s.held?.takeIf { it.thing == n.thing }
     var way = Modifier.offset { n.at.offset(density) }
-    if (n.thing != null && s.change) way = way.hands(n, beside, s, aside)
+    // a hand resting where a row is ticked is to do nothing else
+    if (n.thing != null && s.change && !n.hasBand) way = way.hands(n, beside, s, aside)
     way.zIndex(if (held != null) 1f else 0f)
         .graphicsLayer {
             val by = if (held != null) s.drawn(held) + Offset((held.stood.x - n.at.x) * density, (held.stood.y - n.at.y) * density) else from[0] * off
@@ -192,7 +197,7 @@ private fun Modifier.hands(n: Node, grid: Boolean, s: Stage, aside: Animatable<F
                         // what is tapped takes the finger as it is put down, and the page as it turns
                         val taken = c.isConsumed && c.previousPressed
                         if (far.getDistance() < viewConfiguration.touchSlop && !taken) continue
-                        sideways = !taken && !grid && abs(far.x) > 1.5f * abs(far.y) && s.hand === here
+                        sideways = !taken && !grid && !s.work && abs(far.x) > 1.5f * abs(far.y) && s.hand === here
                         if (sideways) c.consume()
                         break
                     }
@@ -249,7 +254,9 @@ private fun Menu(thing: String, s: Stage) {
 
 // ---- For a tap, and for a screen reader ----
 
-private fun Modifier.said(n: Node, s: Stage, line: Node?): Modifier {
+private fun Modifier.said(n: Node, s: Stage, line: Node?, feel: HapticFeedback): Modifier {
+    // felt, by whoever looks at their needles
+    val tap = { if (s.tap(n) && n.band) feel.performHapticFeedback(HapticFeedbackType.LongPress) }
     val more: SemanticsPropertyReceiver.() -> Unit = {
         val thing = line?.thing
         if (thing != null && s.change) {
@@ -267,19 +274,20 @@ private fun Modifier.said(n: Node, s: Stage, line: Node?): Modifier {
         if (n.kind == "Picture" || n.kind == "Faces") role = Role.Image
     }
     if (n.taps == "Tick") {
-        val on = n.body.optBoolean("on") != (s.ticked == n.tap.toString())
-        return toggleable(on, role = Role.Checkbox) { s.tap(n) }.semantics { contentDescription = n.says; more() }
+        val on = !n.tap!!.getJSONObject("Tick").getBoolean("on") != (s.ticked == n.tap.toString())
+        return toggleable(on, role = Role.Checkbox) { tap() }.semantics { contentDescription = n.says; more() }
     }
     if (n.tap != null) {
         val does = when (n.taps) {
             "Change" -> "change"
             "Open" -> "open"
+            "Do" -> null
             "Pick" -> if (n.tap.getJSONObject("Pick").isNull("group")) "show all" else "show only these"
             "Narrow" -> if (n.tap.getJSONObject("Narrow").isNull("to")) "show all" else "show only these"
             else -> null
         }
         val arrow = n.boxes.firstOrNull { it.kind == "Arrow" }
-        return clickable(onClickLabel = does, role = if (does == "change") null else Role.Button) { s.tap(n) }.semantics {
+        return clickable(onClickLabel = does, role = if (does == "change") null else Role.Button) { tap() }.semantics {
             own()
             if (n.says.isNotEmpty()) contentDescription = n.says
             if (arrow != null && n.taps in listOf("Fold", "Choose")) stateDescription = if (arrow.body.getBoolean("open")) "open" else "closed"

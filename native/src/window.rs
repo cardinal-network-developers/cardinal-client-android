@@ -1,10 +1,11 @@
 //! What the window can ask, and what is answered.
 
-use look::{Did, Document, Id, Kind, Measure, Room, Session, Tap, Type, Value};
-use opens::{App, Can, Do, News, Place, Question, Service, Way};
+use crate::bringing::{Bringing, Import};
+use look::{Did, Document, Does, Id, Kind, Measure, Room, Session, Tap, Type, Value};
+use opens::{App, Bring, Can, Do, News, Place, Question, Service, Way};
 use serde::Deserialize;
 use serde_json::{json, Value as Json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
@@ -55,32 +56,43 @@ pub enum Ask {
     Keep { thing: Option<Id>, kind: u64, within: Id, title: String, fields: Vec<(u64, String)>, now: i64, sure: bool },
     Picture(Id),
     Put { ticket: u64, path: PathBuf },
+    /// The person is at this one, and this time round where it goes round.
+    Here { thing: Id, field: u64, lap: Option<i64> },
+    /// The thing that is open is begun again, with nothing in it ticked.
+    Afresh,
+    /// One more of the thing that is open, with nothing in it ticked.
+    Another,
+    /// A picture is wanted once more, as large as it is.
+    Large(Id),
+    /// Pages on their way into a space.
+    Import(Import),
 }
 
 pub struct Window {
-    way: Way,
+    pub way: Way,
     heard: Receiver<News>,
     service: Option<Service>,
-    places: Vec<Place>,
+    pub places: Vec<Place>,
     /// The spaces have been told of, at least once.
     known: bool,
     can: Can,
-    want: Option<(Id, String)>,
-    open: Option<Place>,
+    pub want: Option<(Id, String)>,
+    pub open: Option<Place>,
     /// Whom what was written in it has not reached yet, in words.
     waits: String,
     /// Counts the times a space was opened.
-    visit: u32,
-    session: Session,
+    pub visit: u32,
+    pub session: Session,
     asked: HashSet<Id>,
+    pub bringing: Bringing,
 }
 
 impl Window {
     pub fn new(way: Way, heard: Receiver<News>) -> Window {
-        Window { way, heard, service: None, places: vec![], known: false, can: Can::default(), want: None, open: None, waits: String::new(), visit: 0, session: Session::default(), asked: HashSet::new() }
+        Window { way, heard, service: None, places: vec![], known: false, can: Can::default(), want: None, open: None, waits: String::new(), visit: 0, session: Session::default(), asked: HashSet::new(), bringing: Bringing::default() }
     }
 
-    fn tell(&self, what: Do) {
+    pub fn tell(&self, what: Do) {
         if let Some(s) = &self.service {
             s.ask(what);
         }
@@ -95,6 +107,22 @@ impl Window {
     }
 
     pub fn ask(&mut self, ask: Ask, by: &mut Measure) -> Json {
+        if matches!(&ask, Ask::Picture(file) | Ask::Large(file) if self.tried(file)) {
+            return Json::Null;
+        }
+        let on_trial = self.bringing.trial.is_some()
+            && matches!(ask, Ask::Draw { .. } | Ask::Near(..) | Ask::Tap(_) | Ask::Back | Ask::Find(_));
+        if on_trial {
+            self.swap();
+        }
+        let answer = self.asked(ask, by);
+        if on_trial {
+            self.swap();
+        }
+        answer
+    }
+
+    fn asked(&mut self, ask: Ask, by: &mut Measure) -> Json {
         let s = &mut self.session;
         match ask {
             Ask::Hear(busy) => return self.hear(busy),
@@ -159,11 +187,13 @@ impl Window {
                 return json!({
                     "said": trouble, "space": p.id, "whole": p.whole.map(|w| hex(&w)), "visit": self.visit, "name": s.name, "under": p.under(), "waits": self.waits,
                     "icon": icon(p.app.as_deref()),
-                    "change": s.change, "undo": s.can_undo(), "opened": s.view.opened,
+                    "up": s.up().and_then(|id| s.called(&id)), "change": s.change, "undo": s.can_undo(), "opened": s.view.opened,
                     "down": x.down, "high": x.root.at.h, "paper": x.paper, "theme": x.theme, "corners": x.corners, "add": x.add,
                     "looks": looks.iter().map(|l| json!([l.0, l.1 == s.wears()])).collect::<Vec<_>>(),
                     "everyone": s.for_everyone(), "people": !p.with.is_empty(),
                     "new": new.map_or("Add to this".into(), |k| format!("New {}", k.name)), "finished": x.finished.len(),
+                    "work": s.at_work(), "whole_of_it": s.view.opened.is_some() && s.another().is_some(), "ticked": s.at_work() && opened.is_some_and(|id| s.ticked(id) > 0),
+                    "bring": opened.is_none() && p.change && p.ended.is_none() && p.app.as_ref().is_some_and(|a| opens::brings(a)),
                     "send": send, "leave": self.can.leave, "alone": s.alone() || p.ended.is_some(),
                 });
             }
@@ -172,9 +202,47 @@ impl Window {
                 return s.screen.as_ref().map_or(Json::Null, |x| json!(x.root.near(from - x.down, to - x.down, &keep)));
             }
             Ask::Tap(Tap::Change { thing }) => return json!({ "sheet": thing }),
+            // which time round it is only the person can say
+            Ask::Tap(Tap::Do { thing, field, does: Does::Here }) if s.laps(&thing).is_some() => {
+                let (lap, laps) = s.laps(&thing).unwrap_or_default();
+                return json!({ "lap": { "thing": thing, "field": field, "lap": lap, "laps": laps } });
+            }
+            Ask::Tap(Tap::Do { thing, field, does: Does::Here }) => {
+                let did = s.here(&thing, field, None);
+                s.view.opened = s.up();
+                return self.did(did);
+            }
+            Ask::Here { thing, field, lap } => {
+                let did = s.here(&thing, field, lap);
+                s.view.opened = s.up();
+                return self.did(did);
+            }
             Ask::Tap(tap) => {
                 let did = s.tap(&tap);
+                if let (Tap::Fold { .. }, Some(p)) = (&tap, self.open.as_ref().filter(|p| !p.id.is_empty())) {
+                    self.way.keep_unfolded(p, &s.view.unfolded);
+                }
                 return self.did(did);
+            }
+            Ask::Afresh => {
+                if let Some(id) = s.view.opened.clone() {
+                    let did = s.start_again(&id);
+                    return self.did(did);
+                }
+            }
+            Ask::Another => {
+                let (Some((things, said)), Some(p)) = (s.another(), &self.open) else { return Json::Null };
+                let (Some(app), space, way) = (p.app.clone(), p.id.clone(), self.way.clone()) else { return Json::Null };
+                std::thread::spawn(move || {
+                    let done = Bring::open(&way, app).and_then(|mut b| b.put(&space, &things, &HashMap::new(), |_, _| {}));
+                    (way.tell)(News::Said(done.map_or_else(|why| why, |_| said)));
+                });
+            }
+            Ask::Import(what) => return self.bring(what),
+            Ask::Large(file) => {
+                if let (Some(s), Some(p)) = (&self.service, &self.open) {
+                    s.picture(&p.id, &file);
+                }
             }
             Ask::Delete(id) => {
                 s.view.opened.take_if(|o| *o == id);
@@ -201,7 +269,7 @@ impl Window {
                 let look = s.wears().to_owned();
                 self.tell(Do::Wear(look));
             }
-            Ask::Back => s.view.opened = None,
+            Ask::Back => s.view.opened = s.up(),
             Ask::Find(text) => s.view.find = text,
             Ask::Lift(id) => s.lift(&id),
             Ask::Over(x, y) => return json!(s.over(x, y)),
@@ -261,7 +329,7 @@ impl Window {
 
     /// Answers what is to be said, whether to draw, and what else there is.
     fn hear(&mut self, busy: bool) -> Json {
-        let (mut said, mut put, mut left, mut lost, mut start) = (Vec::new(), Vec::new(), Vec::new(), false, None);
+        let (mut said, mut put, mut left, mut lost, mut here, mut start) = (Vec::new(), Vec::new(), Vec::new(), false, false, None);
         while let Ok(n) = self.heard.try_recv() {
             match n {
                 News::Spaces { all, can, .. } => {
@@ -308,7 +376,12 @@ impl Window {
                     self.session.brings(look);
                     self.session.mine = mine;
                 }
-                News::Things { whole, now, gone, done } => self.session.told(whole, now, gone, done),
+                News::Things { whole, now, gone, done } => {
+                    self.session.told(whole, now, gone, done);
+                    if let Some(id) = self.bringing.then.take_if(|id| self.session.thing(id).is_some()) {
+                        self.session.view.opened = Some(id);
+                    }
+                }
                 News::Refused { write, why } if self.open.is_some() => {
                     self.session.refused(write);
                     said.push(format!("That could not be changed: {why}"));
@@ -331,9 +404,14 @@ impl Window {
                 // the window says so itself
                 News::Lost(_) => lost = true,
                 News::Refused { .. } | News::Picture { .. } => {}
+                n @ (News::Bringing(..) | News::Brought { .. } | News::NotBrought(_)) => {
+                    said.extend(self.told(n));
+                    here = true;
+                }
             }
         }
-        json!({ "said": said, "put": put, "gone": left, "lost": lost, "open": self.open.is_some(), "start": start.filter(|_| self.open.is_none()) })
+        json!({ "said": said, "put": put, "gone": left, "lost": lost, "open": self.open.is_some(), "start": start.filter(|_| self.open.is_none()),
+            "import": here.then(|| self.import()), "brought": here && self.bringing.is_over() })
     }
 
     /// What to say of the one that was open, which is no longer the person's to
@@ -344,7 +422,7 @@ impl Window {
     }
 
     /// The page before one is open.
-    fn start(&self) -> Json {
+    pub fn start(&self) -> Json {
         let kind = |a: &App| json!({ "name": a.doc.name, "sentence": a.sentence, "icon": icon(Some(a)) });
         json!({
             "known": self.known,
@@ -371,6 +449,7 @@ impl Window {
     fn enter(&mut self, p: Place) {
         let Some(app) = p.app.clone() else { return };
         self.session = Session::new(app.doc.clone(), app.look.clone(), self.way.picked(&p).map(str::to_owned));
+        self.session.view.unfolded = self.way.unfolded(&p);
         self.asked.clear();
         self.want = None;
         self.visit += 1;
@@ -409,12 +488,12 @@ impl Window {
 }
 
 /// A line of the list of spaces.
-fn line(p: &Place) -> Json {
+pub fn line(p: &Place) -> Json {
     json!({ "id": p.id, "name": p.name, "under": p.under(), "icon": icon(p.app.as_deref()) })
 }
 
 /// What an application's icon is drawn from.
-fn icon(app: Option<&App>) -> Json {
+pub fn icon(app: Option<&App>) -> Json {
     let i = app.map_or(opens::Icon { fill: 0xff77767b, ink: 0xffffffff, glyph: look::GLYPH }, App::icon);
     json!({ "fill": i.fill, "ink": i.ink, "glyph": i.glyph })
 }

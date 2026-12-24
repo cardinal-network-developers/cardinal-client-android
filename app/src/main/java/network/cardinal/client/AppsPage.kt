@@ -56,6 +56,7 @@ import androidx.core.graphics.drawable.IconCompat
 import network.cardinal.client.look.AppIcon
 import network.cardinal.client.look.Around
 import network.cardinal.client.look.Say
+import network.cardinal.client.look.ImportPage
 import network.cardinal.client.look.SpacePage
 import network.cardinal.client.look.Stage
 import network.cardinal.client.look.homeIcon
@@ -83,7 +84,11 @@ fun opensSoon(name: String) = "“$name” opens here as soon as it arrives."
 fun AppsPage(app: AppModel, notes: SnackbarHostState, strip: Boolean) {
     val s = Stage.of(LocalContext.current)
     val start = s.start
-    if (start == null) SpacePage(s, around(app), strip) else Tabs(app) { AppsList(s, start, notes) }
+    when {
+        s.bringing && !s.trial -> ImportPage(s)
+        start == null -> SpacePage(s, around(app), strip)
+        else -> Tabs(app) { AppsList(s, start, notes) }
+    }
 }
 
 @Composable
@@ -161,6 +166,7 @@ private fun AppsList(s: Stage, start: JSONObject, notes: SnackbarHostState) {
             return@Scaffold
         }
         Column(Modifier.padding(inner).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 88.dp)) {
+            s.desk?.let { AppRow(it.getJSONObject("icon"), "Pages for ${it.getString("name")}", "They are not in it yet. Go on with it here.", lines = 2) { s.bringing = true } }
             for (p in places) {
                 val name = p.getString("name")
                 AppRow(p.getJSONObject("icon"), name, p.getString("under")) { s.go(p.getString("id"), opensSoon(name)) }

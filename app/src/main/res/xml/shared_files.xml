@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- What other apps may be handed to open: copies this app made for that. -->
 <paths>
+    <!-- The pages somebody gives an AI of their choosing, with a text of ours. -->
+    <files-path name="import" path="import/" />
     <cache-path name="open" path="open/" />
     <!-- Earlier versions of files shared with someone. -->
     <cache-path name="conversations" path="conversations/" />
