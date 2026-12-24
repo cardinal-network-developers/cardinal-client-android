@@ -1089,6 +1089,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                         }
                         for (s in taken.filter { !it.left }.map { it.space } + yoursOf(programs.orEmpty(), taken).map { it.space }) inIt(s)
                         aloneIn = asked.filterValues { it?.leaving?.alone == true }.keys.toSet()
+                        endedIn = asked.filterValues { it?.leaving?.ended == true }.keys.toSet()
                     }
                     // A service that cannot count them shows no figures.
                     usage = try {
@@ -3261,6 +3262,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** Those of the person's application spaces nobody else is in, for Settings › Applications. */
     var aloneIn by mutableStateOf(emptySet<Id>())
+        private set
+
+    /** Those that ended for the person, who has them to read. */
+    var endedIn by mutableStateOf(emptySet<Id>())
         private set
 
     /** What the person deleted that this phone has still (D369), on its page; null where the service cannot say. */

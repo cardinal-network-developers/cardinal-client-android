@@ -362,6 +362,22 @@ def read_qr(picture):
     return r.stdout.decode().split()
 
 
+def secret(n):
+    """Whether something on the screen shows recovery words as they are: one in its place, or a field with several."""
+    words = n["text"].split()
+    return bool(re.fullmatch(r"\d+\. [a-z]+", n["text"])) or (
+        n["class"].endswith("EditText") and len(words) > 2 and all(re.fullmatch(r"[a-z]{3,8}", w) for w in words))
+
+
+def shot_hiding(name):
+    """A picture of a page that shows recovery words, with those black: pictures are kept, and the words are not."""
+    OUT.mkdir(parents=True, exist_ok=True)
+    before = [n["box"] for n in screen() if secret(n)]
+    seen = subprocess.run(["adb", "-s", SERIAL, "exec-out", "screencap", "-p"], capture_output=True, timeout=20).stdout
+    black = [a for b in before + [n["box"] for n in screen() if secret(n)] for a in ("-draw", "rectangle {},{} {},{}".format(*b))]
+    subprocess.run(["convert", "png:-", "-fill", "black", *black, str(OUT / f"{name}.png")], input=seen, timeout=20)
+
+
 def shot(name):
     OUT.mkdir(parents=True, exist_ok=True)
     with open(OUT / f"{name}.png", "wb") as f:
@@ -3624,8 +3640,8 @@ def row(name, secs, passed, failed, state, why=""):
 
 def recover(name):
     """After a part stopped: the phone taken back to its list, no call left ringing."""
-    shot(f"android-timed-out-{name}")
     try:
+        shot_hiding(f"android-timed-out-{name}")
         print(adb("exec-out", "run-as", PACKAGE, "tail", "-20", "files/service.log", timeout=10))
         phone_ask({"cmd": "call-end"})
         to_people()
@@ -5924,7 +5940,7 @@ def recovering_on_phone(root):
         until(lambda: says("You are back. Write down your new words"), "the new words", 30)
         new_words = {int(m[1]): m[2] for n in screen() for m in [re.match(r"(\d+)\. (\w+)$", n["text"])] if m}
         check("the new words are shown", len(new_words) >= 20)
-        shot("android-recovering-6-new-words")
+        shot_hiding("android-recovering-6-new-words")
         r = phone_ask({"cmd": "recovery-check", "words": phrase(ana_words)})
         check("her old words no longer work", r.get("ok") is False)
         check("her contacts are back, from what her guardians held",
@@ -9616,6 +9632,9 @@ def deletes(ctx, sam, them, name, second, asks, prog, doc):
     time.sleep(3)
     member = next(m[1] for m in prog.ask({0: 6, 1: club}).get(2) or [] if m.get(2) == them)
     prog.ask({0: 12, 1: club, 2: member}, {})
+    to_settings("Applications")
+    until(lambda: seek("Club", 8, exact=True), "Club in Settings", 60)
+    check("under what ended, Settings says so", until_true(lambda: seek("It ended. You can still read it.", 8), 30))
     of_settings("Club", "Delete…")
     check("one that ended says so, and what deleting it does", until_true(lambda: says(
         "It ended for you, and this deletes what you kept to read. You can bring it back for 30 days."), 15)
@@ -10258,7 +10277,7 @@ def phone_words_help(ctx):
         tap_exact("Back")
         words_page(phrase(cy_words), helping("Cy"))
         check("it counts the words typed", until_true(lambda: seek("24 words of 24", 5), 15))
-        shot("words-2-words-and-code")
+        shot_hiding("words-2-words-and-code")
         seek_tap("Come back", exact=True)
         check("Ben's code finds Cy's own device, and the phone is one of hers",
               until_true(lambda: phone_id() == cy_id, 90) or print("  on screen:", [n["text"] for n in screen() if n["text"]]))
@@ -10280,7 +10299,7 @@ def phone_words_help(ctx):
             words_page(phrase(ana_words), code)
             seek_tap("Come back", exact=True)
             said = until_true(lambda: seek(NOT_REACHED, 15), 90)
-            shot("words-4-not-reached")
+            shot_hiding("words-4-not-reached")
             shown = [n["text"] for n in screen() if n["text"]]
             check("with Ben's device not answering, it says what to do, and nothing technical",
                   said and not any(w in l for l in shown for w in ("os error", "127.0.0.1", "10.0.2.2", "timed out", "reach it"))
@@ -10297,17 +10316,17 @@ def phone_words_help(ctx):
         check("nothing was changed", not phone_id())
         check("it says what Ben's device can bring back, and asks after her other device",
               seek("what you and Ben share", 10) and seek("You had 1 other device. Does it still work?", 10))
-        shot("words-5-not-found")
+        shot_hiding("words-5-not-found")
         seek_tap("It still works", exact=True)
         check("if it still works, this one is added from it",
               seek("Add this device from that one, and everything comes with it.", 15)
               and seek("Add this device", 10))
-        shot("words-6-add-from-it")
+        shot_hiding("words-6-add-from-it")
         tap_exact("Back")
         seek_tap("It is gone", exact=True)
         check("if it is gone, it asks once more, with her name",
               until_true(lambda: says("Start again without it?"), 10) and says("What should people call you?"))
-        shot("words-7-start-again")
+        shot_hiding("words-7-start-again")
         tap_exact("Cancel")
         check("Cancel changes nothing", not phone_id() and seek("It is gone", 15))
         seek_tap("Try again later", exact=True)

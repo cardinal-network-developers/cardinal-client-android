@@ -1,7 +1,6 @@
 package network.cardinal.client
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -344,6 +343,7 @@ fun leftLast(all: List<ApprovedSpace>): List<ApprovedSpace> {
 const val LEAVE_IT = "Leave…"
 const val DELETE_IT = "Delete…"
 const val RENAME_IT = "Rename…"
+const val ENDED_HERE = "It ended. You can still read it."
 
 /**
  * Something a program keeps, by its id, since two may have one name: what
@@ -363,7 +363,12 @@ private fun SpaceRow(
     modifier.fillMaxWidth().heightIn(min = 48.dp),
     horizontalArrangement = Arrangement.SpaceBetween,
 ) {
-    Box(Modifier.align(Alignment.CenterVertically)) { what() }
+    Column(Modifier.align(Alignment.CenterVertically)) {
+        what()
+        if (space in app.endedIn) {
+            Text(ENDED_HERE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
     if (space != null) FlowRow(Modifier.align(Alignment.CenterVertically)) {
         TextButton(onClick = { app.askToRename(space, name) }) { Text(RENAME_IT) }
         TextButton(
