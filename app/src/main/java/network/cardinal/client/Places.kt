@@ -167,7 +167,7 @@ private fun Heading(text: String, modifier: Modifier = Modifier) {
 fun PartHeading(text: String) = Heading(text)
 
 @Composable
-private fun Quiet(text: String, modifier: Modifier = Modifier) {
+internal fun Quiet(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
@@ -716,14 +716,23 @@ fun DetailsPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
                 val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
                     if (uri != null) app.pictureFrom(id.id, uri)
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Whose the picture is, and to keep theirs as it is now (D371).
+                val ownPicture = app.names[id.id]?.ownPicture
+                pictureOf(person.name, person.picture != null, ownPicture)?.let { Quiet(it) }
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
                         // A file named in `pick-picture` stands in for the picker, for tests.
                         val stand = File(context.filesDir, "pick-picture")
                         if (stand.exists()) app.setPicture(id.id, stand.readText().trim()) else pickPicture.launch("image/*")
                     }) { Text("Set picture…") }
-                    if (person.picture != null) {
-                        OutlinedButton(onClick = { app.setPicture(id.id, "") }) { Text("Remove picture") }
+                    val theirs = person.picture
+                    if (theirs != null && ownPicture == false) {
+                        OutlinedButton(onClick = { app.setPicture(id.id, theirs) }) { Text(USE_THIS_PICTURE) }
+                    } else if (theirs != null) {
+                        OutlinedButton(onClick = { app.setPicture(id.id, "") }) {
+                            Text(pictureAway(app.names[id.id]?.theirPicture == true))
+                        }
                     }
                 }
                 Quiet("Only you see the name and picture you choose.")
@@ -905,7 +914,7 @@ fun GroupDetails(app: AppModel, group: Person, notes: SnackbarHostState) {
                 val mine = app.myRole
                 for (m in app.members) {
                     Row(Modifier.heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(m.name.take(1).uppercase(), 40, m.picture)
+                        Avatar(m.name.take(1).uppercase(), 40, app.pictureOf(m.you, m.picture))
                         Spacer(Modifier.size(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(memberLabel(m))
@@ -1139,14 +1148,15 @@ fun SettingsPage(app: AppModel, notes: SnackbarHostState) {
         LazyColumn(contentPadding = inner) {
             item {
                 ListItem(
-                    leadingContent = { Avatar(app.myName.take(1).uppercase().ifEmpty { "?" }, 56) },
+                    leadingContent = { Avatar(app.myName.take(1).uppercase().ifEmpty { "?" }, 72, app.myPicture) },
                     headlineContent = { Text(app.myName, style = MaterialTheme.typography.titleMedium) },
-                    supportingContent = { Text("Your name: what the people you invite see, on all your devices.") },
+                    supportingContent = { Text("Your name") },
                     trailingContent = {
                         IconButton(onClick = { changingMe = true }) { Icon(Icons.Filled.Edit, "Change your name") }
                     },
                 )
             }
+            item { YourPicture(app) }
             item { HorizontalDivider() }
             item { GoRow(Icons.Filled.Devices, "Devices", "Your devices, and adding one") { app.showDevices(from = Screen.Settings) } }
             item { GoRow(Icons.Filled.People, PEOPLE_SEEN, "To tell who is who") { app.show(Screen.Seen) } }

@@ -2137,6 +2137,7 @@ fun ShareDialog(
 fun shrunk(file: File, most: Int = 1024): android.graphics.Bitmap? {
     val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
     android.graphics.BitmapFactory.decodeFile(file.path, bounds)
+    if (!mayOpen(bounds.outWidth, bounds.outHeight)) return null
     var scale = 1
     while (bounds.outWidth / scale > most || bounds.outHeight / scale > most) scale *= 2
     return android.graphics.BitmapFactory.decodeFile(

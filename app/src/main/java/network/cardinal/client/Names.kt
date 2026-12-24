@@ -63,11 +63,20 @@ const val CONTACT_MARK = "✓"
 const val CONTACT_MARK_SAID = "Your contact"
 
 /** What a contact record adds to a person of the list: the same-name warning and Introduce as. */
-data class ContactNames(val sameName: String? = null, val publicName: String? = null)
+data class ContactNames(
+    val sameName: String? = null,
+    val publicName: String? = null,
+    /** Whether the picture shown for them is one the person chose; false where it is their own (D371). */
+    val ownPicture: Boolean? = null,
+    /** Whether they give one themselves, whichever is shown. */
+    val theirPicture: Boolean = false,
+)
 
 fun contactNames(contacts: Records.Replies.Contacts, people: List<Person>): Map<Id, ContactNames> =
     contacts.contacts.associate { c ->
-        Id(c.identity) to ContactNames(sameNameLine(c.sameName, sameBy(people)), c.publicName?.trim()?.ifEmpty { null })
+        Id(c.identity) to ContactNames(
+            sameNameLine(c.sameName, sameBy(people)), c.publicName?.trim()?.ifEmpty { null }, c.ownPicture, c.theirPicture == true,
+        )
     }
 
 /** What Introduce as is now, once set (D143). */
@@ -182,6 +191,7 @@ fun seenShown(c: Records.Contact, day: (Long) -> String = ::shortDay): SeenShown
         val how = when (h.heard) {
             "invitation" -> "in an invitation"
             "journal" -> "noted by another of your devices"
+            "card" -> "when they changed their name"
             else -> "when you met"
         }
         lines += "Called themselves ${quoted(h.name)}, $how, ${day(h.firstSeen)}"

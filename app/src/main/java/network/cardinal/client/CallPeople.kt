@@ -112,7 +112,7 @@ private fun PeopleOnCall(app: AppModel, close: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (m in app.callMembers) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(m.name.take(1).uppercase(), 36, m.picture)
+                        Avatar(m.name.take(1).uppercase(), 36, app.pictureOf(m.you, m.picture))
                         Spacer(Modifier.size(12.dp))
                         Text(memberLabel(m), Modifier.weight(1f))
                         when {

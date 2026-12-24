@@ -396,6 +396,7 @@ PHONE_PORT = int(os.environ.get("DRIVE_PHONE_PORT") or 17272)
 # What the services of a session, the phone's among them, do sooner than
 # they would: how soon copies are made, looked at and counted.
 SOONER = {
+    "own_picture": {"CARDINAL2_TEST_CARD_MS": "300"},
     "storage": {"CARDINAL2_TEST_FILL_GAP_MS": "200", "CARDINAL2_TEST_FILL_WHOLE_MS": "1500",
                 "CARDINAL2_TEST_PULL_SECS": "2", "CARDINAL2_TEST_CHECK_INTERVAL_MS": "1000",
                 # A file is new, and not judged, for ten seconds.
@@ -3532,6 +3533,8 @@ PARTS = [
     Part("renaming", ("apps", "settings"), own=True, needs=("program",), run=lambda c: phone_renaming(c)),
     # What was deleted, brought back or erased (D369).
     Part("deleted", ("apps", "settings", "recovery"), own=True, needs=("program",), run=lambda c: phone_deleted(c)),
+    # The person's own picture, and what contacts have of it (D371).
+    Part("own_picture", ("contacts", "settings"), own=True, run=lambda c: phone_own_picture(c)),
     Part("from_0_1", ("contacts", "basics"), lambda c: phone_from_0_1(c), needs=("v0_1",)),
     # Last but one of its session: it leaves the phone on setup again.
     Part("refused", ("basics",), lambda c: phone_refused()),
@@ -6573,7 +6576,7 @@ def phone_names(sam, them, root, phone_name):
     adb("shell", "input", "keyevent", "4")
     time.sleep(1)
     to_settings()
-    until(lambda: says("aria") and says("Your name: "), "the person's name in Settings", 10)
+    until(lambda: says("aria") and says("Your name"), "the person's name in Settings", 10)
     shot("android-names-1-devices")
     tap("Change your name")
     until(lambda: says("Your name"), "the name asked", 10)
@@ -9468,6 +9471,239 @@ def phone_deleted(ctx):
     finally:
         phone_environment()
         second.stop()
+
+
+FACES = Path(__file__).resolve().parent / "faces"
+WHO_SEES_YOU = ("Your contacts see your name and picture, unless they picked others for you. "
+                "Nobody else does, but for the name on an invitation or in a group.")
+SEEN_SOON = "Your contacts will see it soon."
+SEEN_SOON_COPY = SEEN_SOON + " They may keep a copy of the old picture."
+
+
+def on_her_side(root):
+    """A face as a camera held on its side keeps it: a note says to turn it."""
+    import struct
+    jpeg = (FACES / "ana-on-her-side.jpg").read_bytes()
+    exif = b"Exif\0\0MM\0*" + struct.pack(">IHHHIHHI", 8, 1, 0x112, 3, 1, 6, 0, 0)
+    out = Path(root) / "ana.jpg"
+    out.write_bytes(jpeg[:2] + b"\xff\xe1" + struct.pack(">H", len(exif) + 2) + exif + jpeg[2:])
+    return out
+
+
+def phone_own_picture(ctx):
+    """A person's own picture (D371), with drawn faces that are nobody's
+    (scripts/faces). In Settings, one a camera held on its side is chosen: it
+    is cut upright, dragged, turned; Cancel changes nothing; used, it is what
+    the service takes, and Sam has it as theirs. One from the phone's own
+    camera app, on the emulator's drawn scene. Changed, with the name, Sam has
+    both. No picture, and one that says it is larger than any, are said to be.
+    Then Sam's own: Their picture, Use this picture, which keeps it when he
+    changes his, Use theirs again; one damaged on the phone shows his initial.
+    Taken away, Sam has none. In a group the person has their own beside
+    them. The largest text, and a narrow phone."""
+    sam, them, root = ctx["sam"], ctx["them"], ctx["root"]
+    home = adb("exec-out", "run-as", PACKAGE, "pwd").strip() + "/files"
+
+    def put(path):
+        """`path` is what the picker gives."""
+        adb("push", str(path), "/data/local/tmp/face")
+        adb("shell", f"run-as {PACKAGE} sh -c 'cp /data/local/tmp/face files/face; echo {home}/face > files/pick-picture'")
+
+    def pulled(path):
+        return subprocess.run(["adb", "-s", SERIAL, "exec-out", "run-as", PACKAGE, "cat", path],
+                              capture_output=True, timeout=20).stdout
+
+    mine = lambda: phone_ask({"cmd": "my-picture"}).get("picture")
+    mine_bytes = lambda: pulled(mine()) if mine() else b""
+    # By their identity: the name changes.
+    known = next(c["identity"] for c in sam.ask({"cmd": "contacts"})["contacts"] if them in (c["name"], c.get("suggested")))
+    hers = lambda: next(c for c in sam.ask({"cmd": "contacts"})["contacts"] if c["identity"] == known)
+
+    def sam_has(picture, secs=150):
+        return until_true(lambda: Path(hers()["picture"]).read_bytes() == picture and hers()["own_picture"] is False, secs)
+
+    def cutting():
+        until(lambda: says("Your picture, cut") and says("Use"), "the window that cuts it", 20)
+        return next(n for n in screen() if n["desc"] == "Your picture, cut")["box"]
+
+    def choose():
+        if mine():
+            tap_exact("Change your picture")
+        tap_exact("Choose a picture")
+
+    if name_of := phone_ask({"cmd": "me"}).get("name"):
+        print("the phone's person is", name_of, flush=True)
+    to_settings()
+    check("Settings says who sees the name and the picture", bool(says(WHO_SEES_YOU)))
+    check("and offers to choose one, or take one", bool(says("Choose a picture") and says("Take a photo")) and not says("Remove your picture"))
+    shot("picture-1-none")
+    put(on_her_side(root))
+    choose()
+    x0, y0, x1, y1 = cutting()
+    check("the square is a square", abs((x1 - x0) - (y1 - y0)) < 4)
+    shot("picture-2-cut")
+    x, y = (x0 + x1) // 2, (y0 + y1) // 2
+    adb("shell", "input", "swipe", x, y, x, y + 200, "500")
+    time.sleep(0.5)
+    size = next(n for n in screen() if n["desc"] == "Size")["box"]
+    adb("shell", "input", "tap", size[0] + (size[2] - size[0]) // 5, (size[1] + size[3]) // 2)
+    time.sleep(1)
+    shot("picture-3-nearer")
+    before = (OUT / "picture-2-cut.png").read_bytes()
+    check("dragged and sized, it is another part", (OUT / "picture-3-nearer.png").read_bytes() != before)
+    tap_exact("Turn")
+    shot("picture-4-turned")
+    tap_exact("Cancel")
+    check("Cancel changes nothing", not mine() and until_true(lambda: not says("Your picture, cut"), 5))
+    choose()
+    cutting()
+    tap_exact("Use")
+    until(mine, "the service has it", 20)
+    check("its contacts will see it soon", until_true(lambda: says(SEEN_SOON), 6))
+    shot("picture-5-set")
+    first = mine_bytes()
+    out = Path(root) / "made.jpg"
+    out.write_bytes(first)
+    made = subprocess.run(["identify", "-format", "%m %w %h", str(out)], capture_output=True, text=True, timeout=20).stdout
+    check("it is what the service takes", made == "JPEG 512 512" and len(first) <= 16384 or print("  ", made, len(first)))
+    shutil.copy(out, OUT / "picture-made.jpg")
+    left = adb("shell", f"run-as {PACKAGE} find cache/outgoing -name 'own-*'").strip()
+    check("the app keeps no copy of its own", "own-" not in left)
+    check("Sam has it, as theirs", sam_has(first))
+
+    # The phone's own camera app, on the emulator's drawn scene.
+    tap_exact("Change your picture")
+    tap_exact("Take a photo")
+    if until_true(lambda: says("Your picture, cut") or shutter(), 90):
+        cutting()
+        shot("picture-6-photo")
+        tap_exact("Cancel")
+        check("a photo from the camera app is there to cut, and Cancel leaves the picture", mine_bytes() == first)
+        left = adb("shell", f"run-as {PACKAGE} ls cache/camera").strip()
+        check("and the photo is kept nowhere", not left or print("  ", left))
+    else:
+        check("a photo from the camera app is there to cut", False)
+        to_settings()
+
+    broken = Path(root) / "broken"
+    broken.write_bytes(b"This is no picture.")
+    put(broken)
+    choose()
+    check("a file that is no picture is said to be none", until_true(lambda: says("This picture cannot be opened."), 8))
+    shot("picture-7-no-picture")
+    import struct
+    import zlib
+    head = b"IHDR" + struct.pack(">IIBBBBB", 60000, 60000, 8, 6, 0, 0, 0)
+    broken.write_bytes(b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + head + struct.pack(">I", zlib.crc32(head))
+                       + b"\0\0\x10\0IDAT" + b"\0" * 4096)
+    put(broken)
+    time.sleep(4)
+    choose()
+    time.sleep(3)
+    check("one that says it is larger than any picture is not opened", not says("Your picture, cut") and mine_bytes() == first
+          and bool(says("Settings")))
+
+    put(FACES / "dot.jpg")
+    choose()
+    cutting()
+    tap_exact("Use")
+    until(lambda: mine_bytes() not in (b"", first), "the picture is changed", 20)
+    check("a changed one says a copy of the old may be kept", until_true(lambda: says(SEEN_SOON_COPY), 6))
+    shot("picture-8-changed")
+    second = mine_bytes()
+    tap_exact("Change your name")
+    until(lambda: says("Your name"), "the name asked", 10)
+    time.sleep(0.8)
+    adb("shell", "input", "text", "Mia")
+    tap_exact("Change")
+    until(lambda: phone_ask({"cmd": "me"}).get("name") == "Mia", "the name changed", 15)
+    check("a changed name is said to be seen soon", until_true(lambda: says(SEEN_SOON), 6))
+    check("Sam has the new picture", sam_has(second))
+    check("and the new name", until_true(lambda: hers().get("suggested") == "Mia", 150))
+    sizes("picture-9-settings", ["Your name", "Change your picture", "Remove your picture", WHO_SEES_YOU])
+
+    # In a group, beside oneself.
+    group = phone_ask({"cmd": "group-create", "name": "Garden", "people": [phone_id("Sam")]})
+    to_people()
+    tap_exact("Garden")
+    until(lambda: says("Message Garden"), "the group", 15)
+    details("Garden")
+    seek("Members", 8)
+    time.sleep(1)
+    shot("picture-10-group")
+    check("a member of a group sees themselves in it", bool(says("You")) and bool(group))
+
+    # Sam's own, on the phone.
+    sams = lambda: next(c for c in phone_ask({"cmd": "contacts"})["contacts"] if c["name"] == "Sam")
+    to_people()
+    tap_exact("Sam")
+    details("Sam")
+    put(FACES / "dot.jpg")
+    seek("Set picture…", 10)
+    tap_exact("Set picture…")
+    check("one picked for Sam, who gives none, can only be removed", until_true(lambda: sams().get("own_picture") is True, 20)
+          and until_true(lambda: says("Remove picture"), 15) and not says("Use theirs again"))
+    ben = Path(root) / "ben.jpg"
+    subprocess.run(["convert", str(FACES / "ben.jpg"), "-resize", "512x512", "-strip", "-quality", "70", str(ben)], check=True, timeout=20)
+    sam.ask({"cmd": "my-picture", "picture": str(ben)})
+    his = Path(sam.ask({"cmd": "my-picture"})["picture"]).read_bytes()
+    check("once Sam gives one, the person's own stays, and his can be had",
+          until_true(lambda: says("Use theirs again"), 150) and sams()["own_picture"] is True)
+    tap_exact("Use theirs again")
+    check("the phone has Sam's, as his", until_true(lambda: pulled(sams()["picture"]) == his and sams()["own_picture"] is False, 150))
+    to_people()
+    shot("picture-11-list")
+    tap_exact("Sam")
+    details("Sam")
+    until(lambda: seek("Their picture", 10), "Their picture", 20)
+    shot("picture-12-theirs")
+    sizes("picture-12-theirs", ["Their picture", "Use this picture"])
+    seek("Use this picture", 10)
+    tap_exact("Use this picture")
+    check("Use this picture makes it the person's own for him", until_true(lambda: sams()["own_picture"] is True, 15))
+    check("and says so", until_true(lambda: says("Your picture for Sam") and says("Use theirs again"), 10))
+    shot("picture-13-own")
+    cy = Path(root) / "ana-small.jpg"
+    subprocess.run(["convert", str(FACES / "ana-on-her-side.jpg"), "-rotate", "90", "-gravity", "center", "-crop", "900x900+0+0",
+                    "+repage", "-resize", "512x512", "-strip", "-quality", "66", str(cy)], check=True, timeout=20)
+    sam.ask({"cmd": "my-picture", "picture": str(cy)})
+    now = Path(sam.ask({"cmd": "my-picture"})["picture"]).read_bytes()
+    time.sleep(75)
+    check("he changes his, and the person's choice stays", pulled(sams()["picture"]) == his and sams()["own_picture"] is True)
+    tap_exact("Use theirs again")
+    check("Use theirs again shows the one he has now",
+          until_true(lambda: pulled(sams()["picture"]) == now and sams()["own_picture"] is False, 150))
+    check("said to be his", until_true(lambda: says("Their picture"), 10))
+    shot("picture-14-theirs-again")
+
+    # Damaged on the phone: his initial, and the app goes on.
+    file = sams()["picture"]
+    adb("shell", f"run-as {PACKAGE} sh -c 'head -c 300 {file} > files/half; cat files/half > {file}'")
+    adb("shell", "am", "force-stop", PACKAGE)
+    time.sleep(2)
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
+    until(lambda: says("New chat"), "Chats again", 60)
+    time.sleep(2)
+    shot("picture-15-broken")
+    check("one damaged on the phone shows his initial", bool([n for n in screen() if n["text"] == "Sam"]))
+
+    to_settings()
+    tap_exact("Remove your picture")
+    check("taken away, the contacts may keep a copy, which is said", until_true(lambda: says(SEEN_SOON_COPY), 6))
+    check("and there is none", until_true(lambda: not mine() and says("Choose a picture"), 10))
+    shot("picture-16-removed")
+    check("nor has Sam one", until_true(lambda: not hers().get("picture"), 150))
+
+
+def shutter():
+    """Takes the photo in the emulator's camera app, and keeps it; says whether the app has it."""
+    nodes = screen()
+    hit = next((n for n in nodes if n["desc"] in ("Shutter", "Take photo", "Capture", "Done", "OK", "Confirm")
+                or n["text"] in ("Done", "OK", "While using the app", "Only this time", "Allow", "Next", "Got it")), None)
+    if hit:
+        adb("shell", "input", "tap", *hit["at"])
+        time.sleep(2)
+    return False
 
 
 def phone_environment(**env):

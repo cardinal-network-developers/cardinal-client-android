@@ -191,6 +191,7 @@ internal const val REQUEST_ROWS = """
 | 239 | `approval-set` | 1 `id` ref, 2 `all` bool, 3 `spaces` [ref] |  |
 | 240 | `copy-keep` | 1 `space` ref, 2 `message` ref, 3 `into` ref, 4 `new` bool | 2 `space` bytes, 3 `name` text, 4 `already` bool, 5 `node` bytes |
 | 244 | `app-rename` | 1 `space` ref, 2 `name` text | 2 `space` bytes, 3 `name` text |
+| 245 | `my-picture` | 1 `picture` text | 2 `picture` text |
 """
 
 /** What the service's program writes when asked with an option: its reply's fields. */

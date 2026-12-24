@@ -1,4 +1,4 @@
-// Generated from interface/interface.bin (node 78b54d1b (cardinal_node next-update: one question for a program, D366; a program asks to delete or leave, D367; a copy sent and kept, D368; what is deleted is erased after a wait, D369; the person's own name for a space, D370; cardinal2, interface 5); sha-256 4460fc415d3ead1bc873455a03f2c1b3a2a6094922d04e248cbf27238e9af446)
+// Generated from interface/interface.bin (node 5f043e6a joined with 78b54d1b (cardinal_node own-picture on next-update: one question for a program, D366; a program asks to delete or leave, D367; a copy sent and kept, D368; what is deleted is erased after a wait, D369; the person's own name for a space, D370; a person's own picture, D371; cardinal2, interface 5); sha-256 cf67f5e11d56dc5df25aeed3bccbe947d4164a450cc4456644efea507b14a3c8)
 // by generator/ (./gradlew :generator:generate). Do not change it by hand: every build
 // of the app checks it is what interface.bin gives (:generator:checkGenerated).
 package network.cardinal.client.wire
@@ -1929,5 +1929,13 @@ object Asks {
         @JvmField val name: String? = null,
     ) : Args<Records.Replies.AppRename>(Descs.Q_APP_RENAME) {
         override fun wireValues() = arrayOf<Any?>(space, name)
+    }
+
+    /** `my-picture` (245) */
+    class MyPicture(
+        /** 1 `picture` text, optional */
+        @JvmField val picture: String? = null,
+    ) : Args<Records.Replies.MyPicture>(Descs.Q_MY_PICTURE) {
+        override fun wireValues() = arrayOf<Any?>(picture)
     }
 }

@@ -667,6 +667,18 @@ keyboard that does not learn them (`RecoveryWords`, which removing a device
 uses too), go to the service, and are kept nowhere, nor in the picture of
 recent apps. One left before there were deletions has Clear away alone.
 
+The person's own picture (D371, OwnPicture.kt) is beside their name in
+Settings: Choose a picture, Take a photo (the phone's own camera app, as in
+a chat), Change and Remove (`my-picture`), and beneath, who sees both. A
+dialog cuts a square of it, dragged, sized and turned; a photo comes upright,
+and is kept nowhere once it is read. It is made as large as looks well in the
+16 KB the service takes, by the rule the Linux client has. Their own picture
+stands for them wherever they are listed themselves. A contact's Details say
+whose the picture is (`own_picture`): Their picture, with Use this picture,
+which keeps it when they change theirs, or Your picture for them, with Use
+theirs again. A picture that cannot be opened, or says it is larger than any
+is, shows the initial.
+
 A program of another app reaches the service through this app, since the
 service's sockets are in the app's own folder (ApplicationBridge.kt;
 `applications.md` says how an app's developer uses it). It binds to

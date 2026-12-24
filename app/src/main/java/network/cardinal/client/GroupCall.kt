@@ -261,7 +261,7 @@ private fun Face(app: AppModel, video: CallVideo, tile: Tile, picture: ImageBitm
         } else {
             val side = minOf(tile.rect.w, tile.rect.h) / 2.2
             Box(Modifier.align(Alignment.Center)) {
-                Avatar(label.take(1).uppercase().ifEmpty { "?" }, with(density) { side.toFloat().toDp() }.value.toInt().coerceIn(32, 112), who?.picture)
+                Avatar(label.take(1).uppercase().ifEmpty { "?" }, with(density) { side.toFloat().toDp() }.value.toInt().coerceIn(32, 112), app.pictureOf(who?.you == true, who?.picture))
             }
         }
         if (label.isNotEmpty()) {

@@ -545,6 +545,17 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** The name this person gives themselves, as Your devices shows it. */
     var myName by mutableStateOf("")
         private set
+
+    /** The person's own picture (D371), a file on this phone; and whether the service knows of one at all. */
+    var myPicture by mutableStateOf<String?>(null)
+        private set
+    var hasMyPicture by mutableStateOf(false)
+        private set
+
+    /** The picture chosen, being cut; and whether the cut is on its way to the service. */
+    var cutting by mutableStateOf<android.graphics.Bitmap?>(null)
+    var settingPicture by mutableStateOf(false)
+        private set
     var callState by mutableStateOf("")
         private set
     var callSeconds by mutableStateOf(0L)
@@ -922,6 +933,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             lookForNewDevices(status)
             loadCall()
             val them = service.ask(Asks.Conversations()).conversations.map(::personFrom)
+            loadMyPicture()
             val groups = service.ask(Asks.Groups())
             // Groups and people together, the most recent first.
             val made = groups.groups.map(::groupFrom)
@@ -3788,7 +3800,63 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Changes the name this person gives themselves, on all their devices. */
     fun setMe(name: String) = act {
         myName = service.ask(Asks.Me(name = name.trim())).name
+        note = SEEN_SOON
     }
+
+    /** A service from before D371 knows of no picture, and nothing is said of one. */
+    private suspend fun loadMyPicture() {
+        val mine = try {
+            service.ask(Asks.MyPicture())
+        } catch (_: ServiceError) {
+            null
+        }
+        hasMyPicture = mine != null
+        myPicture = mine?.picture?.ifEmpty { null }
+    }
+
+    /** Opens the picture chosen, to be cut; [photo] is one just taken for this, and goes. */
+    fun cutPicture(from: android.graphics.ImageDecoder.Source, photo: File? = null) {
+        viewModelScope.launch {
+            try {
+                cutting = withContext(Dispatchers.IO) { openedPicture(from) }
+            } catch (e: NotOpened) {
+                say(e.message.orEmpty())
+            } finally {
+                photo?.delete()
+            }
+        }
+    }
+
+    /** Gives the square to the service, which keeps what draws it and nothing else; this app's own file of it goes. */
+    fun useMyPicture(p: android.graphics.Bitmap, cut: Cut) {
+        if (settingPicture) return
+        settingPicture = true
+        val first = myPicture == null
+        val file = File(cache("outgoing"), "own-${System.currentTimeMillis()}.jpg")
+        act {
+            try {
+                val made = withContext(Dispatchers.IO) { madePicture(p, cut)?.also(file::writeBytes) }
+                if (made == null) {
+                    note = CANNOT_OPEN_PICTURE
+                } else {
+                    service.ask(Asks.MyPicture(picture = file.path))
+                    note = if (first) SEEN_SOON else SEEN_SOON_COPY
+                }
+                cutting = null
+            } finally {
+                file.delete()
+                settingPicture = false
+            }
+        }
+    }
+
+    fun removeMyPicture() = act {
+        service.ask(Asks.MyPicture(picture = ""))
+        note = SEEN_SOON_COPY
+    }
+
+    /** What a list of people shows for one of them: for the person themselves, whom the service gives no picture of, their own. */
+    fun pictureOf(you: Boolean, picture: String?): String? = if (you) myPicture else picture
 
     /** Calls someone by the name they gave themselves again. */
     fun clearName(id: Id) = act {
