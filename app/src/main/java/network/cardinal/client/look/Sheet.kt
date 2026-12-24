@@ -98,7 +98,7 @@ fun Sheet(what: JSONObject, s: Stage) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val close = { scope.launch { state.hide() }.invokeOnCompletion { s.sheet = null } }
-    ModalBottomSheet({ s.sheet = null }, sheetState = state, containerColor = MaterialTheme.colorScheme.background, dragHandle = null) {
+    ModalBottomSheet({ s.sheet = null }, sheetState = state, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, dragHandle = null) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 20.dp)) {
             if (kinds.size > 1) Chips(kinds.map { it.getString("name").upper() }, kinds.indexOf(kind)) { kind = kinds[it] }
             key(kind) { Lines(what, kind, s) { close() } }

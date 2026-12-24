@@ -75,6 +75,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.StrokeCap
@@ -162,10 +163,13 @@ fun Say(s: Stage, messages: SnackbarHostState) {
 private fun Dressed(s: Stage, content: @Composable () -> Unit) {
     val t = s.screen?.getJSONObject("theme") ?: return content()
     val paper = s.screen!!.paint("paper")
-    val base = if (t.getBoolean("dark")) darkColorScheme() else lightColorScheme()
+    val dark = t.getBoolean("dark")
+    val base = if (dark) darkColorScheme() else lightColorScheme()
+    // what is over a dark page is told from it by being lighter
+    val over = if (dark) t.paint("card").compositeOver(paper) else paper
     val color = base.copy(
         primary = t.paint("strong"), onPrimary = t.paint("on_strong"), background = paper, onBackground = t.paint("ink"),
-        surface = paper, onSurface = t.paint("ink"), onSurfaceVariant = t.paint("soft"), surfaceContainer = paper, surfaceContainerHigh = paper,
+        surface = paper, onSurface = t.paint("ink"), onSurfaceVariant = t.paint("soft"), surfaceContainer = over, surfaceContainerHigh = over,
         outlineVariant = t.paint("hair"), secondaryContainer = t.paint("tint"), onSecondaryContainer = t.paint("accent"),
         inverseSurface = t.paint("ink"), inverseOnSurface = paper, inversePrimary = paper,
     )
