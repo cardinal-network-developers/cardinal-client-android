@@ -152,6 +152,9 @@ V0_1_BIN = os.environ.get("CARDINAL_0_1_BIN")
 FROM_0_1 = "That is from Cardinal 0.1. Both devices need Cardinal Contact."
 SHARER = str(Path(__file__).resolve().parent.parent / "sharer/build/outputs/apk/debug/sharer-debug.apk")
 APK = HERE / "app/build/outputs/apk/debug/app-debug.apk"
+# What it calls itself, as built here; DRIVE_APP_VERSION for a file built elsewhere.
+APP_VERSION = os.environ.get("DRIVE_APP_VERSION") or re.search(
+    r'versionName = "(.*)"', (HERE / "app/build.gradle.kts").read_text())[1]
 # Reads QR codes off a screenshot as a camera would: the GTK client's
 # `read_qr` example, built there by the drive where it is not built yet
 # (READ_QR names one built elsewhere; CLIENT_GTK, the GTK client's folder).
@@ -8617,7 +8620,8 @@ def phone_pair_stop(ctx):
         if phone_ask({"cmd": "status"}).get("identity") is not None or not says("Welcome to Cardinal Contact"):
             phone_afresh()
         package = adb("shell", "dumpsys", "package", PACKAGE)
-        check("the app says 0.2.3 (versionName, as About shows it)", "versionName=0.2.3" in package)
+        check(f"the app says {APP_VERSION} (versionName, as About shows it)",
+              re.search(r"versionName=(\S+)", package)[1] == APP_VERSION)
         desk.cli("init", "--yes", "--name", "Pat", "--device-name", "pat-desk")
         desk_id = desk.ask({"cmd": "status"})["identity"]
         adb("forward", f"tcp:{PHONE_PORT}", f"tcp:{PHONE_PORT}")
