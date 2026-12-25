@@ -403,8 +403,15 @@ def kinds(p, ben):
     p.tap(paper, secs=40)
     p.find(paper, secs=40)
     turn(True)
-    p.down_to(paper)
+    keyboard_away()  # it is back with the name, over the rest
+    for _ in range(8):
+        if p.has(paper):
+            break
+        sh("input", "swipe", 1200, 900, 1200, 450, 400)
+    p.find(paper, secs=2)
     turn(False)
+    keyboard_away()
+    p.down_to(paper)
     check("turned, the file has its name", true(lambda: p.has(paper), 10))
     there(p, "the bill", lambda: written(p, "Water") and p.has("No day") and p.has("Choose a file…") and any(n["on"] for n in p.nodes()), turned=False)
     p.shot("kept-6-kinds")
