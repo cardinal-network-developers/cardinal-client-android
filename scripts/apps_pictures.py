@@ -38,8 +38,11 @@ def main(only):
                 if len(names) == 2:
                     p.shot("apps-offered")
                 p.tap("Join")
-                p.tap("All apps", secs=60)
-                p.find(names[-1])
+                p.find("More", secs=60)
+                p.tap("Chats")
+                p.find("New chat")
+            p.tap("Apps")
+            p.find(names[0], secs=60)
             for tag, how in SHAPES.items():
                 if only and tag not in only:
                     continue
@@ -52,7 +55,9 @@ def main(only):
                 time.sleep(1)
                 p.shot(f"apps-{tag}-list")
                 for i, (name, (*_, one)) in enumerate(zip(names, KNOWN)):
-                    p.tap(name)
+                    # below its application, which may be called the same
+                    p.down_to(name)
+                    p.tap(name, nth=len([n for n in p.nodes() if n["name"] == f"New: {name}"]))
                     p.find("More")
                     time.sleep(2)
                     p.shot(f"apps-{tag}-{i}")
@@ -79,7 +84,7 @@ def main(only):
                             p.shot(f"apps-{tag}-{i}-bare")
                             p.back()
                     p.tap("All apps")
-                    p.find(name)
+                    p.find("Apps")
             print("all of it", flush=True)
         except BaseException:
             p.shot("failed")

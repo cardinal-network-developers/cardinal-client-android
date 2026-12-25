@@ -3,7 +3,7 @@
 use crate::bringing::{Bringing, Import};
 use look::when::Zone;
 use look::{About, Did, Document, Does, Id, Kind, Measure, Room, Session, Tap, Type, Value};
-use opens::{App, Bring, Called, Can, Do, News, Place, Question, Service, Way};
+use opens::{App, Bring, Called, Can, Do, Entry, News, Place, Question, Service, Way};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as Json};
 use std::collections::{HashMap, HashSet};
@@ -36,8 +36,8 @@ pub enum Ask {
     Go(Id, String),
     /// Those somebody is in, by the start of their identity.
     With(String),
-    /// A new one of an application, by its place among them, and its name.
-    New(usize, String),
+    /// A new one of an application, by what the page of them knows it by, and its name.
+    New(String, String),
     Share,
     /// The person is asked about leaving the open one, or deleting it: that it is gone then is said there.
     Leaving,
@@ -192,7 +192,12 @@ impl Window {
             Ask::With(who) => {
                 return self.places.iter().filter(|p| p.who.iter().any(|w| w.starts_with(&who))).map(line).collect();
             }
-            Ask::New(app, name) => self.tell(Do::Ask(Question::New { app, name: name.split_whitespace().collect::<Vec<_>>().join(" ") })),
+            Ask::New(key, name) => {
+                let app = self.kinds().into_iter().find(|k| k.key() == key).and_then(|k| k.app);
+                if let Some(app) = app {
+                    self.tell(Do::Ask(Question::New { app, name: name.split_whitespace().collect::<Vec<_>>().join(" ") }));
+                }
+            }
             Ask::Copy => {
                 if let Some(of) = self.open.clone() {
                     let look = s.wears().to_owned();
@@ -503,13 +508,23 @@ impl Window {
 
     /// The page before one is open.
     pub fn start(&self) -> Json {
-        let kind = |a: &App| json!({ "name": a.doc.name, "sentence": a.sentence, "icon": icon(Some(a)) });
+        let place = |p: &Place| json!({ "id": p.id, "name": p.name, "under": p.whose() });
+        let kind = |k: Entry| {
+            json!({
+                "key": k.key(), "name": k.name, "says": k.says, "icon": icon(k.app.as_deref()),
+                "new": k.app.is_some().then(|| k.new_one()), "places": k.places.iter().map(place).collect::<Vec<_>>(),
+            })
+        };
         json!({
             "known": self.known,
             "until": self.want.as_ref().map(|w| &w.1).filter(|u| !u.is_empty()),
-            "places": self.places.iter().map(line).collect::<Vec<_>>(),
-            "apps": self.way.apps.iter().map(|a| kind(a)).collect::<Vec<_>>(),
+            "none": self.places.is_empty(),
+            "kinds": self.kinds().into_iter().map(kind).collect::<Vec<_>>(),
         })
+    }
+
+    fn kinds(&self) -> Vec<Entry> {
+        opens::kinds(&self.way.apps, &self.places)
     }
 
     /// Opens the space that is wanted, if it is there; or answers the page before one is open.
@@ -597,7 +612,7 @@ impl Window {
     }
 }
 
-/// A line of the list of spaces.
+/// A line for a space on the page of somebody who is in it.
 pub fn line(p: &Place) -> Json {
     json!({ "id": p.id, "name": p.name, "under": p.under(), "icon": icon(p.app.as_deref()) })
 }
@@ -715,7 +730,7 @@ mod tests {
         news.send(News::Gone { space: "0c".into(), now: None }).unwrap();
         let h = w.hear(false);
         assert_eq!(h["said"], json!(["“Suppers” is no longer among your apps."]));
-        assert_eq!((&h["start"]["places"][0]["id"], &h["start"]["places"][0]["under"]), (&json!("0b"), &json!("Shopping list")));
+        assert_eq!((&h["start"]["kinds"][0]["name"], &h["start"]["kinds"][0]["places"]), (&json!("Shopping list"), &json!([{ "id": "0b", "name": "Food", "under": "Only you" }])));
 
         ask(&mut w, Ask::Go("0b".into(), String::new()));
         ask(&mut w, Ask::Leaving);

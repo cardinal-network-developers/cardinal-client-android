@@ -734,6 +734,8 @@ class AppModel(application: Application, saved: SavedStateHandle) : AndroidViewM
         return bundleOf(
             PAGE to ArrayList(screen.inWords()),
             DEVICES_FROM to devicesFrom?.let { ArrayList(it.inWords()) },
+            CAME_FROM to cameFrom?.let { ArrayList(it.inWords()) },
+            CAME_TO to cameTo,
             FOLDER to path,
             WRITING to w?.let { arrayListOf(it.chat.key, it.replying?.hex.orEmpty(), it.editing?.hex.orEmpty(), it.text) },
             RENAMING to r?.let { arrayListOf(it.space.hex, it.name, "${it.others}") },
@@ -903,6 +905,8 @@ class AppModel(application: Application, saved: SavedStateHandle) : AndroidViewM
         private const val WHERE = "where"
         private const val PAGE = "page"
         private const val DEVICES_FROM = "devices-from"
+        private const val CAME_FROM = "came-from"
+        private const val CAME_TO = "came-to"
         private const val FOLDER = "folder"
         private const val WRITING = "writing"
         private const val RENAMING = "renaming"
@@ -927,6 +931,7 @@ class AppModel(application: Application, saved: SavedStateHandle) : AndroidViewM
         copySaid = null
         if ((next as? Screen.Chat)?.id != writing?.chat) writing = null
         if (next !is Screen.Add) invitationTyped = ""
+        cameFrom = null
         screen = next
         emptied = null
         if (next is Screen.Files) path = ""
@@ -952,12 +957,54 @@ class AppModel(application: Application, saved: SavedStateHandle) : AndroidViewM
 
     private var devicesFrom: Screen? = was?.page(DEVICES_FROM)
 
+    /**
+     * The page of the contact or group, or Chats, that a space of an
+     * application or a shared folder was opened from, which Back leads to
+     * from it (D384); none where it was opened under Apps or Files.
+     */
+    private var cameFrom by mutableStateOf(was?.page(CAME_FROM))
+
+    /** The folder that was opened so. */
+    private var cameTo = was?.getString(CAME_TO).orEmpty()
+
+    /** [cameFrom], as the group is now where it moved on; none where whoever it is of is gone. */
+    private fun from(): Screen? {
+        val at = cameFrom ?: return null
+        val id = (at as? Screen.Chat)?.id ?: (at as? Screen.About)?.id ?: return at
+        // nothing is listed yet as the app comes back
+        val now = if (people.isEmpty() || people.any { it.id == id }) id else movedTo(people, id) ?: return null
+        return if (at is Screen.Chat) Screen.Chat(now) else Screen.About(now)
+    }
+
+    /** A page that something of a contact's can be opened from, and gone back to. */
+    private fun here(): Screen? = screen.takeIf { it is Screen.Chat || it is Screen.About || it is Screen.People }
+
+    /** Where Back leads to from a space of an application, in words. */
+    fun outOfApp(): String = when (val at = from()) {
+        null -> "All apps"
+        is Screen.Chat -> people.firstOrNull { it.id == at.id }?.name
+        is Screen.About -> people.firstOrNull { it.id == at.id }?.name
+        else -> null
+    } ?: "Chats"
+
+    /** Out of a space of an application: to where it was opened from, or the page of them all, which is on show then. */
+    fun leaveApp() {
+        if (from() != null) back()
+    }
+
+    /** The person goes on from the page of them all. */
+    fun stayInApps() {
+        cameFrom = null
+    }
+
     fun back(): Boolean {
         val s = screen
-        if (s == Screen.Files && path.isNotEmpty()) {
+        if (s == Screen.Files && path.isNotEmpty() && (path != cameTo || from() == null)) {
             up()
             return true
         }
+        // nothing opens by itself later that was not waited for
+        if (s == Screen.Apps && cameFrom != null) Stage.of(getApplication()).close()
         val to = leadsBackTo(s) ?: return false
         if (s == Screen.Devices) devicesFrom = null
         show(to)
@@ -976,7 +1023,8 @@ class AppModel(application: Application, saved: SavedStateHandle) : AndroidViewM
         is Screen.OfKind -> Screen.OfProgram(at.key)
         is Screen.OneThing -> Screen.Things(at.kind)
         is Screen.Part, Screen.Seen -> Screen.Settings
-        is Screen.Chat, is Screen.Add, Screen.Settings, Screen.Files, Screen.Apps, Screen.Review, Screen.ReachPeople, Screen.OtherDevices -> Screen.People
+        Screen.Files, Screen.Apps -> from() ?: Screen.People
+        is Screen.Chat, is Screen.Add, Screen.Settings, Screen.Review, Screen.ReachPeople, Screen.OtherDevices -> Screen.People
     }
 
     /** The page on show and those that Back leads to from it, each in turn: these keep their place. */
@@ -1786,6 +1834,7 @@ class AppModel(application: Application, saved: SavedStateHandle) : AndroidViewM
      * answer about someone just refused is given once, whatever it is.
      */
     fun answer(about: Waiting, answer: Answer) = act {
+        val from = here()
         // A told card goes at the person's OK, and sends nothing.
         if (about in told) {
             told = told - about
@@ -1796,7 +1845,7 @@ class AppModel(application: Application, saved: SavedStateHandle) : AndroidViewM
             try {
                 val reply = service.ask(r.ask!!)
                 tellIfWaiting(reply, r.group)
-                if (reply is Records.Replies.AppJoin) Id(reply.space).let { openSpace(it.hex, onItsWay(reply.name, sharedBy[it])) }
+                if (reply is Records.Replies.AppJoin) Id(reply.space).let { openSpace(it.hex, onItsWay(reply.name, sharedBy[it]), from) }
                 (r.ask as? Asks.AppTakeOn)?.let { note = tookOnLine(about.subject ?: "it", it.yes == true) }
                 if (reply is Records.Replies.Refresh) note = letInLine(about.subject ?: "it", reply.leftOut)
             } catch (e: ServiceError) {
@@ -1828,9 +1877,10 @@ class AppModel(application: Application, saved: SavedStateHandle) : AndroidViewM
         emptyList()
     }
 
-    /** Opens a space of an application, at once or as it arrives, with [until] said for as long. */
-    fun openSpace(space: String, until: String) {
+    /** Opens a space of an application, at once or as it arrives, with [until] said for as long. Back leads to [from] again. */
+    fun openSpace(space: String, until: String, from: Screen? = here()) {
         show(Screen.Apps)
+        cameFrom = from
         Stage.of(getApplication()).go(space, until)
     }
 
@@ -4247,6 +4297,8 @@ class AppModel(application: Application, saved: SavedStateHandle) : AndroidViewM
             return@act
         }
         if (fromCall) callAside = true
+        cameFrom = here().takeUnless { fromCall }
+        cameTo = at
         screen = Screen.Files
         path = at
     }

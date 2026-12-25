@@ -713,6 +713,7 @@ said at the foot of the page (`members`' `waiting`).
     CARDINAL2_BIN=…/cardinal2 LOOK_EMULATOR=5596 scripts/apps.py           # Join to a recipe, timed, and the rest by finger
     CARDINAL2_BIN=…/cardinal2 LOOK_EMULATOR=5596 scripts/apps_pictures.py  # a phone and a tablet, light, dark, small and large words
 
+    … scripts/apps_kinds.py # each application once with its spaces below it, and Back to where one was opened from
     … scripts/apps_days.py  # every kind of field on the sheet: days, times, choices, switches, files; and what is opened
     … scripts/patterns.py   # a pattern ticked by finger: one large target, one back, the screen on
     … scripts/apart.py      # the same pattern on two devices that cannot reach each other for a while

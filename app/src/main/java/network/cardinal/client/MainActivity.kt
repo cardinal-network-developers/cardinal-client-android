@@ -337,7 +337,7 @@ class MainActivity : ComponentActivity() {
             Notices.OPEN_CHATS -> model.show(Screen.People)
             OPEN_SPACE -> {
                 handedLooks(this, intent)
-                intent.getStringExtra(SPACE)?.let { model.openSpace(it, "It opens here as soon as it is found.") } ?: model.show(Screen.Apps)
+                intent.getStringExtra(SPACE)?.let { model.openSpace(it, "It opens here as soon as it is found.", from = null) } ?: model.show(Screen.Apps)
             }
             CardinalService.RING -> overLock(true)
             CardinalService.ANSWER -> {

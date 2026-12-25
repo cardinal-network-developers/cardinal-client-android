@@ -11,6 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import network.cardinal.client.look.Stage
+import network.cardinal.client.look.map
 
 /**
  * A build that stands beside the app itself, to try one thing in alone: with
@@ -88,8 +89,8 @@ object Trial {
             s.said = null
             // the only one there is opens
             if (until { s.screen != null || s.start?.optBoolean("known") == true } && s.screen == null) {
-                val places = s.start?.getJSONArray("places")
-                if (places?.length() == 1) places.getJSONObject(0).let { s.go(it.getString("id"), "Opening ${it.getString("name")}") }
+                val places = s.start?.getJSONArray("kinds")?.map { getJSONObject(it).getJSONArray("places") }.orEmpty().flatMap { all -> all.map { getJSONObject(it) } }
+                places.singleOrNull()?.let { s.go(it.getString("id"), "Opening ${it.getString("name")}") }
             }
             ready = true
         }

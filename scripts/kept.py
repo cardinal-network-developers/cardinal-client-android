@@ -254,12 +254,11 @@ def lists(p, ben):
     step("a list being named")
     chats(p)
     p.tap("Apps")
-    p.tap("New") if p.has("New") else None
-    p.tap("Shopping list")
-    p.find("New: Shopping list")
+    p.tap("New: Shopping list")
+    p.find("Start it")
     p.type("Groceries fo")
     keyboard_away()
-    there(p, "the name of the new list", lambda: written(p, "Groceries fo") and p.has("New: Shopping list"))
+    there(p, "the name of the new list", lambda: written(p, "Groceries fo") and p.has("Start it"))
     p.tap("Start it")
 
     step("a row being added")
@@ -308,9 +307,7 @@ def lists(p, ben):
     check("and where none was open, none is", true(lambda: p.has("Groceries fo") and p.has("Files")) and not p.has("New item"))
 
     step("a row in something just made")
-    p.tap("New")
-    p.tap("Recipes")
-    p.find("New: Recipes")
+    p.tap("New: Recipes")
     p.tap("Start it")
     p.tap("New recipe", secs=40)
     time.sleep(1)

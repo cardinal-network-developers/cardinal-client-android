@@ -115,6 +115,9 @@ class Around(
     val people: (space: String, name: String) -> Unit,
     /** An icon of its own on the home screen: none where this phone has no place for one. */
     val pin: ((screen: JSONObject) -> Unit)?,
+    /** Where Back leads to from it, in words, and going there once nothing is open. */
+    val to: String,
+    val out: () -> Unit,
 )
 
 /** One space on the screen: what its look draws, and round it a bar, a button and what is said. [strip]: something of the window's stands above it. */
@@ -148,7 +151,7 @@ fun SpacePage(s: Stage, around: Around, strip: Boolean) {
         s.looking?.let { Large(it, s) }
         if (s.work) Awake(s.stirs)
     }
-    BackHandler { if (s.finding != null) s.find(null) else s.back() }
+    BackHandler { if (s.finding != null) s.find(null) else s.back(around.out) }
 }
 
 /** Says at the foot of the window what is to be said, once the person is there to read it. */
@@ -238,10 +241,10 @@ private fun Chrome(s: Stage, screen: JSONObject, around: Around) {
             val find = s.finding
             if (find == null) {
                 // where it goes
-                val to = if (s.trial && s.opened == s.first) "Not kept yet" else if (s.opened == null) "All apps" else screen.words("up") ?: screen.getString("name")
+                val to = if (s.trial && s.opened == s.first) "Not kept yet" else if (s.opened == null) around.to else screen.words("up") ?: screen.getString("name")
                 Box(Modifier.weight(1f)) {
                     Row(
-                        Modifier.clickable(onClickLabel = "go back", role = Role.Button) { s.back() }.height(BAR).padding(horizontal = 12.dp),
+                        Modifier.clickable(onClickLabel = "go back", role = Role.Button) { s.back(around.out) }.height(BAR).padding(horizontal = 12.dp),
                         Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
                     ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, null, Modifier.size(20.dp), start)

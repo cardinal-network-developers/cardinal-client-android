@@ -90,7 +90,7 @@ class Stage private constructor(val context: Context) {
     private val still = { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
 
     /** The page before one is open: those there are; none while one is. */
-    var start by mutableStateOf<JSONObject?>(JSONObject("""{"known": false, "places": [], "apps": []}"""))
+    var start by mutableStateOf<JSONObject?>(JSONObject("""{"known": false, "none": true, "kinds": []}"""))
         private set
     var screen by mutableStateOf<JSONObject?>(null)
     var tree by mutableStateOf<Node?>(null)
@@ -660,15 +660,16 @@ class Stage private constructor(val context: Context) {
         act(look.ask("Delete", thing))
     }
 
-    /** One step back: from one thing to its list, and from the list to the page of them all. */
-    fun back() {
+    /** One step back: from one thing to its list, and from the list [out] of it. */
+    fun back(out: () -> Unit) {
         again = null
         if (trial && opened == first) return tryOn(false)
         if (opened == null) {
             // what could be undone was said of the list that is left
             said = null
             finding = null
-            return close()
+            close()
+            return out()
         }
         look.ask("Back")
         returning = true

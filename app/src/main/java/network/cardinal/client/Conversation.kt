@@ -1330,7 +1330,7 @@ private fun ThingsCard(app: AppModel, c: HostCard, t: Things) {
     } else {
         val id = (app.screen as? Screen.Chat)?.id
         val stands = c.newest && (c.state == CardState.ACCEPTED || c.state == CardState.OFFERED)
-        SystemLine(cardSystemLine(c), if (stands && id != null) ({ app.show(Screen.Keeping(id)) }) else null)
+        SystemLine(cardSystemLine(c), if (stands && id != null) ({ app.show(Screen.Keeping(id, from = Screen.Chat(id))) }) else null)
     }
 }
 

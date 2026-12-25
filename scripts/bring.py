@@ -128,7 +128,7 @@ def main():
             front()
             p.tap("Apps", secs=60)
             time.sleep(1)
-            p.tap("Patterns", secs=60)
+            p.tap("New: Patterns", secs=60)
             p.tap("Start it")
             p.tap("New pattern", secs=30)
             p.tap("Bring in from a PDF or photos")

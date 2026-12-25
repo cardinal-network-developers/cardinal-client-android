@@ -8,18 +8,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -45,6 +48,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
@@ -55,8 +63,8 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import network.cardinal.client.look.AppIcon
 import network.cardinal.client.look.Around
-import network.cardinal.client.look.Say
 import network.cardinal.client.look.ImportPage
+import network.cardinal.client.look.Say
 import network.cardinal.client.look.SpacePage
 import network.cardinal.client.look.Stage
 import network.cardinal.client.look.homeIcon
@@ -106,6 +114,8 @@ private fun around(app: AppModel): Around {
         rename = { space, name -> id(space)?.let { app.askToRename(it, name) } },
         people = { space, name -> id(space)?.let { app.askWhoIsIn(it, name) } },
         pin = if (ShortcutManagerCompat.isRequestPinShortcutSupported(context)) ({ pin(context, it) }) else null,
+        to = app.outOfApp(),
+        out = app::leaveApp,
     )
 }
 
@@ -145,19 +155,14 @@ private fun AppsList(app: AppModel, s: Stage, start: JSONObject, notes: Snackbar
     LaunchedEffect(Unit) { s.shown() }
     val messages = remember { SnackbarHostState() }
     Say(s, messages)
-    var starting by remember { mutableStateOf(false) }
     var naming by rememberSaveable { mutableStateOf<String?>(null) }
-    val places = start.getJSONArray("places").map { getJSONObject(it) }
-    val apps = start.getJSONArray("apps").map { getJSONObject(it) }
+    val kinds = start.getJSONArray("kinds").map { getJSONObject(it) }
     val until = start.words("until")
     Scaffold(
         topBar = { TopAppBar(title = { Text(if (Trial.ON) NAME else "Apps") }) },
         snackbarHost = {
             SnackbarHost(notes)
             SnackbarHost(messages)
-        },
-        floatingActionButton = {
-            if (places.isNotEmpty() && until == null) FloatingActionButton({ starting = true }) { Icon(Icons.Filled.Add, "New") }
         },
     ) { inner ->
         if (until != null) {
@@ -167,44 +172,62 @@ private fun AppsList(app: AppModel, s: Stage, start: JSONObject, notes: Snackbar
             ) {
                 CircularProgressIndicator()
                 Text(until, textAlign = TextAlign.Center)
-                TextButton({ s.close() }) { Text("See the others") }
+                TextButton({ app.stayInApps(); s.close() }) { Text("See the others") }
             }
             return@Scaffold
         }
-        Column(Modifier.padding(inner).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 88.dp)) {
+        Column(Modifier.padding(inner).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             s.desk?.let { AppRow(it.getJSONObject("icon"), "Pages for ${it.getString("name")}", "They are not in it yet. Go on with it here.", lines = 2) { s.bringing = true } }
             // what friends share waits here as well as in Chats, for this is where it will be
             app.waiting.filter { it.offersSpace }.forEach { RequestRow(app, it) }
-            for (p in places) {
-                val name = p.getString("name")
-                AppRow(p.getJSONObject("icon"), name, p.getString("under")) { s.go(p.getString("id"), opensSoon(name)) }
-            }
-            if (places.isEmpty() && start.getBoolean("known")) {
-                Text(APPS_SAYS, Modifier.padding(16.dp, 4.dp, 16.dp, 12.dp), MaterialTheme.colorScheme.onSurfaceVariant)
-                Kinds(apps) { naming = apps[it].getString("name") }
-            }
+            if (!start.getBoolean("known")) return@Column
+            if (start.getBoolean("none")) Text(APPS_SAYS, Modifier.padding(16.dp, 4.dp, 16.dp, 12.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+            for (k in kinds) Kind(k, { naming = k.getString("key") }) { id, name -> app.stayInApps(); s.go(id, opensSoon(name)) }
         }
     }
-    if (starting) {
-        AlertDialog(
-            onDismissRequest = { starting = false },
-            title = { Text("New") },
-            text = { Column(Modifier.verticalScroll(rememberScrollState())) { Kinds(apps) { starting = false; naming = apps[it].getString("name") } } },
-            confirmButton = { TextButton({ starting = false }) { Text("Cancel") } },
-        )
-    }
     // there again with the app, it waits for what there is to start
-    apps.indexOfFirst { it.getString("name") == naming }.takeIf { it >= 0 }
-        ?.let { i -> Naming(naming!!, { naming = null }) { s.look.ask("New", JSONArray(listOf(i, it))) } }
+    kinds.firstOrNull { it.getString("key") == naming }?.let { k ->
+        Naming(k.getString("name"), { naming = null }) { app.stayInApps(); s.look.ask("New", JSONArray(listOf(k.getString("key"), it))) }
+    }
 }
 
-/** The applications a new one can be of, each with its sentence. */
+/** An application, once, with the way to begin a new one; and below it the spaces of it. */
 @Composable
-private fun Kinds(apps: List<JSONObject>, picked: (Int) -> Unit) = apps.forEachIndexed { i, a ->
-    AppRow(a.getJSONObject("icon"), a.getString("name"), a.getString("sentence"), lines = 3) { picked(i) }
+private fun Kind(k: JSONObject, new: () -> Unit, open: (id: String, name: String) -> Unit) = Card(
+    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+) {
+    val color = MaterialTheme.colorScheme
+    val places = k.getJSONArray("places").map { getJSONObject(it) }
+    Row(Modifier.fillMaxWidth().padding(16.dp, 12.dp, 12.dp, 12.dp), Arrangement.spacedBy(AFTER_ICON), Alignment.CenterVertically) {
+        AppIcon(k.getJSONObject("icon"))
+        Column(Modifier.weight(1f)) {
+            Text(k.getString("name"), Modifier.semantics { heading() }, color.onSurface, style = MaterialTheme.typography.titleMedium, maxLines = 8, overflow = TextOverflow.Ellipsis)
+            k.words("says")?.takeIf { it.isNotEmpty() }?.let { Text(it, color = color.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 8, overflow = TextOverflow.Ellipsis) }
+        }
+        k.words("new")?.let { words -> FilledTonalButton(new) { Text("New", Modifier.clearAndSetSemantics { contentDescription = words }, softWrap = false) } }
+    }
+    for (p in places) {
+        HorizontalDivider(Modifier.padding(start = UNDER), color = color.outlineVariant)
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button) { open(p.getString("id"), p.getString("name")) }.heightIn(min = 56.dp).padding(UNDER, 8.dp, 16.dp, 8.dp),
+            Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(p.getString("name"), color = color.onSurface, style = MaterialTheme.typography.bodyLarge, maxLines = 8, overflow = TextOverflow.Ellipsis)
+                Text(p.getString("under"), color = color.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.Filled.ChevronRight, null, tint = color.onSurfaceVariant)
+        }
+    }
 }
 
-/** A line for a space or for an application, with its icon. */
+private val AFTER_ICON = 16.dp
+
+/** Where an application's name begins, after its icon: its spaces stand below that. */
+private val UNDER = 16.dp + 40.dp + AFTER_ICON
+
+/** A line for a space, or for pages on their way into one, with its icon. */
 @Composable
 fun AppRow(icon: JSONObject, name: String, under: String, lines: Int = 1, onClick: () -> Unit) = ListItem(
     modifier = Modifier.clickable(onClick = onClick),

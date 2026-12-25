@@ -133,6 +133,12 @@ class Phone:
         sh("input", "tap", x, y)
         time.sleep(0.4)
 
+    def way_back(self, words):
+        """The way back at the top of an open space, by where it says it leads: the same may be said further down."""
+        self.find(words)
+        sh("input", "tap", *min((n for n in self.nodes() if words in (n["text"], n["name"])), key=lambda n: n["at"][1])["at"])
+        time.sleep(0.4)
+
     def type(self, text):
         sh("input", "text", "'" + text.replace(" ", "%s") + "'")
         time.sleep(0.4)

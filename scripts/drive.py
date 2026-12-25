@@ -9321,10 +9321,9 @@ def phone_shared_spaces(ctx):
     shot("spaces-2-card")
     tap_exact("Join")
     check("Join takes it, for every device (app-taken)", until_true(lambda: taken("Harvest"), 20))
-    check("and it is open, under Apps", until_true(lambda: says("All apps") and says("Harvest"), 20))
+    check("and it is open, under Apps", until_true(lambda: says("More") and says("Harvest"), 20))
     check("the card is gone", not offers())
     shot("spaces-3-joined")
-    tap("All apps")
     to_thing("Calendar", "Harvest")
     check("Settings › Applications has it among the person's things, and no program that may see it",
           says(f"{name} · Owner") and says("Programs that may see it") and says("None") and says("Leave…"))
@@ -9365,9 +9364,8 @@ def phone_shared_spaces(ctx):
     pruning = prog.shares("Pruning", who)
     until(lambda: says(f"{name} wants to share Pruning with you."), "the second one's card", 60)
     tap_exact("Join")
-    check("joined, it is open here, and in that app at once", until_true(lambda: says("All apps") and says("Pruning"), 20)
+    check("joined, it is open here, and in that app at once", until_true(lambda: says("More") and says("Pruning"), 20)
           and until_true(lambda: (taken("Pruning") or {}).get("programs") == ["Test calendar"], 15) or print("  taken:", taken("Pruning")))
-    tap("All apps")
     to_people()
     # Sam asks the phone to look after it, and steps out of it by that.
     asks = f"{name} wants to hand Pruning to you and step out of it. You would look after it. Take it on?"
@@ -10470,7 +10468,7 @@ def phone_giving(ctx):
     check("Keep it keeps it, and says where", until_true(lambda: says("In Suppers"), 40))
     shot("give-2-kept-no-app")
     tap_exact("In Suppers")
-    check("which opens it, with no app here", until_true(lambda: says("All apps") and says("Bread"), 20))
+    check("which opens it, with no app here", until_true(lambda: says("More") and says("Bread"), 20))
 
     # An app that has the person's recipes, and starts a list of its own.
     adb("install", "-r", str(PROGRAM_APK), timeout=120)
@@ -10534,7 +10532,7 @@ def phone_giving(ctx):
     shot("give-6-own")
     tap_exact("In Suppers")
     check("the one kept before opens in Cardinal, with an app for it here too",
-          until_true(lambda: says("All apps") and says("Bread"), 15) and in_front() == PACKAGE)
+          until_true(lambda: says("More") and says("Bread"), 15) and in_front() == PACKAGE)
 
     # One recipe: with one place, by its name.
     phone_ask({"cmd": "app-leave", "space": space_called("Suppers")})
