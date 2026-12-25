@@ -228,8 +228,12 @@ impl Window {
     }
 
     /// Opens what was just brought in, once it is there: it may be read before
-    /// it is said to be all in, and after.
+    /// it is said to be all in, and after. Not in one that was closed: that is
+    /// told of still, and is made anew when it opens.
     pub fn seen(&mut self) {
+        if self.open.is_none() {
+            return;
+        }
         if let Some(id) = self.bringing.then.take_if(|id| self.session.thing(id).is_some()) {
             self.session.view.opened = Some(id);
         }

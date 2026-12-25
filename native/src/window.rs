@@ -765,6 +765,38 @@ mod tests {
     }
 
     #[test]
+    fn what_was_brought_in_is_open_whatever_was() {
+        let there = |id: &str, title: &str| Thing { id: id.into(), kind: 1, within: Id::new(), by: Id::new(), time: 0, fields: vec![(1, Value::Text(title.into()))] };
+        let things = |now: Vec<Thing>, whole| News::Things { whole, now, gone: vec![], files: vec![], done: None };
+        let brought = || News::Brought { space: "0a".into(), top: vec!["m2".into()] };
+        // while the list is open; and from the page of them all
+        for open in [true, false] {
+            let (news, mut w) = window();
+            ask(&mut w, Ask::Go("0a".into(), String::new()));
+            news.send(all(vec![place("0a", "Suppers")])).unwrap();
+            news.send(things(vec![there("m1", "Soup")], true)).unwrap();
+            w.hear(false);
+            if !open {
+                ask(&mut w, Ask::Close);
+                // the service still tells of it
+                news.send(things(vec![there("m1", "Soup"), there("m2", "Stew")], true)).unwrap();
+                news.send(brought()).unwrap();
+                w.hear(false);
+                news.send(all(vec![place("0a", "Suppers")])).unwrap();
+                w.hear(false);
+                draw(&mut w);
+            } else {
+                news.send(brought()).unwrap();
+                w.hear(false);
+                draw(&mut w);
+            }
+            news.send(things(vec![there("m1", "Soup"), there("m2", "Stew")], true)).unwrap();
+            w.hear(false);
+            assert_eq!(draw(&mut w)["opened"], json!("m2"), "{open}");
+        }
+    }
+
+    #[test]
     fn neither_recovery_words_nor_an_invitation_are_kept() {
         for text in [
             "", "Milk, bread and a dozen eggs", "On cardinal: how is it?", "butter rice salt sugar orange lemon coffee cheese",
