@@ -185,8 +185,8 @@ def step(name):
     print("-", name, flush=True)
 
 
-def set_up(p, ben, listen="0.0.0.0:17273"):
-    """The app on a new phone, whose person knows Ben: through its own screens."""
+def fresh(p, listen):
+    """The app on a new phone, not started yet."""
     # and nothing of Cardinal's an earlier drive left there: the phone is only read, so its own picture keeps it
     for old in re.findall(r"package:(network\.cardinal\S*)", sh("pm", "list", "packages")):
         adb("uninstall", old)
@@ -197,6 +197,22 @@ def set_up(p, ben, listen="0.0.0.0:17273"):
     adb("exec-in", f"run-as {APP} sh -c 'cat > files/cardinal/config.toml'", data=conf)
     until(lambda: "auto_check" in sh("run-as", APP, "cat", "files/cardinal/config.toml"), "its settings")
     sh("run-as", APP, "touch", "files/asked-sleep")
+
+
+def moved_in(p, person, listen="0.0.0.0:17273"):
+    """The app on a new phone, with all that somebody of people.py's has. They
+    are stopped here first, and not started again: they are on the phone now."""
+    person.stop()
+    fresh(p, listen)
+    made = subprocess.run(["tar", "-C", person.home, "-c", "--exclude=./log", "--exclude=./s", "--exclude=./s-*", "--exclude=./config.toml", "."],
+                          capture_output=True, check=True).stdout
+    adb("exec-in", f"run-as {APP} tar -C files/cardinal -x", data=made, timeout=300)
+    front()
+
+
+def set_up(p, ben, listen="0.0.0.0:17273"):
+    """The app on a new phone, whose person knows Ben: through its own screens."""
+    fresh(p, listen)
     front()
     p.tap("What should people call you?", secs=60)
     p.type("Ana")

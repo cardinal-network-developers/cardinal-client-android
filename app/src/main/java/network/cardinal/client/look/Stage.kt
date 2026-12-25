@@ -90,7 +90,7 @@ class Stage private constructor(val context: Context) {
     private val still = { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
 
     /** The page before one is open: those there are; none while one is. */
-    var start by mutableStateOf<JSONObject?>(JSONObject("""{"known": false, "none": true, "kinds": []}"""))
+    var start by mutableStateOf<JSONObject?>(JSONObject("""{"known": false, "none": true}"""))
         private set
     var screen by mutableStateOf<JSONObject?>(null)
     var tree by mutableStateOf<Node?>(null)
@@ -365,10 +365,34 @@ class Stage private constructor(val context: Context) {
         now(look.ask("Go", JSONArray(listOf(space, until))) as? JSONObject ?: return)
     }
 
-    /** The spaces somebody is in, by the start of their identity. */
-    fun with(who: String): List<JSONObject> {
+    /** Whether anything is shared with somebody, by the start of their identity. */
+    fun with(who: String): Boolean {
         places
-        return (look.ask("With", who) as JSONArray).map { getJSONObject(it) }
+        return look.ask("With", who) == true
+    }
+
+    /** A space is on its way, and that is said. */
+    val waiting get() = start?.words("until") != null
+
+    /** The page of the applications comes on the screen, or the one of what is shared with [who]. */
+    fun begin(who: String?) {
+        look.ask("Begin", who)
+    }
+
+    /** What stands on it. */
+    fun kinds(): JSONObject {
+        places
+        return look.ask("Kinds") as JSONObject
+    }
+
+    fun fold(key: String, away: Boolean) {
+        look.ask("Fold", JSONArray(listOf(key, away)))
+    }
+
+    /** One application's page, with the spaces that have [words]; null where there is no such application now. */
+    fun one(key: String, who: String?, words: String): JSONObject? {
+        places
+        return look.ask("One", JSONArray(listOf(key, who ?: JSONObject.NULL, words))) as? JSONObject
     }
 
     /** Nothing of an application's is on the screen. */

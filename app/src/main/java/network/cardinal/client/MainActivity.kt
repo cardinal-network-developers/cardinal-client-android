@@ -1091,7 +1091,7 @@ fun Pages(app: AppModel, chats: LazyListState, places: SaveableStateHolder) {
                 is Screen.About -> keptPage(s) { DetailsPage(app, s.id, notes) }
                 is Screen.Connection -> ConnectionPage(app, s.id, notes)
                 Screen.Files -> Tabs(app) { FilesPage(app, notes) }
-                Screen.Apps -> AppsPage(app, notes, strip = name != null)
+                is AppsPlace -> AppsPage(app, s, notes, strip = name != null, keptPage)
                 Screen.Devices -> keptPage(s) { DevicesPage(app, notes) }
                 is Screen.HelpBack -> HelpBackPage(app, s.id, notes)
                 is Screen.Keeping -> KeepingPage(app, s.id, notes)

@@ -138,7 +138,7 @@ fun Tabs(app: AppModel, content: @Composable () -> Unit) {
         },
         navigationSuiteItems = {
             item(
-                selected = app.screen !is Screen.Files && app.screen !is Screen.Apps,
+                selected = app.screen !is Screen.Files && app.screen !is AppsPlace,
                 onClick = { app.show(Screen.People) },
                 icon = {
                     Icon(if (app.screen is Screen.People) Icons.AutoMirrored.Filled.Chat else Icons.AutoMirrored.Outlined.Chat, null)
@@ -152,9 +152,9 @@ fun Tabs(app: AppModel, content: @Composable () -> Unit) {
                 label = { Text(stringResource(R.string.files)) },
             )
             item(
-                selected = app.screen is Screen.Apps,
+                selected = app.screen is AppsPlace,
                 onClick = { app.show(Screen.Apps) },
-                icon = { Icon(if (app.screen is Screen.Apps) Icons.Filled.Apps else Icons.Outlined.Apps, null) },
+                icon = { Icon(if (app.screen is AppsPlace) Icons.Filled.Apps else Icons.Outlined.Apps, null) },
                 label = { Text("Apps") },
             )
         },
@@ -705,14 +705,14 @@ fun DetailsPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
                     Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
                 }
                 Spacer(Modifier.size(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                     HeroButton(Icons.Filled.Call, "Call", "Call ${person.name}") { app.call(person) }
                     HeroButton(Icons.Filled.Videocam, "Video", "Video call ${person.name}", videoCall)
                     HeroButton(Icons.Filled.FolderShared, "Files", "Files shared with ${person.name}") { app.openShared(id) }
+                    if (sharesApps(id)) HeroButton(Icons.Filled.Apps, "Apps", "Apps shared with ${person.name}") { app.showAppsWith(id) }
                 }
             }
-            // What the person shares with them, or they with the person, to open.
-            SharedApps(app, id)
             // 2. Notifications for this chat, on this phone.
             GoRow(Icons.Filled.Notifications, "Notifications", "On this phone: sound, quiet or off") {
                 openNotifications(context, id)

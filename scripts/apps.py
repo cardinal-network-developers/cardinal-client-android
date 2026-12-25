@@ -115,16 +115,16 @@ def main():
             # who only says their own name stands in quotes
             p.tap("“Ben”")
             p.tap("Details for Ben")
-            p.down_to("Family recipes")
+            p.tap("Apps shared with Ben")
+            p.find("Apps with Ben")
             p.shot("phone-7-person")
             p.tap("Family recipes")
             p.find("Sunday roast")
             time.sleep(0.5)
             p.shot("phone-7-from-ben")
-            p.way_back("Ben")
-            p.find("Video")
-            p.down_to("Family recipes")
-            assert not p.has("New: Recipes"), "his page, not that of the apps"
+            p.way_back("Apps with Ben")
+            p.find("Family recipes")
+            assert not p.has("New: Recipes"), "what is shared with him, not all of them"
             p.tap("Family recipes")
             p.find("Sunday roast")
 
@@ -175,7 +175,7 @@ def main():
             assert not any("abandon" in n["text"] for n in p.nodes())
             log = subprocess.run([os.path.expandvars("$ANDROID_HOME/platform-tools/adb"), "-s", f"emulator-{os.environ['LOOK_EMULATOR']}", "logcat", "-d"], capture_output=True, text=True, errors="replace").stdout
             # what `adb shell input` was told to type is the drive's own
-            told = [l for l in log.splitlines() if "abandon" in l and "input" not in l.lower() and "adbd" not in l]
+            told = [l for l in log.splitlines() if re.search(r"\babandon\b", l) and "input" not in l.lower() and "adbd" not in l]
             assert not told, told[:3]
 
             step("another name, asked as everywhere in Cardinal")

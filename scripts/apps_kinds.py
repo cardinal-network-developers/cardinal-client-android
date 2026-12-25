@@ -17,13 +17,20 @@ from people import Person, share
 BOOKS = {"name": "Books we have read, and those we mean to read one day", "sentence": "What we have read, and who has it now.",
          "words": "A book has a name.\n",
          "kinds": [{"kind": 1, "name": "book", "within": [0], "fields": [{"key": 1, "name": "name", "type": "text"}]}]}
+# what its spaces bring, as whoever made it would have them seen: without one
+# it would be a thing of some other program's
+BOOKS_LOOK = bytes.fromhex(
+    "1d010d053b23613633643565022d0c200d28132b62726f61641a150c300d301c141d0d18143363656e7472651d141d0e0826236e616d65"
+    "303b646973706c61790d2408250d181a150d203c102923626f6f6b3b350a080c200d180f2363617264143363656e7472651d0c1d0d080e"
+    "081c0c1520236e616d65303b68656164696e67030c150123626f6f6b022d0c200d30133b72656164696e671a0d0c301c0c150d181c0c15"
+    "0d001c14252123426f6f6b302b736d616c6c3433636f6c6f757237081520236e616d65303b646973706c6179")
 CLUB = {"name": "The reading club", "nodes": [{"kind": "book", "name": "The long winter"}]}
 # of the name of one that comes with this, and another all the same
 THEIRS = {**BOOKS, "name": "Recipes", "sentence": "Dishes for a crowd."}
 CROWD = {"name": "Street party", "nodes": [{"kind": "book", "name": "Soup for sixty"}]}
 LONG = {"name": "Everything we need for the summer house before anybody goes there", "nodes": [{"kind": "item", "what": "Candles"}]}
 OURS = {"name": "Groceries", "nodes": [{"kind": "item", "what": "Bananas"}]}
-KNOWN = [("recipes", "recipes", "recipes-1"), (BOOKS, CLUB, None), (THEIRS, CROWD, None), ("shopping", LONG, None), ("shopping", OURS, None)]
+KNOWN = [("recipes", "recipes", "recipes-1"), (BOOKS, CLUB, BOOKS_LOOK), (THEIRS, CROWD, BOOKS_LOOK), ("shopping", LONG, None), ("shopping", OURS, None)]
 
 
 def page(p):
@@ -80,11 +87,11 @@ def details(p):
         front()
     p.tap("“Ben”")
     p.tap("Details for Ben")
-    p.down_to("Family recipes")
+    p.find("Apps shared with Ben")
 
 
-def bens(p, what="his page"):
-    until(lambda: p.has("Family recipes") and not p.has("More") and not p.has("New: Recipes"), what, 20)
+def bens(p, what="what is shared with him"):
+    until(lambda: p.has("Apps with Ben") and p.has("Family recipes") and not p.has("More") and not p.has("New: Recipes"), what, 20)
 
 
 def main():
@@ -146,10 +153,16 @@ def main():
             p.tap("All apps")
             order(p, f"New: {BOOKS['name']}", "The reading club", "To read")
 
-            step("opened from Ben's page, Back leads to that, one step at a time")
+            step("opened from what is shared with Ben, Back leads to that and to him, one step at a time")
             details(p)
             time.sleep(0.6)
             p.shot("kinds-4-details")
+            assert not p.has("Family recipes"), "none of them stands in his details"
+            p.tap("Apps shared with Ben")
+            bens(p)
+            assert not any((n["text"] or n["name"]).startswith("New") for n in p.nodes()), "nothing new begins there"
+            time.sleep(0.6)
+            p.shot("kinds-4-with-ben")
             p.tap("Family recipes")
             p.tap("Buttermilk pancakes")
             p.find("Change")
@@ -161,7 +174,7 @@ def main():
             p.shot("kinds-6-back")
             p.tap("Family recipes")
             p.find("Sunday roast")
-            p.way_back("Ben")
+            p.way_back("Apps with Ben")
             bens(p)
 
             step("also after Android took the app away")
@@ -170,10 +183,14 @@ def main():
             taken_away()
             recents()
             p.find("Sunday roast", secs=60)
-            p.way_back("Ben")
+            p.way_back("Apps with Ben")
+            bens(p)
+            p.back()
+            p.find("Apps shared with Ben")
+            p.tap("Apps shared with Ben")
             bens(p)
 
-            step("left while it is open: the page of them all, and Back is still to Ben")
+            step("left while it is open: what else is shared with him, and Back is still to him")
             p.down_to("Street party")
             p.tap("Street party")
             p.find("Soup for sixty")
@@ -181,15 +198,13 @@ def main():
             p.tap("Leave it…")
             p.find("Leave", secs=20)
             p.tap("Leave")
-            p.find("New: Recipes", secs=30)
+            bens(p)
             until(lambda: not p.has("Street party"), "it is gone", 20)
             p.shot("kinds-7-gone")
             p.back()
-            bens(p)
+            p.find("Apps shared with Ben")
 
             step("the folder shared with him, from his page")
-            for _ in range(5):
-                p.finger((540, 700), (540, 1900))()
             p.tap("Files")
             until(lambda: not p.has("Video"), "the folder", 20)
             time.sleep(1)

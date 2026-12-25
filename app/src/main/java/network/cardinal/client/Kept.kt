@@ -151,6 +151,8 @@ fun Screen.inWords(): List<String> = when (this) {
     is Screen.Keeping -> listOf("keeping", id.key, "$offering") + from.inWords()
     Screen.Files -> listOf("files")
     Screen.Apps -> listOf("apps")
+    is Screen.AppsWith -> listOf("apps-with", id.key)
+    is Screen.OfApp -> listOfNotNull("of-app", key, name, with?.key)
     Screen.Devices -> listOf("devices")
     Screen.Review -> listOf("review")
     Screen.ReachPeople -> listOf("reach-people")
@@ -178,6 +180,8 @@ fun screenOf(words: List<String>): Screen? {
         "keeping" -> conversation()?.let { Screen.Keeping(it, screenOf(words.drop(3)) ?: Screen.About(it), word(2) == "true") }
         "files" -> Screen.Files
         "apps" -> Screen.Apps
+        "apps-with" -> conversation()?.let(Screen::AppsWith)
+        "of-app" -> word(2)?.let { Screen.OfApp(words[1], it, word(3)?.let(ConversationId::ofKey)) }
         "devices" -> Screen.Devices
         "review" -> Screen.Review
         "reach-people" -> Screen.ReachPeople

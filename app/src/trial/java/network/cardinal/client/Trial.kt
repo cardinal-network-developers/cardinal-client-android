@@ -89,7 +89,8 @@ object Trial {
             s.said = null
             // the only one there is opens
             if (until { s.screen != null || s.start?.optBoolean("known") == true } && s.screen == null) {
-                val places = s.start?.getJSONArray("kinds")?.map { getJSONObject(it).getJSONArray("places") }.orEmpty().flatMap { all -> all.map { getJSONObject(it) } }
+                s.begin(null)
+                val places = s.kinds().getJSONArray("kinds").map { getJSONObject(it).getJSONArray("places") }.flatMap { all -> all.map { getJSONObject(it) } }
                 places.singleOrNull()?.let { s.go(it.getString("id"), "Opening ${it.getString("name")}") }
             }
             ready = true

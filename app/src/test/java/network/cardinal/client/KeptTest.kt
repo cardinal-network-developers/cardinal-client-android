@@ -75,7 +75,7 @@ class KeptTest {
         val id = Id.ofHex("0e".repeat(16))!!
         val all = listOf(
             Screen.People, Screen.Chat(ben), Screen.Chat(club), Screen.About(ben), Screen.Connection(ben), Screen.Keeping(ben),
-            Screen.Keeping(ben, Screen.Part(SettingsPart.STORAGE), offering = true), Screen.Files, Screen.Apps, Screen.Devices, Screen.Review,
+            Screen.Keeping(ben, Screen.Part(SettingsPart.STORAGE), offering = true), Screen.Files, Screen.Apps, Screen.AppsWith(ben), Screen.OfApp("0f", "Lists"), Screen.OfApp("", "Others", ben), Screen.Devices, Screen.Review,
             Screen.ReachPeople, Screen.OtherDevices, Screen.Seen, Screen.Add(true), Screen.Add(false), Screen.Settings,
             Screen.OfProgram(key), Screen.OfKind(key, id), Screen.Things("Lists"), Screen.OneThing(id, "Lists"),
         ) + SettingsPart.entries.map(Screen::Part)

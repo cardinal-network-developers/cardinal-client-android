@@ -176,6 +176,8 @@ impl Window {
             with: Vec::new(),
             who: Vec::new(),
             was: Vec::new(),
+            at: 0,
+            bare: false,
         };
         self.bringing.trial = Some((Some(place), session));
     }

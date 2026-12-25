@@ -47,7 +47,11 @@ sealed interface Screen {
     data class Keeping(val id: ConversationId, val from: Screen = About(id), val offering: Boolean = false) : Screen
     data object Files : Screen
     /** Apps: those there are, or the one that is open (`look.Stage`). */
-    data object Apps : Screen
+    data object Apps : AppsPlace
+    /** What is shared with a contact, by its applications (D386). */
+    data class AppsWith(val id: ConversationId) : AppsPlace
+    /** One application's own page, by its [key], with all its spaces, or those that [with] is in. */
+    data class OfApp(val key: String, val name: String, val with: ConversationId? = null) : AppsPlace
     /** Settings › Devices: this person's devices, and adding one. */
     data object Devices : Screen
     /** Review your spaces, after a loss (D212, D243). */
@@ -73,6 +77,9 @@ sealed interface Screen {
     /** One of them, opened among its [kind]. */
     data class OneThing(val space: Id, val kind: String) : AllowedPage
 }
+
+/** A page the spaces of applications are opened from: the one that is open covers it. */
+sealed interface AppsPlace : Screen
 
 /** A page over Settings › Applications (Allowed.kt). */
 sealed interface AllowedPage : Screen
@@ -980,14 +987,16 @@ class AppModel(application: Application, saved: SavedStateHandle) : AndroidViewM
     private fun here(): Screen? = screen.takeIf { it is Screen.Chat || it is Screen.About || it is Screen.People }
 
     /** Where Back leads to from a space of an application, in words. */
-    fun outOfApp(): String = when (val at = from()) {
-        null -> "All apps"
+    fun outOfApp(): String = when (val at = from() ?: screen) {
+        Screen.Apps -> "All apps"
+        is Screen.OfApp -> at.name
+        is Screen.AppsWith -> "Apps with ${people.firstOrNull { it.id == at.id }?.name ?: "them"}"
         is Screen.Chat -> people.firstOrNull { it.id == at.id }?.name
         is Screen.About -> people.firstOrNull { it.id == at.id }?.name
         else -> null
     } ?: "Chats"
 
-    /** Out of a space of an application: to where it was opened from, or the page of them all, which is on show then. */
+    /** Out of a space of an application: to where it was opened from, or the page under it, which is on show then. */
     fun leaveApp() {
         if (from() != null) back()
     }
@@ -1004,7 +1013,12 @@ class AppModel(application: Application, saved: SavedStateHandle) : AndroidViewM
             return true
         }
         // nothing opens by itself later that was not waited for
-        if (s == Screen.Apps && cameFrom != null) Stage.of(getApplication()).close()
+        val stage = Stage.of(getApplication())
+        if (s is AppsPlace && s != Screen.Apps && stage.waiting) {
+            stage.close()
+            return true
+        }
+        if (s == Screen.Apps && cameFrom != null) stage.close()
         val to = leadsBackTo(s) ?: return false
         if (s == Screen.Devices) devicesFrom = null
         show(to)
@@ -1024,6 +1038,8 @@ class AppModel(application: Application, saved: SavedStateHandle) : AndroidViewM
         is Screen.OneThing -> Screen.Things(at.kind)
         is Screen.Part, Screen.Seen -> Screen.Settings
         Screen.Files, Screen.Apps -> from() ?: Screen.People
+        is Screen.AppsWith -> Screen.About(at.id)
+        is Screen.OfApp -> at.with?.let(Screen::AppsWith) ?: Screen.Apps
         is Screen.Chat, is Screen.Add, Screen.Settings, Screen.Review, Screen.ReachPeople, Screen.OtherDevices -> Screen.People
     }
 
@@ -1216,7 +1232,7 @@ class AppModel(application: Application, saved: SavedStateHandle) : AndroidViewM
                     files = reply.files.map(::fileFrom)
                     place = placeFrom(reply.place)
                 }
-                Screen.ReachPeople, Screen.OtherDevices, Screen.Apps -> {}
+                Screen.ReachPeople, Screen.OtherDevices, is AppsPlace -> {}
                 Screen.Seen -> seen = service.ask(Asks.Contacts(seen = true)).contacts.map { seenShown(it) }
                 Screen.Review -> {
                     val journals = status.spaces.filter { it.kind == "journal" }.map { Id(it.id) }
@@ -1882,6 +1898,12 @@ class AppModel(application: Application, saved: SavedStateHandle) : AndroidViewM
         show(Screen.Apps)
         cameFrom = from
         Stage.of(getApplication()).go(space, until)
+    }
+
+    /** What is shared with a contact, whatever was open before. */
+    fun showAppsWith(id: ConversationId) {
+        Stage.of(getApplication()).close()
+        show(Screen.AppsWith(id))
     }
 
     /** Says, where the service answered that a yes waits for the always-on device, that it does. */
