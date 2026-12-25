@@ -60,7 +60,7 @@ def main():
             p.tap("Every month", "CheckBox" if p.has("Every month", "CheckBox") else None, nth=1 if not p.has("Every month", "CheckBox") else 0)
             sh("rm", "-f", "/sdcard/Download/*")
             # a whole one, since the phone's own app is to open it
-            adb("push", LIB.parent / "import/trial/dishcloth.pdf", f"/sdcard/Download/{PAPER}")
+            adb("push", LIB.parent / "import/trial/hat.pdf", f"/sdcard/Download/{PAPER}")
             sh("content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary")
             p.down_to("Choose a file…")
             p.tap("Choose a file…")

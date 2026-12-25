@@ -612,7 +612,7 @@ pub fn icon(app: Option<&App>) -> Json {
 const MANY: usize = 13;
 
 /// Whether something typed may be written down meanwhile.
-fn keeps(text: &str) -> bool {
+pub fn keeps(text: &str) -> bool {
     let link = text.to_lowercase().split("cardinal:").skip(1).any(|t| t.starts_with(|c: char| !c.is_whitespace()));
     if link || look::like_recovery_words(text) {
         return false;

@@ -11,8 +11,9 @@ import sys
 import tempfile
 import time
 
-from apps_phone import APP, Phone, adb, front, set_up, sh, step, until
-from people import Person
+from apps_phone import APP, LIB, Phone, adb, front, set_up, sh, step, until
+from people import Person, share
+from unknown import HOUSE
 
 # the usual ones for a test, of nobody's
 WORDS = "abandon " * 23 + "art"
@@ -376,6 +377,61 @@ def secret(p, ben):
     p.tap("Done")
 
 
+def kinds(p, ben):
+    step("a row with a day, a choice, a switch and a file (D382)")
+    paper = "Water bill.pdf"
+    adb("push", LIB.parent / "import/trial/hat.pdf", f"/sdcard/Download/{paper}")
+    sh("content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary")
+    chats(p)
+    theirs, space = share(ben, [], HOUSE, {"name": "The house", "nodes": [{"kind": "bill", "name": "Rent", "due": 0, "how": "Cash"}]})
+    theirs.send({0: 11, 1: space})
+    ben.answer("--with", "Ana", "--role", "writer")
+    theirs.recv()
+    icon()
+    p.tap("Join", secs=60)
+    p.find("Rent", secs=60)
+    p.tap("Add to this")
+    field(p, "Name")
+    p.type("Water")
+    keyboard_away()
+    p.tap("Choose a day…")
+    p.tap("Choose")
+    p.tap("Card")
+    p.tap("Every month", nth=1)
+    p.down_to("Choose a file…")
+    p.tap("Choose a file…")
+    p.tap(paper, secs=40)
+    p.find(paper, secs=40)
+    turn(True)
+    p.down_to(paper)
+    turn(False)
+    check("turned, the file has its name", true(lambda: p.has(paper), 10))
+    there(p, "the bill", lambda: written(p, "Water") and p.has("No day") and p.has("Choose a file…") and any(n["on"] for n in p.nodes()), turned=False)
+    p.shot("kept-6-kinds")
+    p.down_to("Add")
+    p.tap("Add")
+    bill = until(lambda: next((b for b in theirs.things(space, "bill") if b["name"] == "Water"), None), "Ben has the bill", 30)
+    check("the day, the choice and the switch are what they were", (bill["how"], bill["every month"]) == ("Card", True) and abs(bill["due"] - time.time() / 86400) < 2
+          or bool(print("  ", bill)))
+    check("and the file is chosen again, not said to be there", not bill.get("paper"))
+    p.tap("Done")
+
+    step("a row with a time and a number, and nothing written")
+    p.tap("Add to this")
+    p.tap("Reading")
+    p.tap("Now")
+    field(p, "Units")
+    p.type("4417")
+    keyboard_away()
+    at = time.time() * 1000
+    there(p, "the reading", lambda: written(p, "4417") and p.has("No time"))
+    p.shot("kept-7-reading")
+    p.tap("Add")
+    got = until(lambda: theirs.things(space, "reading"), "Ben has the reading", 30)[0]
+    check("the time is the one it had", got["units"] == 4417 and abs(got["when"] - at) < 60_000 or bool(print("  ", got, at)))
+    p.tap("Done")
+
+
 def again(p, ben):
     step("the phone started again")
     open_chat(p, "Ben")
@@ -396,7 +452,7 @@ def again(p, ben):
 
 
 def main():
-    parts = {f.__name__: f for f in (chat, group, contact, lists, secret, again)}
+    parts = {f.__name__: f for f in (chat, group, contact, lists, secret, kinds, again)}
     only = next((a[5:].split(",") for a in sys.argv[1:] if a.startswith("only=")), list(parts))
     with tempfile.TemporaryDirectory(prefix="lk", dir=os.environ.get("LOOK_TMP", "/tmp")) as root, Phone() as p:
         ben = Person(root, "Ben")

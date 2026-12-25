@@ -216,7 +216,10 @@ private fun Lines(what: JSONObject, typed: Typed, s: Stage, close: () -> Unit) {
                     val all = what.getJSONArray("members").map { getJSONObject(it) }
                     Chips(all.map { it.getString("name") }, all.indexOfFirst { it.getString("id") == now[key] }) { i -> now[key] = all[i].getString("id").takeIf { it != now[key] }.orEmpty() }
                 }
-                "file" -> Paper(now[key].orEmpty(), l.words("file"), s) { now[key] = it }
+                "file" -> Paper(now[key].orEmpty(), typed.called[key], s) { file, name ->
+                    if (name == null) typed.called.remove(key) else typed.called[key] = name
+                    now[key] = file
+                }
                 "day" -> Day(now[key].orEmpty()) { now[key] = it }
                 "time" -> Time(now[key].orEmpty()) { now[key] = it }
                 "boolean" -> Switch(now[key] == "yes", { now[key] = if (it) "yes" else "no" }, Modifier.semantics { contentDescription = l.getString("name").upper() })
@@ -314,11 +317,10 @@ private fun Context.take(uri: Uri, to: File): Chosen {
     return Chosen(name ?: "File", media)
 }
 
-/** A picture or another file of the phone's; [had] is what the one there is called, where it is no picture. */
+/** A picture or another file of the phone's; [name] is what it is called, where it is no picture. */
 @Composable
-private fun Paper(now: String, had: String?, s: Stage, set: (String) -> Unit) {
+private fun Paper(now: String, name: String?, s: Stage, set: (String, String?) -> Unit) {
     val context = LocalContext.current
-    var name by remember { mutableStateOf(had) }
     // that one is on its way, or could not be had
     var words by remember { mutableStateOf<String?>(null) }
     val main = rememberCoroutineScope()
@@ -336,10 +338,7 @@ private fun Paper(now: String, had: String?, s: Stage, set: (String) -> Unit) {
                     } else s.put(copy.path, c.name, c.media) { file ->
                         copy.delete()
                         words = if (file == null) "It could not be added" else null
-                        if (file != null) {
-                            name = c.name
-                            set(file)
-                        }
+                        if (file != null) set(file, c.name)
                     }
                 }
             }
@@ -355,7 +354,7 @@ private fun Paper(now: String, had: String?, s: Stage, set: (String) -> Unit) {
                 when (it) {
                     0 -> picture.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
                     1 -> file.launch(arrayOf("*/*"))
-                    else -> { words = null; set("") }
+                    else -> { words = null; set("", null) }
                 }
             }
         }

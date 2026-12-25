@@ -1,7 +1,7 @@
 //! Pages on their way into a space, as the window asks for them: the text to
 //! give an AI, the pages, its answer, and how it will look (`opens::Desk`).
 
-use super::window::{line, Window};
+use super::window::{keeps, line, Window};
 use look::{Id, Session};
 use opens::{App, Desk, Do, Goal, News, Place};
 use serde::Deserialize;
@@ -110,7 +110,8 @@ impl Window {
         let Some(d) = &mut self.bringing.desk else { return Ok(Json::Null) };
         match what {
             Import::To(space, name) => d.aim(Goal { new: space.is_none(), space, name })?,
-            Import::Say(note) => d.say(&note)?,
+            // it is in a file from here on, and in the text for an AI
+            Import::Say(note) => d.say(if keeps(&note) { &note } else { "" })?,
             Import::Text => return Ok(json!(d.question())),
             Import::Page(at) => d.add_page(&at)?,
             Import::NoPages => d.no_pages(),

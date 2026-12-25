@@ -84,6 +84,7 @@ import kotlinx.coroutines.withContext
 import network.cardinal.client.CardinalDocuments
 import network.cardinal.client.NAME
 import network.cardinal.client.hasCamera
+import network.cardinal.client.rememberTyped
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -232,7 +233,7 @@ private fun Thumb(path: String, n: Int) {
 @Composable
 private fun TheText(s: Stage, d: JSONObject, steps: Int) {
     val context = LocalContext.current
-    var note by rememberSaveable { mutableStateOf(d.getString("note")) }
+    var note by rememberTyped { d.getString("note") }
     Part(titled(steps, 2, "Ask any AI you use")) {
         OutlinedTextField(
             note, { note = it.take(500); s.note(note) }, Modifier.fillMaxWidth(),

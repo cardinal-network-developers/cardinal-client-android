@@ -74,6 +74,9 @@ class Typed(val kind: JSONObject) {
     val lines = kind.getJSONArray("lines").map { getJSONObject(it) }
     val now = mutableStateMapOf<Long, String>().apply { lines.forEach { put(it.getLong("key"), it.getString("text")) } }
     var title by mutableStateOf(kind.getString("title"))
+
+    /** What the files that are no pictures are called. */
+    val called = mutableStateMapOf<Long, String>().apply { lines.forEach { l -> l.words("file")?.let { put(l.getLong("key"), it) } } }
 }
 
 /**
@@ -415,7 +418,12 @@ class Stage private constructor(val context: Context) {
             val t = o.typed
             val lines = JSONObject()
             // the rest is as it was, or as somebody else has it by then
-            t.lines.forEach { l -> t.now[l.getLong("key")]?.takeIf { it != l.getString("text") && mayKeep(context, it) }?.let { lines.put(l.getString("key"), it) } }
+            for (l in t.lines) {
+                val it = t.now[l.getLong("key")] ?: continue
+                // a file just chosen is the service's for as long as this program runs, and is chosen again
+                if (it == l.getString("text") || it.isNotEmpty() && l.getString("type") == "file" || !mayKeep(context, it)) continue
+                lines.put(l.getString("key"), it)
+            }
             val sheet = JSONObject().put("kind", t.kind.getLong("kind")).put("lines", lines)
             o.what.words("thing")?.let { sheet.put("thing", look.ask("Mark", it)) }
             if (t.title != t.kind.getString("title") && mayKeep(context, t.title)) sheet.put("title", t.title)
