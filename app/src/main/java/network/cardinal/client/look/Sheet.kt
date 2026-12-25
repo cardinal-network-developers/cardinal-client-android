@@ -86,8 +86,8 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import java.util.Date
+import java.util.Locale
 import kotlin.concurrent.thread
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -361,7 +361,8 @@ private fun Paper(now: String, name: String?, s: Stage, set: (String, String?) -
     }
 }
 
-private val DAYS = DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG)
+/** As the looks write a day: `24 December 2026`. */
+private val DAYS = DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.ENGLISH)
 
 /** A day of the phone's own calendar. */
 @OptIn(ExperimentalMaterial3Api::class)
