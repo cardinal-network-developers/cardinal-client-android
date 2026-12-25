@@ -563,7 +563,8 @@ Bo takes the invitation up over Bluetooth, they write, the app stops and
 opens again on both, and they find each other by their tags. Then Bo's
 phone starts again on nothing and is paired to Ana's over Bluetooth alone:
 its window shows the code, Ana types it as an admin's, and the new phone
-says it will join as an admin before it does.
+says it will join as an admin before it does. A first meeting that breaks is
+tried again, up to three times, and the last line says how many it took.
 
 `drive.py` starts the emulator read-only, so it changes no saved phone. It reads the
 phone's QR code off a screenshot with `read_qr` from `../client-gtk`

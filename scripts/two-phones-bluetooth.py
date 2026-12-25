@@ -17,6 +17,9 @@ those ports are left from another, since adb would give it the other's
 phones (it then reinstalled the app under the first run, which saw "They
 stopped answering"). Stopped by a signal, a run still stops its emulators.
 
+Where the first meeting breaks it is tried again, up to three times, and the
+last line says how many it took ("all passed; the first meeting took 2 tries").
+
     APK=app/build/outputs/apk/debug/app-debug.apk scripts/two-phones-bluetooth.py
 """
 
@@ -37,7 +40,8 @@ import drive
 SDK = Path(os.environ.get("ANDROID_SDK_ROOT", Path.home() / "Android/Sdk"))
 AVD = os.environ.get("AVD", "Medium_Phone_API_36")
 APK = os.environ.get("APK", "app/build/outputs/apk/debug/app-debug.apk")
-PACKAGE = "network.cardinal.client"
+PACKAGE = drive.PACKAGE
+ACTIVITY = f"{PACKAGE}/{drive.CLASSES}.MainActivity"
 ROOT = Path(os.environ.get("ROOT", Path.home() / "night/two-phones"))
 PERMISSIONS = [
     "android.permission.BLUETOOTH_SCAN",
@@ -47,6 +51,10 @@ PERMISSIONS = [
     "android.permission.RECORD_AUDIO",
 ]
 failures = []
+# What went wrong on the way to a check that passed: said at the end too.
+notes = []
+# How often Bo takes up the invitation before that has failed.
+TRIES = 3
 
 
 def check(what, ok, more=""):
@@ -153,7 +161,7 @@ def pair_over_bluetooth(ana, bo):
     bo.adb("shell", "pm", "clear", PACKAGE, timeout=60)
     for perm in PERMISSIONS:
         bo.adb("shell", "pm", "grant", PACKAGE, perm)
-    bo.adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+    bo.adb("shell", "am", "start", "-n", ACTIVITY)
     check("Bo's phone starts on nothing", until(lambda: bo.ask({"cmd": "hello"}).get("ok"), "hello", 120) is True
           and not bo.ask({"cmd": "status"}).get("identity"))
     r = bo.ask({"cmd": "bluetooth", "mode": "always"})
@@ -161,7 +169,10 @@ def pair_over_bluetooth(ana, bo):
     on = until(lambda: bo.ask({"cmd": "bluetooth"}).get("on"), "the new phone's radio on", 60)
     check("the new phone's radio is on, and not too old", on is True and not bo.ask({"cmd": "bluetooth"}).get("too_old"),
           str(bo.ask({"cmd": "bluetooth"})))
-    bo.tap("I already use Cardinal on another device")
+    # Both buttons may be below the foot of the window.
+    bo.adb("shell", "input", "swipe", 540, 1900, 540, 700, 300)
+    bo.tap("I already use Cardinal Contact on another device")
+    bo.adb("shell", "input", "swipe", 540, 1900, 540, 700, 300)
     bo.tap("Show the code")
     code = until(lambda: bo.ask({"cmd": "pair-status"}).get("code"), "the code", 30)
     check("the new phone shows its code", bool(code) and until(lambda: bo.says(code), "the code on screen", 20),
@@ -227,7 +238,8 @@ def main():
                 check(f"{p.name}'s emulator runs", False, f"it ended at once: see emu-{p.name}.log")
                 return 1
             # Whatever the emulator's saved phone holds of Cardinal goes first.
-            p.adb("uninstall", PACKAGE, timeout=60)
+            for old in re.findall(r"package:(network\.cardinal\S*)", p.adb("shell", "pm", "list", "packages")):
+                p.adb("uninstall", old, timeout=60)
             p.adb("install", "-r", "-g", APK, timeout=300)
             # Quiet on this machine's networks, as in drive.py.
             drive.quiet_phone(p.adb)
@@ -235,7 +247,7 @@ def main():
             for perm in PERMISSIONS:
                 p.adb("shell", "pm", "grant", PACKAGE, perm)
             p.adb("shell", "cmd", "bluetooth_manager", "enable")
-            p.adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+            p.adb("shell", "am", "start", "-n", ACTIVITY)
         for p in (ana, bo):
             check(f"{p.name}'s service answers", until(lambda: p.ask({"cmd": "hello"}).get("ok"), "hello", 120) is True)
             setup(p, p.name.capitalize())
@@ -248,8 +260,19 @@ def main():
         # behind its own NAT, at 10.0.2.15.
         code = ana.ask({"cmd": "invite", "address": "10.0.2.15:1", "name": "Ana"}).get("code")
         check("Ana invites", bool(code))
-        r = bo.ask({"cmd": "accept", "code": code, "name": "Ana"}, wait=130)
+        # The first channel between two emulators broke in most runs with
+        # 0.2.5-trial.4 and trial.5. Where the log was kept, Android's own
+        # Bluetooth had dropped a packet ("too big") and closed it. A person
+        # would try again, and so does this, and says so.
+        for n in range(1, TRIES + 1):
+            r = bo.ask({"cmd": "accept", "code": code, "name": "Ana"}, wait=130)
+            if r.get("ok") is True:
+                break
+            print(f"     try {n} to meet: {r.get('error')}", flush=True)
+            time.sleep(10)
         check("Bo takes up the invitation over Bluetooth", r.get("ok") is True, str(r))
+        if r.get("ok") is True and n > 1:
+            notes.append(f"the first meeting took {n} tries")
         met = until(lambda: "Bo" in json.dumps(ana.ask({"cmd": "contacts"})), "Ana lists Bo", 60)
         check("Ana lists Bo", bool(met))
         bo.ask({"cmd": "say", "who": "Ana", "text": "on the summit"})
@@ -263,7 +286,7 @@ def main():
             p.adb("shell", "am", "force-stop", PACKAGE)
         time.sleep(3)
         for p in (ana, bo):
-            p.adb("shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+            p.adb("shell", "am", "start", "-n", ACTIVITY)
         for p in (ana, bo):
             until(lambda: p.ask({"cmd": "bluetooth"}).get("on"), f"{p.name}'s radio on again", 120)
 
@@ -292,7 +315,7 @@ def main():
             except Exception as e:
                 print(f"no logs from {p.name}: {e}", flush=True)
             p.stop()
-    print(f"{len(failures)} failed" if failures else "all passed", flush=True)
+    print("; ".join([f"{len(failures)} failed" if failures else "all passed", *notes]), flush=True)
     return 1 if failures else 0
 
 
