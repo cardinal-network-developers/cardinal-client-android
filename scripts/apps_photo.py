@@ -52,6 +52,11 @@ def main():
             def photo():
                 return there.things(space, "recipe")[0].get("photo")
 
+            # no picture but the one it is given: one an earlier drive left would be the newest, and the one tapped
+            sh("find /sdcard/Download /sdcard/Pictures /sdcard/DCIM -type f "
+               r"\( -iname '*.jp*g' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.avif' -o -iname '*.heic' \) -delete")
+            sh("content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary")
+
             for name in ["photo.jpg", "photo.png", "photo.webp", "photo.avif", "photo.heic"]:
                 step(name)
                 sh("rm", "-f", f"{DOWN}/*")
