@@ -46,11 +46,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import network.cardinal.client.wire.Asks
@@ -435,9 +433,7 @@ fun LeaveSpaceQuestion(app: AppModel, l: LeavingSpace) =
 @Composable
 fun RenameDialog(app: AppModel, r: Renaming) {
     // Whole, so that a new one is typed over it.
-    var name by rememberSaveable(r.space, stateSaver = TextFieldValue.Saver) {
-        mutableStateOf(nameTyped(r.name).let { TextFieldValue(it, TextRange(0, it.length)) })
-    }
+    var name by rememberTypedOver(r.space) { nameTyped(r.name) }
     val ready = name.text.isNotBlank()
     val rename = { app.rename(name.text.trim()) }
     AskingDialog("$RENAME ${named(r.name)}", r.answering, RENAME, ready, onYes = rename, onNo = { app.stopRenaming() }) { enabled ->

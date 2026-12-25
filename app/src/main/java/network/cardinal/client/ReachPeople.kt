@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -95,9 +96,9 @@ fun askedLine(via: String, who: String) = "Asked $via to put you back in touch w
 
 @Composable
 fun ReachPeoplePage(app: AppModel, notes: SnackbarHostState) {
-    var asking by remember { mutableStateOf<ToReach?>(null) }
-    asking?.let { r ->
-        var note by remember(r) { mutableStateOf("") }
+    var asking by rememberSaveable { mutableStateOf<String?>(null) }
+    app.toReach.firstOrNull { it.id.hex == asking }?.let { r ->
+        var note by rememberTyped()
         AlertDialog(
             onDismissRequest = { asking = null },
             title = { Text("Back in touch with ${r.name}") },
@@ -155,7 +156,7 @@ fun ReachPeoplePage(app: AppModel, notes: SnackbarHostState) {
                         Text(r.recordedBy, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row {
                             TextButton(onClick = { app.show(Screen.Add(invite = true)) }) { Text(INVITE_ITEM) }
-                            TextButton(onClick = { asking = r }, enabled = app.reached.isNotEmpty()) { Text(ASK_SOMEONE) }
+                            TextButton(onClick = { asking = r.id.hex }, enabled = app.reached.isNotEmpty()) { Text(ASK_SOMEONE) }
                             TextButton(onClick = { app.refuse(r.id, r.name) }) { Text(REFUSE, color = MaterialTheme.colorScheme.error) }
                         }
                     }

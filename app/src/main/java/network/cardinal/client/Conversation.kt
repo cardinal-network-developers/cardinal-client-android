@@ -181,15 +181,16 @@ private const val NAME_ROOM = 72
 fun ChatPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
     val person = app.people.firstOrNull { it.id == id } ?: return
     // What is written stays: through a turn of the phone, a change of theme
-    // or text size, and leaving the conversation for another.
-    var draft by rememberSaveable(id) { mutableStateOf(app.draftOf(id)) }
-    var replyingId by rememberSaveable(id) { mutableStateOf<Id?>(null) }
-    var editingId by rememberSaveable(id) { mutableStateOf<Id?>(null) }
+    // or text size, leaving the conversation for another, and the app's being
+    // taken away behind another.
+    val writing = app.writing?.takeIf { it.chat == id }
+    val replyingId = writing?.replying
+    val editingId = writing?.editing
+    val draft = if (writing?.editing != null) writing.text else app.draftOf(id)
     val replying = replyingId?.let { r -> app.messages.firstOrNull { it.id == r } }
     val editing = editingId?.let { e -> app.messages.firstOrNull { it.id == e } }
     val setDraft = { text: String ->
-        draft = text
-        if (editingId == null) app.keepDraft(id, text)
+        if (writing?.editing != null) app.writing = writing.copy(text = text) else app.keepDraft(id, text)
     }
     val field = remember { FocusRequester() }
     val context = LocalContext.current
@@ -367,16 +368,12 @@ fun ChatPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
                 Composer(
                     app, person, draft, setDraft, replying, editing, field,
                     stop = {
-                        if (editingId != null) draft = app.draftOf(id)
-                        replyingId = null
-                        editingId = null
+                        app.writing = null
                     },
                     send = {
                         app.send(id, draft.trim(), replyingId, editingId)
-                        draft = ""
-                        app.keepDraft(id, "")
-                        replyingId = null
-                        editingId = null
+                        if (editingId == null) app.keepDraft(id, "")
+                        app.writing = null
                     },
                     attach = { adding = true },
                     attachMenu = {
@@ -514,14 +511,11 @@ fun ChatPage(app: AppModel, id: ConversationId, notes: SnackbarHostState) {
                             is Row.Said -> MessageRow(
                                 app, id, person, row,
                                 onReply = {
-                                    editingId = null
-                                    replyingId = row.m.id
+                                    app.writing = Writing(id, replying = row.m.id)
                                     field.requestFocus()
                                 },
                                 onEdit = {
-                                    replyingId = null
-                                    editingId = row.m.id
-                                    draft = row.m.text
+                                    app.writing = Writing(id, editing = row.m.id, text = row.m.text)
                                     field.requestFocus()
                                 },
                                 onSave = { file ->

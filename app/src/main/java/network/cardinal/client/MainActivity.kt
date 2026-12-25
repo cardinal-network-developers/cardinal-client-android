@@ -285,6 +285,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         shown.closed()
+        model.keepDrafts()
         // Gone from the screen: whoever brought this window up no longer did.
         // Not where it is only drawn anew, as when the phone is turned.
         if (!isChangingConfigurations) model.broughtBy = null
@@ -500,7 +501,8 @@ fun Root(app: AppModel) {
         Trial.ON && app.needsSetup -> Centered(GETTING_READY)
         app.needsSetup -> Setup(app)
         app.callName != null && !app.callAside -> CallPage(app)
-        else -> Pages(app, chats, places)
+        // What a page keeps is kept too while the service is still starting.
+        else -> places.SaveableStateProvider("pages") { Pages(app, chats, places) }
     }
     // What another app shared, once there is someone to share it with.
     val incoming = app.incoming
@@ -1015,6 +1017,9 @@ fun Centered(text: String) {
     }
 }
 
+/** Chats is one page, alone or beside another. */
+private const val CHATS = "chats"
+
 @Composable
 fun Pages(app: AppModel, chats: LazyListState, places: SaveableStateHolder) {
     // Settings, one of its parts, Devices and Details are where they were
@@ -1069,7 +1074,7 @@ fun Pages(app: AppModel, chats: LazyListState, places: SaveableStateHolder) {
                 val listNotes = remember { SnackbarHostState() }
                 val chosen = (s as? Screen.Chat)?.id ?: (s as? Screen.About)?.id ?: (s as? Screen.Connection)?.id
                 Row(Modifier.fillMaxSize()) {
-                    Box(Modifier.width(CHATS_PANE_DP.dp).fillMaxHeight()) { Tabs(app) { ChatsPage(app, listNotes, chats, chosen) } }
+                    Box(Modifier.width(CHATS_PANE_DP.dp).fillMaxHeight()) { Tabs(app) { places.SaveableStateProvider(CHATS) { ChatsPage(app, listNotes, chats, chosen) } } }
                     androidx.compose.material3.VerticalDivider()
                     Box(Modifier.weight(1f).fillMaxHeight()) {
                         when (s) {
@@ -1081,7 +1086,7 @@ fun Pages(app: AppModel, chats: LazyListState, places: SaveableStateHolder) {
                     }
                 }
             } else when (s) {
-                Screen.People -> Tabs(app) { ChatsPage(app, notes, chats) }
+                Screen.People -> Tabs(app) { places.SaveableStateProvider(CHATS) { ChatsPage(app, notes, chats) } }
                 is Screen.Chat -> ChatPage(app, s.id, notes)
                 is Screen.About -> keptPage(s) { DetailsPage(app, s.id, notes) }
                 is Screen.Connection -> ConnectionPage(app, s.id, notes)
@@ -1677,10 +1682,12 @@ fun PickPeople(
      * answer is a no. Their answer, before [onDone].
      */
     askShare: ((Boolean) -> Unit)? = null,
+    /** Its page opens it again where Android took the app away: with what was typed and picked. */
+    stays: Boolean = false,
 ) {
-    var name by remember { mutableStateOf("") }
-    var chosen by remember { mutableStateOf(setOf<String>()) }
-    var share by remember { mutableStateOf(false) }
+    var name by if (stays) rememberTyped(key = "picked name") else remember { mutableStateOf("") }
+    var chosen by if (stays) rememberSaveable(stateSaver = pickedSaver, key = "picked") { mutableStateOf(setOf()) } else remember { mutableStateOf(setOf<String>()) }
+    var share by if (stays) rememberSaveable(key = "picked share") { mutableStateOf(false) } else remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text(title) },
@@ -1737,11 +1744,11 @@ fun PickPeople(
 fun FilesPage(app: AppModel, notes: SnackbarHostState) {
     val (title, line) = app.place.heading(app.path)
     var acting by remember { mutableStateOf<String?>(null) }
-    var renaming by remember { mutableStateOf<FileEntry?>(null) }
+    var renaming by rememberSaveable { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<FileEntry?>(null) }
     var sharing by remember { mutableStateOf<FileEntry?>(null) }
     var moving by remember { mutableStateOf<String?>(null) }
-    var naming by remember { mutableStateOf(false) }
+    var naming by rememberSaveable { mutableStateOf(false) }
     var sorting by remember { mutableStateOf(false) }
     var savingAs by remember { mutableStateOf<String?>(null) }
     var versionsOf by remember { mutableStateOf<FileEntry?>(null) }
@@ -1906,7 +1913,7 @@ fun FilesPage(app: AppModel, notes: SnackbarHostState) {
                                     if (offersVersions(f, app.place)) item("Versions…") { versionsOf = f }
                                     item("Share with…") { sharing = f }
                                     item("Move to…") { moving = at }
-                                    item("Rename") { renaming = f }
+                                    item("Rename") { renaming = f.name }
                                     item("Delete") { deleting = f }
                                 }
                             }
@@ -1923,9 +1930,9 @@ fun FilesPage(app: AppModel, notes: SnackbarHostState) {
         }
     }
     renaming?.let { f ->
-        NameDialog("Rename", f.name, "Rename", { renaming = null }) {
+        NameDialog("Rename", f, "Rename", { renaming = null }) {
             renaming = null
-            app.renameFile(f.name, it)
+            app.renameFile(f, it)
         }
     }
     deleting?.let { f ->
@@ -2061,14 +2068,7 @@ fun MoveDialog(app: AppModel, from: String, dismiss: () -> Unit, done: (String) 
 /** Asks for a name, with the one it has chosen, so that typing replaces it. */
 @Composable
 fun NameDialog(title: String, initial: String, button: String, dismiss: () -> Unit, done: (String) -> Unit) {
-    var name by remember {
-        mutableStateOf(
-            androidx.compose.ui.text.input.TextFieldValue(
-                initial,
-                androidx.compose.ui.text.TextRange(0, initial.length),
-            ),
-        )
-    }
+    var name by rememberTypedOver { initial }
     val field = remember { FocusRequester() }
     LaunchedEffect(Unit) { field.requestFocus() }
     AlertDialog(
@@ -2259,8 +2259,8 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
     var code by remember { mutableStateOf("") }
     var admin by remember { mutableStateOf(false) }
     var at by remember { mutableStateOf("") }
-    var renaming by remember { mutableStateOf<Device?>(null) }
-    renaming?.let { d ->
+    var renaming by rememberSaveable { mutableStateOf<String?>(null) }
+    app.devices.firstOrNull { it.key.toString() == renaming }?.let { d ->
         NameDialog("Rename device", d.name, "Rename", { renaming = null }) {
             renaming = null
             if (it.trim() != d.name) app.renameDevice(d.key, it)
@@ -2304,7 +2304,7 @@ fun DevicesPage(app: AppModel, notes: SnackbarHostState) {
                     },
                     trailingContent = {
                         Row {
-                            IconButton(onClick = { renaming = d }) { Icon(Icons.Filled.Edit, "Rename ${d.name}") }
+                            IconButton(onClick = { renaming = d.key.toString() }) { Icon(Icons.Filled.Edit, "Rename ${d.name}") }
                             // Every device but this one may be removed, lost or no longer used.
                             if (d.note != THIS_DEVICE) TextButton(onClick = { app.askRemoval(d) }) { Text(REMOVE_DEVICE) }
                         }
@@ -2420,7 +2420,8 @@ fun Setup(app: AppModel) {
         }
     }
     app.shownInvitation?.let { InvitationDialog(it) { app.shownInvitation = null } }
-    var name by remember { mutableStateOf("") }
+    var name by rememberTyped()
+    // Words of the 24, to see that they were written down.
     var first by remember { mutableStateOf("") }
     var second by remember { mutableStateOf("") }
     Scaffold(snackbarHost = { SnackbarHost(notes) }) { inner ->

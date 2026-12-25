@@ -4,11 +4,22 @@ use crate::bringing::{Bringing, Import};
 use look::when::Zone;
 use look::{About, Did, Document, Does, Id, Kind, Measure, Room, Session, Tap, Type, Value};
 use opens::{App, Bring, Called, Can, Do, News, Place, Question, Service, Way};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as Json};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
+
+/// A thing as it is found again by a window that was made anew. Its id is
+/// this window's own where it was made here, and another then; so there is
+/// what it is called, too, and what it stands in.
+#[derive(Serialize, Deserialize)]
+pub struct Mark {
+    id: Id,
+    kind: u64,
+    title: String,
+    within: Option<Box<Mark>>,
+}
 
 #[derive(Deserialize)]
 pub enum Ask {
@@ -77,6 +88,13 @@ pub enum Ask {
     Large(Id),
     /// Pages on their way into a space.
     Import(Import),
+    /// How a thing of the open space is found again later.
+    Mark(Id),
+    /// The thing that was marked, if it is there by now.
+    Marked(Mark),
+    /// Whether what somebody was typing may be kept for when they are back:
+    /// not what may be their recovery words, nor an invitation.
+    Keeps(String),
 }
 
 pub struct Window {
@@ -368,6 +386,9 @@ impl Window {
                 }
                 self.tell(Do::Put { ticket, path, called })
             }
+            Ask::Mark(id) => return json!(self.mark(&id)),
+            Ask::Marked(m) => return json!(self.marked(&m)),
+            Ask::Keeps(text) => return json!(keeps(&text)),
         }
         Json::Null
     }
@@ -516,6 +537,27 @@ impl Window {
         self.open = Some(p);
     }
 
+    // ---- What is found again ----
+
+    fn mark(&self, id: &str) -> Option<Mark> {
+        let s = &self.session;
+        let t = s.things().iter().find(|t| t.id == id)?;
+        let title = s.doc.kind(t.kind).and_then(Kind::title).map(|f| t.text(f.key).to_owned()).filter(|t| keeps(t));
+        Some(Mark { id: t.id.clone(), kind: t.kind, title: title.unwrap_or_default(), within: self.mark(&t.within).map(Box::new) })
+    }
+
+    /// By its id, or as the only one of its kind that is called that in the same place.
+    fn marked(&self, m: &Mark) -> Option<Id> {
+        let s = &self.session;
+        if s.things().iter().any(|t| t.id == m.id) {
+            return Some(m.id.clone());
+        }
+        let within = m.within.as_ref().map_or(Some(Id::new()), |w| self.marked(w))?;
+        let key = s.doc.kind(m.kind)?.title()?.key;
+        let mut alike = s.things().iter().filter(|t| t.kind == m.kind && t.within == within && t.text(key) == m.title);
+        alike.next().filter(|_| alike.next().is_none() && !m.title.is_empty()).map(|t| t.id.clone())
+    }
+
     // ---- The sheet ----
 
     fn sheet(&self, id: Option<Id>) -> Json {
@@ -566,6 +608,24 @@ pub fn icon(app: Option<&App>) -> Json {
     json!({ "fill": i.fill, "ink": i.ink, "glyph": i.glyph })
 }
 
+/// So many of the recovery words in a row are not kept: with half of them, nobody is any nearer to the rest.
+const MANY: usize = 13;
+
+/// Whether something typed may be written down meanwhile.
+fn keeps(text: &str) -> bool {
+    let link = text.to_lowercase().split("cardinal:").skip(1).any(|t| t.starts_with(|c: char| !c.is_whitespace()));
+    if link || look::like_recovery_words(text) {
+        return false;
+    }
+    let (mut row, mut most) = (0, 0);
+    for w in text.split(|c: char| !c.is_alphabetic()).filter(|w| !w.is_empty()) {
+        // one word is among them if it would do for all of them
+        row = if look::like_recovery_words(&vec![w; 24].join(" ")) { row + 1 } else { 0 };
+        most = most.max(row);
+    }
+    most < MANY
+}
+
 fn hex(b: &[u8]) -> String {
     b.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -585,7 +645,7 @@ fn given(ty: Type, text: String) -> Result<Option<Value>, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use look::{Size, Words};
+    use look::{Size, Thing, Words};
     use std::sync::{mpsc, Arc};
 
     fn window() -> (mpsc::Sender<News>, Window) {
@@ -672,6 +732,53 @@ mod tests {
         let h = w.hear(false);
         assert!(h["said"][0].as_str().unwrap().starts_with("Cardinal cannot show Odd"));
         assert!(h["start"]["until"].is_null());
+    }
+
+    #[test]
+    fn what_was_marked_is_found_again_under_another_id() {
+        let app = opens::apps().into_iter().find(|a| a.doc.name == "Recipes").unwrap();
+        let open = |things: &[(&str, u64, &str, &str)]| {
+            let (news, mut w) = window();
+            ask(&mut w, Ask::Go("0a".into(), String::new()));
+            news.send(all(vec![Place { app: Some(app.clone()), ..place("0a", "Suppers") }])).unwrap();
+            let now = things.iter().map(|(id, kind, within, title)| {
+                Thing { id: (*id).into(), kind: *kind, within: (*within).into(), by: Id::new(), time: 0, fields: vec![(1, Value::Text((*title).into()))] }
+            });
+            news.send(News::Things { whole: true, now: now.collect(), gone: vec![], files: vec![], done: None }).unwrap();
+            w.hear(false);
+            w
+        };
+        let mut was = open(&[("m1", 1, "", "Soup"), ("m2", 2, "m1", "Basil"), ("m3", 2, "m1", "Salt"), ("m4", 1, "", "Stew"), ("m5", 2, "m4", "Basil")]);
+        let found = |mark: &Json, things: &[(&str, u64, &str, &str)]| {
+            let mark = serde_json::from_value(mark.clone()).unwrap();
+            ask(&mut open(things), Ask::Marked(mark))
+        };
+        let basil = ask(&mut was, Ask::Mark("m2".into()));
+        let anew = [("s1", 1, "", "Soup"), ("s2", 2, "s1", "Basil"), ("s4", 1, "", "Stew"), ("s5", 2, "s4", "Basil")];
+        assert_eq!(found(&basil, &anew), json!("s2"));
+        // under its own id it is it whatever it is called now
+        assert_eq!(found(&basil, &[("m1", 1, "", "Broth"), ("m2", 2, "m1", "Thyme")]), json!("m2"));
+        // not there yet, or not to be told from another
+        assert_eq!(found(&basil, &anew[..1]), Json::Null);
+        assert_eq!(found(&basil, &[("s1", 1, "", "Soup"), ("s2", 2, "s1", "Basil"), ("s3", 2, "s1", "Basil")]), Json::Null);
+        assert_eq!(ask(&mut was, Ask::Mark("none".into())), Json::Null);
+    }
+
+    #[test]
+    fn neither_recovery_words_nor_an_invitation_are_kept() {
+        for text in [
+            "", "Milk, bread and a dozen eggs", "On cardinal: how is it?", "butter rice salt sugar orange lemon coffee cheese",
+            "Cream the butter and sugar until pale, beat in the eggs one at a time, then fold in the flour, salt and orange zest",
+        ] {
+            assert!(keeps(text), "{text}");
+        }
+        let words = "abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve acid acoustic acquire across act action actor actress actual";
+        let some = |n: usize| words.split(' ').take(n).collect::<Vec<_>>();
+        assert!(keeps(&some(12).join(" ")));
+        assert!(!keeps(&some(13).join(" ")));
+        assert!(!keeps(&format!("Mine: 1. {}", some(20).join(",\n2) "))));
+        assert!(!keeps(&words.replace("acoustic", "acustic").to_uppercase()));
+        assert!(!keeps("Use this: CARDINAL:abc123"));
     }
 
     #[test]
