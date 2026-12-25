@@ -23,6 +23,10 @@ class Node private constructor(o: JSONObject, val boxes: List<Node>, private val
     val top = o.getBoolean("top")
     val thing = o.words("thing")
     val moves = o.getBoolean("moves")
+
+    /** A group of a list, where the person may move it whole; and what it is taken in the hand by, as a thing is by its own id. */
+    val group = o.words("group")
+    val lifts = group ?: thing
     val says: String = o.getString("says")
 
     /** What a tap does, by its name and with all of it: `Tick`, `{"Tick": …}`. */

@@ -2,7 +2,7 @@
 
 use crate::bringing::{Bringing, Import};
 use look::when::Zone;
-use look::{About, Did, Document, Does, Id, Kind, Measure, Room, Session, Tap, Type, Value};
+use look::{About, By, Did, Document, Does, Id, Kind, Measure, Room, Session, Tap, Type, Value};
 use opens::{App, Bring, Called, Can, Do, Entry, News, Place, Question, Service, Way};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as Json};
@@ -58,12 +58,18 @@ pub enum Ask {
     Wear(usize),
     /// The one it has here is everyone's.
     WearAll,
+    /// Its lists stand another way for this person, by the number of it ([`By`]).
+    SortBy(u64),
+    /// An order of their own begins again from the one everyone has.
+    AsListed,
     Back,
     Find(String),
     Lift(Id),
     Over(i32, i32),
     Drop,
     Step(Id, i32),
+    /// Whether one can go a place up, and a place down.
+    Steps(Id),
     /// What stands on the sheet of a thing, or of a new one.
     Sheet(Option<Id>),
     Again { kind: u64, within: Id, text: String },
@@ -137,6 +143,9 @@ impl Window {
     fn did(&self, did: Did) -> Json {
         if let Some((n, ops)) = did.writes {
             self.tell(Do::Write(n, ops));
+        }
+        if let Some(sort) = did.sort {
+            self.tell(Do::Sort(sort));
         }
         json!({ "said": did.said, "undo": did.undo })
     }
@@ -238,6 +247,7 @@ impl Window {
                     "up": s.up().and_then(|id| s.called(&id)), "change": s.change, "undo": s.can_undo(), "opened": s.view.opened,
                     "down": x.down, "high": x.root.at.h, "paper": x.paper, "theme": x.theme, "corners": x.corners, "add": x.add,
                     "looks": looks.iter().map(|l| json!([l.0, l.1 == s.wears()])).collect::<Vec<_>>(),
+                    "sorts": s.ways().iter().map(|(by, on)| json!([by.called(), on, by.number()])).collect::<Vec<_>>(), "arranged": s.arranged(),
                     "everyone": s.for_everyone(), "people": !p.with.is_empty(),
                     "new": new.map_or("Add to this".into(), |k| format!("New {}", k.name)), "finished": x.finished.len(),
                     "work": s.at_work(), "whole_of_it": s.view.opened.is_some() && s.another().is_some(), "ticked": s.at_work() && opened.is_some_and(|id| s.ticked(id) > 0),
@@ -326,6 +336,15 @@ impl Window {
                 let look = s.wears().to_owned();
                 self.tell(Do::Wear(look));
             }
+            Ask::SortBy(n) => {
+                let did = s.stand(By::from_number(n));
+                return self.did(did);
+            }
+            Ask::AsListed => {
+                let did = s.as_listed();
+                return self.did(did);
+            }
+            Ask::Steps(id) => return json!([-1, 1].map(|by| s.steps(&id, by).is_some())),
             Ask::Back => s.view.opened = s.up(),
             Ask::Find(text) => s.view.find = text,
             Ask::Lift(id) => s.lift(&id),
@@ -450,6 +469,7 @@ impl Window {
                     self.session.brings(look);
                     self.session.mine = mine;
                 }
+                News::Sort { by, own, number } => self.session.sorts(by, own, number),
                 News::Things { whole, now, gone, done, files } => {
                     self.session.told_of(files);
                     self.session.told(whole, now, gone, done);

@@ -80,7 +80,7 @@ private val MOVE = tween<Float>(200, easing = FastOutSlowInEasing)
 @Composable
 fun Bx(n: Node, s: Stage, line: Node? = null, beside: Boolean = false, going: Modifier? = null, under: Node? = null) {
     val density = LocalDensity.current.density
-    val own = if (n.thing != null) n else line
+    val own = if (n.lifts != null) n else line
     val gone = going(n, s)
     val wide = s.words.wide(n.at.w - n.pad[1] - n.pad[3])
     val laid = if (n.kind == "Words") remember(n.body.toString(), wide, density) { s.words.lay(n.body, wide, n.links) } else null
@@ -94,7 +94,7 @@ fun Bx(n: Node, s: Stage, line: Node? = null, beside: Boolean = false, going: Mo
                     Bx(k, s, going = Modifier.offset { k.at.offset(density) }.graphicsLayer { alpha = part.value }.clearAndSetSemantics {})
                 }
             }
-            if (n.thing != null && s.menu == n.thing) Menu(n.thing, s)
+            if (n.lifts != null && s.menu == n.lifts) Menu(n, n.lifts, s)
         },
         modifier = (going ?: Modifier.placed(n, beside, s))
             .graphicsLayer { if (n.fade < 1) alpha = n.fade }
@@ -158,10 +158,10 @@ private fun Modifier.placed(n: Node, beside: Boolean, s: Stage) = composed {
         off = 1f
     }
     LaunchedEffect(n.at.x, n.at.y) { if (off > 0) animate(1f, 0f, animationSpec = MOVE) { now, _ -> off = now } }
-    val held = s.held?.takeIf { it.thing == n.thing }
+    val held = s.held?.takeIf { it.thing == n.lifts }
     var way = Modifier.offset { n.at.offset(density) }
-    // a hand resting where a row is ticked is to do nothing else
-    if (n.thing != null && s.change && !n.hasBand) way = way.hands(n, beside, s, aside)
+    // a hand resting where a row is ticked is to do nothing else; an order of one's own is moved about in also by who may only read
+    if (n.lifts != null && (s.change || n.moves) && !n.hasBand) way = way.hands(n, beside, s, aside)
     way.zIndex(if (held != null) 1f else 0f)
         .graphicsLayer {
             val by = if (held != null) s.drawn(held) + Offset((held.stood.x - n.at.x) * density, (held.stood.y - n.at.y) * density) else from[0] * off
@@ -183,7 +183,7 @@ private fun Modifier.hands(n: Node, grid: Boolean, s: Stage, aside: Animatable<F
     val feel = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val here = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    onGloballyPositioned { here[0] = it }.pointerInput(n.thing, grid) {
+    onGloballyPositioned { here[0] = it }.pointerInput(n.lifts, grid) {
         val at = { c: PointerInputChange -> here[0]?.takeIf { it.isAttached }?.localToRoot(c.position) ?: c.position }
         awaitEachGesture {
             val down = awaitFirstDown(false, PointerEventPass.Initial)
@@ -199,7 +199,7 @@ private fun Modifier.hands(n: Node, grid: Boolean, s: Stage, aside: Animatable<F
                         // what is tapped takes the finger as it is put down, and the page as it turns
                         val taken = c.isConsumed && c.previousPressed
                         if (far.getDistance() < viewConfiguration.touchSlop && !taken) continue
-                        sideways = !taken && !grid && !s.work && abs(far.x) > 1.5f * abs(far.y) && s.hand === here
+                        sideways = !taken && s.change && now.group == null && !grid && !s.work && abs(far.x) > 1.5f * abs(far.y) && s.hand === here
                         if (sideways) c.consume()
                         break
                     }
@@ -208,7 +208,7 @@ private fun Modifier.hands(n: Node, grid: Boolean, s: Stage, aside: Animatable<F
             } catch (_: PointerEventTimeoutCancellationException) {
                 s.hand === here
             }
-            val thing = now.thing ?: return@awaitEachGesture
+            val thing = now.lifts ?: return@awaitEachGesture
             if (sideways) {
                 var far = 0f
                 while (true) {
@@ -247,10 +247,14 @@ private fun Modifier.hands(n: Node, grid: Boolean, s: Stage, aside: Animatable<F
 }
 
 @Composable
-private fun Menu(thing: String, s: Stage) {
+private fun Menu(n: Node, id: String, s: Stage) {
+    val can = remember(id) { s.look.ask("Steps", id) as org.json.JSONArray }
     DropdownMenu(true, { s.menu = null }) {
-        DropdownMenuItem({ Text("Change…") }, { s.menu = null; s.open(thing) })
-        DropdownMenuItem({ Text("Delete") }, { s.menu = null; s.delete(thing) })
+        if (n.moves && can.getBoolean(0)) DropdownMenuItem({ Text("Move up") }, { s.menu = null; s.step(id, -1) })
+        if (n.moves && can.getBoolean(1)) DropdownMenuItem({ Text("Move down") }, { s.menu = null; s.step(id, 1) })
+        if (n.group != null || !s.change) return@DropdownMenu
+        DropdownMenuItem({ Text("Change…") }, { s.menu = null; s.open(id) })
+        DropdownMenuItem({ Text("Delete") }, { s.menu = null; s.delete(id) })
     }
 }
 
@@ -287,14 +291,14 @@ private fun Modifier.said(n: Node, s: Stage, line: Node?, feel: HapticFeedback):
     // felt, by whoever looks at their needles
     val tap = { if (s.tap(n) && n.band) feel.performHapticFeedback(HapticFeedbackType.LongPress) }
     val more: SemanticsPropertyReceiver.() -> Unit = {
-        val thing = line?.thing
+        val id = line?.lifts
         val open = n.links.map { l -> CustomAccessibilityAction("Open ${n.body.getString("text").substring(l.from, l.to)}") { s.follow(l.opens); true } }
-        if (thing != null && s.change) {
-            val step = { by: Int -> { s.act(s.look.ask("Step", org.json.JSONArray(listOf(thing, by)))); true } }
+        if (id != null && (s.change || line.moves)) {
+            val step = { by: Int -> { s.step(id, by); true } }
             val all = open.toMutableList()
-            all += listOf(
-                CustomAccessibilityAction("Change") { s.open(thing); true },
-                CustomAccessibilityAction("Delete") { s.delete(thing); true },
+            if (s.change && line.group == null) all += listOf(
+                CustomAccessibilityAction("Change") { s.open(id); true },
+                CustomAccessibilityAction("Delete") { s.delete(id); true },
             )
             if (line.moves) all += listOf(CustomAccessibilityAction("Move up", step(-1)), CustomAccessibilityAction("Move down", step(1)))
             customActions = all
@@ -330,5 +334,5 @@ private fun Modifier.said(n: Node, s: Stage, line: Node?, feel: HapticFeedback):
     }
     // the words of a line are read as one, but for those that are tapped by themselves
     if (n.thing != null && n.reads()) return semantics(mergeDescendants = true) { more() }
-    return if (n.kind == "Box") this else semantics { own(); if (n.links.isNotEmpty()) more() }
+    return if (n.kind == "Box") this else semantics { own(); if (n.links.isNotEmpty() || line?.group != null) more() }
 }

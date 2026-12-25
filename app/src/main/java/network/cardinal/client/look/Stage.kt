@@ -50,7 +50,7 @@ class Zoom {
     var off by mutableStateOf(Offset.Zero)
 }
 
-/** A thing in the hand: where it stood, where it was taken hold of, and how far down the page was. */
+/** A thing in the hand, or a group: where it stood, where it was taken hold of, and how far down the page was. */
 class Held(val thing: String, val stood: Place, val grid: Boolean, val from: Offset, val page: Int)
 
 /**
@@ -708,6 +708,11 @@ class Stage private constructor(val context: Context) {
         val by = drawn(h) / words.density
         val middle = listOf(h.stood.x + h.stood.w / 2 + by.x.toInt(), h.stood.y + h.stood.h / 2 + by.y.toInt())
         if (look.ask("Over", JSONArray(middle)) == true) draw()
+    }
+
+    /** A thing or a group goes so many places on. */
+    fun step(id: String, by: Int) {
+        act(look.ask("Step", JSONArray(listOf(id, by))))
     }
 
     fun drop() {

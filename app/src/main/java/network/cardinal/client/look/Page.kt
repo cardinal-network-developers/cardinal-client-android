@@ -307,10 +307,13 @@ private fun More(s: Stage, screen: JSONObject, around: Around, close: () -> Unit
             }
         }
     }
+    val sorts = screen.getJSONArray("sorts").map { getJSONArray(it) }
+    if (sorts.isNotEmpty()) Part("Sort")
+    for (by in sorts) Item(by.getString(0), close, by.getBoolean(1)) { s.act(s.look.ask("SortBy", by.getInt(2))) }
+    if (can("arranged")) Item("Start again from the list order", close) { s.act(s.look.ask("AsListed")) }
     val looks = screen.getJSONArray("looks").map { getJSONArray(it) }
     if (looks.isEmpty()) return
-    HorizontalDivider()
-    Text("Look", Modifier.padding(12.dp, 10.dp, 12.dp, 2.dp).semantics { heading() }, MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    Part("Look")
     looks.forEachIndexed { i, look ->
         Item(look.getString(0), close, look.getBoolean(1)) { s.act(s.look.ask("Wear", i)) }
     }
@@ -321,6 +324,13 @@ private fun More(s: Stage, screen: JSONObject, around: Around, close: () -> Unit
             s.say("Everyone sees it this way now, unless they picked a look of their own.")
         }
     }
+}
+
+/** Some of the menu that belong together, under what they are. */
+@Composable
+private fun Part(words: String) {
+    HorizontalDivider()
+    Text(words, Modifier.padding(12.dp, 10.dp, 12.dp, 2.dp).semantics { heading() }, MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
