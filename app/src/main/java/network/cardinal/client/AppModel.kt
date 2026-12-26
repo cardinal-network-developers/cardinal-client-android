@@ -4502,7 +4502,9 @@ fun invitationTrouble(said: String?): String {
     val s = said.orEmpty().trim()
     return when {
         s.isEmpty() -> "That didn't connect. Check what you pasted, or ask them to send it again."
-        s.contains("invitation", ignoreCase = true) && (s.contains("not") || s.contains("invalid")) ->
+        // Only the service's own word for it: any other failure, as of
+        // reaching them, is said as the service says it.
+        s.contains("not an invitation", ignoreCase = true) ->
             "This isn't a Cardinal invitation. Ask them to send it again."
         else -> s.replaceFirstChar { it.uppercase() }.let { if (it.endsWith('.')) it else "$it." }
     }

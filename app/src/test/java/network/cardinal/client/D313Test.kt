@@ -54,6 +54,16 @@ class D313Test {
     }
 
     @Test
+    fun only_what_is_no_invitation_is_called_none() {
+        assertEquals("This isn't a Cardinal invitation. Ask them to send it again.", invitationTrouble("that is not an invitation"))
+        // Good invitations that failed, each with "invitation" and "not" in the service's words.
+        val away = "could not reach them at 192.0.2.7:7172 (no answer), nor through the host the invitation names (it did not answer)"
+        assertEquals("C" + away.drop(1) + ".", invitationTrouble(away))
+        val recovery = "that recovery invitation names its own maker or you; nothing was sent"
+        assertEquals("T" + recovery.drop(1) + ".", invitationTrouble(recovery))
+    }
+
+    @Test
     fun a_refused_code_stays_under_the_add_field() {
         // Your devices' Add shows why under the field, by the model's failed[ADD_DEVICE], not as a passing note.
         val model = File("src/main/java/network/cardinal/client/AppModel.kt").readText()
