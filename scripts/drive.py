@@ -2818,13 +2818,16 @@ def phone_group_ring(ctx):
     name = shown_of(phone_ask, g)
     until(lambda: says("Group call with Ann"), "the ringing screen", 20)
     lines = ["Bo", "Group call with Ann", "Looked after by Bo", "Answering adds you to this group."]
-    shown = [n["text"] for n in screen() if n["text"]]
-    print("ringing:", shown, flush=True)
+    nodes = screen()
+    shown = [n["text"] for n in nodes if n["text"]]
+    # A call's button is one thing to a screen reader, by its name.
+    buttons = [n["desc"] for n in nodes if n["desc"]]
+    print("ringing:", shown, buttons, flush=True)
     check("the ringing screen says, top to bottom, the caller, Group call with the others, who looks after it, "
           "and that answering joins", shown[:4] == lines)
     check("and says nothing twice, nor Is calling you", "Is calling you" not in shown and shown.count("Bo") == 1)
-    check("with Decline and Answer, asking nothing more", "Answer" in shown and "Decline" in shown
-          and "Answer and share it" not in shown)
+    check("with Decline and Answer, asking nothing more", "Answer" in buttons and "Decline" in buttons
+          and "Answer and share it" not in shown + buttons)
     shot("android-cg-3-ringing")
     notes = adb("shell", "dumpsys", "notification", "--noredact", timeout=40)
     check("the ring's notification says who is calling, and that it is a group call, with whom",
@@ -11073,6 +11076,8 @@ def phone_put_on_afresh():
     adb("install", "-g", "-r", APK, timeout=120)
     no_bluetooth()
     quiet_phone(adb)
+    # Said to be asked already whether it may ring asleep, as on the phone every part begins with.
+    adb("exec-out", "run-as", PACKAGE, "touch", "files/asked-sleep")
     adb("logcat", "-c")
     adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
     until(lambda: says("Welcome to Cardinal Contact"), "the welcome page", 60)
