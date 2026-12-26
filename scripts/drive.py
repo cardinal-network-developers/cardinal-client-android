@@ -6375,6 +6375,11 @@ def recovering_on_phone(root):
         print("the phone's recover after it:", {k: v for k, v in phone_ask({"cmd": "recover"}).items()
                                                  if k in ("no_longer_had", "still_had", "set_aside")}, flush=True)
         seek_tap("Done", exact=True)
+        # A new phone with people on it, who can call: it is asked, over the app.
+        check("the phone, with her people back, asks to ring while it sleeps",
+              until_true(lambda: says(SLEEP_RING), 30))
+        if says(SLEEP_RING):
+            tap("Not now")
         check("Done opens the app as Ana", until_true(lambda: says("New chat"), 30))
         shot("android-recovering-8-back")
         check("Bo's service says Ana was recovered by guardians she chose",
