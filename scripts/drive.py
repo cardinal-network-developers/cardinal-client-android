@@ -446,14 +446,24 @@ def stop_people():
             p.stop()
 
 
+def both_free():
+    """A port nothing has on either carrier: a service takes it on both, and
+    another run's services have sockets of their own there."""
+    while True:
+        with socket.socket() as tcp, socket.socket(type=socket.SOCK_DGRAM) as udp:
+            tcp.bind(("127.0.0.1", 0))
+            try:
+                udp.bind(tcp.getsockname())
+            except OSError:
+                continue
+            return tcp.getsockname()[1]
+
+
 class Person:
     def __init__(self, root, name, bin=None):
         # Another build's program (CARDINAL2_BIN_OLD) for a device that runs an older version.
         self.bin = bin or BIN
-        s = socket.socket()
-        s.bind(("127.0.0.1", 0))
-        self.port = s.getsockname()[1]
-        s.close()
+        self.port = both_free()
         self.name = name
         self.home = Path(root) / name
         (self.home / "files").mkdir(parents=True)
@@ -477,7 +487,13 @@ class Person:
             [self.bin, "daemon", "--no-discovery", "--listen", f"127.0.0.1:{self.port}",
              "--mount", str(self.home / "files")],
             env=self.env, stdout=open(self.home / "log", "ab"), stderr=subprocess.STDOUT)
-        until(self.sock.exists, f"{self.name} starts")
+
+        def up():
+            if self.proc.poll() is not None:
+                said = (self.home / "log").read_text(errors="replace")
+                raise RuntimeError(f"{self.name}'s service stopped at once: {said[-600:]}")
+            return self.sock.exists()
+        until(up, f"{self.name} starts")
 
     def again(self, bin):
         """Stopped, and started again on the same data with another build's program."""

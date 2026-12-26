@@ -15,6 +15,8 @@ from unknown import EATEN, EATING, TRAVELLED, TRIPS
 
 KNOWN = [("shopping", "shopping", "shopping-1", None), ("chores", "chores", "chores-1", None), ("recipes", "recipes", "recipes-1", "Buttermilk pancakes"),
          (EATING, EATEN, None, "The Brass Ladle"), (TRIPS, TRAVELLED, None, "The lake house")]
+# these bring no look, and stand with what other programs keep (D386)
+FOOT = {EATEN["name"]: EATING["name"], TRAVELLED["name"]: TRIPS["name"]}
 TABLET = (1600, 2560, 320)
 ON_ITS_SIDE = (2560, 1600, 320)
 SHAPES = {"light": {}, "dark": {"dark": True}, "small": {"text": 0.85}, "large": {"text": 1.6},
@@ -43,6 +45,8 @@ def main(only):
                 p.find("New chat")
             p.tap("Apps")
             p.find(names[0], secs=60)
+            p.down_to("Unfold: From other programs")
+            p.tap("Unfold: From other programs")
             for tag, how in SHAPES.items():
                 if only and tag not in only:
                     continue
@@ -51,13 +55,23 @@ def main(only):
                 p.size(how.get("text", 1.0))
                 p.dark(how.get("dark", False))
                 front()
+                p.find("Apps", secs=60)
+                for _ in range(4):
+                    p.finger((540, 700), (540, 1900))()
                 p.find(names[0], secs=60)
                 time.sleep(1)
                 p.shot(f"apps-{tag}-list")
                 for i, (name, (*_, one)) in enumerate(zip(names, KNOWN)):
-                    # below its application, which may be called the same
-                    p.down_to(name)
-                    p.tap(name, nth=len([n for n in p.nodes() if n["name"] == f"New: {name}"]))
+                    if name in FOOT:
+                        p.down_to(f"{FOOT[name]}, 1")
+                        # at the very foot, and not half behind the edge
+                        p.finger((540, 1200), (540, 650))()
+                        p.tap(f"{FOOT[name]}, 1")
+                        p.tap(name)
+                    else:
+                        # below its application, which may be called the same
+                        p.down_to(name)
+                        p.tap(name, nth=len([n for n in p.nodes() if n["name"] == f"New: {name}"]))
                     p.find("More")
                     time.sleep(2)
                     p.shot(f"apps-{tag}-{i}")
@@ -83,7 +97,12 @@ def main(only):
                             time.sleep(1.2)
                             p.shot(f"apps-{tag}-{i}-bare")
                             p.back()
-                    p.tap("All apps")
+                    if name in FOOT:
+                        p.back()
+                        p.find(name)
+                        p.back()
+                    else:
+                        p.tap("All apps")
                     p.find("Apps")
             print("all of it", flush=True)
         except BaseException:
