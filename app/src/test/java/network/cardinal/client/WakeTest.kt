@@ -108,4 +108,28 @@ class WakeTest {
         assertEquals("Not allowed: a call may not ring you while the phone sleeps.", sleepLine(false))
         assertEquals("Let Cardinal Contact ring you while the phone sleeps", SLEEP_RING)
     }
+
+    @Test
+    fun whatKeepsACallFromRingingIsSaid() {
+        assertEquals(null, ringOffOf(allowed = true, calls = 4, sounds = true))
+        assertEquals("before the first start there is nothing to say", null, ringOffOf(true, null, true))
+        assertEquals(RingOff.EVERYTHING, ringOffOf(false, 4, true))
+        assertEquals(RingOff.CALLS, ringOffOf(true, 0, true))
+        assertEquals("set to silent", RingOff.SILENT, ringOffOf(true, 2, true))
+        assertEquals("with no sound chosen", RingOff.SILENT, ringOffOf(true, 4, false))
+        assertEquals(
+            "This phone won't ring when someone calls you, or tell you of new messages. " +
+                "Notifications are turned off for Cardinal Contact.",
+            ringOffLine(RingOff.EVERYTHING),
+        )
+    }
+
+    @Test
+    fun aCallsButtonShowsWhatIsSoNowUnderAWordThatStays() {
+        assertEquals(listOf("Mute", "Camera", "Speaker"), CallSwitch.entries.map { it.word })
+        assertEquals("crossed out while muted", "Filled.MicOff", CallSwitch.MUTE.icon(true).name)
+        assertEquals("Filled.Mic", CallSwitch.MUTE.icon(false).name)
+        assertEquals("crossed out while off", "Filled.VideocamOff", CallSwitch.CAMERA.icon(false).name)
+        assertEquals("Filled.Videocam", CallSwitch.CAMERA.icon(true).name)
+    }
 }

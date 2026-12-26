@@ -228,12 +228,17 @@ Wi-Fi included (`InterfaceKinds`), of which Android tells only an app with
 CHANGE_NETWORK_STATE, a permission it gives without asking. The service then offers neither a
 carrier's address nor a VPN's before a local network's. The drive's
 `interface_kinds` checks it on the emulator, with the test app `vpn/`
-(`./gradlew :vpn:assembleDebug`), a VPN that carries nothing. After the first call, once, and at
-the end of Settings under Calls, the window asks "Let Cardinal ring you while
-the phone sleeps" (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), and Calls says
+(`./gradlew :vpn:assembleDebug`), a VPN that carries nothing. Once there is someone who can call,
+and at the end of Settings under Calls, the window asks "Let Cardinal ring you
+while the phone sleeps" (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), and Calls says
 whether Android allows it, and, where Android 14 or later does not let a
 call fill the screen over the lock screen, says so with a button to its
-setting. A call rings on its own Calls channel with a full-screen intent. An `asked-sleep` file in the app's folder says the
+setting. A call rings on its own Calls channel with a full-screen intent. Where
+the phone's settings would keep that from showing or sounding (notifications
+off, Calls off or silent), Chats and Calls say that the phone won't ring, with
+a button to the setting (`RingOff`); Not now puts the line above the chats
+aside. Whoever calls hears the ringing tone of the phone's country until
+someone answers (`Ringback`). An `asked-sleep` file in the app's folder says the
 question was asked. About a person says plainly whether they can be reached
 now, as `contact-status` says: Reachable now, Looking for them now, or when
 they were last seen (a known path last confirmed), and under it whether they

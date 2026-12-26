@@ -167,6 +167,8 @@ class CallGroupsTest {
             assertTrue("quiet words over $p", contrast(overColour(OverPicture.QUIET, back), back) >= 4.5)
             assertTrue("trouble over $p", contrast(OverPicture.TROUBLE, back) >= 4.5)
             // An icon on a button's face: 3 to 1 at least, as for any control.
+            assertTrue("a lit button beside one that is not, over $p",
+                contrast(OverPicture.WORDS, overColour(OverPicture.BUTTON, back)) >= 3.0 && contrast(OverPicture.LIT, OverPicture.WORDS) >= 4.5)
             assertTrue("icons over $p", contrast(OverPicture.WORDS, overColour(OverPicture.BUTTON, back)) >= 3.0)
             // And the backdrop is dark: light words, not dark ones, whatever the theme.
             assertTrue("dark backdrop over $p", luminance(back) < 0.1)

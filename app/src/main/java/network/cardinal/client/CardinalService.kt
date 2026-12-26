@@ -50,7 +50,7 @@ class CardinalService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var watching = false
     private var bluetooth: BluetoothBridge? = null
-    private var ringing: String? = null
+    @Volatile private var ringing: String? = null
 
     /** The call ringing here, until it is answered or ends: one that ends unanswered was missed. */
     @Volatile private var rang: Records.Call? = null
@@ -58,6 +58,9 @@ class CardinalService : Service() {
     /** The group that rang, as it is shown, for its missed call's words; null between two. */
     @Volatile private var rangShown: String? = null
     private var onCall = false
+
+    /** What this person hears while a call of theirs rings. */
+    private val ringback by lazy { Ringback(this) }
     private var networks: ConnectivityManager.NetworkCallback? = null
 
     /** Hears every network, VPNs too, for [sayInterfaceKinds]. */
@@ -360,6 +363,7 @@ class CardinalService : Service() {
         val channel = NotificationChannel(CHANNEL, NAME, NotificationManager.IMPORTANCE_MIN)
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         Notices.channel(this)
+        callsChannel(this)
         val note = Notification.Builder(this, CHANNEL)
             .setContentTitle("$NAME is running")
             .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
@@ -418,6 +422,7 @@ class CardinalService : Service() {
                 onCall = calling
                 foreground(calling)
             }
+            ringback.set(state == Records.Call.STATE_CALLING)
         }
     }
 
@@ -491,17 +496,7 @@ class CardinalService : Service() {
         if (ringing == who + "\u0000" + text) return
         ringing = who + "\u0000" + text
         val notes = getSystemService(NotificationManager::class.java)
-        val tone = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
-        notes.createNotificationChannel(
-            NotificationChannel(CALLS, "Calls", NotificationManager.IMPORTANCE_HIGH).apply {
-                setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), tone)
-                enableVibration(true)
-                vibrationPattern = longArrayOf(0, 1000, 1000)
-            },
-        )
+        callsChannel(this)
         val open = activity(RING, 1)
         val answer = activity(ANSWER, 2)
         val decline = PendingIntent.getService(
@@ -528,11 +523,34 @@ class CardinalService : Service() {
         val note = builder.build()
         note.flags = note.flags or Notification.FLAG_INSISTENT
         notes.notify(RINGING, note)
+        main.postDelayed(light, LIT_AFTER)
+    }
+
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /**
+     * The window a ring opens turns the screen on. Where it has not, as on
+     * a phone that does not let a call fill the screen, this does, until the
+     * ringing stops: a ring nobody sees looks like no call at all.
+     */
+    private val light = Runnable {
+        val power = getSystemService(PowerManager::class.java)
+        if (ringing != null && !power.isInteractive) runCatching { lit.acquire(LIT_FOR) }
+    }
+
+    @Suppress("DEPRECATION")
+    private val lit by lazy {
+        getSystemService(PowerManager::class.java).newWakeLock(
+            PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,
+            "cardinal:ring",
+        ).apply { setReferenceCounted(false) }
     }
 
     private fun stopRinging() {
         if (ringing == null) return
         ringing = null
+        main.removeCallbacks(light)
+        runCatching { if (lit.isHeld) lit.release() }
         getSystemService(NotificationManager::class.java).cancel(RINGING)
     }
 
@@ -577,6 +595,7 @@ class CardinalService : Service() {
         bluetooth?.stop()
         scope.cancel()
         stopRinging()
+        ringback.set(false)
         process?.destroy()
         runCatching { held.close() }
         super.onDestroy()
@@ -586,6 +605,46 @@ class CardinalService : Service() {
         private const val CHANNEL = "service"
         private const val CALLS = "calls"
         private const val RINGING = 2
+
+        /** How long a ring's window has to turn the screen on, and how long it stays on at most: a call rings 45 s. */
+        private const val LIT_AFTER = 1_500L
+        private const val LIT_FOR = 50_000L
+
+        /**
+         * How a call rings. Made as the service starts, not at the first
+         * call, so that the phone's settings show it before one comes.
+         */
+        private fun callsChannel(context: Context) {
+            val tone = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            context.getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(CALLS, "Calls", NotificationManager.IMPORTANCE_HIGH).apply {
+                    setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), tone)
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0, 1000, 1000)
+                },
+            )
+        }
+
+        /** What in the phone's settings keeps a call from ringing here, if anything does. */
+        fun ringOff(context: Context): RingOff? {
+            val notes = context.getSystemService(NotificationManager::class.java)
+            val calls = notes.getNotificationChannel(CALLS)
+            return ringOffOf(notes.areNotificationsEnabled(), calls?.importance, calls == null || calls.sound != null)
+        }
+
+        /** The phone's settings where [off] is put right. */
+        fun ringSettings(context: Context, off: RingOff): Intent {
+            val at = if (off == RingOff.EVERYTHING) {
+                Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            } else {
+                Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, CALLS)
+            }
+            return at.putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+        }
 
         /** Opens the window on a call that is ringing. */
         const val RING = "network.cardinal.client.RING"

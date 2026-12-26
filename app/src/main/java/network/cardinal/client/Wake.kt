@@ -128,7 +128,7 @@ fun agoWords(secs: Long): String = if (secs < 60) "just now" else "${waitWords(s
 
 const val REACHABLE_NOW = "Reachable now"
 
-/** Asked once, at the first call, and offered in Settings (D86). */
+/** Asked once, when there is someone who can call, and offered in Settings (D86). */
 const val SLEEP_RING = "Let Cardinal Contact ring you while the phone sleeps"
 const val SLEEP_RING_WHY = "Once your phone has been asleep a while, Android holds back apps like Cardinal Contact, so a " +
     "call can ring late or not at all. If you allow it, Cardinal Contact keeps running while the phone sleeps. It uses " +
@@ -139,6 +139,34 @@ const val SLEEP_RING_ALLOW = "Allow"
 fun sleepLine(allowed: Boolean) =
     if (allowed) "Allowed: Cardinal Contact can ring you while the phone sleeps."
     else "Not allowed: a call may not ring you while the phone sleeps."
+
+/** What in the phone's settings keeps a call from ringing: all notifications off, or those of calls. */
+enum class RingOff { EVERYTHING, CALLS, SILENT }
+
+/**
+ * From what Android says: whether notifications are allowed at all, how
+ * important it holds those of calls (null before there are any), and
+ * whether they have a sound. A call rings by one, and Android tells an app
+ * nothing when it shows none.
+ */
+fun ringOffOf(allowed: Boolean, calls: Int?, sounds: Boolean): RingOff? = when {
+    !allowed -> RingOff.EVERYTHING
+    calls == null -> null
+    calls <= 0 -> RingOff.CALLS
+    calls < 3 || !sounds -> RingOff.SILENT
+    else -> null
+}
+
+/** Above the chats and in Settings: that a call will not ring, and why. */
+fun ringOffLine(off: RingOff) = when (off) {
+    RingOff.EVERYTHING -> "This phone won't ring when someone calls you, or tell you of new messages. " +
+        "Notifications are turned off for Cardinal Contact."
+    RingOff.CALLS -> "This phone won't ring when someone calls you. " +
+        "Notifications of calls are turned off for Cardinal Contact."
+    RingOff.SILENT -> "This phone makes no sound when someone calls you. " +
+        "Calls are set to silent in the phone's settings for Cardinal Contact."
+}
+const val RING_SETTINGS = "Open the phone's settings"
 
 /** Under Calls in Settings, where Android does not let a call fill the screen. */
 const val FULL_SCREEN_NOT_ALLOWED = "Not allowed: a call shows as a banner, not over the lock screen."

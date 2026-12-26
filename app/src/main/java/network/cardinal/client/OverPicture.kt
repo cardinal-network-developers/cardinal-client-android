@@ -19,6 +19,8 @@ object OverPicture {
     const val QUIET = 0xD9FFFFFF
     /** A round button's face in the row: white, 22%, over the backdrop. */
     const val BUTTON = 0x38FFFFFFL
+    /** The icon on a button that is lit, whose face is [WORDS]: near black. */
+    const val LIT = 0xFF1C1B1F
     /** What went wrong with the camera, said in the row. */
     const val TROUBLE = 0xFFFFB4AB
 }

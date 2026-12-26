@@ -163,6 +163,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -213,8 +214,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
             // A call shows over the lock screen, and nothing else does.
-            LaunchedEffect(model.callName, model.away) {
-                if (model.callName != null) overLock(true) else if (model.away == null) overLock(false)
+            // While a ring's call is still being looked up there is none to
+            // show yet: taken back then, the screen would stay dark.
+            LaunchedEffect(model.callName, model.away, model.ringComing) {
+                if (model.callName != null) overLock(true)
+                else if (model.away == null && !model.ringComing) overLock(false)
             }
             LaunchedEffect(model.goBackTo) {
                 model.goBackTo?.let {
@@ -289,7 +293,7 @@ class MainActivity : ComponentActivity() {
         // Gone from the screen: whoever brought this window up no longer did.
         // Not where it is only drawn anew, as when the phone is turned.
         if (!isChangingConfigurations) model.broughtBy = null
-        if (model.callName == null) overLock(false)
+        if (model.callName == null && !model.ringComing) overLock(false)
         super.onStop()
     }
 
@@ -315,7 +319,9 @@ class MainActivity : ComponentActivity() {
 
     private fun overLock(shown: Boolean) {
         setShowWhenLocked(shown)
-        setTurnScreenOn(shown)
+        // A `window-stays-dark` file in the app's folder makes this phone one
+        // whose window does not turn the screen on, for a test of what does then.
+        setTurnScreenOn(shown && !File(filesDir, "window-stays-dark").exists())
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -339,7 +345,10 @@ class MainActivity : ComponentActivity() {
                 handedLooks(this, intent)
                 intent.getStringExtra(SPACE)?.let { model.openSpace(it, "It opens here as soon as it is found.", from = null) } ?: model.show(Screen.Apps)
             }
-            CardinalService.RING -> overLock(true)
+            CardinalService.RING -> {
+                overLock(true)
+                model.ringHere()
+            }
             CardinalService.ANSWER -> {
                 overLock(true)
                 model.answer()
@@ -875,26 +884,11 @@ private fun CallButtons(app: AppModel, video: CallVideo?) {
             return@Row
         }
         if (live) {
-            LabelledButton(if (app.muted) Icons.Filled.MicOff else Icons.Filled.Mic, if (app.muted) "Unmute" else "Mute", each, on = app.muted) {
-                app.toggleMute()
-            }
+            LabelledSwitch(CallSwitch.MUTE, app.muted, each) { app.toggleMute() }
             // Always there: a call that cannot carry video says so, greyed.
-            LabelledButton(
-                if (app.cameraOn) Icons.Filled.VideocamOff else Icons.Filled.Videocam,
-                if (app.cameraOn) "Camera off" else "Camera",
-                each,
-                on = app.cameraOn,
-                enabled = video != null,
-                why = VOICE_ONLY,
-                onClick = toggleCamera,
-            )
+            LabelledSwitch(CallSwitch.CAMERA, app.cameraOn, each, enabled = video != null, why = VOICE_ONLY, onClick = toggleCamera)
         }
-        LabelledButton(
-            if (app.speaker) Icons.Filled.VolumeUp else Icons.Filled.VolumeDown,
-            if (app.speaker) "Speaker off" else "Speaker",
-            each,
-            on = app.speaker,
-        ) { app.toggleSpeaker() }
+        LabelledSwitch(CallSwitch.SPEAKER, app.speaker, each) { app.toggleSpeaker() }
         Spacer(Modifier.width(8.dp))
         LabelledButton(Icons.Filled.CallEnd, if (app.callInGroup) "Leave call" else "End call", each, danger = true) { app.endCall() }
     }
@@ -915,6 +909,17 @@ private fun capped(style: androidx.compose.ui.text.TextStyle, most: Float = 1.3f
 /** Why Camera is greyed on a call that cannot carry video. */
 const val VOICE_ONLY = "This call is voice only"
 
+/** Mute, Camera or Speaker, as [CallSwitch] says. */
+@Composable
+private fun LabelledSwitch(
+    s: CallSwitch,
+    on: Boolean,
+    modifier: Modifier,
+    enabled: Boolean = true,
+    why: String? = null,
+    onClick: () -> Unit,
+) = LabelledButton(s.icon(on), s.word, modifier, on = on, enabled = enabled, why = why, onClick = onClick)
+
 /**
  * A round call button, 64 dp, with its words under it on one line; the
  * state shown by icon and words. Greyed, it says why to a screen reader.
@@ -926,7 +931,7 @@ private fun LabelledButton(
     modifier: Modifier = Modifier,
     danger: Boolean = false,
     primary: Boolean = false,
-    on: Boolean = false,
+    on: Boolean? = null,
     enabled: Boolean = true,
     why: String? = null,
     onClick: () -> Unit,
@@ -936,13 +941,14 @@ private fun LabelledButton(
         !enabled -> c.onSurface.copy(alpha = 0.12f) to c.onSurface.copy(alpha = 0.38f)
         danger -> c.error to c.onError
         primary -> c.primary to c.onPrimary
-        on -> c.inverseSurface to c.inverseOnSurface
+        on == true -> c.inverseSurface to c.inverseOnSurface
         else -> c.secondaryContainer to c.onSecondaryContainer
     }
     Column(
-        modifier.widthIn(min = 64.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        modifier.widthIn(min = 64.dp).clickable(enabled = enabled, role = if (on == null) Role.Button else Role.Switch, onClick = onClick)
             .semantics(mergeDescendants = true) {
                 contentDescription = words
+                on?.let { toggleableState = androidx.compose.ui.state.ToggleableState(it) }
                 if (!enabled && why != null) stateDescription = why
             }
             .padding(4.dp),
@@ -1164,7 +1170,7 @@ fun askToRunAsleep(): () -> Unit {
     }
 }
 
-/** Once, after the first call, where Android would hold Cardinal back while the phone sleeps. */
+/** Once, when there is someone who can call, where Android would hold Cardinal back while the phone sleeps. */
 @Composable
 fun SleepQuestion(app: AppModel) {
     val ask = askToRunAsleep()

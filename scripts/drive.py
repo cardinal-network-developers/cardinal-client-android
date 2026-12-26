@@ -95,6 +95,8 @@ discovery on the typing side: the phone's shown address reached through a
 relay on the phone, scripts/udprelay.c) and bridge (a program of another app, the test app program/, which binds
 to Cardinal: needs ./gradlew :program:assembleDebug, and the calendar).
 - desktop_call needs ../client-gtk built and Xvfb.
+- can_ring: the question to ring while asleep, and the line that a phone with
+  its notifications off will not ring.
 - groups made for a call (D92-D94), with Bo, Cy (who names an always-on
 device of her own) and Dee on this computer: group_call (New group call,
 each answering, Cy asked about her always-on device first, the same group
@@ -257,7 +259,7 @@ def screen():
             plain = re.sub(r"^\u201c([^\u201d]+)\u201d", r"\1", text)
             nodes.append({"text": plain, "shown": text, "desc": n.get("content-desc", ""),
                           "at": ((a + c) // 2, (b + d) // 2), "box": (a, b, c, d),
-                          "class": n.get("class", "")})
+                          "class": n.get("class", ""), "on": n.get("checked") == "true"})
     # An emulator without a graphics card is slow to start its own screens,
     # and says so over everything else. That is not what is being tested.
     if any("isn't responding" in n["text"] for n in nodes):
@@ -267,6 +269,11 @@ def screen():
                 time.sleep(1)
         return []
     return nodes
+
+
+def on(words):
+    """Whether the call's button of this name is there and lit: what it names is on."""
+    return any(n["desc"] == words and n["on"] for n in screen())
 
 
 def says(words):
@@ -748,7 +755,7 @@ def ring_asleep(sam, them):
         until(lambda: not dark(), "the face gone", 10)
         check("held to the ear, the screen goes dark, and comes back after", True)
         tap("Speaker")
-        until(lambda: says("Speaker off"), "the speaker", 10)
+        until(lambda: on("Speaker"), "the speaker", 10)
         audio = adb("shell", "dumpsys", "audio")
         routed = [l for l in audio.splitlines() if "Active communication device" in l]
         print("audio:", [l.strip() for l in routed], flush=True)
@@ -1415,11 +1422,127 @@ def moves_asleep(sam):
         until(lambda: says("Message Sam"), "back in the conversation", 20)
 
 
-def first_call_asks():
-    """After the first call, once: Let Cardinal ring you while the phone sleeps,
-    where Android would hold it back. Not now here; Settings asks again."""
-    until(lambda: says(SLEEP_RING), "the question after the first call", 15)
-    check("after the first call the phone asks to ring while it sleeps",
+RINGS = []
+
+
+def ring_dark(sam, them, what, meanwhile=None, lights=None):
+    """A call to a locked phone whose screen is off: the screen comes on by
+    itself, and stays on. `what` says how the phone stood before it, and
+    `lights` who is to have turned it on, as Android's log names them."""
+    # A device takes five rings from one person in two minutes.
+    if len(RINGS) >= 3 and (rest := 125 - (time.time() - RINGS[-3])) > 0:
+        print(f"waiting {rest:.0f} s to ring again", flush=True)
+        time.sleep(rest)
+    RINGS.append(time.time())
+    adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
+    until(lambda: not awake(), "the screen goes off", 10)
+    time.sleep(2)
+    if meanwhile:
+        meanwhile()
+    adb("logcat", "-c")
+    sam.ask({"cmd": "call-start", "who": them})
+    began = time.time()
+    try:
+        until(awake, f"the screen comes on, {what}", 20)
+        print(f"MEASURE the screen came on in {time.time() - began:.1f} s, {what}", flush=True)
+        time.sleep(4)
+        check(f"a ring turns the screen on, and it stays on, {what}", awake())
+        woke = [l.split(": ", 1)[-1] for l in adb("logcat", "-d", "-s", "PowerManagerService").splitlines()
+                if "Waking up" in l or "Powering on" in l]
+        print("what turned it on:", woke, flush=True)
+        if lights:
+            check(f"by {lights}, {what}", any(lights in l for l in woke))
+        shot("android-ring-dark-" + what.replace(" ", "-"))
+    finally:
+        sam.ask({"cmd": "call-end"})
+        until(lambda: "Is calling you" not in adb("shell", "dumpsys", "notification", "--noredact"),
+              "the ringing stops", 15)
+
+
+def window_gone():
+    """Cardinal swiped away from the recent apps: its service goes on, and a
+    ring has to open the window from nothing."""
+    tasks = re.findall(r"taskId=(\d+): " + re.escape(PACKAGE), adb("shell", "am", "stack", "list"))
+    for t in tasks:
+        adb("shell", "am", "stack", "remove", t)
+    until(lambda: PACKAGE not in adb("shell", "am", "stack", "list"), "the window gone", 10)
+
+
+def phone_ring_dark(ctx):
+    """The screen comes on for a ring however the phone stood (a phone of the
+    home trial, 2026-12-25, vibrated and stayed dark)."""
+    sam, them = ctx["sam"], ctx["them"]
+    adb("shell", "locksettings", "set-disabled", "false")
+    try:
+        ring_dark(sam, them, "with the window open behind the lock")
+        window_gone()
+        ring_dark(sam, them, "with the window swiped away")
+        # A phone whose window is shown and does not light it: the service
+        # does, a moment later.
+        window_gone()
+        adb("exec-out", "run-as", PACKAGE, "touch", "files/window-stays-dark")
+        ring_dark(sam, them, "where the window leaves it dark")
+        adb("exec-out", "run-as", PACKAGE, "rm", "-f", "files/window-stays-dark")
+        # A phone that does not let a call fill the screen.
+        adb("shell", "appops", "set", "--uid", PACKAGE, "USE_FULL_SCREEN_INTENT", "deny")
+        print("appops:", adb("shell", "appops", "get", PACKAGE, "USE_FULL_SCREEN_INTENT").strip(), flush=True)
+        ring_dark(sam, them, "where calls may not fill the screen", lights="cardinal:ring")
+    finally:
+        adb("shell", "appops", "set", "--uid", PACKAGE, "USE_FULL_SCREEN_INTENT", "default")
+        adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+        adb("shell", "wm", "dismiss-keyguard")
+        adb("shell", "locksettings", "set-disabled", "true")
+        time.sleep(1)
+        to_people()
+
+
+RING_OFF = "This phone won't ring when someone calls you"
+RING_SETTINGS = "Open the phone's settings"
+
+
+def phone_can_ring():
+    """Before anyone has called: the phone asks once to ring while it sleeps,
+    and where its notifications are turned off, says that it will not ring."""
+    to_people()
+    adb("exec-out", "run-as", PACKAGE, "rm", "-f", "files/asked-sleep")
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    time.sleep(1)
+    # Not to_people(): its Back would put the question away.
+    adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
+    asks_to_ring()
+    check("a phone that will ring says nothing of it", not says(RING_OFF))
+    # Taking it back stops the app, as Android does. It asks again as it
+    # opens, and is refused, as a person may.
+    notes = "android.permission.POST_NOTIFICATIONS"
+    adb("shell", "pm", "revoke", PACKAGE, notes)
+    adb("shell", "pm", "set-permission-flags", PACKAGE, notes, "user-set", "user-fixed")
+    time.sleep(2)
+    try:
+        adb("shell", "am", "start", "-n", f"{PACKAGE}/{CLASSES}.MainActivity")
+        until(lambda: says(RING_OFF), "the line that it will not ring", 40)
+        check("a phone with notifications turned off says it will not ring", bool(says(RING_SETTINGS)))
+        shot("android-ring-off")
+        tap(RING_SETTINGS)
+        front = lambda: adb("shell", "dumpsys", "activity", "activities")
+        until(lambda: re.search(r"ResumedActivity.*com\.android\.settings", front()), "the phone's settings", 15)
+        check("and opens the phone's settings", True)
+        shot("android-ring-off-settings")
+        to_people()
+    finally:
+        adb("shell", "pm", "clear-permission-flags", PACKAGE, notes, "user-set", "user-fixed")
+        adb("shell", "pm", "grant", PACKAGE, notes)
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    time.sleep(1)
+    to_people()
+    until(lambda: not says(RING_OFF), "the line goes", 20)
+    check("and says it no more once they are on", True)
+
+
+def asks_to_ring():
+    """Once: Let Cardinal ring you while the phone sleeps, where Android
+    would hold it back. Not now here; Settings asks again."""
+    until(lambda: says(SLEEP_RING), "the question whether it may ring asleep", 20)
+    check("with someone who can call, the phone asks to ring while it sleeps",
           bool(says("Allow")) and bool(says("Not now")))
     shot("android-call-sleep-question")
     tap("Not now")
@@ -1997,11 +2120,10 @@ def phone_setup(root, session):
         adb("exec-out", "printf '%s\\n' " + " ".join(f"'{k}={v}'" for k, v in sooner.items()) +
             f" | run-as {PACKAGE} sh -c 'cat > files/test-environment'")
     phone_asker()
-    # The first call asks once to ring while the phone sleeps (D86): asked
-    # of where the call part runs, said to be asked already otherwise.
+    # With someone who can call, the phone asks once to ring while it sleeps
+    # (D86): said to be asked already, and asked in the part `can_ring`.
     adb("exec-out", "run-as", PACKAGE, "mkdir", "-p", "files")
-    if "call" not in session:
-        adb("exec-out", "run-as", PACKAGE, "touch", "files/asked-sleep")
+    adb("exec-out", "run-as", PACKAGE, "touch", "files/asked-sleep")
     if "settings" in session:
         # Before the service first starts: the router it is to see.
         adb("exec-out", "run-as", PACKAGE, "mkdir", "-p", "files")
@@ -2109,7 +2231,7 @@ def phone_setup(root, session):
     shot("android-8-sent")
 
     return {"root": root, "sam": sam, "them": them, "words": words, "sam_words": sam_words,
-            "phone_name": phone_name, "lea": None, "family": None, "asked_sleep": "call" not in session}
+            "phone_name": phone_name, "lea": None, "family": None}
 
 
 def phone_messages(ctx):
@@ -2200,9 +2322,15 @@ def phone_call(ctx):
     tap("Call Sam")
     until(lambda: sam.ask({"cmd": "call"})["call"], "the phone rings Sam", 15)
     check("the phone can ring someone", True)
+    # What the caller hears until then: written down here, not played.
+    heard = lambda: adb("exec-out", "run-as", PACKAGE, "cat", "files/ringback", timeout=20).split()
+    until(lambda: heard()[-1:] == ["on"], "the caller hears it ring", 10)
+    check("whoever calls hears it ring", True)
     shot("android-call-calling")
     sam.ask({"cmd": "call-answer"})
     until(lambda: says("End call"), "the call goes live", 15)
+    until(lambda: heard()[-1:] == ["off"], "the ringing tone stops", 10)
+    check("until it is answered", True)
     time.sleep(1)
     check("an answered call goes live on the phone", True)
     media = call_media(sam)
@@ -2217,9 +2345,6 @@ def phone_call(ctx):
     check("sound from the phone reaches the laptop", got > 150)
     shot("android-call-live")
     sam.ask({"cmd": "call-end"})
-    if not ctx["asked_sleep"]:
-        first_call_asks()
-        ctx["asked_sleep"] = True
     until(lambda: says("Message Sam"), "the call ends on the phone", 15)
     check("hanging up on one side ends it on the other", True)
 
@@ -3194,9 +3319,8 @@ def phone_row_over_picture(ctx):
                 def row_now():
                     touch_only()
                     n = screen()
-                    return [x for x in n if x["desc"] in ("Who is in it", "Leave call", "Mute", "Unmute",
-                                                          "Camera", "Camera off", "Hide video", "Speaker",
-                                                          "Speaker off", "Shared files")] or None
+                    return [x for x in n if x["desc"] in ("Who is in it", "Leave call", "Mute", "Camera",
+                                                          "Hide video", "Speaker", "Shared files")] or None
                 buttons = until(row_now, "the row", 15)
                 box = (min(b["box"][0] for b in buttons), min(b["box"][1] for b in buttons),
                        max(b["box"][2] for b in buttons), max(b["box"][3] for b in buttons))
@@ -3753,12 +3877,14 @@ def in_chat(f):
 PARTS = [
     Part("messages", ("basics",), in_chat(phone_messages)),
     Part("call", ("calls",), in_chat(phone_call)),
+    Part("can_ring", ("calls",), lambda c: phone_can_ring()),
     Part("keyboard", ("basics",), in_chat(lambda c: phone_keyboard(c["sam"], c["them"]))),
     Part("clip", ("basics",), in_chat(lambda c: phone_clip())),
     Part("text_size", ("basics", "calls"), in_chat(lambda c: phone_text_size(c["sam"], c["them"]))),
     Part("video", ("calls",), in_chat(lambda c: phone_video(c["sam"], Path(c["root"]), c["them"])), needs=("gst",)),
     Part("desktop_call", ("calls",), in_chat(lambda c: desktop_call(c["sam"], c["root"])), needs=("gtk",)),
     Part("ring_asleep", ("calls",), in_chat(lambda c: ring_asleep(c["sam"], c["them"]))),
+    Part("ring_dark", ("calls",), phone_ring_dark),
     Part("moves_asleep", ("reach",), in_chat(lambda c: moves_asleep(c["sam"]))),
     Part("wakes", ("reach",), in_chat(lambda c: phone_wakes())),
     Part("details", ("contacts", "settings"), in_chat(phone_details)),
@@ -4289,7 +4415,7 @@ def their_box():
     if not n:
         return None
     x0, y0, x1, y1 = n[0]["box"]
-    tops = [x["box"][1] for x in nodes if x["desc"] in ("End call", "Mute", "Unmute")]
+    tops = [x["box"][1] for x in nodes if x["desc"] in ("End call", "Mute")]
     if tops:
         # Upright the call's name is above the buttons; on its side it is beside them.
         upright = y1 - y0 > x1 - x0
@@ -4434,7 +4560,7 @@ def circles(media, gsts, camera_of_sam, sink, root, counts):
     gsts[0] = None
     gone.terminate()
     tap("Camera")
-    until(lambda: says("Camera off"), "the camera on", 10)
+    until(lambda: on("Camera"), "the camera on", 10)
     files = {}
     size_of = {(9, 16): 640, (16, 9): 640}
     for (vw, vh), size in size_of.items():
@@ -4451,8 +4577,8 @@ def circles(media, gsts, camera_of_sam, sink, root, counts):
     sink[0] = None
     time.sleep(0.5)
     before.close()
-    tap("Camera off")
-    until(lambda: not says("Camera off"), "the camera off", 10)
+    tap("Camera")
+    until(lambda: not on("Camera"), "the camera off", 10)
     for (vw, vh), f in files.items():
         ratio, n, sizes = circle_in_pictures(decoded(f, Path(root) / f"pictures-{vw}x{vh}"), "orange")
         print(f"the phone's disc sent for a {vw}:{vh} receiver: {n} pictures measured, sizes {sizes}, ratio {ratio}",
@@ -4582,7 +4708,7 @@ def phone_rotate(sam, root, them):
         threading.Thread(target=listen, daemon=True).start()
         media.send(cardinal_api.stream_message("call-media", "viewport", width=16, height=9))
         tap("Camera")
-        until(lambda: says("Camera off"), "the camera on", 10)
+        until(lambda: on("Camera"), "the camera on", 10)
         until(lambda: len(got) > 30, "video from the phone", 30)
         marks = []
         try:
@@ -4598,7 +4724,7 @@ def phone_rotate(sam, root, them):
             # Sam's service tells the phone his viewport again and again: kept fresh till the end.
             stop[0] = True
             media.close()
-        tap("Camera off")
+        tap("Camera")
         sam.ask({"cmd": "call-end"})
         until(lambda: says("Message Sam"), "the call ends on the phone", 15)
         rtp = Path(root) / f"{name}.rtp"
@@ -4708,7 +4834,7 @@ def rung_with_video(sam, them):
     check("Answer takes voice alone: Sam is told the phone takes voice",
           sam.ask({"cmd": "call"})["call"].get("they_take") == [VOICE_ID] and takes(phone_ask, "taken") == 1)
     time.sleep(1.5)
-    check("the phone's own camera is off when it answers", says("Camera") and not says("Camera off")
+    check("the phone's own camera is off when it answers", says("Camera") and not on("Camera")
           and not says("Your camera"))
     check("with both cameras off, nothing is asked at the start of the call",
           not says("sharing video") and not says("is hidden"))
@@ -4955,7 +5081,7 @@ def phone_video(sam, root, them=None):
         time.sleep(5)
         quiet = counts["audio"] - start
         tap("Camera")
-        until(lambda: says("Camera off"), "the camera on", 10)
+        until(lambda: on("Camera"), "the camera on", 10)
         until(lambda: says("Your camera"), "the self-view", 10)
         # Sam's service took video when his camera came on: the phone's goes to him.
         until(lambda: counts["video"] > 0, "video from the phone", 20)
@@ -5004,7 +5130,7 @@ def phone_video(sam, root, them=None):
             time.sleep(0.6)
             shot("android-video-compact-landscape")
             seen = {n["desc"] for n in screen()}
-            check("on its side, the controls are one compact row", {"End call", "Mute", "Camera off"} <= seen)
+            check("on its side, the controls are one compact row", {"End call", "Mute", "Camera"} <= seen)
             time.sleep(1.5)
             filled(True, "android-video-landscape", "turned")
             corner("android-video-landscape-pip")
@@ -5021,8 +5147,8 @@ def phone_video(sam, root, them=None):
             adb("shell", "settings", "put", "system", "user_rotation", "0")
             time.sleep(2)
 
-        tap("Camera off")
-        until(lambda: says("Camera") and not says("Camera off"), "the camera off", 10)
+        tap("Camera")
+        until(lambda: says("Camera") and not on("Camera"), "the camera off", 10)
         time.sleep(1)
         before = counts["video"]
         time.sleep(2)
@@ -5156,7 +5282,7 @@ def phone_video(sam, root, them=None):
         except subprocess.TimeoutExpired:
             gst.kill()
         media.close()
-    tap("Camera off")
+    tap("Camera")
     sam.ask({"cmd": "call-end"})
     until(lambda: says("Message Sam"), "the call ends on the phone", 15)
     adb("exec-out", "run-as", PACKAGE, "rm", "-f", "files/camera")
@@ -5496,7 +5622,7 @@ def phone_group_video(sam, root):
 
         # The phone's camera on: Ana asks it for large, Bo and Sam for small.
         tap("Camera")
-        until(lambda: says("Camera off"), "the camera on", 10)
+        until(lambda: on("Camera"), "the camera on", 10)
         voices = sam.ask({"cmd": "call"})["call"].get("voices") or []
         print("Sam's call voices:", voices, flush=True)
         phone_voice = until(lambda: next((bytes.fromhex(v["voice"]) if isinstance(v["voice"], str) else v["voice"]

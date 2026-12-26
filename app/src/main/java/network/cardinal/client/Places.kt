@@ -191,6 +191,25 @@ private fun SaidCard(said: String, answer: String, onAnswer: () -> Unit) {
     }
 }
 
+/** That a call will not ring on this phone, and where to put it right. */
+@Composable
+private fun RingOffCard(app: AppModel, off: RingOff) {
+    val open = openRingSettings(off)
+    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(ringOffLine(off))
+            TextButton(onClick = open) { Text(RING_SETTINGS) }
+            TextButton(onClick = { app.ringOffAside(off) }) { Text(NOT_NOW) }
+        }
+    }
+}
+
+@Composable
+private fun openRingSettings(off: RingOff): () -> Unit {
+    val context = LocalContext.current
+    return { runCatching { context.startActivity(CardinalService.ringSettings(context, off)) } }
+}
+
 /** A row that goes somewhere: an icon, its words and a line under them, and a chevron. */
 @Composable
 fun GoRow(icon: androidx.compose.ui.graphics.vector.ImageVector?, title: String, line: String? = null, onClick: () -> Unit) {
@@ -356,6 +375,10 @@ fun ChatsPage(app: AppModel, notes: SnackbarHostState, list: LazyListState, chos
                         Text(line, Modifier.padding(14.dp), color = MaterialTheme.colorScheme.onErrorContainer)
                     }
                 }
+            }
+            // A call that would not ring here: said before one is missed.
+            app.ringOff?.takeIf { app.ringOffAside != it.name && app.trusted().isNotEmpty() }?.let { off ->
+                item(key = "ring off") { RingOffCard(app, off) }
             }
             // Once for each network the service asks of, quietly, and put aside with ✕.
             if (asking) item(key = "network") { NetworkRow(app) }
@@ -1253,6 +1276,10 @@ private fun NotificationsAndCalls(app: AppModel) {
     SwitchRow(QUIET_MESSAGES, QUIET_MESSAGES_WHY, app.quietMessages) { app.quietMessages(it) }
     HorizontalDivider(Modifier.padding(vertical = 8.dp))
     Heading("Calls")
+    app.ringOff?.let { off ->
+        Text(ringOffLine(off), color = MaterialTheme.colorScheme.error)
+        OutlinedButton(onClick = openRingSettings(off), modifier = Modifier.fillMaxWidth()) { Text(RING_SETTINGS) }
+    }
     Text(sleepLine(app.sleepAllowed))
     if (!app.sleepAllowed) {
         val ask = askToRunAsleep()

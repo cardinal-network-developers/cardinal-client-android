@@ -394,7 +394,13 @@ class AppModel(application: Application, saved: SavedStateHandle) : AndroidViewM
     /** Whether new messages are told of quietly ([QUIET_MESSAGES]). */
     var quietMessages by mutableStateOf(Notices.quiet(application))
         private set
-    /** The one-time question, after the first call: [SLEEP_RING]. */
+    /** What in the phone's settings keeps a call from ringing here. */
+    var ringOff by mutableStateOf(CardinalService.ringOff(application))
+        private set
+    /** What of it was put aside with Not now: not said above the chats again until it changes. */
+    var ringOffAside by mutableStateOf(asidePrefs(application).getString(RING_OFF_ASIDE, null))
+        private set
+    /** The one-time question, once there is someone who can call: [SLEEP_RING]. */
     var askSleep by mutableStateOf(false)
         private set
     /** Under their name, where their guardians recovered them: said quietly, in the service's words. */
@@ -1129,6 +1135,7 @@ class AppModel(application: Application, saved: SavedStateHandle) : AndroidViewM
             val theirs = made.map { g -> shownAs[g.id]?.let { g.copy(name = it) } ?: g }
             val before = people
             people = newestFirst(them + theirs, System.currentTimeMillis())
+            lookAtRinging()
             // What contacts add of names: the same-name warning, Introduce as (D141, D143).
             runCatching { service.ask(Asks.Contacts()) }.getOrNull()?.let { c ->
                 names = contactNames(c, people)
@@ -1257,6 +1264,7 @@ class AppModel(application: Application, saved: SavedStateHandle) : AndroidViewM
                     if (showsGuardians(s)) loadGuardians()
                     sleepAllowed = sleepAllowedNow()
                     fullScreenAllowed = fullScreenAllowedNow()
+                    ringOff = CardinalService.ringOff(getApplication())
                     quietMessages = Notices.quiet(getApplication())
                     loadHostings()
                     routers = routersFrom(status.router)
@@ -1302,6 +1310,27 @@ class AppModel(application: Application, saved: SavedStateHandle) : AndroidViewM
     /** The last call that ended, as first seen: null until the first look. */
     private var endedSeen: Id? = null
 
+    /** A ring brought the window up, and its call is not looked up yet. */
+    var ringComing by mutableStateOf(false)
+        private set
+
+    /**
+     * A ring brought the window up: its call is asked for at once, before
+     * all else a window opening asks. One over by then leaves none.
+     */
+    fun ringHere() {
+        ringComing = true
+        viewModelScope.launch {
+            try {
+                loadCall()
+            } catch (_: java.io.IOException) {
+            } catch (_: ServiceError) {
+            } finally {
+                ringComing = false
+            }
+        }
+    }
+
     private suspend fun loadCall() {
         val reply = service.ask(Asks.Call())
         val call = reply.call?.let(::callNowFrom)
@@ -1320,9 +1349,6 @@ class AppModel(application: Application, saved: SavedStateHandle) : AndroidViewM
             talking(talk)
         }
         if (call == null) {
-            // After the first call, the phone is asked once to let Cardinal
-            // ring while it sleeps, where it does not yet.
-            if (callId != null) firstCallOver()
             callId = null
             callName = null
             callPicture = null
@@ -1424,12 +1450,29 @@ class AppModel(application: Application, saved: SavedStateHandle) : AndroidViewM
     /** Asked once: a file says it was, so that tests can say so too. */
     private fun askedSleep() = java.io.File(getApplication<Application>().filesDir, "asked-sleep")
 
-    private fun firstCallOver() {
+    /**
+     * Whether a call would ring here, from when there is someone who can
+     * call: before the first call, since one that does not ring is the one
+     * that shows it. The phone is asked once to let Cardinal ring while it
+     * sleeps, where it does not yet, and not while a call is on.
+     */
+    private fun lookAtRinging() {
+        ringOff = CardinalService.ringOff(getApplication())
+        if (ringOff == null && ringOffAside != null) ringOffAside(null)
+        if (screen !is Screen.People || callId != null || trusted().isEmpty()) return
         val asked = askedSleep()
         if (asked.exists()) return
         runCatching { asked.createNewFile() }
         if (!sleepAllowedNow()) askSleep = true
     }
+
+    /** Not now, on the line that says a call will not ring; or, with null, it rings again. */
+    fun ringOffAside(off: RingOff?) {
+        asidePrefs(getApplication()).edit().putString(RING_OFF_ASIDE, off?.name).apply()
+        ringOffAside = off?.name
+    }
+
+    private fun asidePrefs(app: Application) = app.getSharedPreferences("aside", 0)
 
     /** The one-time question is answered, or put aside. */
     fun sleepAsked() {
@@ -4509,3 +4552,5 @@ fun invitationTrouble(said: String?): String {
         else -> s.replaceFirstChar { it.uppercase() }.let { if (it.endsWith('.')) it else "$it." }
     }
 }
+
+private const val RING_OFF_ASIDE = "ring-off"

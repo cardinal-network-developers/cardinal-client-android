@@ -20,11 +20,11 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
-import androidx.compose.material.icons.filled.PhoneInTalk
-import androidx.compose.material.icons.filled.Speaker
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.VolumeDown
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -54,6 +54,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -108,16 +110,44 @@ fun rememberFading(fades: Boolean): Fading {
 }
 
 /**
+ * What is on or off in a call. The picture is what is so now: the
+ * microphone crossed out while muted, the camera crossed out while it is
+ * off. The word names the thing and never changes, and the button is lit
+ * while it is on: Mute while muted.
+ */
+enum class CallSwitch(val word: String, private val whenOn: ImageVector, private val whenOff: ImageVector) {
+    MUTE("Mute", Icons.Filled.MicOff, Icons.Filled.Mic),
+    CAMERA("Camera", Icons.Filled.Videocam, Icons.Filled.VideocamOff),
+    SPEAKER("Speaker", Icons.Filled.VolumeUp, Icons.Filled.VolumeDown);
+
+    fun icon(on: Boolean): ImageVector = if (on) whenOn else whenOff
+}
+
+@Composable
+private fun RoundSwitch(s: CallSwitch, on: Boolean, side: Dp, onClick: () -> Unit) =
+    RoundButton(s.icon(on), s.word, s.word, side, onClick, on = on)
+
+/**
  * One round button of the compact row, 48 dp, with a short word under it;
  * said by `words` to a screen reader (and a test).
  */
 @Composable
-private fun RoundButton(icon: ImageVector, words: String, label: String, side: Dp, onClick: () -> Unit, danger: Boolean = false) {
+private fun RoundButton(
+    icon: ImageVector,
+    words: String,
+    label: String,
+    side: Dp,
+    onClick: () -> Unit,
+    danger: Boolean = false,
+    /** For what is on or off ([CallSwitch]): lit while it is on. */
+    on: Boolean? = null,
+) {
     Column(
         // Seven of them fit a phone's width upright (412 dp), Leave call's whole.
         Modifier.width(side + 2.dp).clearAndSetSemantics {
             contentDescription = words
-            role = Role.Button
+            role = if (on == null) Role.Button else Role.Switch
+            on?.let { toggleableState = ToggleableState(it) }
             onClick { onClick(); true }
         },
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -137,8 +167,8 @@ private fun RoundButton(icon: ImageVector, words: String, label: String, side: D
                 onClick = onClick,
                 modifier = m,
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = Color(OverPicture.BUTTON),
-                    contentColor = Color(OverPicture.WORDS),
+                    containerColor = if (on == true) Color(OverPicture.WORDS) else Color(OverPicture.BUTTON),
+                    contentColor = if (on == true) Color(OverPicture.LIT) else Color(OverPicture.WORDS),
                 ),
             ) { Icon(icon, null) }
         }
@@ -192,23 +222,11 @@ fun CompactControls(
                         )
                     }
                     if (video != null) {
-                        RoundButton(
-                            if (app.cameraOn) Icons.Filled.VideocamOff else Icons.Filled.Videocam,
-                            if (app.cameraOn) "Camera off" else "Camera",
-                            "Camera",
-                            side,
-                            toggleCamera,
-                        )
+                        RoundSwitch(CallSwitch.CAMERA, app.cameraOn, side, toggleCamera)
                         if (app.videoShown) RoundButton(Icons.Filled.VisibilityOff, "Hide video", "Hide", side, { app.showVideo(false) })
                     }
-                    RoundButton(if (app.muted) Icons.Filled.MicOff else Icons.Filled.Mic, if (app.muted) "Unmute" else "Mute", if (app.muted) "Unmute" else "Mute", side, { app.toggleMute() })
-                    RoundButton(
-                        if (app.speaker) Icons.Filled.PhoneInTalk else Icons.Filled.Speaker,
-                        if (app.speaker) "Speaker off" else "Speaker",
-                        "Speaker",
-                        side,
-                        { app.toggleSpeaker() },
-                    )
+                    RoundSwitch(CallSwitch.MUTE, app.muted, side) { app.toggleMute() }
+                    RoundSwitch(CallSwitch.SPEAKER, app.speaker, side) { app.toggleSpeaker() }
                     RoundButton(
                         Icons.Filled.CallEnd,
                         if (app.callInGroup) "Leave call" else "End call",
