@@ -756,6 +756,12 @@ def ring_asleep(sam, them):
         check("held to the ear, the screen goes dark, and comes back after", True)
         tap("Speaker")
         until(lambda: on("Speaker"), "the speaker", 10)
+        tap("Mute")
+        until(lambda: on("Mute"), "muted", 10)
+        shot("android-call-muted-speaker")
+        tap("Mute")
+        until(lambda: says("Mute") and not on("Mute"), "heard again", 10)
+        check("Mute is lit while muted, under the same word", True)
         audio = adb("shell", "dumpsys", "audio")
         routed = [l for l in audio.splitlines() if "Active communication device" in l]
         print("audio:", [l.strip() for l in routed], flush=True)

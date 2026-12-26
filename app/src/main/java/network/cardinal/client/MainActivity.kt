@@ -946,7 +946,8 @@ private fun LabelledButton(
     }
     Column(
         modifier.widthIn(min = 64.dp).clickable(enabled = enabled, role = if (on == null) Role.Button else Role.Switch, onClick = onClick)
-            .semantics(mergeDescendants = true) {
+            // One thing to a screen reader: the name, and whether it is on.
+            .clearAndSetSemantics {
                 contentDescription = words
                 on?.let { toggleableState = androidx.compose.ui.state.ToggleableState(it) }
                 if (!enabled && why != null) stateDescription = why
