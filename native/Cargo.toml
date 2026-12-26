@@ -1,7 +1,7 @@
 [package]
 name = "cardinal-window"
 description = "The applications Cardinal opens itself, for the Android window: node/crates/opens and look, asked one thing at a time in JSON"
-version = "0.2.5-trial.5"
+version = "0.2.5-trial.6"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 publish = false

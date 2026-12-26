@@ -15,8 +15,8 @@ android {
         applicationId = "network.cardinal.client2"
         minSdk = 29
         targetSdk = 34
-        versionCode = 5
-        versionName = "0.2.5-trial.5"
+        versionCode = 6
+        versionName = "0.2.5-trial.6"
     }
 
     buildTypes {
